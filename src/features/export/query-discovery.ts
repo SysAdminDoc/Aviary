@@ -8,7 +8,9 @@ export interface QueryRegistry {
   observedAt: string | null;
 }
 
-const QUERY_REGEX = /\/i\/api\/graphql\/([A-Za-z0-9_-]{6,})\/([A-Za-z0-9_]{2,80})/g;
+// The legacy client called `/i/api/graphql/<id>/<op>`; the rewritten one (December 2026) calls
+// `https://api.x.com/graphql/<id>/<op>`.
+const QUERY_REGEX = /(?:\/i\/api|\/\/api\.(?:x|twitter)\.com)\/graphql\/([A-Za-z0-9_-]{6,})\/([A-Za-z0-9_]{2,80})/g;
 
 /** X inlines a small bootstrap script; anything larger than this is a bundle worth skipping. */
 const MAX_INLINE_SCRIPT_BYTES = 256_000;

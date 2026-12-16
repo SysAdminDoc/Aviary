@@ -99,6 +99,13 @@ const X_GRAPHQL_HOSTNAMES = new Set([
   "pro.x.com",
 ]);
 const GRAPHQL_PATH_PATTERN = /^\/i\/api\/graphql\/([A-Za-z0-9_-]{1,200})\/([A-Za-z0-9_-]{1,100})$/;
+/**
+ * X's rewritten web client (December 2026) calls GraphQL on the API host instead of under the
+ * page origin: `https://api.x.com/graphql/<id>/<operation>`. Only the API host of the page's own
+ * site counts (api.x.com for x.com, api.twitter.com for twitter.com).
+ */
+const X_API_HOSTNAMES = new Set(["api.x.com", "api.twitter.com"]);
+const API_GRAPHQL_PATH_PATTERN = /^\/graphql\/([A-Za-z0-9_-]{1,200})\/([A-Za-z0-9_-]{1,100})$/;
 
 /** Rejects arbitrary page objects before they can be interpreted as bridge messages. */
 export function isPageAgentEnvelope(value: unknown): value is PageAgentEnvelope {
@@ -881,20 +888,30 @@ function parseGraphqlRoute(
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" || !X_GRAPHQL_HOSTNAMES.has(url.hostname.toLowerCase())) {
+  const hostname = url.hostname.toLowerCase();
+  const onApiHost = X_API_HOSTNAMES.has(hostname);
+  if (url.protocol !== "https:" || (!X_GRAPHQL_HOSTNAMES.has(hostname) && !onApiHost) || (onApiHost && url.port !== "")) {
     return null;
   }
   if (expectedOrigin) {
     try {
       const origin = new URL(expectedOrigin);
-      if (origin.protocol !== "https:" || url.origin !== origin.origin) {
+      if (origin.protocol !== "https:") {
+        return null;
+      }
+      const site = hostname.slice("api.".length);
+      const pageHost = origin.hostname.toLowerCase();
+      const sameSite = onApiHost
+        ? origin.port === "" && (pageHost === site || pageHost.endsWith(`.${site}`))
+        : url.origin === origin.origin;
+      if (!sameSite) {
         return null;
       }
     } catch {
       return null;
     }
   }
-  const match = GRAPHQL_PATH_PATTERN.exec(url.pathname);
+  const match = (onApiHost ? API_GRAPHQL_PATH_PATTERN : GRAPHQL_PATH_PATTERN).exec(url.pathname);
   if (!match || url.hash) {
     return null;
   }

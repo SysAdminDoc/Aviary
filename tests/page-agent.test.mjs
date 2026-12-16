@@ -109,6 +109,36 @@ test("request guards cannot match timeline, media, login, or action traffic", as
   assert.equal(isAdRequestUrl("https://x.com/i/api/1.1/promoted_content/content.json"), false);
 });
 
+test("X's rewritten client's GraphQL on api.x.com is captured, and only for the page's own site", async () => {
+  const { isGraphqlUrl, graphqlOperationName, sanitizeCapturedGraphqlPayload } = await importSourceModule("src/page/page-agent.ts");
+  // Observed 2026-12-16: the new web client calls https://api.x.com/graphql/<id>/<operation>.
+  assert.equal(isGraphqlUrl("https://api.x.com/graphql/jpps1FVXQkXGQvhL6lvhEg/HomeTimeline?variables=%7B%7D"), true);
+  assert.equal(graphqlOperationName("https://api.x.com/graphql/jpps1FVXQkXGQvhL6lvhEg/HomeTimeline"), "HomeTimeline");
+  assert.equal(isGraphqlUrl("https://api.x.com/i/api/graphql/abc123/HomeTimeline"), false, "the legacy path is not the API host's");
+  assert.equal(isGraphqlUrl("https://api.x.com/1.1/hashflags.json"), false);
+  assert.equal(isGraphqlUrl("https://api.x.com:8443/graphql/abc123/HomeTimeline"), false);
+  assert.equal(isGraphqlUrl("https://api.example.com/graphql/abc123/HomeTimeline"), false);
+  assert.equal(isGraphqlUrl("https://evil.example/graphql/abc123/HomeTimeline"), false);
+
+  const body = JSON.stringify({ data: {} });
+  const event = (url) => ({
+    url,
+    operation: "HomeTimeline",
+    status: 200,
+    bytes: new TextEncoder().encode(body).byteLength,
+    at: new Date().toISOString(),
+    body
+  });
+  const apiUrl = "https://api.x.com/graphql/jpps1FVXQkXGQvhL6lvhEg/HomeTimeline";
+  assert.equal(sanitizeCapturedGraphqlPayload(event(apiUrl), "https://x.com")?.operation, "HomeTimeline");
+  assert.equal(sanitizeCapturedGraphqlPayload(event(apiUrl), "https://pro.x.com")?.operation, "HomeTimeline");
+  assert.equal(sanitizeCapturedGraphqlPayload(event(apiUrl), "https://twitter.com"), null, "another site's API host is refused");
+  assert.equal(
+    sanitizeCapturedGraphqlPayload(event("https://api.twitter.com/graphql/abc123/HomeTimeline"), "https://twitter.com")?.operation,
+    "HomeTimeline"
+  );
+});
+
 test("the isolated GraphQL boundary rejects forged, inconsistent, oversized, and malformed events", async () => {
   const {
     MAX_GRAPHQL_PAYLOAD_BYTES,
