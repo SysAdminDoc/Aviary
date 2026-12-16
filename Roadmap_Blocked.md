@@ -1,5 +1,7 @@
 # Aviary blocked roadmap
 
+2026-12-16: a signed-in headless probe of a copied Brave profile now runs from a development session (repo notes, "X's rebuilt web client"), and F338 moved back to `ROADMAP.md`. Items below that wait only on "the F338 session" can be picked up through it. X replaced its web app the same day, so re-check that each surface they describe still exists before building against it.
+
 Each item below requires a state that is absent from the privacy-safe `_decoded/` fixtures.
 Read-only authenticated recon on 2026-08-13 resolved current promoted-post/trend/house-promo
 contracts without exporting session data, but the inspected routes did not expose blocked-author,
@@ -42,20 +44,6 @@ as unavailable instead of claiming an effect." X's August 2026 carousel postdate
 Re-entry: the F338 session records the carousel's markup. If there is no grid container, register
 the layout's surface in selector health and make the Media row say the grid layout has no effect on
 the current X layout; `tests/settings-claims.test.mjs` should cover the claim.
-
-## F338: Refresh the DOM observation before the 2026-09-30 waiver lapses
-
-Blocked on the operator: the capture needs a signed-in X session, and the 2026-09-20 and 2026-09-21 authenticated work ran through a browser surface this development session doesn't have. The isolated Playwright profiles here are unauthenticated. Deadline: preflight fails from 2026-10-01 local time. Re-entry: the owner opens a signed-in session and either saves Home plus a conversation as MHTML (see "Refreshing the DOM observation" in the repo notes) or, once F343 ships, runs Privacy & diagnostics > Copy structural observation on those routes. If neither happens by 2026-09-30, the owner decides whether to record a new dated `acknowledgedStaleUntil` with a reason that names the miss.
-
-Original roadmap item, moved 2026-09-22:
-
-- [ ] P0, F338: Refresh the DOM observation before the 2026-09-30 waiver lapses
-  Why: From 2026-10-01 local time preflight fails, which takes `verify:fast`, `verify:release` and `release:local` down with it. The schema also predates the separate 600px stream lane the 2026-09-21 signed-in pass found. This promotes Roadmap_Blocked F237 and folds in the F134 and F201 measurements, because signed-in sessions demonstrably ran on 2026-09-20 and 2026-09-21.
-  Evidence: `_decoded/dom-schema.json` (`capturedOn` 2026-05-19, `acknowledgedStaleUntil` 2026-09-30), `tools/capture-manifest.mjs:121-129`, `tools/preflight.mjs:373-381`, `CHANGELOG.md` 1.52.0 "Signed-in checks covered Home, Search, Profile…".
-  Touches: `_decoded/dom-schema.json` (`derivedFrom`, `layout`, `routes`), `tools/fixture-generator.mjs` if the stream-lane nesting needs a generated equivalent, the dated measurements in `Roadmap_Blocked.md`, `tests/fixtures.test.mjs`. The 2026-09-20 cleanup test ran in a hidden tab sharing the signed-in session, so this doesn't need the owner's visible browser. The MHTML save is the only step that does, and F343 removes it.
-  Also settle in the same session: which user shape X serves (F366), whether the Following tab carries a sort control (F367), and the Media page's "Playlists rewritten" counter on an open video post (the video-quality item in `Roadmap_Blocked.md`).
-  Acceptance: `npm run preflight` passes without a staleness warning on and after 2026-10-01. `capturedOn` is 2026-09-22 or later. `layout` records the inner stream lane. Every "measured: N hits" claim in `Roadmap_Blocked.md` carries the new date, including those that stay blocked. No decoded page remains in `_decoded/`. If no capture happens by 2026-09-30, the fallback is a new dated `acknowledgedStaleUntil` whose reason names the miss.
-  Complexity: M (S once F343 lands)
 
 ## F342: Verify and ship flag-based reversion of the carousel and profile media tab
 

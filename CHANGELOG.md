@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **Aviary works on X's new web app.** X rebuilt x.com on December 16, 2026 and removed nearly every marker Aviary used to find posts, buttons and page regions, so most features stopped working without any error. Aviary now recognizes the new layout and translates it into what its features expect. It finds posts again on Home, conversations, profiles and search, and the hide buttons, the sidebar and composer options, the Wide layout and media downloads are back. Its markers never replace X's own, and turning Aviary off removes them.
+- **Video posts get their Download button back.** X's new app loads timelines from api.x.com, a host Aviary wasn't watching, so it never learned where a video's file lived.
+- Videos now get a Download thumbnail button that saves the full-size poster frame. Aviary had never recognized X's video poster images, so the button didn't appear on them.
+- **Notifications no longer freeze when Hide tab title badge is on.** X's new app puts its unread count back into the tab title the instant anything removes it. Aviary removed it again every time, and the two traded the title back and forth until the page locked up. Aviary now steps back when X does that.
+- **Aviary no longer waits up to 30 seconds to start after the browser closes mid-save.** If the browser quit or crashed while an X tab was saving, the next X tab ran without Aviary until the dead tab's storage lock ran out. Locks left over from an earlier browser session are now set aside right away.
 - **Posts open in Wide mode right away again.** Every save Aviary made left two small records
   behind in the browser's extension storage, and nothing ever cleared them. A long account
   cleanup piled up over 22,000 of them, and each storage read on X then loaded all of it. Startup
