@@ -4,6 +4,14 @@
  * settings, queues, archives, and credentials live beside the register.
  */
 
+import {
+  browserSessionSource,
+  fromEndedBrowserSession,
+  stampBrowserSession,
+  withoutBrowserSession,
+  type BrowserSessionSource
+} from "./browser-session.ts";
+
 export const STORAGE_LOCK_REGISTER_MESSAGE = "AVIARY_STORAGE_LOCK_REGISTER";
 const STORAGE_LOCK_REGISTER_VERSION = 1;
 const STORAGE_LOCK_ROSTER_PREFIX = "aviary.lock.v1.roster.";
@@ -72,10 +80,12 @@ export function isStorageLockRegisterRequest(value: unknown): value is StorageLo
  */
 export class StorageLockRegisterAuthority {
   readonly #storage: LockRegisterStorage | undefined;
+  readonly #session: BrowserSessionSource;
   readonly #chains = new Map<string, Promise<unknown>>();
 
-  constructor(storage?: LockRegisterStorage) {
+  constructor(storage?: LockRegisterStorage, session: BrowserSessionSource = browserSessionSource()) {
     this.#storage = storage ?? (globalThis.chrome?.storage?.local as LockRegisterStorage | undefined);
+    this.#session = session;
   }
 
   async handle(
@@ -87,15 +97,19 @@ export class StorageLockRegisterAuthority {
     }
     if (!storage) return { ok: false, error: "The lock register storage is unavailable." };
     try {
+      const session = await this.#session();
       return await this.#serialize(request.prefix, async () => {
         const roster = await readRoster(storage, request.prefix);
+        // A contender stamped in an earlier browser session belonged to a page that died with
+        // that browser. Leaving it in would block this lock until its lease ran out.
+        const live = roster.entries.filter(([, value]) => !fromEndedBrowserSession(value, session));
         if (request.operation === "entries") {
-          return { ok: true, entries: roster.entries.map(([key, value]) => [key, value]) };
+          return { ok: true, entries: live.map(([key, value]) => [key, withoutBrowserSession(value)]) };
         }
 
-        const next = new Map(roster.entries);
+        const next = new Map(live);
         if (request.operation === "remove") next.delete(request.key!);
-        else next.set(request.key!, request.value);
+        else next.set(request.key!, stampBrowserSession(request.value, session));
         await writeRoster(storage, request.prefix, next);
         return { ok: true };
       });

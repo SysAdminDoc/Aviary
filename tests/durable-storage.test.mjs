@@ -185,6 +185,9 @@ test("every durable store key declared in src is registered everywhere it must b
     // Lives in the extension service worker's chrome.storage, not the page StorageGateway, and is
     // derived from settings — it mirrors whether one DNR rule is installed.
     "aviary.runtime.adLoggerRule.v1": { durable: "extension realm, not the page gateway", profile: "extension realm, not the page gateway", backup: "derived runtime state, rebuilt from settings" },
+    // Lives in the background's chrome.storage.session, which the browser wipes on restart. It
+    // names the browser session that wrote each lock record, so it must never outlive one.
+    "aviary.browserSession.v1": { durable: "browser-session id, wiped on restart by design", profile: "browser-session id, wiped on restart by design", backup: "browser-session id, wiped on restart by design" },
     // The gateway's own reconciliation ledger. Unversioned and legacy-resident on purpose --
     // it records which keys a fallback session wrote, so it cannot live in the backend that
     // failed, and it is consumed and deleted on the next healthy boot.

@@ -1,4 +1,11 @@
 import {
+  browserSessionSource,
+  fromEndedBrowserSession,
+  stampBrowserSession,
+  withoutBrowserSession,
+  type BrowserSessionSource
+} from "../platform/browser-session.ts";
+import {
   STORAGE_FENCE_OPERATION_PREFIX,
   STORAGE_FENCE_RECEIPT_SUFFIX,
   isStorageFenceRequest,
@@ -48,10 +55,15 @@ let operationSequence = 0;
  */
 export class ExtensionStorageFenceAuthority implements StorageFenceMutationAuthority {
   readonly #storage: ExtensionStorageLocal | undefined;
+  readonly #session: BrowserSessionSource;
   readonly #chains = new Map<string, Promise<unknown>>();
 
-  constructor(storage: ExtensionStorageLocal | undefined = globalThis.chrome?.storage?.local) {
+  constructor(
+    storage: ExtensionStorageLocal | undefined = globalThis.chrome?.storage?.local,
+    session: BrowserSessionSource = browserSessionSource()
+  ) {
     this.#storage = storage;
+    this.#session = session;
   }
 
   async acquire(candidate: StorageLockFence): Promise<StorageLockFence> {
@@ -151,12 +163,18 @@ export class ExtensionStorageFenceAuthority implements StorageFenceMutationAutho
     if (!this.#storage) throw new StorageFenceLostError("Extension storage is unavailable.");
     const result = await this.#storage.get(fenceRecordKey(name));
     const value = result[fenceRecordKey(name)];
-    return isStorageLockFence(value) ? value : undefined;
+    if (!isStorageLockFence(value)) return undefined;
+    const fence = withoutBrowserSession(value) as StoredStorageFence;
+    // A fence held when an earlier browser session ended can never be released by its owner.
+    // Reading it as expired frees the lock now while keeping its generation, so the next owner
+    // still counts up from it and an old queued message stays refused.
+    return fromEndedBrowserSession(value, await this.#session()) ? { ...fence, expiresAt: 0 } : fence;
   }
 
   private async write(fence: StoredStorageFence): Promise<void> {
     if (!this.#storage) throw new StorageFenceLostError("Extension storage is unavailable.");
-    await this.#storage.set({ [fenceRecordKey(fence.name)]: fence });
+    const stamped = stampBrowserSession(withoutBrowserSession(fence), await this.#session());
+    await this.#storage.set({ [fenceRecordKey(fence.name)]: stamped });
   }
 
   private assertFence(fence: StorageLockFence): void {
