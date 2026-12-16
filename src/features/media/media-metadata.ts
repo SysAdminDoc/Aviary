@@ -98,7 +98,7 @@ export class MediaMetadataCache {
   ): CapturedMediaMetadata | null {
     const wantedTweet = cleanId(tweetId);
     const wantedMedia = cleanId(mediaId) ?? mediaIdFromUrl(poster);
-    const wantedPoster = cleanUrl(poster);
+    const wantedPoster = posterKey(poster);
 
     let winner: CapturedMediaMetadata | null = null;
     let winnerScore = 0;
@@ -114,14 +114,14 @@ export class MediaMetadataCache {
       if (wantedMedia) {
         const mediaMatches =
           entry.mediaId === wantedMedia || mediaIdFromUrl(entry.poster) === wantedMedia;
-        if (!mediaMatches && (!wantedPoster || cleanUrl(entry.poster) !== wantedPoster)) {
+        if (!mediaMatches && (!wantedPoster || posterKey(entry.poster) !== wantedPoster)) {
           continue;
         }
         if (mediaMatches) {
           score += 8;
         }
       }
-      if (wantedPoster && cleanUrl(entry.poster) === wantedPoster) {
+      if (wantedPoster && posterKey(entry.poster) === wantedPoster) {
         score += 6;
       } else if (wantedMedia && mediaIdFromUrl(entry.poster) === wantedMedia) {
         score += 3;
@@ -539,8 +539,22 @@ function cleanId(value: unknown): string | null {
   return result.length > 0 ? result : null;
 }
 
-function cleanUrl(value: string | null | undefined): string | null {
-  return httpUrl(value);
+/**
+ * Which frame a poster URL names, whatever size or form it was written in. GraphQL reports
+ * `.../img/<name>.jpg`, while X's rebuilt client renders the same frame as
+ * `.../img/<name>?format=jpg&name=medium`, so comparing whole URLs never matched.
+ */
+function posterKey(value: string | null | undefined): string | null {
+  const url = httpUrl(value);
+  if (!url) {
+    return null;
+  }
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname}${parsed.pathname.replace(/\.(?:jpe?g|png|webp)$/i, "")}`;
+  } catch {
+    return null;
+  }
 }
 
 function positiveNumber(value: unknown): number | null {

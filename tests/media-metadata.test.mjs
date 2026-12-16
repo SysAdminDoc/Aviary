@@ -128,6 +128,41 @@ test("GraphQL media metadata is bounded, keyed, and rejects ambiguous matches", 
   assert.equal(result.wrongMedia, null);
 });
 
+test("a rebuilt-client poster finds its own video when a post carries two", async () => {
+  const video = (key, id, name) => ({
+    type: "video",
+    media_key: `13_${id}`,
+    media_url_https: `https://pbs.twimg.com/amplify_video_thumb/${id}/img/${name}.jpg`,
+    video_info: {
+      variants: [{ content_type: "video/mp4", url: `https://video.twimg.com/amplify_video/${id}/vid/avc1/1280x720/${key}.mp4`, bitrate: 2176000 }]
+    }
+  });
+  const body = JSON.stringify({
+    data: {
+      tweetResult: {
+        rest_id: "444444444",
+        legacy: {
+          extended_entities: {
+            media: [video("first", "2132326896843296768", "kyyLpwXxttfz3fz6"), video("second", "2132929473259696128", "qMbmH7bqrNdtcUAK")]
+          }
+        }
+      }
+    }
+  });
+  const result = await page.evaluate((payload) => {
+    const cache = new AviaryMedia.MediaMetadataCache();
+    cache.ingest({ body: payload });
+    // X's rebuilt client renders the same frame with a query instead of an extension.
+    const found = cache.find(
+      "444444444",
+      null,
+      "https://pbs.twimg.com/amplify_video_thumb/2132929473259696128/img/qMbmH7bqrNdtcUAK?format=jpg&name=medium"
+    );
+    return found?.variants[0]?.url ?? null;
+  }, body);
+  assert.equal(result, "https://video.twimg.com/amplify_video/2132929473259696128/vid/avc1/1280x720/second.mp4");
+});
+
 test("repeated GraphQL URLs merge richer dimensions and bitrate before a blob player ranks them", async () => {
   const body = JSON.stringify({
     data: {

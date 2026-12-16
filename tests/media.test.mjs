@@ -52,6 +52,38 @@ test("normalizeImageUrl forces name=orig and preserves format", async () => {
   assert.equal(normalizeImageUrl("not a url"), null);
 });
 
+test("normalizeImageUrl turns a video poster into its full-size JPEG and keeps the shown frame", async () => {
+  const { normalizeImageUrl } = await importSourceModule("src/features/media/urls.ts");
+
+  // X's rebuilt client (December 2026) writes posters with a query instead of an extension.
+  const shown = "https://pbs.twimg.com/amplify_video_thumb/2132326896843296768/img/kyyLpwXxttfz3fz6?format=jpg&name=medium";
+  const poster = normalizeImageUrl(shown);
+  assert.equal(
+    poster?.url,
+    "https://pbs.twimg.com/amplify_video_thumb/2132326896843296768/img/kyyLpwXxttfz3fz6?format=jpg&name=orig"
+  );
+  assert.deepEqual(poster?.fallbackUrls, [shown]);
+  assert.equal(poster?.format, "jpg");
+  assert.equal(poster?.mediaId, "2132326896843296768");
+
+  // A path that keeps `.jpg` ignores `name`, so the extension goes. Posters exist only as JPEG.
+  const legacy = normalizeImageUrl("https://pbs.twimg.com/ext_tw_video_thumb/1900000000000000901/pu/img/AviaryFixture.jpg");
+  assert.equal(
+    legacy?.url,
+    "https://pbs.twimg.com/ext_tw_video_thumb/1900000000000000901/pu/img/AviaryFixture?format=jpg&name=orig"
+  );
+  assert.equal(legacy?.mediaId, "1900000000000000901");
+  assert.equal(normalizeImageUrl("https://pbs.twimg.com/tweet_video_thumb/GifPoster1.jpg?format=png")?.format, "jpg");
+  assert.equal(normalizeImageUrl("https://pbs.twimg.com/tweet_video_thumb/GifPoster1.jpg")?.mediaId, "GifPoster1");
+
+  const kept = normalizeImageUrl(shown, { preferOriginal: false });
+  assert.equal(kept?.url, shown);
+  assert.deepEqual(kept?.fallbackUrls, []);
+
+  assert.equal(normalizeImageUrl("https://pbs.twimg.com/amplify_video_thumb/not-a-number/img/x.jpg"), null);
+  assert.equal(normalizeImageUrl("https://pbs.twimg.com/profile_images/123456789/x.jpg"), null);
+});
+
 test("content fingerprints collapse X size variants and distinguish match strength", async () => {
   const {
     hexadecimalHammingDistance,
