@@ -436,6 +436,42 @@ test("current settings pages do not require the timeline-only primary column", a
   assert.equal(navigation.relevance, "required");
 });
 
+test("X's rebuilt client is healthy: its app frame is the app root", async () => {
+  // Measured on signed-in x.com on 2026-12-16: no #react-root, an <svg> sprite sheet as the body's
+  // first element, and the app in div[data-app-frame] directly under <body>. Every page load showed
+  // "Missing required surfaces" for App root alone, after the DOM adapter had stamped the column
+  // and the navigation.
+  const result = await page.evaluate(() => {
+    document.body.replaceChildren();
+    const sprites = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const frame = document.createElement("div");
+    frame.setAttribute("data-app-frame", "");
+    const navColumn = document.createElement("div");
+    navColumn.setAttribute("data-app-frame-nav", "");
+    const nav = document.createElement("nav");
+    const link = document.createElement("a");
+    link.href = "/home";
+    link.setAttribute("data-testid", "AppTabBar_Home_Link");
+    link.setAttribute("data-av-x", "AppTabBar_Home_Link");
+    nav.append(link);
+    navColumn.append(nav);
+    const main = document.createElement("main");
+    main.setAttribute("data-testid", "primaryColumn");
+    main.setAttribute("data-av-x", "primaryColumn");
+    frame.append(navColumn, main);
+    document.body.append(sprites, frame);
+    return AviarySelectorHealth.getSelectorHealthForRoute(document, "home");
+  });
+
+  const appRoot = result.find((item) => item.surface === "App root");
+  assert.equal(appRoot.relevance, "required");
+  assert.equal(appRoot.matched, "stable", "the rebuilt client's root is X's own anchor, not a structural guess");
+  assert.deepEqual(
+    result.filter((item) => item.relevance === "required" && !item.healthy).map((item) => item.surface),
+    []
+  );
+});
+
 test("every selector names the feature that breaks when it stops matching", async () => {
   const SURFACE_SELECTORS = await page.evaluate(() => window.AviarySelectorHealth.SURFACE_SELECTORS);
 

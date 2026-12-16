@@ -22,7 +22,7 @@ export const SELECTOR_COMPARISON: readonly SelectorComparison[] = [
   {
     surface: "App root",
     equivalent: "h1[role=heading][aria-level=1] followed by an aria-labeled root",
-    disagreement: "browsertrix walks from the heading; Aviary uses X's explicit react-root anchor",
+    disagreement: "browsertrix walks from the heading; Aviary uses X's explicit root anchor (react-root, or data-app-frame on the rebuilt client)",
     source: "browsertrix-behaviors 0.13.1",
     checkedOn: "2026-09-07",
     license: "AGPL-3.0-or-later",
@@ -122,7 +122,9 @@ export interface SelectorHealth {
 export const SURFACE_SELECTORS: SurfaceSelector[] = [
   {
     surface: "App root",
-    stable: "#react-root",
+    // X's rebuilt client (2026-12-16) has no #react-root: its app is div[data-app-frame] directly
+    // under <body>, after an <svg> sprite sheet, so the fallback can't reach it either.
+    stable: "#react-root, [data-app-frame]",
     fallback: "body > div:first-child",
     churnRisk: "Medium",
     note: "Readiness anchor only; do not use as the scan scope after boot.",
