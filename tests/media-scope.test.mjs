@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { rm } from "node:fs/promises";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// Each bundle is imported from its own temp folder; remove them once this file's tests are done.
+const temps = [];
+after(() => Promise.all(temps.map((dir) => rm(dir, { recursive: true, force: true }))));
 
 /**
  * A preset's description is the only thing a user reads before applying it, and applying one
@@ -36,6 +41,7 @@ async function bundlePresets() {
   const { tmpdir } = await import("node:os");
   const { build } = await import("esbuild");
   const temp = await mkdtemp(path.join(tmpdir(), "aviary-presets-"));
+  temps.push(temp);
   const outfile = path.join(temp, "presets.mjs");
   await build({
     entryPoints: [path.join(root, "src/features/core/presets.ts")],

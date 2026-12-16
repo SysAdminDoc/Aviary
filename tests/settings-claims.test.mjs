@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+// Each bundle is imported from its own temp folder; remove them once this file's tests are done.
+const temps = [];
+after(() => Promise.all(temps.map((dir) => rm(dir, { recursive: true, force: true }))));
+
 async function bundleSettings() {
   const temp = await mkdtemp(path.join(tmpdir(), "aviary-claims-"));
+  temps.push(temp);
   const outfile = path.join(temp, "settings.mjs");
   await build({
     entryPoints: [path.join(root, "src/platform/settings.ts")],
