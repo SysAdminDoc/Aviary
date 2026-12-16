@@ -160,6 +160,44 @@ test("a badge X writes later is stripped too, without looping", async () => {
   assert.equal(result.afterUpdate, "Notifications / X");
 });
 
+test("a client that puts the badge straight back is left alone instead of fought forever", async () => {
+  const result = await page.evaluate(async () => {
+    AviaryCounts.resetTitleBadgeState();
+    document.title = "(5) Notifications / X";
+    // X's rebuilt client: an observer of its own <title> that re-adds the count to any title.
+    let enforced = 0;
+    const enforcer = new MutationObserver(() => {
+      if (/^\(\d+\)/.test(document.title)) return;
+      enforced += 1;
+      // A runaway exchange would never yield; stop the test page rather than hang the runner.
+      if (enforced > 50) {
+        enforcer.disconnect();
+        return;
+      }
+      document.title = `(5) ${document.title}`;
+    });
+    enforcer.observe(document.querySelector("title"), { childList: true, characterData: true, subtree: true });
+    const notes = [];
+    const ctx = {
+      settings: AviaryCounts.normalizeSettings({ appearance: { hideTitleBadge: true } }),
+      route: { href: "https://x.com/notifications", path: "/notifications", surface: "notifications" },
+      diagnostics: { info(message) { notes.push(message); }, warn() {}, error() {} }
+    };
+    AviaryCounts.titleBadgeFeature.init(ctx);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Later passes (every mutation batch and route change call apply) must not restart the fight.
+    AviaryCounts.titleBadgeFeature.apply(ctx, document);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const outcome = { enforced, title: document.title, notes };
+    enforcer.disconnect();
+    AviaryCounts.titleBadgeFeature.destroy(ctx);
+    return outcome;
+  });
+  assert.ok(result.enforced <= 4, `the exchange stopped after ${result.enforced} rounds`);
+  assert.equal(result.title, "(5) Notifications / X");
+  assert.equal(result.notes.length, 1);
+});
+
 test("a title with no badge is left exactly alone", async () => {
   const result = await title("Example Account on X: \"a post (with parens) here\" / X");
   assert.equal(result.afterInit, "Example Account on X: \"a post (with parens) here\" / X");
