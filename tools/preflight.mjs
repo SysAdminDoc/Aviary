@@ -85,7 +85,10 @@ const DELIVERY_BUDGETS = [
   // F351 translates Delete X activity's 52 progress and failure sentences, which had shipped in
   // English in every locale: 416 translations, almost all of the increase. Measured 2,976,246
   // bytes; about 30 kB of headroom again.
-  { file: "aviary.user.js", maxBytes: 3_006_000 },
+  // X's rebuilt web client (2026-12-16): the DOM adapter that translates its markup back to the
+  // ids every feature reads, plus browser-session stamps on storage locks. Measured 3,033,386
+  // bytes from a clean checkout; about 30 kB of headroom again.
+  { file: "aviary.user.js", maxBytes: 3_064_000 },
   { file: "aviary.meta.js", maxBytes: 4_000 },
   // F298 keeps the document-start bootstrap below half of the previous 2.42 MB ceiling. The
   // panel, archive, WACZ worker, viewer, and translated catalog live in the separately budgeted
