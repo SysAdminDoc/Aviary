@@ -4,8 +4,14 @@
 // preflight so the test suite can assert the same numbers the release gate enforces.
 //
 // The thing that ages is the observation, not the markup. Fixtures are generated fresh on every
-// run from the schema, so the only date that means anything is `derivedFrom.capturedOn` -- the day
-// an operator actually looked at X. Regenerating documents must never move it.
+// run from the schema, so the only date that means anything is the day an operator actually looked
+// at X. Regenerating documents must never move it.
+//
+// Which observation that is changed on 2026-12-16, when X replaced its web app. The legacy sections
+// (dated by `derivedFrom.capturedOn`) describe a client X no longer serves, so they can never be
+// observed again; they are now the contract the DOM adapter produces. What still ages is the
+// adapter's input, recorded under `rewrittenClient`, so when that section exists its date is the
+// one measured.
 
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -50,6 +56,13 @@ export function parseCaptureManifest(schema) {
       throw new Error("acknowledgedStaleUntil requires an acknowledgedReason explaining the waiver");
     }
   }
+  const rebuilt = schema.rewrittenClient;
+  if (rebuilt !== undefined) {
+    parseDay(rebuilt?.capturedOn, "rewrittenClient.capturedOn");
+    if (typeof rebuilt.source !== "string" || rebuilt.source.length < 20) {
+      throw new Error("rewrittenClient must say where the rebuilt client was observed");
+    }
+  }
   // Reported as one dated observation so the age report, and every test written against it, keeps
   // working on the same shape it always had.
   return {
@@ -57,17 +70,29 @@ export function parseCaptureManifest(schema) {
     warnDays: schema.warnDays,
     acknowledgedStaleUntil: schema.acknowledgedStaleUntil,
     acknowledgedReason: schema.acknowledgedReason,
-    captures: [
-      {
-        file: "dom-schema.json",
-        capturedOn: schema.derivedFrom.capturedOn,
-        route: Object.values(schema.routes)
-          .map((route) => route.route)
-          .join(", "),
-        source: schema.derivedFrom.sources.join("; "),
-        notes: schema.derivedFrom.notes ?? ""
-      }
-    ]
+    captures: [rebuilt === undefined ? legacyCapture(schema) : rebuiltCapture(rebuilt)]
+  };
+}
+
+function legacyCapture(schema) {
+  return {
+    file: "dom-schema.json",
+    capturedOn: schema.derivedFrom.capturedOn,
+    route: Object.values(schema.routes)
+      .map((route) => route.route)
+      .join(", "),
+    source: schema.derivedFrom.sources.join("; "),
+    notes: schema.derivedFrom.notes ?? ""
+  };
+}
+
+function rebuiltCapture(rebuilt) {
+  return {
+    file: "dom-schema.json rewrittenClient",
+    capturedOn: rebuilt.capturedOn,
+    route: "X's rebuilt web client",
+    source: rebuilt.source,
+    notes: Array.isArray(rebuilt.notes) ? rebuilt.notes.join(" ") : (rebuilt.notes ?? "")
   };
 }
 

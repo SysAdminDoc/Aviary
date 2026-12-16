@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 
-import { captureAgeReport, listFixtureFiles, readCaptureManifest } from "../tools/capture-manifest.mjs";
+import { captureAgeReport, listFixtureFiles, parseCaptureManifest, readCaptureManifest } from "../tools/capture-manifest.mjs";
 import { assertScrubbed, extractHtml, scrub } from "../tools/capture-decode.mjs";
 import { generateCaptureDocument, readDomSchema } from "../tools/fixture-generator.mjs";
 
@@ -45,7 +45,7 @@ function count(value, pattern) {
 test("the schema records the observation date, and no saved page is left in the tree", async () => {
   const manifest = await readCaptureManifest();
   assert.equal(manifest.captures.length, 1);
-  assert.equal(manifest.captures[0].file, "dom-schema.json");
+  assert.equal(manifest.captures[0].file, "dom-schema.json rewrittenClient", "the rebuilt client is what still ages");
   assert.ok(manifest.captures[0].route, "the schema must record the routes it was derived from");
   assert.ok(manifest.captures[0].source, "the schema must record what it was derived from");
 
@@ -153,7 +153,41 @@ test("regenerating the fixtures cannot move the observation date", async () => {
 
   assert.equal(first, second, "the generator must be deterministic");
   assert.equal(after.captures[0].capturedOn, before.captures[0].capturedOn);
-  assert.equal(before.captures[0].capturedOn, "2026-05-19", "the recorded observation, not today");
+  assert.equal(before.captures[0].capturedOn, "2026-12-16", "the recorded rebuilt-client observation, not today");
+});
+
+test("the rebuilt client's observation is the one that ages", () => {
+  // X stopped serving the client the legacy sections were measured from, so their date can never
+  // move again: aging it would block every release for good, and dropping the age check would let
+  // the adapter's input go stale unnoticed. The rebuilt client's own date is the one measured.
+  const legacy = {
+    ceilingDays: 90,
+    derivedFrom: { capturedOn: "2026-05-19", sources: ["an authenticated page, decoded"] },
+    routes: { home: { route: "/home" } }
+  };
+  assert.equal(parseCaptureManifest(legacy).captures[0].capturedOn, "2026-05-19", "without the section, nothing changes");
+
+  const source = "signed-in x.com routes read live in a headless browser";
+  const manifest = parseCaptureManifest({ ...legacy, rewrittenClient: { capturedOn: "2026-12-16", source } });
+  assert.deepEqual(
+    manifest.captures.map((capture) => [capture.file, capture.capturedOn]),
+    [["dom-schema.json rewrittenClient", "2026-12-16"]]
+  );
+  const day = (iso) => {
+    const [year, month, date] = iso.split("-").map(Number);
+    return new Date(year, month - 1, date, 12, 0, 0, 0).getTime();
+  };
+  assert.equal(captureAgeReport(manifest, day("2027-03-01")).blocking, false, "75 days is inside the ceiling");
+  assert.equal(captureAgeReport(manifest, day("2027-03-20")).blocking, true, "94 days is past it, with no waiver");
+
+  assert.throws(
+    () => parseCaptureManifest({ ...legacy, rewrittenClient: { capturedOn: "Dec 16", source } }),
+    /rewrittenClient\.capturedOn/
+  );
+  assert.throws(
+    () => parseCaptureManifest({ ...legacy, rewrittenClient: { capturedOn: "2026-12-16" } }),
+    /where the rebuilt client was observed/
+  );
 });
 
 test("the generated documents carry no real identity", async () => {

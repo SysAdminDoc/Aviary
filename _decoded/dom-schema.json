@@ -13,12 +13,14 @@
     "derivedFrom.capturedOn is the date the observation was made, not the date the schema was",
     "written. Regenerating markup does not make the observation newer, so preflight ages this field",
     "exactly the way it aged the captures. A refreshed capture updates this file and is then thrown",
-    "away."
+    "away.",
+    "",
+    "X replaced its web app on 2026-12-16. The sections below describe a client X no longer serves,",
+    "so they cannot be observed again; they are now the contract the DOM adapter produces. When",
+    "rewrittenClient is present, its capturedOn is the observation preflight ages instead."
   ],
   "ceilingDays": 90,
   "warnDays": 30,
-  "acknowledgedStaleUntil": "2026-09-30",
-  "acknowledgedReason": "Refreshing the observation requires an authenticated save-as-MHTML that only the operator can produce; tracked in Roadmap_Blocked.md. Generating fresh markup from this schema does not make the observation newer, so the waiver still expires and the gate still returns.",
   "derivedFrom": {
     "capturedOn": "2026-05-19",
     "sources": [
@@ -374,7 +376,7 @@
     "source": "Signed-in x.com home, a conversation, a profile, search, explore, bookmarks and notifications, read live in headless Brave; nothing was saved",
     "notes": [
       "X's rebuilt web client (first seen 2026-12-16) drops nearly every data-testid. core.xDomAdapter (src/platform/x-dom-adapter.ts) stamps the legacy ids recorded above onto it as data-av-x, never overwriting an id X still sets.",
-      "So every section above is now the adapter's output contract, and this section is its input. The capturedOn above still dates the legacy observation; it cannot be refreshed because X no longer serves that client."
+      "So every section above is now the adapter's output contract, and this section is its input. The capturedOn above still dates the legacy observation; it cannot be refreshed because X no longer serves that client, so preflight ages this section's capturedOn instead."
     ],
     "frame": {
       "app": "[data-app-frame], max-width 1024px at a 1186px viewport",

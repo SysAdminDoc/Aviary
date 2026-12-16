@@ -1,6 +1,6 @@
 # Aviary blocked roadmap
 
-2026-12-16: a signed-in headless probe of a copied Brave profile now runs from a development session (repo notes, "X's rebuilt web client"), and F338 moved back to `ROADMAP.md`. Items below that wait only on "the F338 session" can be picked up through it. X replaced its web app the same day, so re-check that each surface they describe still exists before building against it.
+2026-12-16: a signed-in headless probe of a copied Brave profile now runs from a development session (repo notes, "X's rebuilt web client"), and F338 was finished with it (the DOM observation is now dated from the rebuilt client). Items below that wait only on "the F338 session" mean that signed-in probe and can be picked up through it. X replaced its web app the same day, so re-check that each surface they describe still exists before building against it.
 
 Each item below requires a state that is absent from the privacy-safe `_decoded/` fixtures.
 Read-only authenticated recon on 2026-08-13 resolved current promoted-post/trend/house-promo

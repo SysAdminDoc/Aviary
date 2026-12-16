@@ -14,13 +14,6 @@ X surface captures remain tracked in [Roadmap_Blocked.md](Roadmap_Blocked.md).
 
 X replaced x.com's app on 2026-12-16. `core.xDomAdapter` maps it back to the legacy test ids; the items below are what that pass left open. A signed-in headless probe of a copied Brave profile now works from a development session (repo notes, "X's rebuilt web client"), so none of these needs the owner's browser.
 
-- [ ] P0, F338: Rebase the DOM observation and its freshness gate on the rebuilt client
-  Why: The waiver lapsed on 2026-09-30, so preflight blocks `verify:release` and every release. The legacy sections of `_decoded/dom-schema.json` can't be re-observed because X no longer serves that client; they now describe what the adapter produces. What actually ages is the adapter's input, recorded under `rewrittenClient` (observed 2026-12-16).
-  Recommend: have `tools/capture-manifest.mjs` date the observation from `rewrittenClient.capturedOn` when present, and add fixture coverage that feeds the recorded rebuilt-client shapes through the adapter, because the adapter is now the only code that reads X's real DOM. Risk: the legacy `layout` numbers stop being re-measured, which matters only to the width tests that already run on a rebuilt-frame fixture too. Fallback if you'd rather keep the gate as is: a dated `acknowledgedStaleUntil` whose reason names the client change.
-  Touches: `tools/capture-manifest.mjs`, `_decoded/dom-schema.json`, `tests/fixtures.test.mjs`, `tests/x-dom-adapter.test.mjs`.
-  Acceptance: `npm run preflight` passes with no waiver, and its age report names the rebuilt-client observation date.
-  Complexity: M
-
 - [ ] P1, F372: Verify account cleanup on the rebuilt client
   Why: Undo repost and delete confirmations (`unretweetConfirm`, `confirmationSheetConfirm`) and the `/i/history` and reposts routes were never exercised on the new app. Every other route was checked live on 2026-12-16.
   Recommend: run one controlled like, repost and post through cleanup on a test account in the headless probe, because cleanup acts on a real account and can't be dry-run past the first confirmation. Stamp whatever the confirm sheets lack in `src/platform/x-dom-adapter.ts`.
