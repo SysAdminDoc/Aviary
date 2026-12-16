@@ -28,6 +28,13 @@ export const CONTEXT_MEDIA_MAX_WIDTH_PX = 720;
 export const MEDIA_MAX_VIEWPORT_HEIGHT_PERCENT = 72;
 export const PROFILE_HEADER_MAX_WIDTH_PX = 960;
 export const WIDE_COLUMN_MAX_WIDTH_PX = 1180;
+/** The rewritten client's right rail at desktop widths (measured 2026-12-16). Comfortable keeps it. */
+const COMFORTABLE_RAIL_WIDTH_PX = 352;
+/**
+ * A post's action row. X's rewritten client also gives its video player `role="group"` (with
+ * `data-press-control`), and the action row's sizing rules would squeeze and space out the video.
+ */
+const POST_ACTION_GROUP = '[role="group"]:not([data-press-control])';
 export const PRIMARY_MEDIA_MAX_WIDTH_PX = 1040;
 export const POST_ACTION_MAX_WIDTH_PX = 760;
 
@@ -780,8 +787,8 @@ html[data-av-theme] [data-testid="SearchBox_Search_Input"] {
   color: var(--av-text, rgb(239, 243, 244));
 }
 
-html[data-av-theme] article[data-testid="tweet"] [role="group"] button:not([data-av-media-action]),
-html[data-av-theme] article[data-testid="tweet"] [role="group"] a {
+html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} button:not([data-av-media-action]),
+html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} a {
   color: var(--av-muted, rgb(132, 139, 145));
 }
 
@@ -837,15 +844,15 @@ html[data-av-theme] article[data-testid="tweet"] [data-testid="tweetText"] {
   line-height: 1.5;
 }
 
-html[data-av-theme] article[data-testid="tweet"] [role="group"] {
+html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} {
   column-gap: clamp(12px, 2.2vw, 32px);
 }
 
-html[data-av-theme] article[data-testid="tweet"] [role="group"] > :not([data-av-media-action-slot]) {
+html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} > :not([data-av-media-action-slot]) {
   min-height: 36px;
 }
 
-html[data-av-width="wide"] article[data-testid="tweet"] [role="group"] {
+html[data-av-width="wide"] article[data-testid="tweet"] ${POST_ACTION_GROUP} {
   justify-content: space-between;
   width: min(100%, ${POST_ACTION_MAX_WIDTH_PX}px) !important;
   max-width: ${POST_ACTION_MAX_WIDTH_PX}px !important;
@@ -1103,7 +1110,7 @@ html.av-theme-noir article[data-testid="tweet"] [data-testid="tweetText"] {
   color: var(--av-text);
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"]
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   :is(button, a):not([data-av-media-action]) {
   color: var(--av-muted);
   min-inline-size: 36px;
@@ -1112,39 +1119,39 @@ html.av-theme-noir article[data-testid="tweet"] [role="group"]
   transition: color 100ms ease-out, background-color 100ms ease-out;
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"]
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   :is(button, a):not([data-av-media-action]) * {
   color: inherit !important;
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"]
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   :is(button, a):not([data-av-media-action]) svg,
-html.av-theme-noir article[data-testid="tweet"] [role="group"]
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   :is(button, a):not([data-av-media-action]) svg path {
   fill: currentColor !important;
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"]
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   :is(button, a):not([data-av-media-action]):hover {
   background-color: color-mix(in srgb, var(--av-accent) 10%, transparent);
   color: var(--av-accent);
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"]
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   :is(button, a):not([data-av-media-action]):focus-visible {
   outline: 2px solid color-mix(in srgb, var(--av-accent) 82%, white);
   outline-offset: 1px;
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"] button[data-testid="unlike"] {
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP} button[data-testid="unlike"] {
   color: var(--av-danger);
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"] button[data-testid="unretweet"] {
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP} button[data-testid="unretweet"] {
   color: var(--av-ok);
 }
 
-html.av-theme-noir article[data-testid="tweet"] [role="group"]
+html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   button[data-testid="removeBookmark"] {
   color: var(--av-accent);
 }
@@ -1354,6 +1361,38 @@ html[data-av-width="wide"] main[role="main"] div:has([data-testid="primaryColumn
 html[data-av-width="wide"] [data-testid="timeline-shell"],
 html[data-av-width="wide"] main[role="main"] div:has(> [data-testid="primaryColumn"]) {
   justify-content: center !important;
+}
+
+/* X's rewritten client (December 2026) sizes its layout with variables on the app frame:
+   --x-main-column-width is both the column's grid track and main's cap, --x-timeline-max-width
+   caps the post list inside main, and the frame itself has a max-width. Main is the primary
+   column there, so the legacy width rules above would only push it past its grid track. The
+   grid around main also keeps a track for the rail, so Wide collapses it to one track. */
+html[data-av-width="comfortable"] [data-app-frame] {
+  max-width: none !important;
+  --x-main-column-width: clamp(600px, calc(100% - ${COMFORTABLE_RAIL_WIDTH_PX}px), 1000px) !important;
+  --x-timeline-max-width: 100% !important;
+}
+
+html[data-av-width="comfortable"] main[data-testid="primaryColumn"] {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+html[data-av-width="wide"] [data-app-frame] {
+  max-width: none !important;
+  --x-main-column-width: min(${WIDE_COLUMN_MAX_WIDTH_PX}px, 100%) !important;
+  --x-timeline-max-width: 100% !important;
+}
+
+html[data-av-width="wide"] [data-app-frame] div:has(> [data-testid="primaryColumn"]) {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+html[data-av-width="wide"] main[data-testid="primaryColumn"] {
+  width: 100% !important;
+  max-width: ${WIDE_COLUMN_MAX_WIDTH_PX}px !important;
+  margin-inline: auto !important;
 }
 
 /* X now nests the actual stream in its own 600px lane. The outer primary column can be wide while

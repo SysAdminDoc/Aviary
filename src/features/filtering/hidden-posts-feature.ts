@@ -1,6 +1,7 @@
 import type { FilterSurface } from "../../platform/settings.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { postStatusId } from "../../platform/x-dom-adapter.ts";
 import {
   derivePostKey,
   handleFromHref,
@@ -331,6 +332,8 @@ function readIdentity(article: Element): {
 }
 
 function readTweetId(article: Element): string | null {
+  const own = postStatusId(article);
+  if (own) return own;
   for (const link of Array.from(article.querySelectorAll('a[href*="/status/"]'))) {
     const match = /\/status\/(\d{1,25})/.exec(link.getAttribute("href") ?? "");
     if (match?.[1]) {

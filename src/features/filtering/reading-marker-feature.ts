@@ -1,5 +1,6 @@
 import { translateText } from "../../platform/i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { postStatusId } from "../../platform/x-dom-adapter.ts";
 import {
   compareTweetIds,
   isReadingMarkerSurface,
@@ -291,6 +292,8 @@ function removeSeparator(): void {
 }
 
 function readTweetId(article: Element): string | null {
+  const own = postStatusId(article);
+  if (own) return own;
   for (const link of Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'))) {
     const match = /\/status\/(\d{1,25})/.exec(link.getAttribute("href") ?? "");
     if (match?.[1]) return match[1];

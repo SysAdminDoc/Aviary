@@ -4,6 +4,7 @@ import { buildAiDisclosure } from "../integrations/usage.ts";
 import { isLocalOnly } from "../integrations/network-policy.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { postActionBar } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-ai-command-menu";
 const TRIGGER_ATTR = "data-av-ai-trigger";
@@ -118,7 +119,9 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
     if (article.getAttribute(PROCESSED_ATTR) === "1") {
       continue;
     }
-    const toolbar = article.querySelector<HTMLElement>('[role="group"][aria-label]');
+    const toolbar =
+      postActionBar(article) ??
+      article.querySelector<HTMLElement>('[role="group"][aria-label]:not([data-press-control])');
     if (!toolbar) {
       article.setAttribute(PROCESSED_ATTR, "1");
       continue;

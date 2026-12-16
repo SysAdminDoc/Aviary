@@ -108,6 +108,32 @@ test("a time without a usable datetime is left alone", async () => {
   assert.deepEqual(applied, ["just now", "2h"]);
 });
 
+test("X's rebuilt client: the permalink's relative text becomes the post's exact time", async () => {
+  // The rebuilt client has no <time>. Its permalink, marked by the DOM adapter, holds only "9h";
+  // the post's moment comes from the status id, which encodes its creation time.
+  const result = await page.evaluate(async () => {
+    document.body.innerHTML = `
+      <article data-testid="tweet"><a data-av-x-part="time" href="/someone/status/2132326896843296768">9h</a></article>
+      <article data-testid="tweet"><a data-av-x-part="time" href="/someone/status/2132929473259696128"><span>2h</span><span>extra</span></a></article>`;
+    const ctx = {
+      settings: AviaryTime.normalizeSettings({ appearance: { absoluteTimestamps: true }, i18n: { locale: "en" } }),
+      route: { href: "https://x.com/home", path: "/home", surface: "home" },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    const parts = () => Array.from(document.querySelectorAll('[data-av-x-part="time"]')).map((node) => node.textContent);
+    AviaryTime.absoluteTimeFeature.init(ctx);
+    const applied = parts();
+    AviaryTime.absoluteTimeFeature.destroy(ctx);
+    return { applied, restored: parts() };
+  });
+  assert.notEqual(result.applied[0], "9h");
+  assert.match(result.applied[0], /2026/, "the year must be shown");
+  assert.match(result.applied[0], /\d{1,2}:\d{2}/, "the time must be shown");
+  // A permalink with more than one text node is X's markup to keep; rewriting it would drop parts.
+  assert.equal(result.applied[1], "2hextra");
+  assert.deepEqual(result.restored, ["9h", "2hextra"]);
+});
+
 test("the generated home timeline carries the datetime this feature reads", async () => {
   const { captureHtml } = await import("./helpers/synthetic-capture.mjs");
   const capture = await captureHtml("home");

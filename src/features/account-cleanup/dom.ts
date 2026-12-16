@@ -4,6 +4,7 @@ import {
   accountCleanupHandleFromHref,
   sameAccountCleanupHandle
 } from "./state.ts";
+import { postStatusPath } from "../../platform/x-dom-adapter.ts";
 
 export type AccountCleanupTargetKind = "delete" | "undoRepost" | "unlike" | "removeBookmark";
 
@@ -69,6 +70,8 @@ export function parseAccountCleanupStatusHref(href: string | null): StatusIdenti
 }
 
 export function getPrimaryAccountCleanupStatus(article: Element): StatusIdentity | null {
+  const own = parseAccountCleanupStatusHref(postStatusPath(article));
+  if (own) return own;
   for (const time of article.querySelectorAll('a[href*="/status/"] time')) {
     const parsed = parseAccountCleanupStatusHref(time.closest("a")?.getAttribute("href") ?? null);
     if (parsed) return parsed;

@@ -9,6 +9,7 @@ import {
   type CapturedBookmarkInput
 } from "./bookmarks.ts";
 import { extractTweet } from "../media/extract.ts";
+import { postActionBar, postPermalink } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-local-bookmarks";
 const BUTTON_ATTR = "data-av-local-bookmark";
@@ -186,7 +187,8 @@ function findActionAnchor(article: Element): Element | null {
   return (
     article.querySelector('[role="group"][aria-label="Post actions"]') ??
     article.querySelector('[role="group"][aria-label*="Post actions" i]') ??
-    article.querySelector('[role="group"]')
+    postActionBar(article) ??
+    article.querySelector('[role="group"]:not([data-press-control])')
   );
 }
 
@@ -251,7 +253,7 @@ function updateButton(button: HTMLButtonElement, saved: boolean, ctx: FeatureCon
 }
 
 function permalink(article: Element, tweetId: string): string | null {
-  const link = article.querySelector<HTMLAnchorElement>('a[href*="/status/"]');
+  const link = postPermalink(article) ?? article.querySelector<HTMLAnchorElement>('a[href*="/status/"]');
   if (link?.href && /^https?:/i.test(link.href)) {
     return link.href;
   }

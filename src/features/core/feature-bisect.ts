@@ -45,11 +45,12 @@ export interface BisectStatus {
  * Features the search must not turn off, because the search itself is drawn by them.
  *
  * Suspending the Control Center would tear down the panel holding the "still wrong?" question,
- * and suspending the locale feature would drop the panel back to English mid-round. Neither can
- * therefore be named as the culprit, which is stated in the panel rather than left to be
- * discovered.
+ * and suspending the locale feature would drop the panel back to English mid-round. Suspending
+ * the X page compatibility layer would strip the labels every other feature matches on, so the
+ * half it landed in would always look guilty. None of them can therefore be named as the
+ * culprit, which is stated in the panel rather than left to be discovered.
  */
-export const BISECT_PROTECTED_FEATURES: readonly string[] = ["core.controlCenter", "core.i18n"];
+export const BISECT_PROTECTED_FEATURES: readonly string[] = ["core.controlCenter", "core.i18n", "core.xDomAdapter"];
 
 /** The active features a search may turn off, in registration order. */
 export function bisectCandidates(registry: FeatureRegistry): string[] {

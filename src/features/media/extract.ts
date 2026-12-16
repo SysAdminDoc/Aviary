@@ -1,5 +1,6 @@
 import { normalizeImageUrl, tweetIdFromHref, type NormalizedImage } from "./urls.ts";
 import type { CapturedMediaMetadata } from "./media-metadata.ts";
+import { postStatusId } from "../../platform/x-dom-adapter.ts";
 import {
   extractVideo,
   videoContainers,
@@ -302,6 +303,10 @@ function mediaIdFromUrl(url: string | null): string | null {
  * own -- a reply shell still building, or a card-only post -- adopted the quoted post's id.
  */
 function readTweetId(article: Element, skipNested = true): string | null {
+  if (skipNested) {
+    const own = postStatusId(article);
+    if (own) return own;
+  }
   const links = article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]');
   for (const link of Array.from(links)) {
     if (skipNested && boundaryFor(article, link)) {

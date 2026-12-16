@@ -3,6 +3,7 @@ import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { tweetIdFromHref } from "../media/urls.ts";
 import { handleFromHref } from "../filtering/hidden-posts.ts";
+import { postStatusPath } from "../../platform/x-dom-adapter.ts";
 import type { CopyLinkHost } from "../../platform/settings.ts";
 
 /**
@@ -40,6 +41,8 @@ export function buildPostLink(
  * the article's own header, and the quote card carries a second one that belongs to somebody else.
  */
 export function readPostIdentity(article: Element): { handle: string | null; tweetId: string | null } {
+  const own = postStatusPath(article);
+  if (own) return { handle: handleFromHref(own), tweetId: tweetIdFromHref(own) };
   for (const link of Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'))) {
     if (link.closest('div[role="link"][tabindex="0"]') !== null) {
       continue;

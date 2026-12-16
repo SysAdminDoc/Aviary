@@ -318,8 +318,8 @@ test("the panel and its language are never the ones turned off", async () => {
 
   // Named here rather than read from the constant: a test that iterates whatever the source
   // declares still passes when the source declares nothing.
-  assert.deepEqual(observed.protectedIds, ["core.controlCenter", "core.i18n"]);
-  for (const id of ["core.controlCenter", "core.i18n"]) {
+  assert.deepEqual(observed.protectedIds, ["core.controlCenter", "core.i18n", "core.xDomAdapter"]);
+  for (const id of ["core.controlCenter", "core.i18n", "core.xDomAdapter"]) {
     assert.ok(observed.registered.includes(id), `${id} is not a real feature id any more`);
     assert.ok(!observed.candidates.includes(id), `${id} was offered as a candidate`);
     assert.ok(!observed.everDisabled.includes(id), `${id} was switched off during the search`);

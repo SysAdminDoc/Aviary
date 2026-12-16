@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { HOVER_CARD_SELECTOR } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-layout-declutter";
 /** Where a removed native `title` is parked so teardown can put X's own text back. */
@@ -205,8 +206,20 @@ html.av-suppress-hover [role="tooltip"] {
   display: none !important;
 }
 
+/* X's rewritten client portals its hover card with Base UI. This hides it at paint time, before
+   the DOM adapter labels it; a separate rule so an engine without :has() keeps the one above. */
+html.av-suppress-hover ${HOVER_CARD_SELECTOR} {
+  display: none !important;
+}
+
 html.av-hide-right-sidebar [data-testid="sidebarColumn"] {
   display: none !important;
+}
+
+/* X's rewritten client lays main and the rail out as two grid tracks. With the rail gone, one
+   track lets main center itself (it carries mx-auto) instead of sitting in the left track. */
+html.av-hide-right-sidebar [data-app-frame] div:has(> [data-testid="primaryColumn"]) {
+  grid-template-columns: minmax(0, 1fr) !important;
 }
 
 /* Once the discovery rail is gone, current X leaves its 820px reading column pinned to the
@@ -223,6 +236,7 @@ html.av-hide-right-sidebar [data-testid="sidebarColumn"] {
    empty card chrome do not survive after their rows disappear. Keep the leaf selectors as a
    compatibility path for older markup. */
 html.av-hide-trends [data-testid="sidebarColumn"] div:has(> [data-testid="news_sidebar"]),
+html.av-hide-trends [data-testid="sidebarColumn"] section:has(> [data-testid="news_sidebar"]),
 html.av-hide-trends [data-testid="sidebarColumn"] section:has([data-testid="trend"]),
 html.av-hide-trends [data-testid="news_sidebar"],
 html.av-hide-trends [data-testid^="news_sidebar_article_"],
@@ -231,6 +245,7 @@ html.av-hide-trends [data-testid="trend"] {
 }
 
 html.av-hide-follow-suggestions [data-testid="sidebarColumn"] aside[role="complementary"]:has(a[href^="/i/connect_people"]),
+html.av-hide-follow-suggestions [data-testid="sidebarColumn"] section:has(a[href^="/i/connect_people"]),
 html.av-hide-follow-suggestions [data-testid="sidebarColumn"] [data-testid="whoToFollowSspAd"] {
   display: none !important;
 }
@@ -255,6 +270,7 @@ html.av-hide-grok [data-testid="chat-drawer-root"],
 html.av-hide-grok [data-testid="chat-drawer-main"],
 html.av-hide-grok [data-testid="grokImgGen"],
 html.av-hide-grok [data-testid="sidebarColumn"] aside[role="complementary"]:has(a[href*="grok.com/"]),
+html.av-hide-grok [data-testid="sidebarColumn"] section:has(a[href*="grok.com/"]),
 html.av-hide-grok a[href="/i/grok"],
 html.av-hide-grok button[aria-label="Grok actions"] {
   display: none !important;

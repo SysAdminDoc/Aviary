@@ -330,3 +330,44 @@ test("destroy clears both new hooks off the document element", async () => {
   assert.equal(after.dataWidth, null);
   assert.equal(after.chirpClass, false);
 });
+
+test("Wide and Comfortable size X's rebuilt app frame, whose column width is a CSS variable", async () => {
+  // X's rebuilt client (December 2026), reduced to the rules that size its main column. The frame
+  // caps the whole app at 1024px and the column grid reads --x-main-column-width (600px).
+  const framePage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  try {
+    await framePage.setContent(`<!doctype html><html><head><style>
+      body { margin: 0; }
+      [data-app-frame] { display: grid; grid-template-columns: 88px minmax(0, 1fr); max-width: 1024px; margin: 0 auto; --x-main-column-width: 600px; --x-timeline-max-width: 600px; }
+      .columns { display: grid; grid-template-columns: var(--x-main-column-width) minmax(0, 1fr); }
+      main { width: 100%; margin-inline: auto; max-width: var(--x-main-column-width); }
+      .lane { max-width: var(--x-timeline-max-width, 600px); }
+    </style></head><body>
+      <div data-app-frame><div data-app-frame-nav></div>
+        <div class="columns"><main data-testid="primaryColumn"><div class="lane"><article data-testid="tweet">post</article></div></main><aside data-testid="sidebarColumn">rail</aside></div>
+      </div>
+    </body></html>`);
+    await framePage.addScriptTag({ path: bundle });
+    const measureFrame = (appearance) =>
+      framePage.evaluate((nextSettings) => {
+        document.getElementById("av-theme-foundation")?.remove();
+        AviaryTheme.themeFeature.init({ settings: nextSettings, diagnostics: { info() {}, error() {} } });
+        const width = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().width);
+        const result = { main: width("main"), lane: width(".lane"), post: width("article"), scroll: document.documentElement.scrollWidth };
+        AviaryTheme.themeFeature.destroy({ diagnostics: { info() {}, error() {} } });
+        return result;
+      }, settings(appearance));
+
+    const base = await measureFrame({ timelineWidth: "default" });
+    assert.equal(base.main, 600, "the fixture must reproduce X's 600px column");
+    const wide = await measureFrame({ timelineWidth: "wide" });
+    assert.equal(wide.main, 1180, `wide left the column at ${wide.main}px`);
+    assert.equal(wide.post, wide.main, "posts did not fill the widened column");
+    const comfortable = await measureFrame({ timelineWidth: "comfortable" });
+    assert.equal(comfortable.main, 1000, `comfortable left the column at ${comfortable.main}px`);
+    assert.equal(comfortable.post, comfortable.main);
+    assert.ok(wide.scroll <= 1920 && comfortable.scroll <= 1920, "a width tier overflowed the viewport");
+  } finally {
+    await framePage.close();
+  }
+});

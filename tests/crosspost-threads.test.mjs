@@ -159,3 +159,41 @@ test("readComposerText keeps the paragraph breaks thread mode splits on", async 
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+test("readComposerText reads X's rebuilt composer, a plain textarea, from its value", async () => {
+  const { chromium } = await import("playwright");
+  const temp = await mkdtemp(path.join(tmpdir(), "aviary-composer-textarea-"));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const outfile = path.join(temp, "module.js");
+    await build({
+      entryPoints: [path.join(root, "src/features/integrations/crosspost.ts")],
+      outfile,
+      bundle: true,
+      format: "iife",
+      globalName: "AviaryCrosspost",
+      platform: "browser",
+      target: "es2022",
+      logLevel: "silent"
+    });
+    const page = await browser.newPage();
+    // The adapter stamps the legacy id onto the textarea, which holds what was typed only in its
+    // value: textContent keeps the markup it was created with.
+    await page.setContent(`<!doctype html><meta charset=utf-8><body>
+      <textarea data-testid="tweetTextarea_0" data-av-x="tweetTextarea_0">initial markup</textarea>
+    </body>`);
+    await page.addScriptTag({ path: outfile });
+    const read = await page.evaluate(() => {
+      document.querySelector("textarea").value = ["  first paragraph", "", "second paragraph  "].join(String.fromCharCode(10));
+      return {
+        text: AviaryCrosspost.readComposerText(),
+        segments: AviaryCrosspost.splitForThread(AviaryCrosspost.readComposerText()).length
+      };
+    });
+    assert.equal(read.text, ["first paragraph", "", "second paragraph"].join(String.fromCharCode(10)));
+    assert.equal(read.segments, 2);
+  } finally {
+    await browser.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+});

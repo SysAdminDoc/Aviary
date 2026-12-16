@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { postStatusPath } from "../../platform/x-dom-adapter.ts";
 
 const STORAGE_PREFIX = "aviary.timeline-position.v1:";
 const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
@@ -242,6 +243,8 @@ function anchorForArticle(
 }
 
 function articleIdentity(article: Element): Pick<TimelineAnchor, "tweetId" | "handle"> | null {
+  const own = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})$/.exec(postStatusPath(article) ?? "");
+  if (own?.[1] && own[2]) return { handle: own[1], tweetId: own[2] };
   const links = [
     ...Array.from(article.querySelectorAll<HTMLAnchorElement>('time')).map((time) => time.closest<HTMLAnchorElement>('a[href*="/status/"]')),
     ...Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'))

@@ -458,6 +458,11 @@ export function readComposerText(): string {
   if (!composer) {
     return "";
   }
+  // X's rewritten client (December 2026) composes in a plain textarea, whose text is its value;
+  // innerText and textContent hold only the initial markup.
+  if (composer instanceof HTMLTextAreaElement) {
+    return composer.value.trim();
+  }
   // Draft.js renders one element per paragraph, and textContent concatenates them with no
   // separator -- so a two-paragraph draft arrived here as a single run and the blank-line split
   // that drives thread mode could never fire from the real composer.

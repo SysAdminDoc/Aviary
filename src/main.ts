@@ -27,6 +27,7 @@ import { focusModeFeature } from "./features/layout/focus-mode.ts";
 import { AuditLog } from "./features/core/audit-log.ts";
 import { i18nFeature } from "./features/core/i18n-feature.ts";
 import { mobileTouchFeature } from "./features/core/mobile-touch.ts";
+import { xDomAdapterFeature } from "./features/core/x-dom-adapter.ts";
 import { pauseOffscreenVideoFeature } from "./features/performance/pause-offscreen-video.ts";
 import { videoPlaybackFeature } from "./features/performance/video-playback.ts";
 import { forceFollowingFeature } from "./features/layout/force-following.ts";
@@ -419,6 +420,8 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   );
   await auditLog.load();
 
+  // First: it labels X's rewritten markup with the ids every later feature and stylesheet reads.
+  registry.register(xDomAdapterFeature);
   registry.register(themeFeature);
   registry.register(titleBadgeFeature);
   registry.register(absoluteTimeFeature);

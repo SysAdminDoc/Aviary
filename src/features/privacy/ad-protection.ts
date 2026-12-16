@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule, FeatureStatus } from "../registry.ts";
+import { POST_TIME_SELECTOR } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-ad-protection";
 const HIDDEN_ATTRIBUTE = "data-av-ad-hidden";
@@ -7,6 +8,8 @@ const TREND_SELECTOR = '[data-testid="trend"]';
 const VIDEO_SELECTOR = '[data-testid="videoPlayer"], [data-testid="videoComponent"]';
 const HOUSE_PROMO_SELECTOR = [
   'aside[aria-label="Subscribe to Premium"]',
+  // The rewritten client's rail card: a section whose action links to the Premium sign-up.
+  '[data-testid="sidebarColumn"] section:has(> * > a[href^="/i/premium_sign_up"])',
   '[data-testid^="super-upsell"]',
   'aside[role="complementary"]:has(a[href*="grok.com"])'
 ].join(", ");
@@ -243,7 +246,8 @@ function isSponsoredArticle(article: Element): boolean {
     return true;
   }
   const structuralPlacement = article.querySelector('[data-testid="placementTracking"]') !== null;
-  const lacksTimestamp = article.querySelector("time") === null;
+  // X's rewritten client has no `<time>`; the DOM adapter marks the permalink in its place.
+  const lacksTimestamp = article.querySelector(POST_TIME_SELECTOR) === null;
   return (structuralPlacement || lacksTimestamp) && containsExactLabel(article, AD_LABELS);
 }
 
@@ -306,12 +310,13 @@ html.av-block-ads [${HIDDEN_ATTRIBUTE}] {
 html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="twclid="]),
 html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="ad.doubleclick.net"]),
 html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="/rules-and-policies/paid-partnerships-policy"]),
-html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} [data-testid="placementTracking"]):not(:has(${ARTICLE_SELECTOR} time)),
+html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} [data-testid="placementTracking"]):not(:has(${ARTICLE_SELECTOR} :is(${POST_TIME_SELECTOR}))),
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="twclid="]),
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="ad.doubleclick.net"]),
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="/rules-and-policies/paid-partnerships-policy"]),
-html.av-block-ads ${ARTICLE_SELECTOR}:not(:has(time)):has([data-testid="placementTracking"]),
+html.av-block-ads ${ARTICLE_SELECTOR}:not(:has(${POST_TIME_SELECTOR})):has([data-testid="placementTracking"]),
 html.av-block-ads aside[aria-label="Subscribe to Premium"],
+html.av-block-ads [data-testid="sidebarColumn"] section:has(> * > a[href^="/i/premium_sign_up"]),
 html.av-block-ads [data-testid^="super-upsell"],
 html.av-block-ads aside[role="complementary"]:has(a[href*="grok.com"]) {
   display: none !important;

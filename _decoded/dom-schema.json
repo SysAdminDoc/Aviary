@@ -368,5 +368,39 @@
         { "kind": "whoToFollow", "userCells": 1 }
       ]
     }
+  },
+  "rewrittenClient": {
+    "capturedOn": "2026-12-16",
+    "source": "Signed-in x.com home, a conversation, a profile, search, explore, bookmarks and notifications, read live in headless Brave; nothing was saved",
+    "notes": [
+      "X's rebuilt web client (first seen 2026-12-16) drops nearly every data-testid. core.xDomAdapter (src/platform/x-dom-adapter.ts) stamps the legacy ids recorded above onto it as data-av-x, never overwriting an id X still sets.",
+      "So every section above is now the adapter's output contract, and this section is its input. The capturedOn above still dates the legacy observation; it cannot be refreshed because X no longer serves that client."
+    ],
+    "frame": {
+      "app": "[data-app-frame], max-width 1024px at a 1186px viewport",
+      "nav": "[data-app-frame-nav]: logo a[aria-label=X][href=/home], nav, a#sidebar-compose-post, button[aria-label='Account menu'][aria-haspopup=menu][data-slot=xds-menu-trigger]",
+      "columns": "div.col-start-2.grid with lg:grid-cols-[var(--x-main-column-width)_minmax(0,1fr)] > main + aside",
+      "widthVariables": "--x-main-column-width (600px) and --x-timeline-max-width (600px), set on or above the frame",
+      "pageHeader": "header[data-page-header] inside main, which is not a banner"
+    },
+    "post": {
+      "cell": "li[data-index]",
+      "post": "article",
+      "permalink": "a#<id>-time[href=/<handle>/status/<id>] whose only child is the relative-time text node; there is no <time> element, so the adapter marks it data-av-x-part=time",
+      "actionBar": "[role=group] of reply, repost, like and bookmark buttons; the video player's control group is also [role=group] and carries data-press-control",
+      "video": "video[poster=https://pbs.twimg.com/amplify_video_thumb/<id>/img/<name>?format=jpg&name=medium][src^=blob:]; poster frames exist only as JPEG, and name=orig is the full-size frame"
+    },
+    "homeTabs": "main div[role=tablist] > button[role=tab][data-pinned-timeline=for-you|following], plus topic tabs",
+    "composer": "main div[data-media-upload-dropzone] > form > [data-composer=v1] holding a textarea; the action row's icon buttons have aria-labels, and the Post button is the last button[data-slot=xds-button] without one",
+    "rail": {
+      "premium": "section > div > a[href^='/i/premium_sign_up']",
+      "news": "section > div.contents > a[href^='/i/trending/']",
+      "trends": "section > div > section[aria-labelledby] with rows div[role=link][data-href*='src=trend_click']",
+      "whoToFollow": "section with [data-who-to-follow], rows div[role=link][data-href=/<handle>] and an /i/connect_people?user_id= link"
+    },
+    "hoverCard": "[data-base-ui-portal] > div[role=presentation][data-side] holding a profile banner or profile image",
+    "notifications": "article cards inside div[role=link][data-navigation-stop]; no status link and no action bar, so they are not posts",
+    "title": "X watches its own <title> and puts the unread count back onto any title written to it, at once",
+    "network": "GraphQL at https://api.x.com/graphql/<queryId>/<operation> and REST at https://api.x.com/1.1/...; the legacy /i/api/ paths are no longer called"
   }
 }
