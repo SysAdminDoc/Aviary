@@ -12,6 +12,16 @@ Passive GraphQL capture can produce better evidence than a full private-page scr
 bounded post description. Any contributed fixture must be minimized and scrubbed before it enters
 the repository.
 
+## F375: Release v1.55.0 waits on the CRX signing key
+
+Main is ready to ship the fixes for X's rebuilt web client (v1.54.0 doesn't work on it). On 2026-12-16 a clean detached worktree of `480373b` passed `npm run preflight` with no waiver. The full unit suite ran 1,289 tests with one failure (stale README facts, fixed in `71c5114` and rechecked), and lint and typecheck were clean. `npm run verify:release` (visual and smoke lanes) hasn't run on it yet. `tools/release-local.mjs --publish` can't run, because the self-hosted CRX key it signs with, `%LOCALAPPDATA%\Aviary\Aviary-selfhost.pem`, is gone from this PC. The whole `%LOCALAPPDATA%\Aviary` folder (key and `release-state`) is missing, and it isn't in `D:\Backup`, `C:\_claude-backups`, the Recycle Bin, the vault or the local secret store. v1.54.0's CRX was signed with fingerprint `sha256:2de3339c3f038b7d57e1fdcb014a7f0adb3972a4299164e5fc6f26b8136249d5` on 2026-09-23, so the key went missing after that. The repo notes say that identity must not be replaced. The Chromium manifest has no `key` or `update_url`, so the ZIP and userscript installs don't depend on it. Only CRX installs do, and a new key gives them a different extension id with empty storage.
+
+Recommend: if the key is on another machine or in a password manager attachment, put it back at that path and run the release as below. If it's gone for good, ship v1.55.0 without the CRX asset (ZIPs, userscript, source, ledger, manifest, checksums), because those carry the fix to every ordinary install, and decide on a new key separately. Risk: anyone who installed the v1.54.0 CRX gets no CRX update until then. Fallback if you'd rather keep the asset set whole: generate a new key now and say in the notes that the CRX is a new identity.
+
+Also before the cut: the first Unreleased bullet says the hide buttons and the sidebar and composer options are back. Those weren't seen working live on 2026-12-16 (Wide, media downloads, posts on Home, conversations, profiles and search, the Notifications fix and the lock fix were). Check them on the release build in a signed-in session, or narrow the bullet to what was seen.
+
+Re-entry: `git worktree add --detach <temp> HEAD`, then `npm ci --ignore-scripts` there (Matt's uncommitted Firefox data-consent work keeps the main checkout from ever being clean). Bump every version marker to 1.55.0 (`tools/version-markers.mjs`), turn `## Unreleased` into the dated heading, run the humanizer pass, commit and push from the worktree, run `npm run release:local -- --publish` there, then replace the one-line release body with features-and-fixes notes. Afterwards, bring the main checkout forward without losing the consent hunks in `package.json`, `CHANGELOG.md` and `ROADMAP.md`.
+
 ## F352 (remainder): Userscript provider transport and a live check per AI provider
 
 The Anthropic half shipped on 2026-09-23: the request now sends
