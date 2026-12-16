@@ -143,7 +143,7 @@ test("a rebuilt-client poster finds its own video when a post carries two", asyn
         rest_id: "444444444",
         legacy: {
           extended_entities: {
-            media: [video("first", "2132326896843296768", "kyyLpwXxttfz3fz6"), video("second", "2132929473259696128", "qMbmH7bqrNdtcUAK")]
+            media: [video("first", "1900000000000000021", "AviaryVideoPostA"), video("second", "1900000000000000022", "AviaryVideoPostB")]
           }
         }
       }
@@ -156,11 +156,11 @@ test("a rebuilt-client poster finds its own video when a post carries two", asyn
     const found = cache.find(
       "444444444",
       null,
-      "https://pbs.twimg.com/amplify_video_thumb/2132929473259696128/img/qMbmH7bqrNdtcUAK?format=jpg&name=medium"
+      "https://pbs.twimg.com/amplify_video_thumb/1900000000000000022/img/AviaryVideoPostB?format=jpg&name=medium"
     );
     return found?.variants[0]?.url ?? null;
   }, body);
-  assert.equal(result, "https://video.twimg.com/amplify_video/2132929473259696128/vid/avc1/1280x720/second.mp4");
+  assert.equal(result, "https://video.twimg.com/amplify_video/1900000000000000022/vid/avc1/1280x720/second.mp4");
 });
 
 test("repeated GraphQL URLs merge richer dimensions and bitrate before a blob player ranks them", async () => {

@@ -56,15 +56,15 @@ test("normalizeImageUrl turns a video poster into its full-size JPEG and keeps t
   const { normalizeImageUrl } = await importSourceModule("src/features/media/urls.ts");
 
   // X's rebuilt client (December 2026) writes posters with a query instead of an extension.
-  const shown = "https://pbs.twimg.com/amplify_video_thumb/2132326896843296768/img/kyyLpwXxttfz3fz6?format=jpg&name=medium";
+  const shown = "https://pbs.twimg.com/amplify_video_thumb/1900000000000000021/img/AviaryVideoPostA?format=jpg&name=medium";
   const poster = normalizeImageUrl(shown);
   assert.equal(
     poster?.url,
-    "https://pbs.twimg.com/amplify_video_thumb/2132326896843296768/img/kyyLpwXxttfz3fz6?format=jpg&name=orig"
+    "https://pbs.twimg.com/amplify_video_thumb/1900000000000000021/img/AviaryVideoPostA?format=jpg&name=orig"
   );
   assert.deepEqual(poster?.fallbackUrls, [shown]);
   assert.equal(poster?.format, "jpg");
-  assert.equal(poster?.mediaId, "2132326896843296768");
+  assert.equal(poster?.mediaId, "1900000000000000021");
 
   // A path that keeps `.jpg` ignores `name`, so the extension goes. Posters exist only as JPEG.
   const legacy = normalizeImageUrl("https://pbs.twimg.com/ext_tw_video_thumb/1900000000000000901/pu/img/AviaryFixture.jpg");

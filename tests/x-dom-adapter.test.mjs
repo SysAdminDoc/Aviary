@@ -37,7 +37,7 @@ const header = (prefix, handle) => `
         <div class="avatar"><a href="/${handle}"><img src="https://pbs.twimg.com/profile_images/1/a.jpg" alt=""></a></div>
         <div id="${prefix}-author"><span><a href="/${handle}"><div dir="auto">Name ${handle}</div></a></span><span><a href="/${handle}" tabindex="-1"><span dir="ltr">@${handle}</span></a></span></div>
       </div>
-      <span><a id="${prefix}-time" href="/${handle}/status/${handle === "alice" ? "1585841080431321088" : "1900000000000000002"}">2h</a></span>
+      <span><a id="${prefix}-time" href="/${handle}/status/${handle === "alice" ? "1900000000000000020" : "1900000000000000002"}">2h</a></span>
     </div>
     <div><button data-slot="xds-menu-trigger" aria-label="More" aria-haspopup="menu" type="button"><svg></svg></button></div>
   </div>`;
@@ -82,13 +82,13 @@ const FIXTURE = `
     </div>
     <section aria-labelledby="_r_2_">
       <ul>
-        <li data-index="0" id="row-photo">${wrapper("_r_4_", "alice", "1585841080431321088", `
+        <li data-index="0" id="row-photo">${wrapper("_r_4_", "alice", "1900000000000000020", `
           <div class="flex gap-2"><div><div data-post-avatar="true"></div></div><div>
             <span id="_r_4_-social">Bob reposted</span>
             ${header("_r_4_", "alice")}
             <div dir="auto" lang="en"><span id="_r_4_-text"><span>Photo post body</span></span></div>
             <div id="_r_4_-attachments"><div data-slot="xds-context-menu-trigger">
-              <a aria-label="Image" data-engagement-action="media" href="/alice/status/1585841080431321088/photo/1"><img src="https://pbs.twimg.com/media/AAA?format=jpg&name=large" alt=""></a>
+              <a aria-label="Image" data-engagement-action="media" href="/alice/status/1900000000000000020/photo/1"><img src="https://pbs.twimg.com/media/AAA?format=jpg&name=large" alt=""></a>
             </div></div>
             ${counts("_r_4_", { liked: true })}
           </div></div>`)}</li>
@@ -146,8 +146,8 @@ const FOCAL = `
           <button data-slot="xds-menu-trigger" aria-label="More" aria-haspopup="menu"></button>
         </div>
         <div dir="auto" lang="en"><span>Focal body</span></div>
-        <div><span><a href="/grace/status/1585841080431321088" aria-current="page">3:49 AM · Oct 28, 2022</a></span>
-          <a href="/grace/status/1585841080431321088/analytics">Views</a></div>
+        <div><span><a href="/grace/status/1900000000000000020" aria-current="page">1:44 AM · Mar 13, 2025</a></span>
+          <a href="/grace/status/1900000000000000020/analytics">Views</a></div>
         <div class="mt-3">${counts("_R_1_").replace('id="_R_1_-counts" ', "")}</div>
       </article>
     </div></div></li>
@@ -157,7 +157,7 @@ const FOCAL = `
 const LEGACY = `
 <div id="react-root"><main><div data-testid="primaryColumn">
   <div data-testid="cellInnerDiv"><article data-testid="tweet" role="article">
-    <div data-testid="User-Name"><a href="/old"><span>@old</span></a><a href="/old/status/1585841080431321088"><time datetime="2022-10-28T03:49:11.000Z">Oct 28</time></a></div>
+    <div data-testid="User-Name"><a href="/old"><span>@old</span></a><a href="/old/status/1900000000000000020"><time datetime="2025-03-13T01:44:34.000Z">Mar 13</time></a></div>
     <div data-testid="tweetText" lang="en">Legacy</div>
   </article></div>
 </div></main></div>`;
@@ -375,7 +375,7 @@ test("the focal post of a conversation has no parts, and is still found", async 
   assert.equal(await idOf("#row-focal [data-anchor-to-hovered-child]"), "User-Name");
   assert.equal(await idOf('#row-focal button[aria-label="More"]'), "caret");
   assert.equal(await idOf('#row-focal [role="group"]'), null);
-  assert.equal(await partOf('#row-focal a[aria-current="page"][href$="/1585841080431321088"]'), "time");
+  assert.equal(await partOf('#row-focal a[aria-current="page"][href$="/1900000000000000020"]'), "time");
   const identity = await page.evaluate(() => {
     const post = document.querySelector("#row-focal article");
     return {
@@ -386,9 +386,9 @@ test("the focal post of a conversation has no parts, and is still found", async 
     };
   });
   assert.deepEqual(identity, {
-    path: "/grace/status/1585841080431321088",
-    id: "1585841080431321088",
-    link: "3:49 AM · Oct 28, 2022",
+    path: "/grace/status/1900000000000000020",
+    id: "1900000000000000020",
+    link: "1:44 AM · Mar 13, 2025",
     bar: true
   });
 });
@@ -399,7 +399,7 @@ test("permalink comes from the -time part on timeline posts", async () => {
     const post = document.querySelector("#row-photo article");
     return { path: AviaryXDom.postStatusPath(post), id: AviaryXDom.postStatusId(post), link: AviaryXDom.postPermalink(post)?.id };
   });
-  assert.deepEqual(identity, { path: "/alice/status/1585841080431321088", id: "1585841080431321088", link: "_r_4_-time" });
+  assert.deepEqual(identity, { path: "/alice/status/1900000000000000020", id: "1900000000000000020", link: "_r_4_-time" });
 });
 
 test("the post action bar is the engagement row, not the video player before it", async () => {
@@ -423,8 +423,8 @@ test("the legacy client is left alone and still answers the identity helpers", a
   assert.deepEqual(out, {
     result: { rewritten: false, stamped: 0 },
     stamps: 0,
-    path: "/old/status/1585841080431321088",
-    id: "1585841080431321088"
+    path: "/old/status/1900000000000000020",
+    id: "1900000000000000020"
   });
 });
 
@@ -438,6 +438,6 @@ test("a legacy post without a timestamp never adopts its quote's permalink", asy
 
 test("snowflake times refuse ids that are not Snowflakes", async () => {
   await load("<div></div>");
-  const values = await page.evaluate(() => ["20", "abc", "1585841080431321088"].map((id) => AviaryXDom.snowflakeTime(id)));
-  assert.deepEqual(values, [null, null, "2022-10-28T03:49:11.734Z"]);
+  const values = await page.evaluate(() => ["20", "abc", "1900000000000000020"].map((id) => AviaryXDom.snowflakeTime(id)));
+  assert.deepEqual(values, [null, null, "2025-03-13T01:44:34.949Z"]);
 });

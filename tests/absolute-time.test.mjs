@@ -113,8 +113,8 @@ test("X's rebuilt client: the permalink's relative text becomes the post's exact
   // the post's moment comes from the status id, which encodes its creation time.
   const result = await page.evaluate(async () => {
     document.body.innerHTML = `
-      <article data-testid="tweet"><a data-av-x-part="time" href="/someone/status/2132326896843296768">9h</a></article>
-      <article data-testid="tweet"><a data-av-x-part="time" href="/someone/status/2132929473259696128"><span>2h</span><span>extra</span></a></article>`;
+      <article data-testid="tweet"><a data-av-x-part="time" href="/someone/status/1900000000000000021">9h</a></article>
+      <article data-testid="tweet"><a data-av-x-part="time" href="/someone/status/1900000000000000022"><span>2h</span><span>extra</span></a></article>`;
     const ctx = {
       settings: AviaryTime.normalizeSettings({ appearance: { absoluteTimestamps: true }, i18n: { locale: "en" } }),
       route: { href: "https://x.com/home", path: "/home", surface: "home" },
@@ -127,7 +127,7 @@ test("X's rebuilt client: the permalink's relative text becomes the post's exact
     return { applied, restored: parts() };
   });
   assert.notEqual(result.applied[0], "9h");
-  assert.match(result.applied[0], /2026/, "the year must be shown");
+  assert.match(result.applied[0], /2025/, "the year must be shown");
   assert.match(result.applied[0], /\d{1,2}:\d{2}/, "the time must be shown");
   // A permalink with more than one text node is X's markup to keep; rewriting it would drop parts.
   assert.equal(result.applied[1], "2hextra");
