@@ -1,4 +1,5 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -35,8 +36,13 @@ async function ensure() {
       const layoutFile = path.join(directory, "home-layout.html");
       await writeFile(layoutFile, generateCaptureDocument(schema, "home", { layout: true }), "utf8");
       files["home-layout"] = layoutFile;
+      // "exit" handlers run only synchronous work, so an async rm here never finished.
       process.once("exit", () => {
-        rm(directory, { recursive: true, force: true }).catch(() => {});
+        try {
+          rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
+        } catch (error) {
+          process.stderr.write(`synthetic-capture: couldn't remove ${directory}: ${error.message}\n`);
+        }
       });
       return { schema, directory, files, html };
     })();
