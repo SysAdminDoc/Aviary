@@ -126,18 +126,22 @@ export class CheckpointStore {
   }
 
   async append(jobId: string, batch: ExportRecord[]): Promise<void> {
+    if (batch.length === 0) return;
     await this.load();
     const job = this.#state.jobs[jobId];
     if (!job || isTerminal(job.status)) return;
     const seen = new Set(this.#state.records[jobId]?.map((entry) => recordKey(entry)) ?? []);
     const records = this.#state.records[jobId] ?? [];
+    const added: ExportRecord[] = [];
     for (const record of batch) {
       const key = recordKey(record);
       if (!seen.has(key)) {
         seen.add(key);
         records.push(record);
+        added.push(record);
       }
     }
+    if (added.length === 0) return;
     const retained = this.#policy.maxRecordsPerJob > 0
       ? records.slice(-this.#policy.maxRecordsPerJob)
       : records;
@@ -148,7 +152,7 @@ export class CheckpointStore {
     await this.#persist({
       kind: "append",
       jobId,
-      records: batch.map(cloneRecord),
+      records: added.map(cloneRecord),
       total: job.progress.total,
       updatedAt: job.updatedAt
     });

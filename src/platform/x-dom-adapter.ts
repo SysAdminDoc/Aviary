@@ -94,10 +94,11 @@ export function isRewrittenXClient(root: ParentNode = document): boolean {
 export function adaptXDom(root: ParentNode = document, scopes?: readonly Node[]): XDomAdapterResult {
   const doc = ownerDocument(root);
   if (!doc) return { rewritten: false, stamped: 0 };
-  const scan: ParentNode[] = scopes && scopes.length > 0 ? scopes.filter(isParentNode) : [root];
+  const incremental = Boolean(scopes && scopes.length > 0);
+  const scan: ParentNode[] = incremental && scopes ? scopes.filter(isParentNode) : [root];
   if (!isRewrittenXClient(doc)) return { rewritten: false, stamped: 0 };
 
-  let stamped = adaptPage(doc);
+  let stamped = incremental ? adaptPageIncremental(doc, scan) : adaptPage(doc);
   const posts = new Set<Element>();
   const quotes = new Set<Element>();
   for (const scope of scan) {
@@ -107,6 +108,51 @@ export function adaptXDom(root: ParentNode = document, scopes?: readonly Node[])
   for (const post of posts) stamped += adaptPost(post);
   for (const quote of quotes) stamped += adaptQuote(quote);
   return { rewritten: true, stamped };
+}
+
+/**
+ * Incremental observer batches usually arrive as new timeline cells inside an already-stamped
+ * `<main>`. Avoid full-document `:has()` hover-card, nav, and rail scans when no added scope
+ * touches page chrome.
+ */
+function adaptPageIncremental(doc: Document, scopes: readonly ParentNode[]): number {
+  const main = doc.querySelector("main");
+  if (!main || main.getAttribute("data-testid") !== "primaryColumn") {
+    return adaptPage(doc);
+  }
+  let stamped = 0;
+  let needsFullChrome = false;
+  for (const scope of scopes) {
+    if (!(scope instanceof Element)) {
+      needsFullChrome = true;
+      break;
+    }
+    if (!main.contains(scope)) {
+      needsFullChrome = true;
+      break;
+    }
+    if (
+      scope.matches(`li[data-index]:not([${X_DOM_STAMP_ATTRIBUTE}])`)
+    ) {
+      stamped += stamp(scope, "cellInnerDiv");
+    }
+    for (const row of Array.from(scope.querySelectorAll(`li[data-index]:not([${X_DOM_STAMP_ATTRIBUTE}])`))) {
+      stamped += stamp(row, "cellInnerDiv");
+    }
+    if (
+      scope.matches('[data-composer], [role="tablist"]') ||
+      scope.closest('[data-composer], [role="tablist"]') !== null ||
+      scope.querySelector('[data-composer], [role="tablist"]') !== null
+    ) {
+      needsFullChrome = true;
+      break;
+    }
+    stamped += adaptAccountRows(scope);
+  }
+  if (needsFullChrome) {
+    stamped += adaptPage(doc);
+  }
+  return stamped;
 }
 
 /** Restamps one engagement button after X flips its `aria-pressed` (like ⇄ unlike and so on). */
@@ -248,9 +294,16 @@ function adaptRail(rail: Element): number {
 const TREND_ROW = '[role="link"][data-href*="trend_click"]';
 
 /** Account rows (rail suggestions, follower and following lists): a link row to a bare `/handle`. */
-function adaptAccountRows(doc: Document): number {
+function adaptAccountRows(scope: ParentNode): number {
   let stamped = 0;
-  for (const row of Array.from(doc.querySelectorAll(`div[role="link"][data-href]:not([${X_DOM_STAMP_ATTRIBUTE}])`))) {
+  if (
+    scope instanceof Element &&
+    scope.matches(`div[role="link"][data-href]:not([${X_DOM_STAMP_ATTRIBUTE}])`)
+  ) {
+    const handle = pathOf(scope.getAttribute("data-href"))?.match(HANDLE_PATH)?.[1];
+    if (handle && !RESERVED_ROOT_PATHS.has(handle.toLowerCase())) stamped += stamp(scope, "UserCell");
+  }
+  for (const row of Array.from(scope.querySelectorAll(`div[role="link"][data-href]:not([${X_DOM_STAMP_ATTRIBUTE}])`))) {
     const handle = pathOf(row.getAttribute("data-href"))?.match(HANDLE_PATH)?.[1];
     if (handle && !RESERVED_ROOT_PATHS.has(handle.toLowerCase())) stamped += stamp(row, "UserCell");
   }
@@ -594,8 +647,19 @@ function samePath(href: string | null, target: string): boolean {
   return pathOf(href) === pathOf(target);
 }
 
+const SAFE_RELATIVE_PATH = /^\/(?:[A-Za-z0-9_~:@!$&'()*+,;=-]+(?:\/[A-Za-z0-9_~:@!$&'()*+,;=-]+)*)?\/?(?:[?#].*)?$/;
+
 function pathOf(href: string | null): string | null {
   if (!href) return null;
+  // Fast path for strictly safe root-relative ASCII paths (no dots, percent-encoding, control
+  // chars, whitespace, or backslashes) matching `new URL(href, "https://x.com").pathname`.
+  if (SAFE_RELATIVE_PATH.test(href)) {
+    const q = href.indexOf("?");
+    const h = href.indexOf("#");
+    const end = q === -1 ? h : h === -1 ? q : Math.min(q, h);
+    const raw = end === -1 ? href : href.slice(0, end);
+    return raw.replace(/\/+$/, "") || "/";
+  }
   try {
     return new URL(href, "https://x.com").pathname.replace(/\/+$/, "") || "/";
   } catch {

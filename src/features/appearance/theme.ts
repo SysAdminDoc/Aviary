@@ -40,6 +40,42 @@ export const PRIMARY_MEDIA_MAX_WIDTH_PX = 1040;
 export const POST_ACTION_MAX_WIDTH_PX = 760;
 
 let listeningForMediaResize = false;
+let lastAppliedSignature: string | null = null;
+let mediaFrameCache = new WeakMap<HTMLElement, HTMLElement>();
+
+function themeApplySignature(settings: AviarySettings): string {
+  const metrics = settings.appearance.countMetrics;
+  const metricBits = COUNT_METRICS.map((m) => (metrics ? (metrics[m] === true ? "1" : "0") : "1")).join("");
+  return [
+    settings.appearance.theme,
+    settings.appearance.timelineWidth,
+    settings.appearance.restoreChirp ? "1" : "0",
+    settings.appearance.denseMode ? "1" : "0",
+    settings.appearance.hideCounts ? "1" : "0",
+    metricBits,
+    settings.appearance.hideBorders ? "1" : "0",
+    settings.accessibility.highContrast ? "1" : "0",
+    settings.accessibility.reduceMotion,
+    globalThis.location?.pathname ?? "/"
+  ].join("|");
+}
+
+function addedNodesAffectChrome(addedNodes: readonly Element[]): boolean {
+  for (const node of addedNodes) {
+    if (
+      node.matches(
+        '[data-testid="primaryColumn"], section[role="region"], [data-testid="UserProfileHeader_Items"], nav, header'
+      ) ||
+      node.closest("nav, header") !== null ||
+      node.querySelector(
+        '[data-testid="primaryColumn"], section[role="region"], [data-testid="UserProfileHeader_Items"], nav, header'
+      ) !== null
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const themeFeature: FeatureModule = {
   id: "appearance.theme",
@@ -47,19 +83,46 @@ export const themeFeature: FeatureModule = {
   category: "appearance",
 
   init(ctx) {
+    lastAppliedSignature = null;
+    mediaFrameCache = new WeakMap();
     ensureThemeStyle();
     applyTheme(ctx.settings);
+    lastAppliedSignature = themeApplySignature(ctx.settings);
     ctx.diagnostics.info("Theme foundation applied", {
       theme: ctx.settings.appearance.theme
     });
   },
 
-  apply(ctx) {
+  apply(ctx, _root, addedNodes) {
     ensureThemeStyle();
+    const signature = themeApplySignature(ctx.settings);
+    const wideUnstamped =
+      ctx.settings.appearance.timelineWidth === "wide" &&
+      document.querySelector(`[${WIDE_STREAM_ATTRIBUTE}]`) === null;
+    if (
+      addedNodes &&
+      addedNodes.length > 0 &&
+      lastAppliedSignature === signature &&
+      !wideUnstamped &&
+      !addedNodesAffectChrome(addedNodes)
+    ) {
+      const theme = ctx.settings.appearance.theme;
+      if (theme !== "off") {
+        const rolesChanged =
+          document.documentElement.dataset.avSurface === "conversation"
+            ? syncConversationStructure(true)
+            : false;
+        syncMediaStructure(true, rolesChanged ? undefined : addedNodes);
+      }
+      return;
+    }
     applyTheme(ctx.settings);
+    lastAppliedSignature = signature;
   },
 
   destroy(ctx) {
+    lastAppliedSignature = null;
+    mediaFrameCache = new WeakMap();
     document.getElementById(STYLE_ID)?.remove();
     for (const theme of ["dim", "lightsOut", "graphite", "plum", "midnight", "noir"]) {
       document.documentElement.classList.remove(`av-theme-${theme}`);
@@ -291,7 +354,7 @@ function currentSurface(): "conversation" | "timeline" {
  * Route changes and timeline mutations already re-run the feature, so late replies receive the
  * same structure without a second observer.
  */
-function syncConversationStructure(enabled: boolean): void {
+function syncConversationStructure(enabled: boolean): boolean {
   if (!enabled) {
     for (const node of Array.from(
       document.querySelectorAll<HTMLElement>(`[${CONVERSATION_ROLE_ATTRIBUTE}]`)
@@ -303,11 +366,11 @@ function syncConversationStructure(enabled: boolean): void {
     )) {
       node.removeAttribute(CONVERSATION_LINE_ATTRIBUTE);
     }
-    return;
+    return false;
   }
 
   const primary = document.querySelector<HTMLElement>('[data-testid="primaryColumn"]');
-  if (!primary) return;
+  if (!primary) return false;
 
   const posts = conversationPosts();
   const focalIndex = focalPostIndex(posts);
@@ -318,15 +381,24 @@ function syncConversationStructure(enabled: boolean): void {
     roles.set(article, role);
   });
 
+  let rolesChanged = false;
   for (const node of Array.from(
     document.querySelectorAll<HTMLElement>(`[${CONVERSATION_ROLE_ATTRIBUTE}]`)
   )) {
     const role = roles.get(node);
-    if (!role) node.removeAttribute(CONVERSATION_ROLE_ATTRIBUTE);
-    else setMarkerValue(node, CONVERSATION_ROLE_ATTRIBUTE, role);
+    if (!role) {
+      node.removeAttribute(CONVERSATION_ROLE_ATTRIBUTE);
+      rolesChanged = true;
+    } else if (node.getAttribute(CONVERSATION_ROLE_ATTRIBUTE) !== role) {
+      setMarkerValue(node, CONVERSATION_ROLE_ATTRIBUTE, role);
+      rolesChanged = true;
+    }
   }
   for (const [node, role] of roles) {
-    setMarkerValue(node, CONVERSATION_ROLE_ATTRIBUTE, role);
+    if (node.getAttribute(CONVERSATION_ROLE_ATTRIBUTE) !== role) {
+      setMarkerValue(node, CONVERSATION_ROLE_ATTRIBUTE, role);
+      rolesChanged = true;
+    }
   }
 
   posts.forEach(({ article }, index) => {
@@ -342,6 +414,7 @@ function syncConversationStructure(enabled: boolean): void {
     // the replacement article has no marker and is measured once when it arrives.
     if (!article.querySelector(`[${CONVERSATION_LINE_ATTRIBUTE}]`)) stampConversationLines(article);
   });
+  return rolesChanged;
 }
 
 /**
@@ -394,18 +467,37 @@ function syncWideStructure(enabled: boolean): void {
  * independent frame turns X's horizontal gallery into several full-width columns and creates page
  * overflow. Replies keep a host max-width when X supplied one, then receive Aviary's ceiling.
  */
-function syncMediaStructure(enabled: boolean): void {
+function syncMediaStructure(enabled: boolean, addedNodes?: readonly Element[]): void {
   if (!enabled) {
     clearMediaStructure();
     return;
   }
 
+  const incremental = Boolean(addedNodes && addedNodes.length > 0);
+  const articleSet = new Set<HTMLElement>();
+  if (incremental && addedNodes) {
+    for (const node of addedNodes) {
+      if (node instanceof HTMLElement && node.matches('article[data-testid="tweet"]')) {
+        articleSet.add(node);
+      } else {
+        const ancestor = node.closest<HTMLElement>('article[data-testid="tweet"]');
+        if (ancestor) articleSet.add(ancestor);
+      }
+      for (const found of Array.from(node.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'))) {
+        articleSet.add(found);
+      }
+    }
+    if (articleSet.size === 0) return;
+  } else {
+    for (const found of Array.from(document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'))) {
+      articleSet.add(found);
+    }
+  }
+
   const frames = new Map<HTMLElement, { media: HTMLElement[]; kind: "primary" | "reply" }>();
   const embeddedContexts = new Set<HTMLElement>();
 
-  for (const article of Array.from(
-    document.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
-  )) {
+  for (const article of articleSet) {
     const roots = Array.from(article.querySelectorAll<HTMLElement>(MEDIA_SELECTOR)).filter(
       (node) =>
         node.closest('article[data-testid="tweet"]') === article &&
@@ -437,28 +529,60 @@ function syncMediaStructure(enabled: boolean): void {
     }
   }
 
-  for (const node of Array.from(
-    document.querySelectorAll<HTMLElement>(`[${MEDIA_CONTEXT_ATTRIBUTE}]`)
-  )) {
-    if (!embeddedContexts.has(node)) node.removeAttribute(MEDIA_CONTEXT_ATTRIBUTE);
+  if (!incremental) {
+    for (const node of Array.from(
+      document.querySelectorAll<HTMLElement>(`[${MEDIA_CONTEXT_ATTRIBUTE}]`)
+    )) {
+      if (!embeddedContexts.has(node)) node.removeAttribute(MEDIA_CONTEXT_ATTRIBUTE);
+    }
+    for (const frame of Array.from(
+      document.querySelectorAll<HTMLElement>(`[${MEDIA_FRAME_ATTRIBUTE}]`)
+    )) {
+      if (!frames.has(frame)) clearMediaFrame(frame);
+    }
+  } else {
+    for (const article of articleSet) {
+      for (const node of Array.from(article.querySelectorAll<HTMLElement>(`[${MEDIA_CONTEXT_ATTRIBUTE}]`))) {
+        if (!embeddedContexts.has(node)) node.removeAttribute(MEDIA_CONTEXT_ATTRIBUTE);
+      }
+      for (const frame of Array.from(article.querySelectorAll<HTMLElement>(`[${MEDIA_FRAME_ATTRIBUTE}]`))) {
+        if (!frames.has(frame)) clearMediaFrame(frame);
+      }
+    }
+  }
+
+  // Batch layout reads before DOM writes so stamping multiple media frames never interleaves
+  // forced synchronous layouts.
+  const pendingWrites: Array<{
+    frame: HTMLElement;
+    kind: "primary" | "reply";
+    aspect: number;
+    hostMax: string | null;
+  }> = [];
+  for (const [frame, entry] of frames) {
+    const plan = planMediaFrameStamp(frame, entry.media, entry.kind);
+    if (plan) pendingWrites.push(plan);
   }
   for (const boundary of embeddedContexts) {
     setMarkerValue(boundary, MEDIA_CONTEXT_ATTRIBUTE, "embedded");
   }
-
-  for (const frame of Array.from(
-    document.querySelectorAll<HTMLElement>(`[${MEDIA_FRAME_ATTRIBUTE}]`)
-  )) {
-    if (!frames.has(frame)) clearMediaFrame(frame);
+  for (const plan of pendingWrites) {
+    setMarkerValue(plan.frame, MEDIA_FRAME_ATTRIBUTE, plan.kind);
+    setStyleProperty(plan.frame, MEDIA_ASPECT_PROPERTY, String(plan.aspect));
+    setMediaViewportMax(plan.frame, plan.aspect);
+    if (plan.hostMax) {
+      setStyleProperty(plan.frame, MEDIA_HOST_MAX_PROPERTY, plan.hostMax);
+    } else {
+      clearStyleProperty(plan.frame, MEDIA_HOST_MAX_PROPERTY);
+    }
   }
-  for (const [frame, entry] of frames) stampMediaFrame(frame, entry.media, entry.kind);
 }
 
-function stampMediaFrame(
+function planMediaFrameStamp(
   frame: HTMLElement,
   media: HTMLElement[],
   kind: "primary" | "reply"
-): void {
+): { frame: HTMLElement; kind: "primary" | "reply"; aspect: number; hostMax: string | null } | null {
   const storedAspect = Number.parseFloat(frame.style.getPropertyValue(MEDIA_ASPECT_PROPERTY));
   const intrinsic = intrinsicMediaAspect(media);
   const intrinsicAspect = intrinsic
@@ -470,19 +594,12 @@ function stampMediaFrame(
     storedAspect > 0 &&
     (intrinsicAspect === 0 || Math.abs(storedAspect - intrinsicAspect) < 0.0001)
   ) {
-    return;
+    return null;
   }
 
   const hostMax = kind === "reply" ? finiteComputedMax(frame) : null;
   const aspect = intrinsicAspect || normalizeMediaAspect(mediaAspect(frame));
-  setMarkerValue(frame, MEDIA_FRAME_ATTRIBUTE, kind);
-  setStyleProperty(frame, MEDIA_ASPECT_PROPERTY, String(aspect));
-  setMediaViewportMax(frame, aspect);
-  if (hostMax) {
-    setStyleProperty(frame, MEDIA_HOST_MAX_PROPERTY, hostMax);
-  } else {
-    clearStyleProperty(frame, MEDIA_HOST_MAX_PROPERTY);
-  }
+  return { frame, kind, aspect, hostMax };
 }
 
 function setMediaViewportMax(frame: HTMLElement, aspect: number): void {
@@ -543,6 +660,11 @@ function commonAncestor(nodes: HTMLElement[], limit: HTMLElement): HTMLElement |
 }
 
 function findMediaFrame(media: HTMLElement, article: HTMLElement): HTMLElement {
+  const cached = mediaFrameCache.get(media);
+  if (cached && cached.isConnected && cached.contains(media) && article.contains(cached)) {
+    return cached;
+  }
+  let resolved = media;
   for (let node = media.parentElement; node && node !== article; node = node.parentElement) {
     const style = getComputedStyle(node);
     if (
@@ -550,10 +672,12 @@ function findMediaFrame(media: HTMLElement, article: HTMLElement): HTMLElement {
       Number.parseFloat(style.borderTopWidth) > 0 &&
       Number.parseFloat(style.borderRadius) > 0
     ) {
-      return node;
+      resolved = node;
+      break;
     }
   }
-  return media;
+  mediaFrameCache.set(media, resolved);
+  return resolved;
 }
 
 function intrinsicMediaAspect(media: HTMLElement[]): number {

@@ -20,6 +20,7 @@ const ROOT_SELECTORS: Record<CustomCssScopeId, string> = {
 const originalScopeAttributes = new Map<Element, string | null>();
 let currentRules: CustomCssRules | null = null;
 let scopeObserver: MutationObserver | null = null;
+let scopeSyncScheduled = false;
 let nativeScopeSupport: boolean | undefined;
 let scopeMode: "native" | "fallback" | null = null;
 
@@ -39,6 +40,7 @@ export const customCssFeature: FeatureModule = {
   destroy() {
     scopeObserver?.disconnect();
     scopeObserver = null;
+    scopeSyncScheduled = false;
     currentRules = null;
     scopeMode = null;
     document.getElementById(STYLE_ID)?.remove();
@@ -81,6 +83,7 @@ export function applyCustomCss(rules: CustomCssRules): void {
     existing?.remove();
     scopeObserver?.disconnect();
     scopeObserver = null;
+    scopeSyncScheduled = false;
   } else {
     const style = existing?.tagName === "STYLE" ? (existing as HTMLStyleElement) : document.createElement("style");
     if (existing && style !== existing) existing.remove();
@@ -99,8 +102,14 @@ function ensureScopeObserver(): void {
   if (scopeObserver || typeof MutationObserver === "undefined") return;
   const root = document.body ?? document.documentElement;
   if (!root) return;
+  const flushScopeSync = (): void => {
+    scopeSyncScheduled = false;
+    if (currentRules && scopeObserver) syncScopeAttributes(currentRules);
+  };
   scopeObserver = new MutationObserver(() => {
-    if (currentRules) syncScopeAttributes(currentRules);
+    if (scopeSyncScheduled || !currentRules) return;
+    scopeSyncScheduled = true;
+    queueMicrotask(flushScopeSync);
   });
   scopeObserver.observe(root, { childList: true, subtree: true });
 }

@@ -9,6 +9,7 @@ import {
   buildExportPackageManifest,
   prepareExportPackage,
   sha256Hex,
+  sha256HexAsync,
   type ExportPackageFile
 } from "./assets.ts";
 import { collectExportRecords } from "./collector.ts";
@@ -270,6 +271,19 @@ async function warnIfCaptureCrossesCap(
   );
 }
 
+const MEDIA_CAPTURE_CONCURRENCY = 4;
+
+async function hashPackageBytes(bytes: Uint8Array): Promise<string> {
+  if (globalThis.crypto?.subtle) {
+    try {
+      return await sha256HexAsync(bytes);
+    } catch {
+      // Fall back to pure-JS SHA-256 in environments where Web Crypto digest is unavailable.
+    }
+  }
+  return sha256Hex(bytes);
+}
+
 async function captureExportMedia(
   records: ExportRecord[],
   settings: AviarySettings["export"]
@@ -285,7 +299,21 @@ async function captureExportMedia(
     imageScale: settings.captureImageScale,
     posterFrameOnly: settings.capturePosterFramesOnly
   };
-  return Promise.all(records.map((record) => captureExportRecordMedia(record, size)));
+  if (records.length === 0) return [];
+  const results = new Array<ExportRecord>(records.length);
+  let cursor = 0;
+  const workerCount = Math.min(MEDIA_CAPTURE_CONCURRENCY, records.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < records.length) {
+      const index = cursor;
+      cursor += 1;
+      const record = records[index];
+      if (!record) break;
+      results[index] = await captureExportRecordMedia(record, size);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 export async function pauseExportJob(jobId: string): Promise<ExportJobActionResult> {
@@ -349,7 +377,7 @@ export async function buildExportZip(
       kind: "artifact",
       contentType: artifact.contentType,
       byteLength: artifact.data.byteLength,
-      sha256: sha256Hex(artifact.data)
+      sha256: await hashPackageBytes(artifact.data)
     });
   }
 
@@ -361,7 +389,7 @@ export async function buildExportZip(
       kind: "media",
       contentType: asset.contentType,
       byteLength: asset.data.byteLength,
-      sha256: sha256Hex(asset.data)
+      sha256: await hashPackageBytes(asset.data)
     });
   }
 
@@ -373,7 +401,7 @@ export async function buildExportZip(
     kind: "artifact",
     contentType: "text/html",
     byteLength: viewer.byteLength,
-    sha256: sha256Hex(viewer)
+    sha256: await hashPackageBytes(viewer)
   });
 
   // The static site sits beside the viewer and shares the same `media/` folder, so the package
@@ -387,7 +415,7 @@ export async function buildExportZip(
       kind: "artifact",
       contentType: staticArchiveContentType(entry.filename),
       byteLength: entry.data.byteLength,
-      sha256: sha256Hex(entry.data)
+      sha256: await hashPackageBytes(entry.data)
     });
   }
 
@@ -401,7 +429,7 @@ export async function buildExportZip(
     kind: "artifact",
     contentType: "application/activity+json",
     byteLength: outbox.byteLength,
-    sha256: sha256Hex(outbox)
+    sha256: await hashPackageBytes(outbox)
   });
 
   const manifestPath = packagePath(safeFolder, "manifest.json");

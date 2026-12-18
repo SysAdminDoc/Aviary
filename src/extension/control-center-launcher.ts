@@ -142,9 +142,20 @@ export const controlCenterLauncherFeature: FeatureModule = {
     });
     shadow.append(style, button);
 
-    const state = { destroyed: false, observer: undefined as MutationObserver | undefined };
+    const state: LauncherState = {
+      host,
+      destroyed: false,
+      observer: undefined,
+      rafId: undefined,
+      scheduled: false
+    };
     const mount = (): void => {
+      state.scheduled = false;
+      state.rafId = undefined;
       if (state.destroyed) return;
+      if (host.isConnected && host.parentElement?.tagName === "NAV") {
+        return;
+      }
       host.dataset.avColorMode = detectPageColorMode(ctx.settings);
       const nav = document.querySelector<HTMLElement>(NAV_SELECTOR)?.closest<HTMLElement>("nav");
       if (nav) {
@@ -153,12 +164,22 @@ export const controlCenterLauncherFeature: FeatureModule = {
         document.documentElement.append(host);
       }
     };
-    const observer = new MutationObserver(mount);
+    const scheduleMount = (): void => {
+      if (state.destroyed || state.scheduled) return;
+      if (host.isConnected && host.parentElement?.tagName === "NAV") return;
+      state.scheduled = true;
+      if (typeof requestAnimationFrame === "function") {
+        state.rafId = requestAnimationFrame(mount);
+      } else {
+        queueMicrotask(mount);
+      }
+    };
+    const observer = new MutationObserver(scheduleMount);
     state.observer = observer;
     observer.observe(document.documentElement, { childList: true, subtree: true });
     mount();
     syncSelectorHealth();
-    launcherState.set(host, state);
+    activeLauncher = state;
   },
 
   apply(ctx) {
@@ -181,12 +202,27 @@ export const controlCenterLauncherFeature: FeatureModule = {
   },
 
   destroy() {
-    const host = document.getElementById(HOST_ID);
-    const state = host ? launcherState.get(host) : undefined;
-    if (state) state.destroyed = true;
-    state?.observer?.disconnect();
-    host?.remove();
+    const state = activeLauncher;
+    activeLauncher = undefined;
+    if (state) {
+      state.destroyed = true;
+      if (state.rafId !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = undefined;
+      }
+      state.observer?.disconnect();
+      state.host.remove();
+    }
+    document.getElementById(HOST_ID)?.remove();
   }
 };
 
-const launcherState = new WeakMap<HTMLElement, { destroyed: boolean; observer: MutationObserver | undefined }>();
+interface LauncherState {
+  host: HTMLElement;
+  destroyed: boolean;
+  observer: MutationObserver | undefined;
+  rafId: number | undefined;
+  scheduled: boolean;
+}
+
+let activeLauncher: LauncherState | undefined;

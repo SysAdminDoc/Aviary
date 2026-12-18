@@ -20,6 +20,8 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let visibilityObserver: IntersectionObserver | undefined;
 let visibilityChangeHandler: (() => void) | undefined;
 let visibilityRefreshHandler: (() => void) | undefined;
+let visibilityRefreshRaf: number | undefined;
+let visibilityRefreshScheduled = false;
 const visibility = new Map<Element, { id: string; visible: boolean }>();
 const dwellTimers = new Map<Element, ReturnType<typeof setTimeout>>();
 
@@ -164,9 +166,15 @@ function scan(ctx: FeatureContext, root: ParentNode | Element): void {
     const tracked = visibility.get(article);
     if (tracked && tracked.id !== id) {
       cancelDwell(article);
+      visibilityObserver?.unobserve(article);
       visibility.delete(article);
     }
     if (store!.has(id)) {
+      if (visibility.has(article)) {
+        cancelDwell(article);
+        visibilityObserver?.unobserve(article);
+        visibility.delete(article);
+      }
       article.setAttribute(MARKER, "1");
     } else if (isDirectStatusPost(ctx, article, id)) {
       const result = qualify(ctx, article, id);
@@ -234,9 +242,21 @@ function ensureVisibilityObserver(ctx: FeatureContext): IntersectionObserver | u
     }
   };
   document.addEventListener("visibilitychange", visibilityChangeHandler);
-  visibilityRefreshHandler = () => refreshTrackedVisibility(ctx);
-  document.addEventListener("scroll", visibilityRefreshHandler, true);
-  window.addEventListener("resize", visibilityRefreshHandler);
+  visibilityRefreshHandler = () => {
+    if (visibilityRefreshScheduled) return;
+    if (typeof requestAnimationFrame === "function") {
+      visibilityRefreshScheduled = true;
+      visibilityRefreshRaf = requestAnimationFrame(() => {
+        visibilityRefreshScheduled = false;
+        visibilityRefreshRaf = undefined;
+        refreshTrackedVisibility(ctx);
+      });
+    } else {
+      refreshTrackedVisibility(ctx);
+    }
+  };
+  document.addEventListener("scroll", visibilityRefreshHandler, { capture: true, passive: true });
+  window.addEventListener("resize", visibilityRefreshHandler, { passive: true });
   return visibilityObserver;
 }
 
@@ -252,6 +272,10 @@ function handleVisibility(ctx: FeatureContext, entry: IntersectionObserverEntry)
   const id = readTweetId(article);
   if (!id || !store || store.has(id)) {
     cancelDwell(article);
+    if (id && store?.has(id)) {
+      visibilityObserver?.unobserve(article);
+      visibility.delete(article);
+    }
     return;
   }
   const visible = document.visibilityState === "visible" && entry.isIntersecting && isVisibleEnough(entry);
@@ -265,12 +289,17 @@ function refreshTrackedVisibility(ctx: FeatureContext): void {
   for (const article of [...visibility.keys()]) {
     if (!article.isConnected) {
       cancelDwell(article);
+      visibilityObserver?.unobserve(article);
       visibility.delete(article);
       continue;
     }
     const id = readTweetId(article);
     if (!id || !store || store.has(id)) {
       cancelDwell(article);
+      if (id && store?.has(id)) {
+        visibilityObserver?.unobserve(article);
+        visibility.delete(article);
+      }
       continue;
     }
     const rect = article.getBoundingClientRect();
@@ -327,6 +356,9 @@ function isDirectStatusPost(ctx: FeatureContext, article: Element, id: string): 
 function qualify(ctx: FeatureContext, article: Element, id: string): { marked: boolean; captured: boolean } {
   if (!store || store.has(id)) return { marked: false, captured: false };
   const marked = store.mark(id, now());
+  cancelDwell(article);
+  visibilityObserver?.unobserve(article);
+  visibility.delete(article);
   article.removeAttribute(MARKER);
   let captured = false;
   const seenAt = store.seenAt(id);
@@ -402,7 +434,7 @@ article[data-testid="tweet"][${MARKER}="1"]:focus-within {
   opacity: 1;
 }
 
-html[data-av-motion="reduce"] article[data-testid="tweet"][${MARKER}="1"] {
+html.av-reduce-motion article[data-testid="tweet"][${MARKER}="1"] {
   transition: none;
 }
 `;
@@ -422,6 +454,11 @@ function teardown(): void {
     document.removeEventListener("visibilitychange", visibilityChangeHandler);
     visibilityChangeHandler = undefined;
   }
+  if (visibilityRefreshRaf !== undefined && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(visibilityRefreshRaf);
+    visibilityRefreshRaf = undefined;
+  }
+  visibilityRefreshScheduled = false;
   if (visibilityRefreshHandler) {
     document.removeEventListener("scroll", visibilityRefreshHandler, true);
     window.removeEventListener("resize", visibilityRefreshHandler);
