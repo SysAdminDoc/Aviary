@@ -726,18 +726,15 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   );
 
   if (ctx.options.crosspost) {
-    const threadRow = ctx.el("div", "av-row");
+    const threadRow = ctx.el("label", "av-row av-inline-toggle");
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Crosspost as thread")),
       ctx.el("span", "av-row-description", ctx.t("Split on blank lines and reply each segment to the previous one."))
     );
-    const threadLabel = copy.querySelector<HTMLElement>(".av-row-label")!;
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    threadLabel.id = "av-crosspost-thread-label";
     checkbox.id = "av-crosspost-thread";
-    checkbox.setAttribute("aria-labelledby", threadLabel.id);
     threadRow.append(copy, checkbox);
     rows.push(threadRow);
 
@@ -1034,6 +1031,9 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
     input.id = "av-semantic-search";
     input.setAttribute("aria-labelledby", semanticSearchLabel.id);
     input.className = "av-text-input";
+    const countStatus = ctx.el("div", "av-row-description av-search-count");
+    countStatus.setAttribute("role", "status");
+    countStatus.setAttribute("aria-live", "polite");
     const results = ctx.el("div", "av-search-results");
     let pending: number | undefined;
     let searchSequence = 0;
@@ -1042,6 +1042,8 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       const sequence = ++searchSequence;
       const query = input.value.trim();
       if (query.length === 0) {
+        countStatus.textContent = "";
+        results.removeAttribute("role");
         results.replaceChildren();
         pending = undefined;
         return;
@@ -1054,11 +1056,18 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
             if (sequence !== searchSequence || input.value.trim() !== query) return;
             results.replaceChildren();
             if (hits.length === 0) {
-              results.append(ctx.el("div", "av-row-description", ctx.t("No matches (or integration disabled).")));
+              results.removeAttribute("role");
+              countStatus.textContent = ctx.t("No matches (or integration disabled).");
               return;
             }
+            results.setAttribute("role", "list");
+            countStatus.textContent = ctx.localizedCopy("{category}: {count} found.", {
+              category: ctx.t("Semantic search"),
+              count: hits.length
+            });
             for (const hit of hits) {
               const item = ctx.el("div", "av-search-hit");
+              item.setAttribute("role", "listitem");
               item.append(
                 ctx.el("span", "av-row-label", `@${hit.handle ?? "anon"} · ${hit.tweetId ?? "unknown"} · score ${hit.score.toFixed(3)}`),
                 ctx.el("span", "av-row-description", hit.text.slice(0, 200))
@@ -1069,17 +1078,24 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           .catch((error: unknown) => {
             if (sequence === searchSequence && input.value.trim() === query) {
               ctx.options.onError("Semantic search failed", error);
+              results.removeAttribute("role");
+              results.replaceChildren();
+              countStatus.textContent = "";
+              const errNode = ctx.el("div", "av-field-error", ctx.t("Action failed."));
+              errNode.setAttribute("role", "alert");
+              results.append(errNode);
+              ctx.setStatus("Action failed.");
             }
           });
       }, 220) as unknown as number;
     });
-    row.append(copy, input, results);
+    row.append(copy, input, countStatus, results);
     rows.push(row);
   }
 
   if (ctx.options.clearSemanticIndex) {
     rows.push(
-      ctx.actionRow("Clear semantic index", "Forget every embedded record.", async () => {
+      ctx.confirmActionRow("Clear semantic index", "Forget every embedded record.", async () => {
         try {
           await ctx.options.clearSemanticIndex!();
           await ctx.save("Semantic index cleared.");
@@ -1179,7 +1195,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.resetSettings) {
     rows.push(
-      ctx.actionRow(
+      ctx.confirmActionRow(
         "Reset all preferences",
         "Restores Aviary's defaults: ad-free mode stays on and every other visual or behavior control returns to off. Saved posts, notes, bookmarks, and download history are kept.",
         async () => {
@@ -1462,7 +1478,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearAuditLog) {
     rows.push(
-      ctx.actionRow("Clear audit log", "Drop the local action log.", async () => {
+      ctx.confirmActionRow("Clear audit log", "Drop the local action log.", async () => {
         try {
           await ctx.options.clearAuditLog!();
           await ctx.save("Audit log cleared.");

@@ -90,6 +90,34 @@ function pacingRow(ctx: PanelContext, disabled: boolean): HTMLElement {
   return row;
 }
 
+let cleanupFieldErrorSeq = 0;
+
+function attachCleanupNumberValidation(
+  ctx: PanelContext,
+  row: HTMLElement,
+  input: HTMLInputElement,
+  max: number
+): void {
+  const err = ctx.el("span", "av-field-error");
+  err.id = `av-cleanup-field-error-${++cleanupFieldErrorSeq}`;
+  err.hidden = true;
+  row.append(err);
+  input.addEventListener("input", () => {
+    const valid = input.checkValidity();
+    if (valid) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+      err.textContent = "";
+      err.hidden = true;
+    } else {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", err.id);
+      err.textContent = ctx.localizedCopy("Enter a whole number between {min} and {max}.", { min: 0, max });
+      err.hidden = false;
+    }
+  });
+}
+
 function actionLimitRow(ctx: PanelContext, disabled: boolean): HTMLElement {
   const row = ctx.el("label", "av-row");
   row.dataset.avLabel = "Actions per batch";
@@ -104,16 +132,19 @@ function actionLimitRow(ctx: PanelContext, disabled: boolean): HTMLElement {
   input.min = "0";
   input.max = "100000";
   input.step = "1";
+  input.required = true;
   input.value = String(ctx.state.accountCleanupMaxActions);
   input.disabled = disabled;
   input.setAttribute("aria-label", ctx.t("Actions per batch"));
   input.addEventListener("input", () => {
+    if (!input.checkValidity()) return;
     const numeric = Number(input.value);
-    ctx.state.accountCleanupMaxActions = Number.isFinite(numeric)
-      ? Math.min(100_000, Math.max(0, Math.trunc(numeric)))
-      : 0;
+    if (Number.isFinite(numeric)) {
+      ctx.state.accountCleanupMaxActions = Math.min(100_000, Math.max(0, Math.trunc(numeric)));
+    }
   });
   row.append(copy, input);
+  attachCleanupNumberValidation(ctx, row, input, 100_000);
   return row;
 }
 
@@ -197,14 +228,19 @@ function cleanupNumberRow(
   input.min = "0";
   input.max = String(max);
   input.step = "1";
+  input.required = true;
   input.value = String(value);
   input.disabled = disabled;
   input.setAttribute("aria-label", ctx.t(label));
   input.addEventListener("input", () => {
+    if (!input.checkValidity()) return;
     const numeric = Number(input.value);
-    onChange(Number.isFinite(numeric) ? Math.min(max, Math.max(0, Math.trunc(numeric))) : 0);
+    if (Number.isFinite(numeric)) {
+      onChange(Math.min(max, Math.max(0, Math.trunc(numeric))));
+    }
   });
   row.append(copy, input);
+  attachCleanupNumberValidation(ctx, row, input, max);
   return row;
 }
 
@@ -354,6 +390,19 @@ function actionWorkspace(ctx: PanelContext, input: {
   run.disabled = !input.activeHandle || !input.hasSelection || !ctx.options.startAccountCleanup;
   if (needsSelection) run.setAttribute("aria-describedby", "av-cleanup-selection-hint");
   run.addEventListener("click", () => {
+    const sectionRoot = workspace.closest(".av-section");
+    const numberInputs = sectionRoot
+      ? Array.from(sectionRoot.querySelectorAll<HTMLInputElement>("input.av-cleanup-number"))
+      : [];
+    const firstInvalid = numberInputs.find((field) => !field.checkValidity());
+    if (firstInvalid) {
+      const advanced = firstInvalid.closest<HTMLDetailsElement>("details.av-cleanup-advanced");
+      if (advanced) advanced.open = true;
+      firstInvalid.dispatchEvent(new Event("input", { bubbles: true }));
+      firstInvalid.focus({ preventScroll: true });
+      firstInvalid.reportValidity();
+      return;
+    }
     setPendingButton(run, ctx.t("Starting deletion…"));
     void runCommand(ctx, "Starting deletion…", async () => {
       const result = await ctx.options.startAccountCleanup?.(startOptions(ctx));

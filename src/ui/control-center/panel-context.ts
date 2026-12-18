@@ -58,7 +58,15 @@ export interface PanelContext {
   readonly render: () => void;
   readonly openSection: (section: ControlCenterSectionId) => void;
   readonly guardDraft: () => boolean;
+  readonly syncFieldValidity: (control: HTMLInputElement | HTMLTextAreaElement) => boolean;
+  readonly registerCleanup: (cleanup: () => void) => void;
   readonly actionRow: (
+    label: string,
+    description: LocalizedCopy,
+    onClick: () => Promise<void>,
+    failureMessage?: string
+  ) => HTMLElement;
+  readonly confirmActionRow: (
     label: string,
     description: LocalizedCopy,
     onClick: () => Promise<void>,

@@ -121,7 +121,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearSnapshots) {
     rows.push(
-      ctx.actionRow("Clear all snapshots", "Drop every stored follower/following snapshot.", async () => {
+      ctx.confirmActionRow("Clear all snapshots", "Drop every stored follower/following snapshot.", async () => {
         try {
           await ctx.options.clearSnapshots!();
           await ctx.save("Snapshots cleared.");
@@ -683,6 +683,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       const count = ctx.options.getCapturedMediaCount?.(ctx.state.libraryQuery.trim()) ?? 0;
       mediaCount.textContent = ctx.formatCopy(ctx.t("{count} media"), { count });
     };
+    let mediaReviewPanel: HTMLElement | undefined;
     if (ctx.options.runCapturedMediaBatch) {
       const download = ctx.el(
         "button",
@@ -700,6 +701,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
        * person confirms reaches the durable queue. Cancel writes nothing at all.
        */
       const review = ctx.el("div", "av-media-review");
+      mediaReviewPanel = review;
       review.hidden = true;
       const selection = new Set<string>();
       let filterKind: "all" | "photo" | "video" | "thumbnail" | "audio" | "subtitle" = "all";
@@ -738,9 +740,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       };
 
       const openReview = (): void => {
-        const preview = ctx.options.previewCapturedMediaBatch?.(ctx.state.libraryQuery.trim(), filterKind);
-        review.replaceChildren();
-        if (!preview) return;
+        try {
+          const preview = ctx.options.previewCapturedMediaBatch?.(ctx.state.libraryQuery.trim(), filterKind);
+          review.replaceChildren();
+          if (!preview) {
+            closeReview();
+            return;
+          }
 
         selection.clear();
         for (const item of preview.items) selection.add(item.id);
@@ -859,6 +865,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         refreshSummary();
         review.hidden = false;
         confirm.focus();
+        } catch (error: unknown) {
+          closeReview();
+          ctx.options.onError("Captured media preview failed", error);
+        }
       };
 
       download.addEventListener("click", () => {
@@ -867,7 +877,6 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         openReview();
       });
       libraryTools.append(download, mediaCount);
-      rows.push(review);
     }
 
     const renderUnified = async (): Promise<void> => {
@@ -924,6 +933,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
     row.append(copy, input, libraryTools, results);
     rows.push(row);
+    if (mediaReviewPanel) rows.push(mediaReviewPanel);
   }
 
   if (ctx.options.getBookmarkStatus && ctx.options.searchBookmarks && ctx.options.updateBookmark && ctx.options.removeBookmark) {
@@ -1178,7 +1188,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
     if (ctx.options.clearBookmarks) {
       rows.push(
-        ctx.actionRow("Clear local bookmarks", "Remove every saved local bookmark.", async () => {
+        ctx.confirmActionRow("Clear local bookmarks", "Remove every saved local bookmark.", async () => {
           try {
             await ctx.options.clearBookmarks!();
             ctx.setStatus("Bookmarks cleared.");
@@ -1256,23 +1266,36 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.getUserColors && ctx.options.setUserColor) {
     const colors = ctx.options.getUserColors();
+    const validColors = new Set(["", "amber", "rose", "violet", "sky", "green", "slate"]);
     const serializedColors = Object.entries(colors)
       .map(([handle, color]) => `${handle}: ${color}`)
       .sort();
-    rows.push(
-      ctx.textareaRow(
-        "Account colours",
-        "Format: handle: colour. One per line. Colours are amber, rose, violet, sky, green, or slate. An empty line removes the tag.",
-        serializedColors,
-        async (lines) => {
-          const seen = new Set<string>();
+    const colorRow = ctx.textareaRow(
+      "Account colours",
+      "Format: handle: colour. One per line. Colours are amber, rose, violet, sky, green, or slate. An empty line removes the tag.",
+      serializedColors,
+      async (lines) => {
+        const before = { ...colors };
+        const restore = async (): Promise<void> => {
+          const current = ctx.options.getUserColors?.() ?? {};
+          for (const handle of Object.keys(current)) {
+            if (!(handle in before)) await ctx.options.setUserColor!(handle, "");
+          }
+          for (const [handle, color] of Object.entries(before)) {
+            await ctx.options.setUserColor!(handle, color);
+          }
+        };
+        const seen = new Set<string>();
+        try {
           for (const line of lines) {
             const match = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/.exec(line.trim());
             if (!match) continue;
             const [, handle, color] = match;
             if (!handle) continue;
+            const normalizedColor = (color ?? "").toLowerCase();
+            if (!validColors.has(normalizedColor)) continue;
             seen.add(handle.toLowerCase());
-            await ctx.options.setUserColor!(handle, (color ?? "").toLowerCase());
+            await ctx.options.setUserColor!(handle, normalizedColor);
           }
           // A handle dropped from the textarea loses its tag.
           for (const handle of Object.keys(colors)) {
@@ -1280,11 +1303,30 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               await ctx.options.setUserColor!(handle, "");
             }
           }
-          ctx.render();
-          await ctx.save("Account colours saved.");
+        } catch (error) {
+          await restore();
+          throw error;
         }
-      )
+        await ctx.save("Account colours saved.");
+        return restore;
+      }
     );
+    const colorTextarea = colorRow.querySelector<HTMLTextAreaElement>("textarea");
+    if (colorTextarea) {
+      colorTextarea.addEventListener("input", () => {
+        const bad = colorTextarea.value
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0)
+          .some((line) => {
+            const m = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/.exec(line);
+            return !m || !validColors.has((m[2] ?? "").toLowerCase());
+          });
+        colorTextarea.setCustomValidity(bad ? ctx.t("Enter a valid value.") : "");
+        ctx.syncFieldValidity(colorTextarea);
+      });
+    }
+    rows.push(colorRow);
   }
 
   if (ctx.options.getUserNotes && ctx.options.setUserNote) {
@@ -1346,7 +1388,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearUserNotes) {
     rows.push(
-      ctx.actionRow("Clear all account notes", "Drop every persisted note.", async () => {
+      ctx.confirmActionRow("Clear all account notes", "Drop every persisted note.", async () => {
         try {
           await ctx.options.clearUserNotes!();
           await ctx.save("Account notes cleared.");
@@ -1390,25 +1432,37 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       }
     )
   );
-  rows.push(
-    ctx.textInputRow(
-      "Export formats",
-      "Comma-separated list. Supported: json, csv, html, markdown, xlsx.",
-      ctx.options.settings.export.formats.join(","),
-      async (value) => {
-        const parsed = value
-          .split(/[\s,]+/)
-          .map((entry) => entry.trim().toLowerCase())
-          .filter((entry) => entry.length > 0);
-        const supported = new Set(["json", "csv", "html", "markdown", "xlsx"]);
-        ctx.options.settings.export.formats = (parsed.filter((entry) => supported.has(entry)) as AviarySettings["export"]["formats"]);
-        if (ctx.options.settings.export.formats.length === 0) {
-          ctx.options.settings.export.formats = ["json"];
-        }
-        await ctx.save(`Export formats: ${ctx.options.settings.export.formats.join(", ")}`);
+  const formatsRow = ctx.textInputRow(
+    "Export formats",
+    "Comma-separated list. Supported: json, csv, html, markdown, xlsx.",
+    ctx.options.settings.export.formats.join(","),
+    async (value) => {
+      const parsed = value
+        .split(/[\s,]+/)
+        .map((entry) => entry.trim().toLowerCase())
+        .filter((entry) => entry.length > 0);
+      const supported = new Set(["json", "csv", "html", "markdown", "xlsx"]);
+      ctx.options.settings.export.formats = (parsed.filter((entry) => supported.has(entry)) as AviarySettings["export"]["formats"]);
+      if (ctx.options.settings.export.formats.length === 0) {
+        ctx.options.settings.export.formats = ["json"];
       }
-    )
+      await ctx.save(`Export formats: ${ctx.options.settings.export.formats.join(", ")}`);
+    }
   );
+  const formatsInput = formatsRow.querySelector<HTMLInputElement>("input");
+  if (formatsInput) {
+    const supportedFormats = new Set(["json", "csv", "html", "markdown", "xlsx"]);
+    formatsInput.addEventListener("input", () => {
+      const parsed = formatsInput.value
+        .split(/[\s,]+/)
+        .map((entry) => entry.trim().toLowerCase())
+        .filter((entry) => entry.length > 0);
+      const valid = parsed.length > 0 && parsed.every((entry) => supportedFormats.has(entry));
+      formatsInput.setCustomValidity(valid ? "" : ctx.t("Enter a valid value."));
+      ctx.syncFieldValidity(formatsInput);
+    });
+  }
+  rows.push(formatsRow);
   rows.push(
     ctx.toggleRow(
       "Preserve raw payloads",
@@ -2197,7 +2251,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearMediaHistory) {
     rows.push(
-      ctx.actionRow("Clear download history", "Reset the local dedup index.", async () => {
+      ctx.confirmActionRow("Clear download history", "Reset the local dedup index.", async () => {
         try {
           await ctx.options.clearMediaHistory?.();
           await ctx.save("History cleared.");

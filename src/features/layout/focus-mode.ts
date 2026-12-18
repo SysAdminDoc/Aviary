@@ -119,6 +119,7 @@ function scheduleRecheck(ctx: FeatureContext): void {
 function showPanel(ctx: FeatureContext): void {
   ensureStyle();
   if (document.getElementById(HOST_ID)) {
+    applyColumnInert(true);
     return;
   }
   const parent = document.body ?? document.documentElement;
@@ -163,11 +164,35 @@ function showPanel(ctx: FeatureContext): void {
   shadow.append(style, card);
   parent.append(host);
   document.documentElement.classList.add("av-focus-active");
+  applyColumnInert(true);
+}
+
+const inertedColumnNodes = new Set<Element>();
+
+function applyColumnInert(active: boolean): void {
+  if (!active) {
+    for (const node of inertedColumnNodes) {
+      node.removeAttribute("inert");
+    }
+    inertedColumnNodes.clear();
+    return;
+  }
+  for (const node of Array.from(inertedColumnNodes)) {
+    if (!node.isConnected) inertedColumnNodes.delete(node);
+  }
+  const primary = document.querySelector('[data-testid="primaryColumn"]');
+  if (!primary) return;
+  for (const child of Array.from(primary.children)) {
+    if (child.id === HOST_ID || child.hasAttribute("inert")) continue;
+    child.setAttribute("inert", "");
+    inertedColumnNodes.add(child);
+  }
 }
 
 function hidePanel(): void {
   document.getElementById(HOST_ID)?.remove();
   document.documentElement.classList.remove("av-focus-active");
+  applyColumnInert(false);
 }
 
 function ensureStyle(): void {

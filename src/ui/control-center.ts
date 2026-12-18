@@ -763,6 +763,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const draftCommits = new Map<DraftControl, { label: string; commit: () => DraftCommit }>();
   let stagingDepth = 0;
   let transactionSaving = false;
+  let closeWarned = false;
   let lastDraftMessage = "Saved locally";
   let lastChangedLabel: string | null = null;
   /** English source of whatever the status line shows, so a locale change can re-translate it. */
@@ -943,6 +944,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       }
     }
     if (open) {
+      closeWarned = false;
       bodyWasInert = document.body?.hasAttribute("inert") ?? false;
       document.body?.setAttribute("inert", "");
       document.addEventListener("focusin", handleModalFocusIn, true);
@@ -958,6 +960,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       }
       panel.focus({ preventScroll: true });
     } else {
+      closeWarned = false;
       if (document.body) {
         if (bodyWasInert) document.body.setAttribute("inert", "");
         else document.body.removeAttribute("inert");
@@ -972,6 +975,16 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
 
   panel.addEventListener("toggle", (event) => {
     const nextState = (event as Event & { newState?: string }).newState === "open";
+    if (!nextState && open && transactionDirty() && !closeWarned) {
+      closeWarned = true;
+      holdDirtyDraft();
+      try {
+        (panel as HTMLElement & { showPopover?: () => void }).showPopover?.();
+      } catch {
+        // Keep open state if the host lacks popover re-show support.
+      }
+      return;
+    }
     if (nextState !== open) {
       setOpen(nextState, true);
     }
@@ -1036,6 +1049,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
 
   const draftHooks: DraftHooks = {
     update(control, label, dirty) {
+      closeWarned = false;
       if (dirty) {
         dirtyControls.add(control);
         lastChangedLabel = label;
@@ -1163,7 +1177,63 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       }
     );
 
+  const activeRenderCleanups = new Set<() => void>();
+  const runRenderCleanups = (): void => {
+    for (const cleanup of activeRenderCleanups) {
+      try {
+        cleanup();
+      } catch {
+        // Best-effort cleanup across torn-down rows.
+      }
+    }
+    activeRenderCleanups.clear();
+  };
+  const registerCleanup = (cleanup: () => void): void => {
+    activeRenderCleanups.add(cleanup);
+  };
+
+  const confirmActionRow = (
+    label: string,
+    description: LocalizedCopy,
+    onClick: () => Promise<void>,
+    failureMessage = "Action failed."
+  ): HTMLElement =>
+    buildConfirmActionRow(
+      label,
+      description,
+      () => holdDirtyDraft(),
+      async () => {
+        if (holdDirtyDraft()) return;
+        await onClick();
+      },
+      (error) => {
+        try {
+          options.onError(`${label} failed`, error);
+        } catch {
+          // Error reporting is diagnostic plumbing; it must never create a second rejected action.
+        }
+        setStatus(failureMessage);
+      },
+      (button) => {
+        pendingActionFocus = focusIdentity(button);
+        pendingActionLabel = label;
+      },
+      (button) => {
+        if (pendingActionFocus && (!shadow.activeElement || shadow.activeElement === panel)) {
+          const target = button.isConnected
+            ? button
+            : findByIdentity(pendingActionFocus) ?? (pendingActionLabel ? findActionButton(pendingActionLabel) : null);
+          if (!target) return;
+          target.focus({ preventScroll: true });
+          pendingActionFocus = null;
+          pendingActionLabel = null;
+        }
+      },
+      registerCleanup
+    );
+
   const render = (): void => {
+    runRenderCleanups();
     if (!transactionDirty()) {
       replaceSettings(draftSettings, options.settings);
       draftCommits.clear();
@@ -1310,7 +1380,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     render,
     openSection: (section) => openSection(section),
     guardDraft: holdDirtyDraft,
+    syncFieldValidity,
+    registerCleanup,
     actionRow,
+    confirmActionRow,
     toggleRow: (label, description, checked, onChange) =>
       toggleRow(label, description, checked, onChange, draftHooks),
     selectRow: (label, value, rowOptions, onChange, description, translateOptions, mode) =>
@@ -1967,14 +2040,26 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     return rows;
   };
 
+  const requestClose = (): void => {
+    if (transactionDirty() && !closeWarned) {
+      closeWarned = true;
+      holdDirtyDraft();
+      return;
+    }
+    closeWarned = false;
+    setOpen(false);
+  };
+
   launcher.addEventListener("click", () => {
-    setOpen(!open);
+    if (open) requestClose();
+    else setOpen(true);
   });
   navLauncher.addEventListener("click", () => {
-    setOpen(!open);
+    if (open) requestClose();
+    else setOpen(true);
   });
   close.addEventListener("click", () => {
-    setOpen(false);
+    requestClose();
   });
   // `input` covers typing and the native clear affordance alike. The field is outside `body`,
   // so the re-render below cannot steal the caret back.
@@ -1991,6 +2076,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
 
   return {
   destroy() {
+      runRenderCleanups();
       if (open) setOpen(false);
       if (focusTrapAttached) {
         document.removeEventListener("focusin", handleModalFocusIn, true);
@@ -2495,9 +2581,13 @@ function secretInputRow(
   input.spellcheck = false;
   input.autocomplete = "off";
   input.setAttribute("aria-label", t(label));
+  const errorNode = attachFieldValidation(row, input);
   if (mode === "page" && drafts) {
     drafts.register(input, label, () => onChange(input.value.trim()));
-    input.addEventListener("input", () => drafts.update(input, label, input.value !== value));
+    input.addEventListener("input", () => {
+      syncFieldValidity(input);
+      drafts.update(input, label, input.value !== value);
+    });
   }
 
   const controls = el("div", "av-inline-controls");
@@ -2520,11 +2610,15 @@ function secretInputRow(
     apply.type = "button";
     apply.addEventListener("click", () => {
       if (drafts?.guard()) return;
+      if (!syncFieldValidity(input)) {
+        input.focus({ preventScroll: true });
+        return;
+      }
       void onChange(input.value.trim());
     });
     controls.append(apply);
   }
-  row.append(input, controls);
+  row.append(input, controls, errorNode);
   return row;
 }
 
@@ -2626,6 +2720,100 @@ function buildActionRow(
   return row;
 }
 
+function buildConfirmActionRow(
+  label: string,
+  description: LocalizedCopy,
+  guard: () => boolean,
+  onClick: () => Promise<void>,
+  onReject?: (error: unknown) => void,
+  onStart?: (button: HTMLButtonElement) => void,
+  onFinish?: (button: HTMLButtonElement) => void,
+  registerCleanup?: (cleanup: () => void) => void
+): HTMLElement {
+  const row = el("div", "av-row");
+  row.dataset.avLabel = label;
+  const copy = el("span", "av-row-copy");
+  copy.append(
+    el("span", "av-row-label", t(label)),
+    el(
+      "span",
+      "av-row-description",
+      typeof description === "string" ? t(description) : localizedCopy(description.source, description.values)
+    )
+  );
+  row.append(copy);
+
+  const controls = el("div", "av-inline-controls");
+  const trigger = el("button", "av-button av-button-secondary", t(label)) as HTMLButtonElement;
+  trigger.type = "button";
+  const confirm = el("button", "av-button av-button-danger av-confirm-button", `${t(label)}?`) as HTMLButtonElement;
+  confirm.type = "button";
+  confirm.hidden = true;
+  const cancel = el("button", "av-button av-button-secondary av-confirm-cancel", t("Cancel")) as HTMLButtonElement;
+  cancel.type = "button";
+  cancel.hidden = true;
+
+  let disarmTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearDisarmTimer = (): void => {
+    if (disarmTimer !== undefined) {
+      clearTimeout(disarmTimer);
+      disarmTimer = undefined;
+    }
+  };
+  registerCleanup?.(clearDisarmTimer);
+
+  const disarm = (focusTrigger = false): void => {
+    clearDisarmTimer();
+    const root = row.getRootNode();
+    const activeEl = root instanceof ShadowRoot || root instanceof Document ? root.activeElement : null;
+    const hadFocus = activeEl === confirm || activeEl === cancel;
+    trigger.hidden = false;
+    confirm.hidden = true;
+    cancel.hidden = true;
+    row.removeAttribute("data-av-confirm-armed");
+    if ((focusTrigger || hadFocus) && trigger.isConnected) trigger.focus({ preventScroll: true });
+  };
+
+  trigger.addEventListener("click", () => {
+    if (guard()) return;
+    trigger.hidden = true;
+    confirm.hidden = false;
+    cancel.hidden = false;
+    row.setAttribute("data-av-confirm-armed", "true");
+    confirm.focus({ preventScroll: true });
+    clearDisarmTimer();
+    disarmTimer = setTimeout(() => disarm(false), 8000);
+  });
+
+  cancel.addEventListener("click", () => disarm(true));
+
+  confirm.addEventListener("click", () => {
+    clearDisarmTimer();
+    onStart?.(trigger);
+    confirm.disabled = true;
+    cancel.disabled = true;
+    void Promise.resolve()
+      .then(onClick)
+      .catch((error: unknown) => {
+        try {
+          onReject?.(error);
+        } catch {
+          // The rejection boundary must remain terminal even if diagnostic UI code fails.
+        }
+      })
+      .finally(() => {
+        confirm.disabled = false;
+        cancel.disabled = false;
+        disarm(false);
+        onFinish?.(trigger);
+      });
+  });
+
+  controls.append(trigger, confirm, cancel);
+  row.append(controls);
+  return row;
+}
+
 function textareaRow(
   label: string,
   description: string,
@@ -2648,6 +2836,7 @@ function textareaRow(
   textarea.rows = 4;
   textarea.setAttribute("aria-label", t(label));
   const initialValue = lines.join("\n");
+  const errorNode = attachFieldValidation(row, textarea);
   const commit = (): DraftCommit => {
     const next = textarea.value
       .split(/\r?\n/)
@@ -2657,16 +2846,23 @@ function textareaRow(
   };
   if (mode === "page" && drafts) {
     drafts.register(textarea, label, commit);
-    textarea.addEventListener("input", () => drafts.update(textarea, label, textarea.value !== initialValue));
-    row.append(textarea);
+    textarea.addEventListener("input", () => {
+      syncFieldValidity(textarea);
+      drafts.update(textarea, label, textarea.value !== initialValue);
+    });
+    row.append(textarea, errorNode);
   } else {
     const apply = el("button", "av-button av-button-secondary", t(actionLabel)) as HTMLButtonElement;
     apply.type = "button";
     apply.addEventListener("click", () => {
       if (drafts?.guard()) return;
+      if (!syncFieldValidity(textarea)) {
+        textarea.focus({ preventScroll: true });
+        return;
+      }
       void commit();
     });
-    row.append(textarea, apply);
+    row.append(textarea, apply, errorNode);
   }
   return row;
 }
@@ -3664,6 +3860,14 @@ textarea:focus-visible {
   transition: background 140ms ease, color 140ms ease;
 }
 
+.av-row:has(> .av-field-error) {
+  flex-wrap: wrap;
+}
+
+.av-search-count {
+  grid-column: 1 / -1;
+}
+
 .av-row:hover {
   background: color-mix(in srgb, var(--av-surface-raised, rgb(22, 24, 28)) 46%, transparent);
 }
@@ -4117,6 +4321,88 @@ input[type="checkbox"] {
 .av-toggle-control > input[type="checkbox"]:focus-visible + .av-toggle {
   outline: 2px solid var(--av-page-accent, rgb(77, 199, 255));
   outline-offset: 2px;
+}
+
+.av-toggle-control > input[type="checkbox"]:disabled + .av-toggle {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: var(--av-border, rgb(47, 51, 54));
+  background: var(--av-surface-raised, rgb(17, 25, 33));
+}
+
+.av-row:has(> .av-toggle-control > input[type="checkbox"]:disabled) {
+  cursor: not-allowed;
+}
+
+.av-inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--av-text, rgb(243, 247, 249));
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.av-inline-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--av-page-accent, var(--av-accent));
+  cursor: pointer;
+}
+
+.av-media-review {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-block: 6px;
+  border: 1px solid var(--av-border, rgb(43, 56, 67));
+  border-radius: 8px;
+  background: var(--av-surface-raised, rgb(17, 25, 33));
+  color: var(--av-text, rgb(243, 247, 249));
+}
+
+.av-media-review[hidden] {
+  display: none;
+}
+
+.av-media-review-list,
+.av-media-review-skipped {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  border-block: 1px solid var(--av-border, rgb(43, 56, 67));
+  padding-block: 8px;
+}
+
+.av-media-review-item {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--av-text, rgb(243, 247, 249));
+}
+
+.av-media-review-skipped .av-media-review-item {
+  color: var(--av-muted, rgb(163, 175, 185));
+}
+
+.av-media-review-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.av-media-review-label input[type="checkbox"],
+.av-media-review-all {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--av-page-accent, var(--av-accent));
 }
 
 .av-select {

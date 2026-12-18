@@ -290,24 +290,40 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
           await ctx.save(checked ? "Focus mode on." : "Focus mode off.");
         }
       ),
-      ctx.textInputRow(
-        "Reading hours start",
-        "24-hour time, for example 09:00.",
-        ctx.options.settings.layout.focusStart,
-        async (value) => {
-          ctx.options.settings.layout.focusStart = value;
-          await ctx.save("Reading hours saved.");
+      (() => {
+        const startRow = ctx.textInputRow(
+          "Reading hours start",
+          "24-hour time, for example 09:00.",
+          ctx.options.settings.layout.focusStart,
+          async (value) => {
+            ctx.options.settings.layout.focusStart = value;
+            await ctx.save("Reading hours saved.");
+          }
+        );
+        const input = startRow.querySelector<HTMLInputElement>("input");
+        if (input) {
+          input.required = true;
+          input.pattern = "^([01]\\d|2[0-3]):[0-5]\\d$";
         }
-      ),
-      ctx.textInputRow(
-        "Reading hours end",
-        "24-hour time. An end before the start wraps past midnight.",
-        ctx.options.settings.layout.focusEnd,
-        async (value) => {
-          ctx.options.settings.layout.focusEnd = value;
-          await ctx.save("Reading hours saved.");
+        return startRow;
+      })(),
+      (() => {
+        const endRow = ctx.textInputRow(
+          "Reading hours end",
+          "24-hour time. An end before the start wraps past midnight.",
+          ctx.options.settings.layout.focusEnd,
+          async (value) => {
+            ctx.options.settings.layout.focusEnd = value;
+            await ctx.save("Reading hours saved.");
+          }
+        );
+        const input = endRow.querySelector<HTMLInputElement>("input");
+        if (input) {
+          input.required = true;
+          input.pattern = "^([01]\\d|2[0-3]):[0-5]\\d$";
         }
-      ),
+        return endRow;
+      })(),
       ctx.integerInputRow(
         "Stop the timeline after",
         "Posts to show before the feed stops extending, with a control to continue. Zero leaves X's endless scroll alone. Nothing already on screen moves, and the control appears below the last post rather than above it.",
@@ -950,8 +966,50 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
   };
 
   addButton.addEventListener("click", () => apply("add", addButton));
-  replaceButton.addEventListener("click", () => apply("replace", replaceButton));
-  actions.append(exportButton, previewButton, addButton, replaceButton);
+  let replaceArmed = false;
+  let replaceDisarmTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearReplaceTimer = (): void => {
+    if (replaceDisarmTimer !== undefined) {
+      clearTimeout(replaceDisarmTimer);
+      replaceDisarmTimer = undefined;
+    }
+  };
+  ctx.registerCleanup(clearReplaceTimer);
+  const replaceCancelButton = ctx.button("Cancel", "av-button av-button-secondary");
+  replaceCancelButton.hidden = true;
+  const disarmReplace = (focusButton = false): void => {
+    clearReplaceTimer();
+    const root = row.getRootNode();
+    const activeEl = root instanceof ShadowRoot || root instanceof Document ? root.activeElement : null;
+    const hadFocus = activeEl === replaceCancelButton;
+    replaceArmed = false;
+    replaceButton.classList.remove("av-button-danger");
+    replaceButton.classList.add("av-button-secondary");
+    replaceButton.textContent = ctx.t("Replace rules");
+    replaceCancelButton.hidden = true;
+    if ((focusButton || hadFocus) && replaceButton.isConnected) {
+      replaceButton.focus({ preventScroll: true });
+    }
+  };
+  replaceCancelButton.addEventListener("click", () => {
+    disarmReplace(true);
+  });
+  replaceButton.addEventListener("click", () => {
+    if (!replaceArmed) {
+      if (ctx.guardDraft()) return;
+      replaceArmed = true;
+      replaceButton.classList.remove("av-button-secondary");
+      replaceButton.classList.add("av-button-danger");
+      replaceButton.textContent = `${ctx.t("Replace rules")}?`;
+      replaceCancelButton.hidden = false;
+      clearReplaceTimer();
+      replaceDisarmTimer = setTimeout(() => disarmReplace(false), 8000);
+      return;
+    }
+    disarmReplace(false);
+    apply("replace", replaceButton);
+  });
+  actions.append(exportButton, previewButton, addButton, replaceButton, replaceCancelButton);
   row.append(copy, textarea, actions, previewCopy);
   showPreview();
   return row;
@@ -1112,6 +1170,7 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
     const restore = ctx.el("button", "av-button av-button-secondary", ctx.t("Restore")) as HTMLButtonElement;
     restore.type = "button";
     restore.addEventListener("click", () => {
+      if (ctx.guardDraft()) return;
       restore.disabled = true;
       void ctx.options
         .unhidePost?.(entry.key)
@@ -1131,7 +1190,7 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearHiddenPosts && status.total > 0) {
     rows.push(
-      ctx.actionRow(
+      ctx.confirmActionRow(
         "Clear hidden posts",
         "Forgets every hidden post and brings them all back.",
         async () => {

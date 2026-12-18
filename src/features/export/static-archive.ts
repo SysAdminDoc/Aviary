@@ -160,6 +160,7 @@ const STYLES = `
 body { margin: 0; padding: 24px; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 44rem; margin: 0 auto; }
 a { color: inherit; }
+a:focus-visible, button:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 h1 { font-size: 1.5rem; margin: 0 0 4px; }
 .meta { font-size: 0.85rem; opacity: 0.75; }
 ul.posts { list-style: none; margin: 24px 0 0; padding: 0; }
@@ -261,8 +262,9 @@ function postPage(
 
   return [
     head(`${summarize(record.text, 60)} · ${title}`, original || null, 1),
-    '<p class="meta"><a href="../index.html">Back to the archive</a></p>',
+    '<nav aria-label="Archive navigation"><p class="meta"><a href="../index.html">Back to the archive</a></p></nav>',
     "<article>",
+    `  <h1>${escapeText(record.handle ? `@${record.handle}` : "Post")}</h1>`,
     `  <p class="meta">${escapeText(record.handle ? `@${record.handle}` : "unknown author")}` +
       `${when ? ` · <time datetime="${escapeAttribute(when.toISOString())}">${escapeText(when.toISOString())}</time>` : ""}</p>`,
     `  <p lang="${escapeAttribute(record.language ?? "und")}" dir="auto">${escapeText(record.text)}</p>`,
@@ -272,7 +274,7 @@ function postPage(
       : '  <p class="meta">No usable original address was recorded for this post.</p>',
     "</article>",
     threadLinks.length > 0
-      ? `<nav class="thread"><p>Thread</p><ul>\n${threadLinks.join("\n")}\n</ul></nav>`
+      ? `<nav class="thread" aria-label="Thread navigation"><p>Thread</p><ul>\n${threadLinks.join("\n")}\n</ul></nav>`
       : "",
     "</main></body></html>"
   ]

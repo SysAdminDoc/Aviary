@@ -102,7 +102,7 @@ export function buildExportViewer(
   </section>
   <p id="summary" class="summary" role="status"></p>
   <p id="empty" class="empty" hidden></p>
-  <div id="records" class="records" role="region" aria-live="polite" aria-label="Aviary records">
+  <div id="records" class="records" role="region" aria-label="Aviary records">
     <div id="canvas" class="canvas"><div id="top-spacer"></div><div id="list"></div><div id="bottom-spacer"></div></div>
   </div>
 </main>

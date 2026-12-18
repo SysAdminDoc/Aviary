@@ -91,9 +91,9 @@ export const aiCommandMenuFeature: FeatureModule = {
 };
 
 function clearDecorations(): void {
-  closeOpenMenu();
   closeAiReview?.(false);
   closeAiReview = undefined;
+  closeOpenMenu();
   removeFeatureToast();
   document.getElementById(STYLE_ID)?.remove();
   for (const article of Array.from(document.querySelectorAll(`[${PROCESSED_ATTR}]`))) {
@@ -419,7 +419,39 @@ function showAiRequestReview(
   send.disabled = !disclosure.networkAllowed || !disclosure.budgetAllowed;
   actions.append(cancel, send);
   dialog.append(title, intro, details, actions);
+  const restoreTarget = openMenuTrigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  closeOpenMenu();
   document.body.append(dialog);
+
+  const inerted: Element[] = [];
+  for (const sibling of Array.from(document.body?.children ?? [])) {
+    if (sibling === dialog || sibling.hasAttribute("inert")) continue;
+    sibling.setAttribute("inert", "");
+    inerted.push(sibling);
+  }
+  const onFocusIn = (event: FocusEvent): void => {
+    const target = event.target;
+    if (target instanceof Node && dialog.contains(target)) return;
+    event.stopPropagation();
+    (send.disabled ? cancel : send).focus({ preventScroll: true });
+  };
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Tab") return;
+    const focusable = [cancel, send].filter((button) => !button.disabled);
+    if (focusable.length === 0) return;
+    const active = document.activeElement;
+    const index = focusable.indexOf(active as HTMLButtonElement);
+    event.preventDefault();
+    if (event.shiftKey) {
+      const next = index <= 0 ? focusable[focusable.length - 1] : focusable[index - 1];
+      next?.focus({ preventScroll: true });
+    } else {
+      const next = index < 0 || index >= focusable.length - 1 ? focusable[0] : focusable[index + 1];
+      next?.focus({ preventScroll: true });
+    }
+  };
+  document.addEventListener("focusin", onFocusIn, true);
+  dialog.addEventListener("keydown", onKeyDown);
 
   return new Promise((resolve) => {
     let settled = false;
@@ -427,13 +459,17 @@ function showAiRequestReview(
       if (settled) return;
       settled = true;
       closeAiReview = undefined;
+      document.removeEventListener("focusin", onFocusIn, true);
+      dialog.removeEventListener("keydown", onKeyDown);
       dialog.removeEventListener("toggle", onToggle);
+      for (const sibling of inerted) sibling.removeAttribute("inert");
       try {
         (dialog as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
       } catch {
         // Keep teardown best-effort for embedded hosts without a complete Popover implementation.
       }
       dialog.remove();
+      if (restoreTarget?.isConnected) restoreTarget.focus({ preventScroll: true });
       resolve(approved);
     };
     const onToggle = (event: Event): void => {
@@ -527,6 +563,15 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   opacity: 1;
   color: var(--av-text, rgb(239, 243, 244));
   border-color: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 60%, transparent);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .av-ai-trigger {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+    color: var(--av-text, rgb(239, 243, 244));
+  }
 }
 
 .av-ai-menu {
