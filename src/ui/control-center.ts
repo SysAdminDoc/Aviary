@@ -1385,6 +1385,13 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
 
   const deferredLoadFailed = new Set<DeferredSectionGroup>();
   const deferredLoadPending = new Set<DeferredSectionGroup>();
+  const renderAfterDeferredLoad = (): void => {
+    if (transactionDirty() || transactionSaving) {
+      dirtyWhileBusy = true;
+      return;
+    }
+    render();
+  };
   const ensureDeferredGroup = (group: DeferredSectionGroup): void => {
     const probeId: DeferredSectionId = group === "data" ? "media" : "trust";
     if (getDeferredSectionBuilder(probeId) || deferredLoadPending.has(group)) return;
@@ -1394,7 +1401,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       () => {
         deferredLoadPending.delete(group);
         deferredLoadFailed.delete(group);
-        if (!isBusy()) render();
+        renderAfterDeferredLoad();
       },
       (error: unknown) => {
         deferredLoadPending.delete(group);
@@ -1404,7 +1411,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         } catch {
           // Keep the failure recoverable even without diagnostics.
         }
-        if (!isBusy()) render();
+        renderAfterDeferredLoad();
       }
     );
   };
@@ -1420,7 +1427,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
           "Could not load this section. Try again.",
           async () => {
             deferredLoadFailed.delete(group);
-            await loadDeferredSectionGroup(group);
+            ensureDeferredGroup(group);
             render();
           }
         )

@@ -192,6 +192,7 @@ export const mediaButtonsFeature: FeatureModule = {
       return;
     }
     subscribeToMediaMetadata(ctx);
+    let needsFullScan = false;
     if (
       appliedPreferOriginalImages !== undefined &&
       appliedPreferOriginalImages !== ctx.settings.media.preferOriginalImages
@@ -199,6 +200,7 @@ export const mediaButtonsFeature: FeatureModule = {
       // The extracted media object is captured by each button's click handler. Rebuild when the
       // preference changes so an already-rendered Save button cannot keep the old URL choice.
       clearDecorations();
+      needsFullScan = true;
     }
     if (
       appliedCopyMediaLinks !== undefined &&
@@ -207,6 +209,7 @@ export const mediaButtonsFeature: FeatureModule = {
       // The copy action shares the post-level slot with Download. Rebuild the slot when its
       // visibility changes so an already-rendered timeline updates without a reload.
       clearDecorations();
+      needsFullScan = true;
     }
     if (
       appliedMetadataVersion !== undefined &&
@@ -215,12 +218,16 @@ export const mediaButtonsFeature: FeatureModule = {
       // A GraphQL response can arrive after X has mounted a blob-backed player. Re-extract the
       // article so its closures pick up the direct variant and the real poster from the cache.
       clearDecorations();
+      needsFullScan = true;
+    }
+    if (needsFullScan) {
+      applyToggleClass(ctx);
     }
     appliedPreferOriginalImages = ctx.settings.media.preferOriginalImages;
     appliedCopyMediaLinks = ctx.settings.media.copyMediaLinks;
     appliedMetadataVersion = mediaMetadataCache.version;
     ensureMediaStyle();
-    if (!addedNodes || addedNodes.length === 0) {
+    if (needsFullScan || !addedNodes || addedNodes.length === 0) {
       scanArticles(root, ctx);
       return;
     }
@@ -1550,7 +1557,11 @@ async function performMediaDownload(
       }
     }
 
-      await completeConfirmedSave(result.via, result.quality ?? target.quality);
+    const resolvedQuality =
+      (result.downloadId !== undefined ? downloadWatcher.receipt(result.downloadId) : undefined) ??
+      result.quality ??
+      target.quality;
+    await completeConfirmedSave(result.via, resolvedQuality);
     return { status: "completed", degraded: false };
   } catch (error) {
     if (reservationToken) {

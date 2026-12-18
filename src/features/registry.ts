@@ -272,7 +272,12 @@ export class FeatureRegistry {
       return this.#pendingFullPass;
     }
 
-    const run = this.#applyChain.then(() => this.#runApply(ctx, root, addedNodes));
+    const run: Promise<void> = this.#applyChain.then(() => {
+      if (isFullPass && this.#pendingFullPass === run) {
+        this.#pendingFullPass = undefined;
+      }
+      return this.#runApply(ctx, root, addedNodes);
+    });
     // The chain must not reject or every later pass inherits the rejection; #runApply already
     // reports per-feature failures, so this only guards against an unexpected throw.
     this.#applyChain = run.then(
@@ -282,14 +287,6 @@ export class FeatureRegistry {
 
     if (isFullPass) {
       this.#pendingFullPass = run;
-      void run.then(
-        () => {
-          if (this.#pendingFullPass === run) this.#pendingFullPass = undefined;
-        },
-        () => {
-          if (this.#pendingFullPass === run) this.#pendingFullPass = undefined;
-        }
-      );
     }
     return run;
   }

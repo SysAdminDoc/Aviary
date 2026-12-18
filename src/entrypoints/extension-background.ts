@@ -317,14 +317,14 @@ runtime?.onMessage?.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false, error: "Aviary panel injection is unavailable" });
       return false;
     }
-    // A synchronous acknowledgement keeps the message channel compatible with the callback API
-    // present at the Chromium floor. The content script then waits for the injected global, so an
-    // in-flight or failed executeScript call cannot be mistaken for a ready panel.
-    sendResponse({ ok: true });
-    void scripting.executeScript({ target: { tabId }, files: [resource] }).catch((error: unknown) => {
-      console.error("[aviary] panel injection failed", errorMessage(error));
-    });
-    return false;
+    Promise.resolve(scripting.executeScript({ target: { tabId }, files: [resource] })).then(
+      () => sendResponse({ ok: true }),
+      (error: unknown) => {
+        console.error("[aviary] panel injection failed", errorMessage(error));
+        sendResponse({ ok: false, error: errorMessage(error) });
+      }
+    );
+    return true;
   }
   if (isType(message, "AVIARY_DOWNLOAD_CAPABILITY")) {
     hasDownloadPermission().then(

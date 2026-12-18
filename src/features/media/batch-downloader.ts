@@ -395,8 +395,9 @@ async function runTasks(
   const workers: Promise<void>[] = [];
 
   try {
+    const usedFilenames = new Set<string>();
     prepared = tasks.map((task): PreparedMediaBatchTask => {
-      const filename = renderFilename(ctx.settings.media.filenameTemplate, {
+      const renderedFilename = renderFilename(ctx.settings.media.filenameTemplate, {
         handle: task.identity.handle,
         tweetId: task.identity.tweetId,
         index: task.index,
@@ -407,6 +408,7 @@ async function runTasks(
         text: task.identity.text,
         mediaId: task.target.mediaId
       });
+      const filename = deduplicateBatchFilename(renderedFilename, usedFilenames, ctx.settings.media.sidecarFormat);
       const sidecar = mediaSidecarRequest(ctx.settings.media.sidecarFormat, {
         mediaFilename: filename,
         kind: task.kind,
@@ -521,9 +523,49 @@ async function runTasks(
         // that wait, while the queue job is still queued, so the durable target and the fingerprint
         // agree with the best direct file observed before the handoff starts.
         if (refreshTaskTarget(task, job, queue)) {
+          if (reservationToken && history) {
+            await history.release(reservationToken);
+          }
           fingerprint = { identityHash: mediaIdentityHash(task.kind, task.target.url, task.target.mediaId) };
           historyMatch = null;
           reservationToken = null;
+          if (control.cancelled) {
+            return;
+          }
+          if (ctx.settings.media.downloadHistory && history) {
+            fingerprint = await fingerprintMediaDownload({
+              kind: task.kind,
+              url: task.target.url,
+              ...(task.target.fallbackUrls
+                ? { fallbackUrls: task.target.fallbackUrls }
+                : {}),
+              mediaId: task.target.mediaId,
+              includePerceptual: ctx.settings.media.perceptualDedup
+            });
+            if (control.cancelled) {
+              return;
+            }
+            const reservation = await history.reserve(
+              fingerprint,
+              ctx.settings.media.perceptualDedup
+            );
+            historyMatch = reservation.match;
+            reservationToken = reservation.token;
+            if (control.cancelled) {
+              if (reservationToken) await history.release(reservationToken);
+              return;
+            }
+            if (historyMatch) {
+              await history.noteMatch(historyMatch);
+              progress.duplicate += 1;
+              if (job) queue?.mark(job.id, "duplicate");
+              void ctx.auditLog.record("media.download.duplicate", {
+                matchKind: historyMatch,
+                batch: true
+              });
+              continue;
+            }
+          }
         }
 
         if (job) {
@@ -1280,4 +1322,36 @@ function extensionForSubtitle(mime: string, url: string): string {
 
 function unknownQualityReceipt(): DownloadQualityReceipt {
   return normalizeDownloadQuality(undefined);
+}
+
+function deduplicateBatchFilename(
+  filename: string,
+  used: Set<string>,
+  sidecarFormat: "off" | "json" | "text"
+): string {
+  const slash = filename.lastIndexOf("/");
+  const dot = filename.lastIndexOf(".");
+  const hasExt = dot > slash && dot > 0;
+  const stem = hasExt ? filename.slice(0, dot) : filename;
+  const ext = hasExt ? filename.slice(dot) : "";
+  const sidecarExt = sidecarFormat === "json" ? ".json" : sidecarFormat === "text" ? ".txt" : null;
+  const keysFor = (candidateStem: string, candidateName: string): string[] => {
+    const keys = [candidateName.toLowerCase()];
+    if (sidecarExt) keys.push(`${candidateStem}${sidecarExt}`.toLowerCase());
+    return keys;
+  };
+  const initialKeys = keysFor(stem, filename);
+  if (initialKeys.every((key) => !used.has(key))) {
+    for (const key of initialKeys) used.add(key);
+    return filename;
+  }
+  for (let suffix = 2; ; suffix += 1) {
+    const candidateStem = `${stem}-${suffix}`;
+    const candidate = `${candidateStem}${ext}`;
+    const candidateKeys = keysFor(candidateStem, candidate);
+    if (candidateKeys.every((key) => !used.has(key))) {
+      for (const key of candidateKeys) used.add(key);
+      return candidate;
+    }
+  }
 }
