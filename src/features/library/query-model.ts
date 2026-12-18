@@ -211,7 +211,7 @@ export function parseOfflineQuery(input: string): ParsedOfflineQuery {
 export class OfflineQueryIndex {
   readonly #documents: OfflineQueryDocument[] = [];
   readonly #tokens = new Map<string, Map<string, number>>();
-  readonly #tokenSequences = new Map<string, string[]>();
+  readonly #documentLengths = new Map<string, number>();
   readonly #phraseSequences = new Map<string, string[][]>();
   readonly #documentFrequencies = new Map<string, number>();
   #totalDocumentLength = 0;
@@ -265,7 +265,7 @@ export class OfflineQueryIndex {
     const frequencies = termFrequencies(tokenSequence);
     this.#documents.push(normalized);
     this.#tokens.set(normalized.id, frequencies);
-    this.#tokenSequences.set(normalized.id, tokenSequence);
+    this.#documentLengths.set(normalized.id, tokenSequence.length);
     this.#phraseSequences.set(
       normalized.id,
       phraseSearchFields(normalized).map((field) => tokenizeSearchText(field))
@@ -285,7 +285,7 @@ export class OfflineQueryIndex {
   private clear(): void {
     this.#documents.length = 0;
     this.#tokens.clear();
-    this.#tokenSequences.clear();
+    this.#documentLengths.clear();
     this.#phraseSequences.clear();
     this.#documentFrequencies.clear();
     this.#totalDocumentLength = 0;
@@ -315,7 +315,7 @@ export class OfflineQueryIndex {
     for (const document of this.#documents) {
       if (!matchesFilters(document, parsed.filters)) continue;
       const indexed = this.#tokens.get(document.id) ?? new Map<string, number>();
-      const tokenSequence = this.#tokenSequences.get(document.id) ?? [];
+      const documentLength = this.#documentLengths.get(document.id) ?? 0;
       const phraseSequences = this.#phraseSequences.get(document.id) ?? [];
       const matchedTerms = parsed.terms.filter((term) => indexed.has(term));
       if (parsed.terms.length > 0 && matchedTerms.length === 0) continue;
@@ -326,7 +326,7 @@ export class OfflineQueryIndex {
       const score = bm25Score(
         indexed,
         matchedTerms,
-        tokenSequence.length,
+        documentLength,
         averageDocumentLength,
         this.#documents.length,
         this.#documentFrequencies
@@ -587,19 +587,24 @@ export function documentsFromArchiveLibrary(snapshot: ArchiveLibrarySnapshot): O
       payload: snapshot.profile
     });
   }
-  for (const entry of [...snapshot.followers, ...snapshot.following]) {
-    documents.push({
-      id: `archive:account:${entry.id ?? entry.handle ?? entry.sourceFile}`,
-      collection: "archive",
-      account: normalizeAccount(entry.handle),
-      text: [entry.handle, entry.displayName, entry.sourceFile].filter(Boolean).join(" "),
-      tags: ["account"],
-      folder: null,
-      capturedAt: snapshot.updatedAt,
-      mediaCount: 0,
-      phraseFields: [entry.handle ?? "", entry.displayName ?? "", entry.sourceFile],
-      payload: entry
-    });
+  for (const [relation, list] of [
+    ["follower", snapshot.followers],
+    ["following", snapshot.following]
+  ] as const) {
+    for (const entry of list) {
+      documents.push({
+        id: `archive:${relation}:${entry.id ?? entry.handle ?? entry.sourceFile}`,
+        collection: "archive",
+        account: normalizeAccount(entry.handle),
+        text: [entry.handle, entry.displayName, entry.sourceFile].filter(Boolean).join(" "),
+        tags: ["account", relation],
+        folder: null,
+        capturedAt: snapshot.updatedAt,
+        mediaCount: 0,
+        phraseFields: [entry.handle ?? "", entry.displayName ?? "", entry.sourceFile],
+        payload: entry
+      });
+    }
   }
   for (const entry of snapshot.lists) {
     documents.push({

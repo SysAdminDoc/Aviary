@@ -195,13 +195,16 @@ function markdownArtifact(records: ExportRecord[]): ExportArtifact {
         ? ""
         : `\n\n${record.media.map((entry) => {
             const capture = describeMediaCapture(entry, record.capturedAt);
-            const target = capture.packagePath ?? capture.sourceUrl;
+            const safeTarget = capture.packagePath
+              ? safeRelativePath(capture.packagePath)
+              : safeHref(capture.sourceUrl);
             const label = `${entry.kind} · ${capture.status}`;
-            const link = target ? `[${label}](${escapeMarkdownUrl(target)})` : label;
+            const link = safeTarget ? `[${label}](${escapeMarkdownUrl(safeTarget)})` : label;
             const details = `captured ${capture.capturedAt ?? "unknown"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
             return `- ${link} (${details})`;
           }).join("\n")}`;
-    const permalink = record.permalink ? `\n\n${record.permalink}` : "";
+    const safePermalink = record.permalink ? safeHref(record.permalink) : "";
+    const permalink = safePermalink ? `\n\n${safePermalink}` : "";
     return `${frontmatter}\n\n${header}\n\nAudience: ${normalizeAudience(record.audience)}\n\n${body}${media}${permalink}`;
   });
 
@@ -228,5 +231,5 @@ function safeRelativeHref(value: string): string {
 }
 
 function escapeMarkdownUrl(value: string): string {
-  return value.replace(/\\/g, "%5C").replace(/\)/g, "%29").replace(/\s/g, "%20");
+  return value.replace(/\\/g, "%5C").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20");
 }

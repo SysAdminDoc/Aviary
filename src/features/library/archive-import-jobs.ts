@@ -97,7 +97,7 @@ export class ArchiveImportJobStore {
     this.#state = normalizeState(raw);
     let interrupted = false;
     for (const job of Object.values(this.#state.jobs)) {
-      if (job.status === "running") {
+      if (job.status === "running" || (job.status === "queued" && job.resumeOnBoot)) {
         job.status = "paused";
         job.resumeOnBoot = true;
         job.error = "Interrupted before import completed; resume when ready.";
@@ -280,7 +280,7 @@ export class ArchiveImportJobStore {
       !Number.isInteger(length) ||
       offset < 0 ||
       length < 0 ||
-      length > ARCHIVE_SOURCE_CHUNK_BYTES ||
+      length > ARCHIVE_SOURCE_MAX_CHUNK_BYTES ||
       offset + length > manifest.sourceBytes
     ) {
       throw new Error("Archive source read is outside the staged byte range.");
@@ -515,7 +515,8 @@ function normalizeJob(value: unknown, fallbackId: string): ArchiveImportJob | nu
     errorCount: nonNegative(raw.errorCount, 0),
     createdAt: startedAt,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : startedAt,
-    resumeOnBoot: status === "running" || (status === "paused" && raw.resumeOnBoot === true),
+    resumeOnBoot:
+      status === "running" || ((status === "paused" || status === "queued") && raw.resumeOnBoot === true),
     source: raw.source,
     ...(typeof raw.sourceChunks === "number" ? { sourceChunks: nonNegative(raw.sourceChunks, 0) } : {}),
     ...(typeof raw.sourceChunkBytes === "number"

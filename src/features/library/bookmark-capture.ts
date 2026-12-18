@@ -27,10 +27,13 @@ export function parseCapturedBookmarks(
   }
   const fallback = validTimestamp(capturedAt) ?? new Date().toISOString();
   const found = new Map<string, CapturedBookmarkInput>();
+  const seenObjects = new WeakSet<object>();
   let visited = 0;
 
   const visit = (value: unknown, inheritedTimestamp: string | null): void => {
     if (visited >= MAX_NODES || value === null || typeof value !== "object") return;
+    if (seenObjects.has(value)) return;
+    seenObjects.add(value);
     visited += 1;
     if (Array.isArray(value)) {
       for (const entry of value) visit(entry, inheritedTimestamp);
@@ -49,14 +52,11 @@ export function parseCapturedBookmarks(
         found.set(candidate.tweetId, candidate);
       }
     }
-    for (const [key, child] of Object.entries(record)) {
+    for (const child of Object.values(record)) {
       // Tweet text can contain large entity objects. Traversing the object is bounded above, and
       // ignoring primitive values keeps the parser focused on the response tree itself.
       if (child !== null && typeof child === "object") {
         visit(child, timestamp);
-      }
-      if (key === "tweet_results" && child && typeof child === "object") {
-        visit((child as Record<string, unknown>).result, timestamp);
       }
     }
   };

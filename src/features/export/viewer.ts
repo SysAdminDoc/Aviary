@@ -300,23 +300,35 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
       const item = document.createElement("div");
       item.className = "media-item status-" + capture.status;
       item.append(text("strong", entry.kind + " · " + statusLabel(capture.status)));
-      if (capture.status === "captured-bytes" && capture.packagePath && /^(?:[a-z0-9._-]+\\/)*[a-z0-9._/-]+$/i.test(capture.packagePath)) {
+      const safePackagePath =
+        typeof capture.packagePath === "string" &&
+        /^[a-z0-9._-]+(?:\\/[a-z0-9._-]+)*$/i.test(capture.packagePath) &&
+        !capture.packagePath.split("/").some((segment) => segment === "." || segment === "..")
+          ? capture.packagePath
+          : "";
+      if (capture.status === "captured-bytes" && safePackagePath) {
         if (/^image\\//i.test(entry.type || "")) {
           const image = document.createElement("img");
-          image.src = capture.packagePath;
+          image.src = safePackagePath;
           image.loading = "lazy";
           image.alt = entry.altText || entry.kind;
           item.append(image);
-        }
-        if (entry.kind === "audio") {
+        } else if (entry.kind === "video" || /^video\\//i.test(entry.type || "")) {
+          const video = document.createElement("video");
+          video.controls = true;
+          video.preload = "metadata";
+          video.playsInline = true;
+          video.src = safePackagePath;
+          item.append(video);
+        } else if (entry.kind === "audio" || /^audio\\//i.test(entry.type || "")) {
           const audio = document.createElement("audio");
           audio.controls = true;
           audio.preload = "metadata";
-          audio.src = capture.packagePath;
+          audio.src = safePackagePath;
           item.append(audio);
         }
         const link = document.createElement("a");
-        link.href = capture.packagePath;
+        link.href = safePackagePath;
         link.textContent = labels.captured;
         item.append(link);
       } else if (capture.status === "remote-reference" && /^https?:\\/\\//i.test(capture.sourceUrl || "")) {
@@ -403,10 +415,14 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     if (sort === "handle") {
       return String(leftPosts[0]?.handle || "").localeCompare(String(rightPosts[0]?.handle || ""));
     }
-    const leftTimes = leftPosts.map((entry) => Date.parse(entry.capturedAt || "") || 0);
-    const rightTimes = rightPosts.map((entry) => Date.parse(entry.capturedAt || "") || 0);
-    const leftTime = sort === "newest" ? Math.max(0, ...leftTimes) : Math.min(...leftTimes, 0);
-    const rightTime = sort === "newest" ? Math.max(0, ...rightTimes) : Math.min(...rightTimes, 0);
+    const leftTimes = leftPosts.map((entry) => Date.parse(entry.capturedAt || "") || 0).filter((t) => t > 0);
+    const rightTimes = rightPosts.map((entry) => Date.parse(entry.capturedAt || "") || 0).filter((t) => t > 0);
+    const leftTime = sort === "newest"
+      ? (leftTimes.length ? Math.max(...leftTimes) : 0)
+      : (leftTimes.length ? Math.min(...leftTimes) : Number.MAX_SAFE_INTEGER);
+    const rightTime = sort === "newest"
+      ? (rightTimes.length ? Math.max(...rightTimes) : 0)
+      : (rightTimes.length ? Math.min(...rightTimes) : Number.MAX_SAFE_INTEGER);
     return sort === "newest" ? rightTime - leftTime : leftTime - rightTime;
   }
   function appendPost(card, entry) {

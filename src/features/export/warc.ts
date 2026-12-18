@@ -101,7 +101,7 @@ export function buildIndexedWarcArchive(
     body: JSON.stringify({
       generator: "Aviary",
       generatedAt: generatedAtIso,
-      count: records.length,
+      count: selectedRecords.length,
       metadataOnly: true,
       packageManifest
     }),

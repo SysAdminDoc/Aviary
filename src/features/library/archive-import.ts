@@ -286,7 +286,7 @@ function classifyArchiveFile(name: string): ArchiveCollectionName | null {
   if (/(?:^|\/)tweets(?:-part\d+)?\.js$/.test(name) || /(?:^|\/)tweet\.js$/.test(name)) return "authored-posts";
   if (/(?:^|\/)(?:like|likes|liked-tweets)\.js$/.test(name)) return "likes";
   if (/(?:^|\/)(?:direct-messages|direct_messages|dm|dms)\.js$/.test(name)) return "direct-messages";
-  if (/(?:^|\/)media(?:\/|\.js$)/.test(name)) return "media";
+  if (/(?:^|\/)media(?:\/[^/]+\.(?:js|json)|\.js)$/i.test(name)) return "media";
   if (/(?:^|\/)followers?\.js$/.test(name)) return "followers";
   if (/(?:^|\/)following\.js$/.test(name)) return "following";
   if (/(?:^|\/)lists?\.js$/.test(name)) return "lists";

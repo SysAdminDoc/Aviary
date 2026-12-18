@@ -96,8 +96,12 @@ export function escapeXmlText(value: string): string {
 export function parseExportDate(raw: string | null | undefined): Date | null {
   if (typeof raw !== "string" || raw.trim().length === 0) return null;
   const value = raw.trim();
-  const offsetless = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/.test(value);
-  const parsed = new Date(offsetless ? `${value.replace(" ", "T")}Z` : value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const offsetlessDateTime = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(value);
+  const parsed = new Date(offsetlessDateTime ? `${value.replace(" ", "T")}Z` : value);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 

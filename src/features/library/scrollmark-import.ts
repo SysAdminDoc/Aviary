@@ -133,7 +133,7 @@ export interface ScrollmarkImportOptions {
 
 /** Reads a bundle without importing it, so the counts and the losses can be shown first. */
 export async function previewScrollmarkBundle(bytes: Uint8Array): Promise<ScrollmarkPreview> {
-  const result = await importScrollmarkBundle(bytes, { startIndex: 0, shouldContinue: () => false });
+  const result = await importScrollmarkBundle(bytes, { startIndex: 0 });
   return result.preview;
 }
 
@@ -205,7 +205,7 @@ async function importCanonicalBundle(
       bundleId,
       title,
       counts: {
-        records: read.records.length + read.unknown.length,
+        records: read.records.length + read.unknownTotal,
         posts: read.records.length,
         mediaReferences: read.mediaReferences,
         unknown: read.unknownTotal
@@ -246,7 +246,7 @@ async function importLegacyExport(
       bundleId: null,
       title: null,
       counts: {
-        records: read.records.length + read.unknown.length,
+        records: read.records.length + read.unknownTotal,
         posts: read.records.length,
         mediaReferences: read.mediaReferences,
         unknown: read.unknownTotal
@@ -451,7 +451,12 @@ function buildRecord(
       bundleId: provenance.bundleId
     }
   };
-  if (fields.observedAt !== null) record.createdAt = new Date(fields.observedAt).toISOString();
+  if (fields.observedAt !== null && Number.isFinite(fields.observedAt)) {
+    const observedDate = new Date(fields.observedAt);
+    if (!Number.isNaN(observedDate.getTime())) {
+      record.createdAt = observedDate.toISOString();
+    }
+  }
   return record;
 }
 
