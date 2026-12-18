@@ -42,6 +42,7 @@ import {
   isStorageLockRegisterRequest,
   StorageLockRegisterAuthority
 } from "../platform/storage-lock-register.ts";
+import { browserSessionSource } from "../platform/browser-session.ts";
 import {
   isYtDlpProxyMessage,
   performYtDlpCall,
@@ -63,8 +64,9 @@ const scripting = (globalThis.chrome as typeof globalThis.chrome & {
 // The only IndexedDB constructor in the extension build. Content and options use the typed runtime
 // protocol above, so their host/extension documents never open a second storage authority.
 const durableStorageBackend = createIndexedDbStorageBackend();
-const storageFenceAuthority = new ExtensionStorageFenceAuthority();
-const storageLockRegisterAuthority = new StorageLockRegisterAuthority();
+const sharedBrowserSession = browserSessionSource();
+const storageFenceAuthority = new ExtensionStorageFenceAuthority(undefined, sharedBrowserSession);
+const storageLockRegisterAuthority = new StorageLockRegisterAuthority(undefined, sharedBrowserSession);
 const DOWNLOAD_TRACKING_KEY = "aviary.downloadTracking.v2";
 const DOWNLOAD_TERMINAL_KEY = "aviary.downloadTerminal.v1";
 /** Bounded: every entry is one explicit user download, and each is cleared at its terminal state. */
