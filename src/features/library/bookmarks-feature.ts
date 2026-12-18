@@ -135,6 +135,11 @@ export async function removeBookmark(id: string): Promise<boolean> {
   return true;
 }
 
+export async function removeBookmarks(ids: readonly string[]): Promise<number> {
+  if (!store) return 0;
+  return store.removeMany(ids);
+}
+
 export async function clearBookmarks(): Promise<void> {
   await store?.clear();
 }

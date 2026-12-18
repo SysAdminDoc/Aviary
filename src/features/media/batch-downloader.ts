@@ -88,7 +88,7 @@ interface MediaBatchTask {
   index: number;
   total: number;
   target: ResolvedTarget;
-  identity: { handle: string | null; tweetId: string | null; text: string };
+  identity: { handle: string | null; tweetId: string | null; text: string; postDate?: string | null };
   permalink: string | null;
   refreshTarget?: () => ResolvedTarget | null;
 }
@@ -293,6 +293,7 @@ export function previewCapturedMediaBatch(
         index,
         total: record.media.length,
         date: new Date(),
+        postDate: record.createdAt ?? null,
         ext: target.ext,
         text,
         mediaId: target.mediaId
@@ -401,6 +402,7 @@ async function runTasks(
         index: task.index,
         total: task.total,
         date: new Date(),
+        postDate: task.identity.postDate ?? null,
         ext: task.target.ext,
         text: task.identity.text,
         mediaId: task.target.mediaId
@@ -1102,7 +1104,7 @@ function capturedMediaTasks(
         index,
         total: record.media.length,
         target,
-        identity: { handle, tweetId: record.tweetId, text },
+        identity: { handle, tweetId: record.tweetId, text, postDate: record.createdAt ?? null },
         permalink: record.permalink
       });
     });

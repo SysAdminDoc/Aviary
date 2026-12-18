@@ -473,3 +473,18 @@ test("support diagnostics copy a merged redacted report after a worker restart",
     assert.equal(result.report.includes(secret), false, `clipboard report leaked ${secret}`);
   }
 });
+
+test("options page privacy copy discloses X media fetches and optional integrations accurately", async () => {
+  await mountOptions({ granted: [] });
+  const copy = await page.evaluate(() => ({
+    lede: document.querySelector(".intro .lede")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
+    privacyNote: document.querySelector(".privacy-note")?.textContent?.replace(/\s+/g, " ").trim() ?? ""
+  }));
+
+  assert.equal(copy.lede.includes("Nothing leaves your browser."), false);
+  assert.equal(copy.privacyNote.includes("Nothing leaves your browser."), false);
+  assert.match(copy.lede, /Media downloads come straight from X's servers/i);
+  assert.match(copy.lede, /unless you turn on an integration/i);
+  assert.match(copy.privacyNote, /Media downloads come straight from X's servers/i);
+  assert.match(copy.privacyNote, /unless you turn on an integration/i);
+});

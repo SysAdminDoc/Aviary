@@ -11,6 +11,7 @@ import type { RuleSetImportPreview } from "../../features/filtering/rules.ts";
 import type { ControlCenterOptions } from "../control-center.ts";
 import type {
   AccountCleanupCategory,
+  AccountCleanupKeepRules,
   AccountCleanupPacing
 } from "../../features/account-cleanup/state.ts";
 import type { ControlCenterSectionId } from "./section-manifest.ts";
@@ -28,6 +29,7 @@ export type RowCommitMode = "page" | "action";
 
 export interface PanelState {
   bookmarkQuery: string;
+  bookmarkReviewHandleless: boolean;
   libraryQuery: string;
   unifiedSemantic: boolean;
   pendingFilterRuleImport: string;
@@ -39,6 +41,8 @@ export interface PanelState {
   accountCleanupCategories: Record<AccountCleanupCategory, boolean>;
   accountCleanupPacing: AccountCleanupPacing;
   accountCleanupMaxActions: number;
+  accountCleanupArchiveBeforeDelete: boolean;
+  accountCleanupKeepRules: AccountCleanupKeepRules;
 }
 
 export interface PanelContext {

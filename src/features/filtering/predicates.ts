@@ -33,6 +33,7 @@ export interface CompiledFilters {
   premium: FilterAction;
   media: Record<FilterMediaKey, boolean>;
   quotePosts: FilterAction;
+  hideGrokReplies: boolean;
   engagement: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
 }
@@ -172,6 +173,7 @@ export function compileFilters(input: {
   premium: FilterAction;
   media: Record<string, boolean>;
   quotePosts?: FilterAction;
+  hideGrokReplies?: boolean;
   engagement?: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
 }): CompiledFilters {
@@ -214,6 +216,7 @@ export function compileFilters(input: {
       gif: Boolean(input.media.gif)
     },
     quotePosts: input.quotePosts ?? "off",
+    hideGrokReplies: Boolean(input.hideGrokReplies),
     engagement: input.engagement ?? { action: "off", metric: "likes", min: 0 },
     generation: input.generation
   };
@@ -230,6 +233,7 @@ export function isExempt(signal: FilterInput, filters: CompiledFilters): boolean
  * eventually disagree about a post the reader is looking at.
  */
 export type FilterCause =
+  | { kind: "grok" }
   | { kind: "rule"; label: string }
   | { kind: "keyword"; label: string }
   | { kind: "regex"; label: string }
@@ -250,6 +254,10 @@ export interface FilterVerdict {
 export function judge(signal: FilterInput, filters: CompiledFilters): FilterVerdict {
   if (isExempt(signal, filters)) {
     return { action: "show", cause: null };
+  }
+
+  if (filters.hideGrokReplies && signal.handle?.toLowerCase() === "grok") {
+    return { action: "hide", cause: { kind: "grok" } };
   }
 
   if (filters.rules.length > 0) {

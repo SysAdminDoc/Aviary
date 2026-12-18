@@ -14,7 +14,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "aviary@example.local",
-      "strict_min_version": "140.0"
+      "strict_min_version": "153.0"
     }
   },
   "action": {
@@ -94,7 +94,9 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "chunks/extension-panel.js"
+        "chunks/extension-panel.js",
+        "chunks/extension-panel-data.js",
+        "chunks/extension-panel-more.js"
       ],
       "matches": [
         "https://x.com/*",

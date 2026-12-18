@@ -9,11 +9,15 @@ import {
   cloneSettings
 } from "../platform/settings.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
-import { buildBackupRows, buildIntegrationRows, buildTrustRows } from "./control-center/sections/advanced.ts";
-import { buildExportRows, buildLibraryRows, buildMediaRows, buildSnapshotRows } from "./control-center/sections/data.ts";
-import { buildAppearanceRows, buildCatchUpRows, buildFilterRows, buildHiddenPostRows, buildLayoutRows, buildPerformanceRows } from "./control-center/sections/reading.ts";
+import { buildAppearanceRows, buildFilterRows, buildLayoutRows } from "./control-center/sections/reading.ts";
 import { buildPresetRows } from "./control-center/sections/presets.ts";
-import { buildAccountCleanupRows } from "./control-center/sections/account.ts";
+import {
+  deferredGroupFor,
+  getDeferredSectionBuilder,
+  loadDeferredSectionGroup,
+  type DeferredSectionGroup,
+  type DeferredSectionId
+} from "./control-center/deferred-sections.ts";
 import type {
   DraftCommit,
   DraftRollback,
@@ -61,6 +65,7 @@ import type { ExportAudienceSummary } from "../features/export/audience.ts";
 import type { BisectStatus, BisectVerdict } from "../features/core/feature-bisect.ts";
 import {
   defaultAccountCleanupCategories,
+  defaultAccountCleanupKeepRules,
   type AccountCleanupCommandResult,
   type AccountCleanupStartOptions,
   type AccountCleanupStatus
@@ -307,6 +312,7 @@ export interface ControlCenterOptions {
   }>;
   updateBookmark?: (id: string, input: BookmarkInput) => Promise<BookmarkRecord | null>;
   removeBookmark?: (id: string) => Promise<boolean>;
+  removeBookmarks?: (ids: readonly string[]) => Promise<number>;
   clearBookmarks?: () => Promise<void>;
   listPresets?: () => Array<{
     id: string;
@@ -731,6 +737,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const savedAccountCleanup = options.getAccountCleanupStatus?.().run?.settings;
   const panelState: PanelState = {
     bookmarkQuery: "",
+    bookmarkReviewHandleless: false,
     libraryQuery: "",
     unifiedSemantic: false,
     pendingFilterRuleImport: "",
@@ -743,7 +750,11 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       ? { ...savedAccountCleanup.categories }
       : defaultAccountCleanupCategories(),
     accountCleanupPacing: savedAccountCleanup?.pacing ?? "balanced",
-    accountCleanupMaxActions: savedAccountCleanup?.maxActions ?? 0
+    accountCleanupMaxActions: savedAccountCleanup?.maxActions ?? 0,
+    accountCleanupArchiveBeforeDelete: savedAccountCleanup?.archiveBeforeDelete ?? true,
+    accountCleanupKeepRules: savedAccountCleanup?.keepRules
+      ? { ...savedAccountCleanup.keepRules }
+      : defaultAccountCleanupKeepRules()
   };
   const draftSettings = cloneSettings(options.settings);
   const panelOptions: ControlCenterOptions = { ...options, settings: draftSettings };
@@ -1348,18 +1359,65 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     panelSection("appearance", () => buildAppearanceRows(panelContext)),
     panelSection("layout", () => buildLayoutRows(panelContext)),
     panelSection("filtering", () => buildFilterRows(panelContext)),
-    panelSection("media", () => buildMediaRows(panelContext)),
-    panelSection("library", () => buildLibraryRows(panelContext)),
-    panelSection("export", () => buildExportRows(panelContext)),
-    panelSection("account", () => buildAccountCleanupRows(panelContext)),
-    panelSection("catchup", () => buildCatchUpRows(panelContext)),
-    panelSection("hidden", () => buildHiddenPostRows(panelContext)),
-    panelSection("performance", () => buildPerformanceRows(panelContext)),
-    panelSection("snapshots", () => buildSnapshotRows(panelContext)),
-    panelSection("integrations", () => buildIntegrationRows(panelContext)),
-    panelSection("backup", () => buildBackupRows(panelContext)),
-    panelSection("trust", () => buildTrustRows(panelContext))
+    panelSection("media", () => buildDeferredRows("media")),
+    panelSection("library", () => buildDeferredRows("library")),
+    panelSection("export", () => buildDeferredRows("export")),
+    panelSection("account", () => buildDeferredRows("account")),
+    panelSection("catchup", () => buildDeferredRows("catchup")),
+    panelSection("hidden", () => buildDeferredRows("hidden")),
+    panelSection("performance", () => buildDeferredRows("performance")),
+    panelSection("snapshots", () => buildDeferredRows("snapshots")),
+    panelSection("integrations", () => buildDeferredRows("integrations")),
+    panelSection("backup", () => buildDeferredRows("backup")),
+    panelSection("trust", () => buildDeferredRows("trust"))
   ];
+
+  const deferredLoadFailed = new Set<DeferredSectionGroup>();
+  const deferredLoadPending = new Set<DeferredSectionGroup>();
+  const ensureDeferredGroup = (group: DeferredSectionGroup): void => {
+    const probeId: DeferredSectionId = group === "data" ? "media" : "trust";
+    if (getDeferredSectionBuilder(probeId) || deferredLoadPending.has(group)) return;
+    deferredLoadPending.add(group);
+    deferredLoadFailed.delete(group);
+    void loadDeferredSectionGroup(group).then(
+      () => {
+        deferredLoadPending.delete(group);
+        deferredLoadFailed.delete(group);
+        if (!isBusy()) render();
+      },
+      (error: unknown) => {
+        deferredLoadPending.delete(group);
+        deferredLoadFailed.add(group);
+        try {
+          options.onError(`Control Center could not load ${group} sections`, error);
+        } catch {
+          // Keep the failure recoverable even without diagnostics.
+        }
+        if (!isBusy()) render();
+      }
+    );
+  };
+
+  const buildDeferredRows = (id: DeferredSectionId): HTMLElement[] => {
+    const builder = getDeferredSectionBuilder(id);
+    if (builder) return builder(panelContext);
+    const group = deferredGroupFor(id);
+    if (deferredLoadFailed.has(group)) {
+      return [
+        actionRow(
+          "Retry loading section",
+          "Could not load this section. Try again.",
+          async () => {
+            deferredLoadFailed.delete(group);
+            await loadDeferredSectionGroup(group);
+            render();
+          }
+        )
+      ];
+    }
+    ensureDeferredGroup(group);
+    return [readonlyRow("Loading", "Loading section…")];
+  };
 
   const buildNav = (registry: PanelSection[]): HTMLElement => {
     const nav = el("nav", "av-nav");
@@ -1380,6 +1438,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
           groupToggle.append(el("span", "av-nav-group-label", t(MORE_TOOLS_GROUP)), count);
           groupToggle.addEventListener("click", () => {
             moreToolsExpanded = !moreToolsExpanded;
+            if (moreToolsExpanded) ensureDeferredGroup("more");
             groupToggle.setAttribute("aria-expanded", String(moreToolsExpanded));
             for (const secondary of nav.querySelectorAll<HTMLElement>("[data-av-secondary='true']")) {
               secondary.hidden = !moreToolsExpanded;
@@ -1474,6 +1533,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
    * for the whole panel is the point.
    */
   const searchResults = (registry: PanelSection[]): HTMLElement[] => {
+    ensureDeferredGroup("data");
+    ensureDeferredGroup("more");
     const needle = foldForSearch(searchQuery);
     const out: HTMLElement[] = [];
     let matches = 0;
@@ -1556,11 +1617,15 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       setStatus("That change could not be saved. Make it again and save.");
       return;
     }
-    const invalid = controls.find((control) => !control.checkValidity());
-    if (invalid) {
+    let firstInvalid: DraftControl | null = null;
+    for (const control of controls) {
+      const valid = syncFieldValidity(control);
+      if (!valid && !firstInvalid) firstInvalid = control;
+    }
+    if (firstInvalid) {
       setStatus("Fix invalid values before saving.");
-      invalid.focus({ preventScroll: true });
-      invalid.reportValidity();
+      firstInvalid.focus({ preventScroll: true });
+      firstInvalid.reportValidity();
       return;
     }
 
@@ -2301,6 +2366,63 @@ function defaultAiEndpoint(provider: string): string {
     : "https://api.openai.com/v1/chat/completions";
 }
 
+let fieldErrorIdSeq = 0;
+const fieldValidators = new WeakMap<Element, () => boolean>();
+
+function describeInvalidField(control: HTMLInputElement | HTMLTextAreaElement): string {
+  if (control instanceof HTMLInputElement && control.type === "number") {
+    const min = control.min.trim();
+    const max = control.max.trim();
+    if (min.length > 0 && max.length > 0) {
+      return localizedCopy("Enter a whole number between {min} and {max}.", { min, max });
+    }
+    if (min.length > 0) {
+      return localizedCopy("Enter a whole number of at least {min}.", { min });
+    }
+    if (max.length > 0) {
+      return localizedCopy("Enter a whole number up to {max}.", { max });
+    }
+    return t("Enter a whole number.");
+  }
+  return control.validationMessage || t("Enter a valid value.");
+}
+
+function attachFieldValidation(
+  _row: HTMLElement,
+  control: HTMLInputElement | HTMLTextAreaElement
+): HTMLElement {
+  const errorNode = el("span", "av-field-error");
+  errorNode.id = `av-field-error-${++fieldErrorIdSeq}`;
+  errorNode.hidden = true;
+  const sync = (): boolean => {
+    const valid = control.checkValidity();
+    const existing = (control.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .filter((token) => token.length > 0 && token !== errorNode.id);
+    if (valid) {
+      control.removeAttribute("aria-invalid");
+      if (existing.length > 0) control.setAttribute("aria-describedby", existing.join(" "));
+      else control.removeAttribute("aria-describedby");
+      errorNode.textContent = "";
+      errorNode.hidden = true;
+      return true;
+    }
+    control.setAttribute("aria-invalid", "true");
+    control.setAttribute("aria-describedby", [...existing, errorNode.id].join(" "));
+    errorNode.textContent = describeInvalidField(control);
+    errorNode.hidden = false;
+    return false;
+  };
+  fieldValidators.set(control, sync);
+  return errorNode;
+}
+
+function syncFieldValidity(control: DraftControl): boolean {
+  const validator = fieldValidators.get(control);
+  if (validator) return validator();
+  return control.checkValidity();
+}
+
 function textInputRow(
   label: string,
   description: string,
@@ -2322,18 +2444,26 @@ function textInputRow(
   input.value = value;
   input.spellcheck = false;
   input.setAttribute("aria-label", t(label));
+  const errorNode = attachFieldValidation(row, input);
   if (mode === "page" && drafts) {
     drafts.register(input, label, () => onChange(input.value.trim()));
-    input.addEventListener("input", () => drafts.update(input, label, input.value !== value));
-    row.append(input);
+    input.addEventListener("input", () => {
+      syncFieldValidity(input);
+      drafts.update(input, label, input.value !== value);
+    });
+    row.append(input, errorNode);
   } else {
     const apply = el("button", "av-button av-button-secondary", t(actionLabel)) as HTMLButtonElement;
     apply.type = "button";
     apply.addEventListener("click", () => {
       if (drafts?.guard()) return;
+      if (!syncFieldValidity(input)) {
+        input.focus({ preventScroll: true });
+        return;
+      }
       void onChange(input.value.trim());
     });
-    row.append(input, apply);
+    row.append(input, apply, errorNode);
   }
   return row;
 }
@@ -2422,22 +2552,30 @@ function integerInputRow(
   input.className = "av-text-input";
   input.value = String(value);
   input.setAttribute("aria-label", t(label));
+  const errorNode = attachFieldValidation(row, input);
   const commit = (): DraftCommit => {
     const parsed = Number.parseInt(input.value, 10);
     return onChange(Number.isFinite(parsed) ? parsed : 0);
   };
   if (mode === "page" && drafts) {
     drafts.register(input, label, commit);
-    input.addEventListener("input", () => drafts.update(input, label, input.value !== String(value)));
-    row.append(input);
+    input.addEventListener("input", () => {
+      syncFieldValidity(input);
+      drafts.update(input, label, input.value !== String(value));
+    });
+    row.append(input, errorNode);
   } else {
     const apply = el("button", "av-button av-button-secondary", t(actionLabel)) as HTMLButtonElement;
     apply.type = "button";
     apply.addEventListener("click", () => {
       if (drafts?.guard()) return;
+      if (!syncFieldValidity(input)) {
+        input.focus({ preventScroll: true });
+        return;
+      }
       void commit();
     });
-    row.append(input, apply);
+    row.append(input, apply, errorNode);
   }
   return row;
 }
@@ -3711,6 +3849,27 @@ textarea:focus-visible {
 
 .av-text-input {
   height: 38px;
+}
+
+.av-text-input[aria-invalid="true"],
+.av-textarea[aria-invalid="true"] {
+  border-color: var(--av-danger, rgb(255, 130, 140));
+}
+
+.av-field-error {
+  grid-column: 1 / -1;
+  flex: 1 0 100%;
+  color: var(--av-danger, rgb(255, 130, 140));
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.av-field-error[hidden] {
+  display: none;
+}
+
+.av-section[data-av-section="media"] .av-row[data-av-label="Concurrent downloads"] {
+  flex-wrap: wrap;
 }
 
 .av-file-input {

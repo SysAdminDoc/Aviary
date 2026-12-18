@@ -19,20 +19,25 @@ import {
   type AccountCleanupCategory,
   type AccountCleanupCommandResult,
   type AccountCleanupCopy,
+  type AccountCleanupKeepRules,
   type AccountCleanupMode,
   type AccountCleanupRun,
   type AccountCleanupStartOptions
 } from "./state.ts";
 import {
   accountCleanupSleep,
+  extractAccountCleanupRecord,
   findAccountCleanupTargets,
   isAccountCleanupChallengePresent,
   performAccountCleanupTarget,
+  readAccountCleanupTargetMetrics,
   scrollAccountCleanupForMore,
+  shouldKeepAccountCleanupTarget,
   waitForAccountCleanupValue,
   type AccountCleanupActionOutcome,
   type AccountCleanupTarget
 } from "./dom.ts";
+import { BookmarkStore } from "../library/bookmarks.ts";
 
 export interface AccountCleanupRunnerEvent {
   type: "status" | "progress" | "action" | "navigation" | "complete" | "blocked" | "error";
@@ -50,6 +55,12 @@ export interface AccountCleanupRunnerDependencies {
   sleep: typeof accountCleanupSleep;
   waitForValue: typeof waitForAccountCleanupValue;
   getActiveHandle: typeof readActiveAccountHandle;
+  evaluateKeepRules: (
+    target: AccountCleanupTarget,
+    rules: AccountCleanupKeepRules,
+    nowMs: number
+  ) => string | null;
+  captureBeforeDelete: (target: AccountCleanupTarget) => Promise<boolean>;
 }
 
 interface AccountCleanupRunnerOptions {
@@ -248,6 +259,7 @@ export class AccountCleanupRunner {
     this.#location = options.locationObject ?? location;
     this.#sessionStorage = options.sessionStorageObject;
     this.#random = options.random ?? Math.random;
+    const fallbackBookmarks = new BookmarkStore(options.storage);
     this.#dependencies = {
       findTargets: findAccountCleanupTargets,
       performTarget: performAccountCleanupTarget,
@@ -256,6 +268,14 @@ export class AccountCleanupRunner {
       sleep: accountCleanupSleep,
       waitForValue: waitForAccountCleanupValue,
       getActiveHandle: readActiveAccountHandle,
+      evaluateKeepRules: (target, rules, nowMs) =>
+        shouldKeepAccountCleanupTarget(
+          target.category,
+          readAccountCleanupTargetMetrics(target),
+          rules,
+          nowMs
+        ),
+      captureBeforeDelete: (target) => archiveCleanupTarget(fallbackBookmarks, target),
       ...options.dependencies
     };
     this.#onEvent = options.onEvent ?? (() => undefined);
@@ -517,6 +537,31 @@ export class AccountCleanupRunner {
       idleScrolls = 0;
       const target = targets[0];
       if (!target) continue;
+
+      const keepReason = this.#dependencies.evaluateKeepRules(
+        target,
+        run.settings.keepRules,
+        this.#clock()
+      );
+      if (keepReason) {
+        processed.add(target.id);
+        run.processed[category] = boundedIds(processed);
+        if (run.categoryVerificationPasses === 0) {
+          run.stats[category].kept += 1;
+        }
+        scrollsSinceAction = 0;
+        await this.#save(run);
+        this.#emit(
+          "progress",
+          run,
+          cleanupCopy("{category}: {count} kept by your rules.", {
+            category,
+            count: run.stats[category].kept
+          })
+        );
+        continue;
+      }
+
       if (
         run.settings.maxActions > 0 &&
         run.actionsThisSession >= run.settings.maxActions
@@ -566,6 +611,28 @@ export class AccountCleanupRunner {
       if (!handleBeforeAction || !sameAccountCleanupHandle(handleBeforeAction, run.account)) continue;
       run.phase = "acting";
       await this.#save(run);
+
+      if (target.kind === "delete" && run.settings.archiveBeforeDelete) {
+        let captured = false;
+        try {
+          captured = await this.#dependencies.captureBeforeDelete(target);
+        } catch {
+          captured = false;
+        }
+        if (!captured) {
+          processed.add(target.id);
+          run.processed[category] = boundedIds(processed);
+          run.stats[category].skipped += 1;
+          scrollsSinceAction = 0;
+          await this.#save(run);
+          this.#emit(
+            "action",
+            run,
+            cleanupCopy("One post was skipped because Aviary could not save a local copy first.")
+          );
+          continue;
+        }
+      }
 
       const outcome = await this.#performTarget(target, signal);
       if (outcome.status === "success") {
@@ -905,4 +972,30 @@ function likeWindowCopy(milliseconds: number): AccountCleanupCopy {
 
 function commandResult(ok: boolean, reason: string | undefined): AccountCleanupCommandResult {
   return reason ? { ok, reason } : { ok };
+}
+
+export async function archiveCleanupTarget(
+  store: BookmarkStore,
+  target: AccountCleanupTarget
+): Promise<boolean> {
+  const record = extractAccountCleanupRecord(target);
+  await store.load();
+  const existing = store.findByTweetId(record.tweetId);
+  const noteParts: string[] = [];
+  if (record.createdAt) noteParts.push(`Posted: ${record.createdAt}`);
+  if (record.mediaUrls.length > 0) {
+    noteParts.push(`Media: ${record.mediaUrls.join(", ")}`);
+  }
+  const mergedNotes = [existing?.notes, noteParts.join("\n")].filter(Boolean).join("\n").trim();
+  const tags = [...new Set([...(existing?.tags ?? []), "deleted-by-cleanup"])];
+  await store.upsert({
+    tweetId: record.tweetId,
+    handle: record.handle,
+    text: record.text,
+    url: record.permalink,
+    folder: existing?.folder ?? "Deleted by cleanup",
+    tags,
+    notes: mergedNotes
+  });
+  return store.findByTweetId(record.tweetId) !== null;
 }

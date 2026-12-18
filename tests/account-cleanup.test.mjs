@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { importSourceEntry } from "./helpers/source-import.mjs";
+import { importSourceEntry, importSourceModule } from "./helpers/source-import.mjs";
 
 const source = await importSourceEntry([
   "src/features/account-cleanup/state.ts",
@@ -1129,4 +1129,170 @@ test("cleanup waits for X's 500-action Like window before action 501", async () 
   assert.ok(events.some((event) =>
     event.message === "Reloading Likes for the next X rate window."));
   runner.teardown();
+});
+
+test("archive-before-delete captures posts tagged Deleted by cleanup before clicking delete and fails closed on capture error", async () => {
+  const { BookmarkStore } = await importSourceModule("src/features/library/bookmarks.ts");
+  const storage = memoryStorage();
+  const session = sessionStorageStub();
+  const order = [];
+  const performed = [];
+  let visible = [
+    { category: "posts", kind: "delete", article: {}, control: {}, author: "alice", id: "1001" },
+    { category: "posts", kind: "delete", article: {}, control: {}, author: "alice", id: "1002" }
+  ];
+  const bookmarks = new BookmarkStore(storage);
+  const assigned = [];
+
+  const runner = new source.AccountCleanupRunner({
+    storage,
+    documentObject: {},
+    windowObject: {},
+    locationObject: {
+      pathname: "/alice",
+      assign(url) {
+        assigned.push(url);
+      }
+    },
+    sessionStorageObject: session,
+    dependencies: {
+      getActiveHandle: () => "alice",
+      waitForValue: async (read) => read(),
+      isChallengePresent: () => false,
+      findTargets: () => visible,
+      captureBeforeDelete: async (target) => {
+        order.push(`capture:${target.id}`);
+        if (target.id === "1002") {
+          throw new Error("storage quota exceeded");
+        }
+        return source.archiveCleanupTarget(bookmarks, target);
+      },
+      performTarget: async (target) => {
+        order.push(`delete:${target.id}`);
+        performed.push(target.id);
+        visible = visible.filter((item) => item.id !== target.id);
+        return { status: "success" };
+      },
+      scrollForMore: async () => ({ changed: false, visible: visible.length }),
+      sleep: async () => {}
+    }
+  });
+
+  const started = await runner.start("cleanup", "alice", {
+    categories: selected("posts"),
+    pacing: "brisk",
+    maxActions: 0
+  });
+  assert.equal(started.ok, true);
+  const run = await waitForRun(runner, () => assigned.length > 0);
+  runner.teardown();
+
+  assert.deepEqual(order, ["capture:1001", "delete:1001", "capture:1002"]);
+  assert.deepEqual(performed, ["1001"], "post 1002 must never be deleted when capture fails");
+  assert.equal(run.stats.posts.completed, 1);
+  assert.equal(run.stats.posts.skipped, 1);
+
+  const savedStore = new BookmarkStore(storage);
+  await savedStore.load();
+  const archived = savedStore.findByTweetId("1001");
+  assert.ok(archived, "deleted post must be saved in the local library");
+  assert.ok(archived.tags.includes("deleted-by-cleanup"));
+  assert.equal(archived.folder, "Deleted by cleanup");
+  assert.equal(archived.url, "https://x.com/alice/status/1001");
+  assert.equal(savedStore.findByTweetId("1002"), null);
+});
+
+test("keep-rules protect pinned, recent, and high-engagement posts without ever deleting them", async () => {
+  const nowMs = Date.parse("2026-12-18T12:00:00.000Z");
+  const oldDateMs = Date.parse("2026-01-01T12:00:00.000Z");
+  const recentDateMs = Date.parse("2026-12-15T12:00:00.000Z");
+  const domMod = await importSourceModule("src/features/account-cleanup/dom.ts");
+
+  const rules = { minAgeDays: 30, minLikes: 50, minReposts: 10, keepPinned: true };
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("posts", { createdAtMs: oldDateMs, likes: 0, reposts: 0, pinned: true }, rules, nowMs),
+    "pinned"
+  );
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("posts", { createdAtMs: recentDateMs, likes: 0, reposts: 0, pinned: false }, rules, nowMs),
+    "age"
+  );
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("posts", { createdAtMs: oldDateMs, likes: 50, reposts: 0, pinned: false }, rules, nowMs),
+    "likes"
+  );
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("posts", { createdAtMs: oldDateMs, likes: 5, reposts: 10, pinned: false }, rules, nowMs),
+    "reposts"
+  );
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("posts", { createdAtMs: oldDateMs, likes: 5, reposts: 2, pinned: false }, rules, nowMs),
+    null
+  );
+  // Likes apply only the date rule where a date exists; engagement/pinned thresholds do not apply.
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("likes", { createdAtMs: oldDateMs, likes: 9999, reposts: 500, pinned: true }, rules, nowMs),
+    null
+  );
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("likes", { createdAtMs: recentDateMs, likes: 0, reposts: 0, pinned: false }, rules, nowMs),
+    "age"
+  );
+  assert.equal(
+    domMod.shouldKeepAccountCleanupTarget("bookmarks", { createdAtMs: null, likes: 9999, reposts: 500, pinned: true }, rules, nowMs),
+    null
+  );
+
+  const storage = memoryStorage();
+  const session = sessionStorageStub();
+  const performed = [];
+  const assigned = [];
+  let visible = [
+    { category: "posts", kind: "delete", article: {}, control: {}, author: "alice", id: "2001" },
+    { category: "posts", kind: "delete", article: {}, control: {}, author: "alice", id: "2002" }
+  ];
+  const runner = new source.AccountCleanupRunner({
+    storage,
+    documentObject: {},
+    windowObject: {},
+    locationObject: {
+      pathname: "/alice",
+      assign(url) {
+        assigned.push(url);
+      }
+    },
+    sessionStorageObject: session,
+    clock: () => nowMs,
+    dependencies: {
+      getActiveHandle: () => "alice",
+      waitForValue: async (read) => read(),
+      isChallengePresent: () => false,
+      findTargets: () => visible,
+      evaluateKeepRules: (target) => (target.id === "2001" ? "likes" : null),
+      captureBeforeDelete: async () => true,
+      performTarget: async (target) => {
+        performed.push(target.id);
+        visible = visible.filter((item) => item.id !== target.id);
+        return { status: "success" };
+      },
+      scrollForMore: async () => ({ changed: false, visible: visible.length }),
+      sleep: async () => {}
+    }
+  });
+
+  assert.deepEqual(
+    await runner.start("cleanup", "alice", {
+      categories: selected("posts"),
+      pacing: "brisk",
+      maxActions: 0,
+      keepRules: rules
+    }),
+    { ok: true }
+  );
+  const run = await waitForRun(runner, () => assigned.length > 0);
+  runner.teardown();
+
+  assert.deepEqual(performed, ["2002"], "kept post 2001 must never receive a delete click");
+  assert.equal(run.stats.posts.kept, 1);
+  assert.equal(run.stats.posts.completed, 1);
 });

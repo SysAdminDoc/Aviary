@@ -161,7 +161,7 @@ if either manifest disagrees with it.
 | Build | Floor | Why |
 | --- | --- | --- |
 | Chromium | **111** | The manifest's `"world": "MAIN"` content-script key. Chrome 102 to 110 would load Aviary's page script in the wrong world and quietly lose request-level features. `optional_host_permissions`, `deflate-raw` decompression, Declarative Net Request session rules and tab IDs are all available by then. |
-| Firefox | **140** | The oldest maintained ESR line selected for this release. Firefox 140.15 received security fixes on 2026-09-01; Firefox 153 is the current ESR and Firefox 155 is the current stable smoke target. |
+| Firefox | **153** | The oldest maintained ESR line after Firefox 140 ESR reached end of life on 2026-10-13. Firefox 155+ is the current stable smoke target. |
 
 The floor is what decides whether a platform feature can be used directly. A feature is used
 directly only when it is available at **both** floors; anything newer carries a runtime detection
@@ -175,14 +175,14 @@ true for each feature, so the answer is looked up rather than re-derived:
 | Web Locks | 69 | 96 | yes |
 | `content-visibility` | 85 | 130 | yes |
 | `RegExp.escape` | 136 | 134 | no, needs a branch |
-| `URLPattern` | 95 | 142 | no, needs a branch |
+| `URLPattern` | 95 | 142 | yes |
 | `@scope` | 118 | 146 | no, needs a branch |
-| Navigation API | 102 | 147 | no, needs a branch |
+| Navigation API | 102 | 147 | yes |
 
-Raising the Firefox floor to 153 would exclude the still-maintained 140 ESR line without removing
-the feature detection needed for newer APIs. Versions were checked against the Firefox 153 ESR
-release notes, the Firefox 140.15 security advisory, and the Chrome manifest documentation on
-2026-09-06.
+With Firefox 153 ESR as the floor alongside Chromium 111, `URLPattern` and the Navigation API are
+available at both extension floors (the userscript route watcher still retains a History fallback
+for older hosts). Versions were checked against the Firefox 153 ESR release notes and the Chrome
+manifest documentation.
 
 ## Reproduce the source archive on Linux ARM64
 
@@ -217,6 +217,10 @@ Download and extract [the Firefox ZIP](https://github.com/SysAdminDoc/Aviary/rel
 The Firefox build has the same base, optional, and options-page permission flow as the Chromium
 build. Its background runs as a Firefox MV3 event page and keeps an empty enabled ruleset as a
 compatibility anchor for the older Firefox dynamic-rule restart path covered by the extension tests.
+Its manifest declares Firefox's data collection consent: Aviary collects nothing by itself, and
+each integration asks for its own category before it sends anything. The Options page has a
+**Sharing with services you connect** list for those, and [PRIVACY.md](PRIVACY.md#firefox-data-collection-consent)
+maps each integration to its categories.
 Temporary add-ons disappear when Firefox restarts. The package is unsigned and the manifest still
 contains a placeholder add-on id. It isn't a permanent AMO installation.
 

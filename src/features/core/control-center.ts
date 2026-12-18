@@ -129,6 +129,7 @@ import {
   exportBookmarkManagerArtifacts,
   getBookmarks,
   removeBookmark,
+  removeBookmarks,
   searchBookmarks,
   updateBookmark
 } from "../library/bookmarks-feature.ts";
@@ -877,6 +878,14 @@ export const controlCenterFeature: FeatureModule = {
           ctx.requestApply();
         }
         return removed;
+      },
+      async removeBookmarks(ids) {
+        const count = await removeBookmarks(ids);
+        if (count > 0) {
+          void ctx.auditLog.record("bookmark.remove", { count });
+          ctx.requestApply();
+        }
+        return count;
       },
       async clearBookmarks() {
         await clearBookmarks();

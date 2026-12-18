@@ -117,11 +117,34 @@ export const ACCOUNT_CLEANUP_TIMING = {
   leaseRenewMs: 10_000
 } as const;
 
+export interface AccountCleanupKeepRules {
+  /** Only act on items older than this many days. 0 disables the date cutoff. */
+  minAgeDays: number;
+  /** Keep posts, replies, and reposts with at least this many likes. 0 disables. */
+  minLikes: number;
+  /** Keep posts, replies, and reposts with at least this many reposts. 0 disables. */
+  minReposts: number;
+  /** Keep the account's pinned post. */
+  keepPinned: boolean;
+}
+
+export function defaultAccountCleanupKeepRules(): AccountCleanupKeepRules {
+  return {
+    minAgeDays: 0,
+    minLikes: 0,
+    minReposts: 0,
+    keepPinned: false
+  };
+}
+
 export interface AccountCleanupSettings {
   mode: AccountCleanupMode;
   categories: Record<AccountCleanupCategory, boolean>;
   pacing: AccountCleanupPacing;
   maxActions: number;
+  /** Save a local library copy tagged "Deleted by cleanup" before deleting posts or replies. */
+  archiveBeforeDelete: boolean;
+  keepRules: AccountCleanupKeepRules;
 }
 
 export interface AccountCleanupCategoryStats {
@@ -129,6 +152,7 @@ export interface AccountCleanupCategoryStats {
   previewed: number;
   failed: number;
   skipped: number;
+  kept: number;
 }
 
 export interface AccountCleanupRun {
@@ -225,6 +249,8 @@ export interface AccountCleanupStartOptions {
   categories: Record<AccountCleanupCategory, boolean>;
   pacing: AccountCleanupPacing;
   maxActions: number;
+  archiveBeforeDelete?: boolean;
+  keepRules?: Partial<AccountCleanupKeepRules>;
 }
 
 export interface AccountCleanupCommandResult {
@@ -302,6 +328,18 @@ export function defaultAccountCleanupCategories(): Record<AccountCleanupCategory
   ) as Record<AccountCleanupCategory, boolean>;
 }
 
+export function normalizeAccountCleanupKeepRules(value: unknown): AccountCleanupKeepRules {
+  const source = value && typeof value === "object"
+    ? value as Partial<AccountCleanupKeepRules>
+    : {};
+  return {
+    minAgeDays: clampInteger(source.minAgeDays, 0, 36_500, 0),
+    minLikes: clampInteger(source.minLikes, 0, 100_000_000, 0),
+    minReposts: clampInteger(source.minReposts, 0, 100_000_000, 0),
+    keepPinned: source.keepPinned === true
+  };
+}
+
 export function normalizeAccountCleanupSettings(value: unknown): AccountCleanupSettings {
   const source = value && typeof value === "object"
     ? value as Partial<AccountCleanupSettings>
@@ -319,7 +357,9 @@ export function normalizeAccountCleanupSettings(value: unknown): AccountCleanupS
     mode: source.mode === "cleanup" ? "cleanup" : "preview",
     categories,
     pacing,
-    maxActions: clampInteger(source.maxActions, 0, 100_000, 0)
+    maxActions: clampInteger(source.maxActions, 0, 100_000, 0),
+    archiveBeforeDelete: source.archiveBeforeDelete !== false,
+    keepRules: normalizeAccountCleanupKeepRules(source.keepRules)
   };
 }
 
@@ -332,7 +372,8 @@ export function createAccountCleanupStats(): Record<
       completed: 0,
       previewed: 0,
       failed: 0,
-      skipped: 0
+      skipped: 0,
+      kept: 0
     }])
   ) as Record<AccountCleanupCategory, AccountCleanupCategoryStats>;
 }
@@ -355,7 +396,8 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
       completed: clampInteger(incoming?.completed, 0, 10_000_000, 0),
       previewed: clampInteger(incoming?.previewed, 0, 10_000_000, 0),
       failed: clampInteger(incoming?.failed, 0, 10_000_000, 0),
-      skipped: clampInteger(incoming?.skipped, 0, 10_000_000, 0)
+      skipped: clampInteger(incoming?.skipped, 0, 10_000_000, 0),
+      kept: clampInteger(incoming?.kept, 0, 10_000_000, 0)
     };
   }
   const processed = Object.fromEntries(

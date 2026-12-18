@@ -1,24 +1,13 @@
 import { PANEL_STRINGS, panelCatalog } from "./i18n-catalog.ts";
+import type { LocaleCode } from "./i18n-locales.ts";
 
-export type LocaleCode = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ko" | "ar" | "he";
-
-export interface LocaleEntry {
-  code: LocaleCode;
-  label: string;
-  direction: "ltr" | "rtl";
-}
-
-export const LOCALES: LocaleEntry[] = [
-  { code: "en", label: "English", direction: "ltr" },
-  { code: "es", label: "Español", direction: "ltr" },
-  { code: "pt", label: "Português", direction: "ltr" },
-  { code: "fr", label: "Français", direction: "ltr" },
-  { code: "de", label: "Deutsch", direction: "ltr" },
-  { code: "ja", label: "日本語", direction: "ltr" },
-  { code: "ko", label: "한국어", direction: "ltr" },
-  { code: "ar", label: "العربية", direction: "rtl" },
-  { code: "he", label: "עברית", direction: "rtl" }
-];
+export {
+  LOCALES,
+  localeDirection,
+  supportedLocales,
+  type LocaleCode,
+  type LocaleEntry
+} from "./i18n-locales.ts";
 
 /**
  * Render-time lookup for panel copy. Unknown strings return themselves, so an untranslated
@@ -63,12 +52,4 @@ export function panelCoverage(locale: string): LocaleCoverage {
     }
   }
   return { translated, total, percent: Math.round((translated / total) * 100) };
-}
-
-export function localeDirection(locale: string): "ltr" | "rtl" {
-  return LOCALES.find((entry) => entry.code === locale)?.direction ?? "ltr";
-}
-
-export function supportedLocales(): LocaleEntry[] {
-  return LOCALES.map((entry) => ({ ...entry }));
 }

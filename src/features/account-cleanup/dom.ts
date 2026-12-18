@@ -1,10 +1,32 @@
 import {
   ACCOUNT_CLEANUP_TIMING,
   type AccountCleanupCategory,
+  type AccountCleanupKeepRules,
   accountCleanupHandleFromHref,
   sameAccountCleanupHandle
 } from "./state.ts";
-import { postStatusPath } from "../../platform/x-dom-adapter.ts";
+import {
+  POST_TIME_SELECTOR,
+  postPermalink,
+  postStatusPath,
+  snowflakeTime
+} from "../../platform/x-dom-adapter.ts";
+
+export interface AccountCleanupTargetMetrics {
+  createdAtMs: number | null;
+  likes: number | null;
+  reposts: number | null;
+  pinned: boolean;
+}
+
+export interface AccountCleanupCapturedRecord {
+  tweetId: string;
+  handle: string;
+  text: string;
+  createdAt: string | null;
+  permalink: string;
+  mediaUrls: string[];
+}
 
 export type AccountCleanupTargetKind = "delete" | "undoRepost" | "unlike" | "removeBookmark";
 
@@ -460,6 +482,137 @@ function compareDecimalIds(left: string, right: string): number {
   }
   if (normalizedLeft === normalizedRight) return 0;
   return normalizedLeft > normalizedRight ? 1 : -1;
+}
+
+const PINNED_PATTERN = /\b(?:pinned|fijad[oa]|fixad[oa]|[ée]pingl[ée]|angeheftet)\b|固定|고정|مثبت|נעוץ/i;
+
+export function readAccountCleanupTargetMetrics(
+  target: Pick<AccountCleanupTarget, "article" | "id">
+): AccountCleanupTargetMetrics {
+  const article = target.article;
+  const hasDom = Boolean(article && typeof article.querySelector === "function");
+  const createdAtMs = hasDom
+    ? readTargetCreatedAtMs(article, target.id)
+    : parseSnowflakeMs(target.id);
+  if (!hasDom) {
+    return { createdAtMs, likes: null, reposts: null, pinned: false };
+  }
+  const likes = readMetricCount(article, '[data-testid="like"], [data-testid="unlike"]');
+  const reposts = readMetricCount(article, '[data-testid="retweet"], [data-testid="unretweet"]');
+  const socialContext = article.querySelector('[data-testid="socialContext"]')?.textContent ?? "";
+  return {
+    createdAtMs,
+    likes,
+    reposts,
+    pinned: PINNED_PATTERN.test(socialContext)
+  };
+}
+
+export function shouldKeepAccountCleanupTarget(
+  category: AccountCleanupCategory,
+  metrics: AccountCleanupTargetMetrics,
+  rules: AccountCleanupKeepRules,
+  nowMs: number
+): "pinned" | "age" | "likes" | "reposts" | null {
+  const authoredOrRepost = category === "posts" || category === "replies" || category === "reposts";
+  if (authoredOrRepost && rules.keepPinned && metrics.pinned) {
+    return "pinned";
+  }
+  if (rules.minAgeDays > 0 && metrics.createdAtMs !== null) {
+    const cutoffMs = nowMs - rules.minAgeDays * 86_400_000;
+    if (metrics.createdAtMs > cutoffMs) {
+      return "age";
+    }
+  }
+  if (authoredOrRepost && rules.minLikes > 0 && metrics.likes !== null && metrics.likes >= rules.minLikes) {
+    return "likes";
+  }
+  if (authoredOrRepost && rules.minReposts > 0 && metrics.reposts !== null && metrics.reposts >= rules.minReposts) {
+    return "reposts";
+  }
+  return null;
+}
+
+export function extractAccountCleanupRecord(
+  target: Pick<AccountCleanupTarget, "article" | "author" | "id">
+): AccountCleanupCapturedRecord {
+  const article = target.article;
+  const hasDom = Boolean(article && typeof article.querySelector === "function");
+  const text = hasDom
+    ? (article.querySelector('[data-testid="tweetText"]')?.textContent?.trim() ?? "")
+    : "";
+  const createdAtMs = hasDom
+    ? readTargetCreatedAtMs(article, target.id)
+    : parseSnowflakeMs(target.id);
+  const link = hasDom
+    ? (postPermalink(article) ?? article.querySelector<HTMLAnchorElement>(`a[href*="/status/${target.id}"]`))
+    : null;
+  const rawHref = link?.getAttribute("href") ?? "";
+  const permalink = /^https?:/i.test(rawHref)
+    ? rawHref
+    : rawHref.startsWith("/")
+      ? `https://x.com${rawHref}`
+      : `https://x.com/${target.author}/status/${target.id}`;
+  const mediaUrls = new Set<string>();
+  if (hasDom && typeof article.querySelectorAll === "function") {
+    for (const img of Array.from(article.querySelectorAll<HTMLImageElement>('[data-testid="tweetPhoto"] img'))) {
+      const src = img.src || img.getAttribute("src") || "";
+      if (/^https?:\/\//i.test(src)) mediaUrls.add(src);
+    }
+    for (const video of Array.from(article.querySelectorAll<HTMLVideoElement>("video"))) {
+      const src = video.currentSrc || video.src || video.poster || "";
+      if (/^https?:\/\//i.test(src)) mediaUrls.add(src);
+    }
+  }
+  return {
+    tweetId: target.id,
+    handle: target.author,
+    text,
+    createdAt: createdAtMs !== null ? new Date(createdAtMs).toISOString() : null,
+    permalink,
+    mediaUrls: [...mediaUrls]
+  };
+}
+
+function parseSnowflakeMs(tweetId: string): number | null {
+  const iso = snowflakeTime(tweetId);
+  if (!iso) return null;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readTargetCreatedAtMs(article: Element, tweetId: string): number | null {
+  const timeEl = article.querySelector(POST_TIME_SELECTOR) ?? article.querySelector("time[datetime]");
+  const dt = timeEl?.getAttribute("datetime")?.trim();
+  if (dt) {
+    const parsed = Date.parse(dt);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return parseSnowflakeMs(tweetId);
+}
+
+function readMetricCount(article: Element, selector: string): number | null {
+  const control = article.querySelector(selector);
+  if (!control) return null;
+  const candidates = [control.textContent ?? "", control.getAttribute("aria-label") ?? ""];
+  for (const candidate of candidates) {
+    const parsed = parseCompactMetric(candidate);
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+function parseCompactMetric(raw: string): number | null {
+  const match = raw.match(/(\d+(?:[.,]\d+)?)\s*([KMB])?\b/i);
+  if (!match?.[1]) return null;
+  const suffix = match[2]?.toUpperCase() ?? "";
+  const rawNumber = suffix ? match[1].replace(",", ".") : match[1].replace(/,/g, "");
+  const numeric = Number.parseFloat(rawNumber);
+  if (!Number.isFinite(numeric)) return null;
+  if (suffix === "K") return Math.round(numeric * 1_000);
+  if (suffix === "M") return Math.round(numeric * 1_000_000);
+  if (suffix === "B") return Math.round(numeric * 1_000_000_000);
+  return Math.round(numeric);
 }
 
 function abortError(): DOMException {

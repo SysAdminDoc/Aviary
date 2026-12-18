@@ -56,7 +56,7 @@ export const PRESETS: PresetDefinition[] = [
         autoExpandPostText: true,
         restoreTimelinePosition: true
       },
-      filter: { enabled: true, premiumRule: "dim" },
+      filter: { enabled: true, premiumRule: "dim", hideGrokReplies: true },
       links: { expandTco: true, cleanShareButtons: true }
     }
   },

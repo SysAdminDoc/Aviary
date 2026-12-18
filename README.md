@@ -150,7 +150,7 @@ userscript-manager retention follows the manager. Aviary doesn't encrypt browser
 
 ## Compatibility and help
 
-The extension targets Chromium 111+ and Firefox 140+. Use a maintained browser release.
+The extension targets Chromium 111+ and Firefox 153+. Use a maintained browser release.
 X changes frequently, and on December 16, 2026 it replaced its web app outright. Aviary was checked against the new one that day on signed-in Home, a conversation, a profile, search, explore and notifications. The v1.54.0 layout was checked on September 23, 2026 against signed-in Home,
 Profile, post-detail, and long comment routes at 1280 and 1920 pixel desktop widths. Account cleanup was
 authenticated live-tested on September 20, 2026 with

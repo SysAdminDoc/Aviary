@@ -351,6 +351,8 @@ export interface AviarySettings {
      * parent chain alone and takes only what comes after them.
      */
     hideMediaReplies: boolean;
+    /** Hide posts authored by @grok (case-insensitive) on every filtered surface. */
+    hideGrokReplies: boolean;
     /** Whether a suppressed post names what caught it. */
     showReason: FilterReasonMode;
     /** Posts under `engagementMin` on `engagementMetric`. Off unless the minimum is above zero. */
@@ -534,6 +536,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     selfRepost: "off",
     quotePosts: "off",
     hideMediaReplies: false,
+    hideGrokReplies: false,
     showReason: "dimmed",
     engagementRule: "off",
     engagementMetric: "likes",
@@ -958,6 +961,10 @@ export function normalizeSettings(input: unknown): AviarySettings {
       hideMediaReplies: booleanValue(
         filter.hideMediaReplies,
         DEFAULT_SETTINGS.filter.hideMediaReplies
+      ),
+      hideGrokReplies: booleanValue(
+        filter.hideGrokReplies,
+        DEFAULT_SETTINGS.filter.hideGrokReplies
       ),
       showReason: enumValue(
         filter.showReason,

@@ -310,3 +310,145 @@ test("malformed persisted bookmarks are repaired or ignored before Library searc
   assert.equal(repaired.updatedAt, repaired.capturedAt);
   assert.deepEqual(result.find((entry) => entry.id === "bad-arrays").tags, []);
 });
+
+test("handleless mirrored bookmarks from on or after 2026-07-28 require explicit selection before removal", async () => {
+  const result = await page.evaluate(async () => {
+    const data = new Map([
+      [
+        "aviary.library.bookmarks.v1",
+        {
+          entries: [
+            {
+              id: "phantom-row",
+              tweetId: "5005",
+              handle: null,
+              text: "",
+              url: "https://x.com/i/status/5005",
+              tags: [],
+              folder: null,
+              remindAt: null,
+              notes: "",
+              capturedAt: "2026-08-01T12:00:00.000Z",
+              updatedAt: "2026-08-01T12:00:00.000Z",
+              source: "captured",
+              sourceOperation: "Bookmarks"
+            },
+            {
+              id: "media-only-post",
+              tweetId: "5006",
+              handle: null,
+              text: "",
+              url: "https://x.com/i/status/5006",
+              tags: [],
+              folder: null,
+              remindAt: null,
+              notes: "",
+              capturedAt: "2026-08-02T12:00:00.000Z",
+              updatedAt: "2026-08-02T12:00:00.000Z",
+              source: "captured",
+              sourceOperation: "Bookmarks"
+            },
+            {
+              id: "pre-bug-row",
+              tweetId: "5007",
+              handle: null,
+              text: "",
+              url: "https://x.com/i/status/5007",
+              tags: [],
+              folder: null,
+              remindAt: null,
+              notes: "",
+              capturedAt: "2026-07-20T12:00:00.000Z",
+              updatedAt: "2026-07-20T12:00:00.000Z",
+              source: "captured",
+              sourceOperation: "Bookmarks"
+            },
+            {
+              id: "normal-row",
+              tweetId: "5008",
+              handle: "alice",
+              text: "Kept post",
+              url: "https://x.com/alice/status/5008",
+              tags: [],
+              folder: null,
+              remindAt: null,
+              notes: "",
+              capturedAt: "2026-08-03T12:00:00.000Z",
+              updatedAt: "2026-08-03T12:00:00.000Z",
+              source: "captured",
+              sourceOperation: "Bookmarks"
+            }
+          ]
+        }
+      ]
+    ]);
+    const storage = {
+      async get(key, fallback) {
+        return data.has(key) ? structuredClone(data.get(key)) : structuredClone(fallback);
+      },
+      async set(key, value) {
+        data.set(key, structuredClone(value));
+      },
+      async remove(key) {
+        data.delete(key);
+      }
+    };
+    const context = {
+      storage,
+      settings: { i18n: { locale: "en" } },
+      diagnostics: { info() {}, warn() {}, error() {} },
+      auditLog: { record() {} },
+      requestApply() {}
+    };
+    document.body.replaceChildren();
+    await AviaryBookmarks.bookmarksFeature.init(context);
+
+    const panel = AviaryBookmarks.mountControlCenter({
+      settings: AviaryBookmarks.DEFAULT_SETTINGS,
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {},
+      getBookmarkStatus: () => AviaryBookmarks.bookmarkStatus(),
+      searchBookmarks: (query) => AviaryBookmarks.searchBookmarks(query),
+      updateBookmark: (id, input) => AviaryBookmarks.getBookmarkStore().update(id, input),
+      removeBookmark: async (id) => {
+        const store = AviaryBookmarks.getBookmarkStore();
+        if (!store?.get(id)) return false;
+        await store.remove(id);
+        return true;
+      },
+      removeBookmarks: (ids) => AviaryBookmarks.getBookmarkStore().removeMany(ids)
+    });
+    const shadow = document.getElementById("av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="library"]').click();
+
+    const reviewToggle = shadow.querySelector('input[aria-label="Review mirrored bookmarks with no handle"]');
+    reviewToggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const boxes = [...shadow.querySelectorAll('.av-bookmark-hit input[type="checkbox"]')];
+    const shownIds = boxes.map((box) => box.value);
+    const removeButton = [...shadow.querySelectorAll("button")].find((b) => b.textContent === "Remove selected");
+    const initialDisabled = removeButton.disabled;
+    const countBefore = AviaryBookmarks.getBookmarks().length;
+
+    // Select only the phantom row; leave the media-only post unchecked.
+    boxes.find((box) => box.value === "phantom-row").click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const enabledAfterSelect = !removeButton.disabled;
+    removeButton.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const remainingIds = AviaryBookmarks.getBookmarks().map((entry) => entry.id).sort();
+    panel.destroy();
+    await AviaryBookmarks.bookmarksFeature.destroy(context);
+    return { shownIds, initialDisabled, countBefore, enabledAfterSelect, remainingIds };
+  });
+
+  assert.deepEqual(result.shownIds.sort(), ["media-only-post", "phantom-row"]);
+  assert.equal(result.initialDisabled, true);
+  assert.equal(result.countBefore, 4);
+  assert.equal(result.enabledAfterSelect, true);
+  assert.deepEqual(result.remainingIds, ["media-only-post", "normal-row", "pre-bug-row"]);
+});

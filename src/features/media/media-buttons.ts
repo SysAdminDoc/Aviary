@@ -875,6 +875,7 @@ function helperRequest(
     index: asset.index,
     total: tweet.media.length,
     date: new Date(),
+    postDate: identity.postDate,
     ext: "mp4",
     text: identity.text,
     mediaId: asset.candidate.variant.url.match(/\/([A-Za-z0-9_-]{6,})\.(?:m3u8|mpd)(?:[?#]|$)/i)?.[1] ?? null
@@ -1376,6 +1377,7 @@ async function performMediaDownload(
     index,
     total: tweet.media.length,
     date: new Date(),
+    postDate: identity.postDate,
     ext: target.ext,
     text: identity.text,
     mediaId: target.mediaId

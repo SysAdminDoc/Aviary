@@ -1,6 +1,6 @@
 import { normalizeImageUrl, tweetIdFromHref, type NormalizedImage } from "./urls.ts";
 import type { CapturedMediaMetadata } from "./media-metadata.ts";
-import { postStatusId } from "../../platform/x-dom-adapter.ts";
+import { POST_TIME_SELECTOR, postStatusId, snowflakeTime } from "../../platform/x-dom-adapter.ts";
 import {
   extractVideo,
   videoContainers,
@@ -29,6 +29,8 @@ export interface ExtractedMedia {
   subtitle?: ExtractedSubtitle;
   /** Whose media this actually is. Not always the post it was found in. */
   owner: MediaOwner;
+  /** Creation timestamp of the owning post or quote, when available. */
+  ownerPostDate?: string | null;
 }
 
 /**
@@ -53,6 +55,7 @@ export interface ExtractedTweet {
   tweetId: string | null;
   handle: string | null;
   text: string;
+  postDate?: string | null;
   media: ExtractedMedia[];
 }
 
@@ -96,6 +99,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
   const tweetId = readTweetId(article);
   const handle = readHandle(article);
   const text = readText(article);
+  const postDate = readPostDate(article, tweetId);
   const own: MediaOwner = { scope: "post", tweetId, handle, text };
   const media: ExtractedMedia[] = [];
   const imageOptions = { preferOriginal: options.preferOriginalImages ?? true };
@@ -105,13 +109,21 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
   )) {
     const normalized = normalizeImageUrl(img.src, imageOptions);
     if (normalized) {
-      media.push({ kind: "photo", source: img, image: normalized, owner: ownerOf(article, img, own) });
+      const resolved = ownerOf(article, img, own, postDate);
+      media.push({
+        kind: "photo",
+        source: img,
+        image: normalized,
+        owner: resolved.owner,
+        ownerPostDate: resolved.postDate
+      });
     }
   }
 
   for (const container of videoContainers(article)) {
     const localPoster = container.querySelector<HTMLVideoElement>("video")?.poster || null;
-    const owner = ownerOf(article, container, own);
+    const ownership = ownerOf(article, container, own, postDate);
+    const owner = ownership.owner;
     const captured = options.mediaMetadata?.({
       // A quoted player's poster belongs to the quoted post, so filtering the lookup by the
       // outer post's id would rule out the only entry that can match it.
@@ -130,8 +142,10 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
       owner.scope === "quote" && !owner.tweetId && captured?.tweetId
         ? { ...owner, tweetId: captured.tweetId }
         : owner;
+    const ownerPostDate =
+      ownership.postDate ?? (resolved.tweetId ? snowflakeTime(resolved.tweetId) : null);
     if (video.preferred) {
-      media.push({ kind: "video", source: video.container, video, owner: resolved });
+      media.push({ kind: "video", source: video.container, video, owner: resolved, ownerPostDate });
     }
     const audio = preferredAudio(video.audioVariants);
     if (audio) {
@@ -139,7 +153,8 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
         kind: "audio",
         source: video.container,
         audio: { container: video.container, variants: video.audioVariants, preferred: audio },
-        owner: resolved
+        owner: resolved,
+        ownerPostDate
       });
     }
     for (const track of video.subtitleTracks) {
@@ -147,7 +162,8 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
         kind: "subtitle",
         source: video.container,
         subtitle: { container: video.container, track },
-        owner: resolved
+        owner: resolved,
+        ownerPostDate
       });
     }
     if (video.poster) {
@@ -155,27 +171,46 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
       if (normalized) {
         // Keep the player in the document as the placement anchor. A detached fake image has no
         // tweetPhoto ancestor, so media-buttons cannot attach the promised Thumb control to it.
-        media.push({ kind: "thumbnail", source: video.container, image: normalized, owner: resolved });
+        media.push({
+          kind: "thumbnail",
+          source: video.container,
+          image: normalized,
+          owner: resolved,
+          ownerPostDate
+        });
       }
     }
   }
 
   for (const audio of Array.from(article.querySelectorAll<HTMLAudioElement>("audio"))) {
-    const owner = ownerOf(article, audio, own);
+    const resolved = ownerOf(article, audio, own, postDate);
+    const owner = resolved.owner;
     const variants = readAudioVariants(audio);
     const preferred = preferredAudio(variants);
     if (preferred) {
-      media.push({ kind: "audio", source: audio, audio: { container: audio, variants, preferred }, owner });
+      media.push({
+        kind: "audio",
+        source: audio,
+        audio: { container: audio, variants, preferred },
+        owner,
+        ownerPostDate: resolved.postDate
+      });
     }
     for (const track of Array.from(audio.querySelectorAll<HTMLTrackElement>("track"))) {
       const subtitle = readSubtitleTrack(track);
       if (subtitle) {
-        media.push({ kind: "subtitle", source: audio, subtitle: { container: audio, track: subtitle }, owner });
+        media.push({
+          kind: "subtitle",
+          source: audio,
+          subtitle: { container: audio, track: subtitle },
+          owner,
+          ownerPostDate: resolved.postDate
+        });
       }
     }
   }
 
-  return { article, tweetId, handle, text, media };
+  return { article, tweetId, handle, text, postDate, media };
 }
 
 function readAudioVariants(audio: HTMLAudioElement): VideoVariant[] {
@@ -229,15 +264,21 @@ function readSubtitleTrack(track: HTMLTrackElement): SubtitleTrack | null {
 export function mediaIdentity(
   tweet: ExtractedTweet,
   media: ExtractedMedia
-): { handle: string | null; tweetId: string | null; text: string } {
+): { handle: string | null; tweetId: string | null; text: string; postDate: string | null } {
   const owner = media.owner;
   if (owner.scope === "post") {
-    return { handle: tweet.handle, tweetId: tweet.tweetId, text: tweet.text };
+    return {
+      handle: tweet.handle,
+      tweetId: tweet.tweetId,
+      text: tweet.text,
+      postDate: tweet.postDate ?? null
+    };
   }
   return {
     handle: owner.handle ?? tweet.handle,
     tweetId: owner.tweetId ?? tweet.tweetId,
-    text: owner.text
+    text: owner.text,
+    postDate: media.ownerPostDate ?? null
   };
 }
 
@@ -274,21 +315,30 @@ function boundaryFor(
   return found;
 }
 
-function ownerOf(article: Element, node: Element, own: MediaOwner): MediaOwner {
+function ownerOf(
+  article: Element,
+  node: Element,
+  own: MediaOwner,
+  ownPostDate: string | null
+): { owner: MediaOwner; postDate: string | null } {
   const boundary = boundaryFor(article, node);
   if (!boundary) {
-    return own;
+    return { owner: own, postDate: ownPostDate };
   }
   if (boundary.scope === "card") {
     // The post's author did attach the link, so the post's identity is the right one to file it
     // under. What is wrong is treating it as the post's own media, which is what the scope says.
-    return { ...own, scope: "card" };
+    return { owner: { ...own, scope: "card" }, postDate: ownPostDate };
   }
+  const quoteTweetId = readTweetId(boundary.element, false);
   return {
-    scope: "quote",
-    tweetId: readTweetId(boundary.element, false),
-    handle: readHandle(boundary.element, false),
-    text: readText(boundary.element, false)
+    owner: {
+      scope: "quote",
+      tweetId: quoteTweetId,
+      handle: readHandle(boundary.element, false),
+      text: readText(boundary.element, false)
+    },
+    postDate: readPostDate(boundary.element, quoteTweetId, false)
   };
 }
 
@@ -346,4 +396,19 @@ function readText(article: Element, skipNested = true): string {
     return node.textContent?.trim() ?? "";
   }
   return "";
+}
+
+function readPostDate(article: Element, tweetId: string | null, skipNested = true): string | null {
+  for (const node of Array.from(article.querySelectorAll(POST_TIME_SELECTOR))) {
+    if (skipNested && boundaryFor(article, node)) {
+      continue;
+    }
+    const dt = node.getAttribute("datetime")?.trim();
+    if (dt && !Number.isNaN(Date.parse(dt))) return dt;
+  }
+  if (tweetId) {
+    const derived = snowflakeTime(tweetId);
+    if (derived) return derived;
+  }
+  return null;
 }

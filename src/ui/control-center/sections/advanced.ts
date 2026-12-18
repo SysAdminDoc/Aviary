@@ -664,6 +664,25 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       }
     )
   );
+  rows.push(
+    ctx.selectRow(
+      "Mastodon post visibility",
+      integrations.mastodon.visibility,
+      [
+        ["public", "Public"],
+        ["unlisted", "Unlisted"],
+        ["private", "Followers only"],
+        ["direct", "Direct"]
+      ],
+      async (value) => {
+        if (value === "public" || value === "unlisted" || value === "private" || value === "direct") {
+          integrations.mastodon.visibility = value;
+          await ctx.save("Mastodon visibility saved.");
+        }
+      },
+      "Visibility used when crossposting from Aviary to Mastodon."
+    )
+  );
 
   rows.push(
     ctx.toggleRow(

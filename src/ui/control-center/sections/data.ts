@@ -5,6 +5,7 @@ import {
   type MediaSidecarFormat,
   type RateLimitMode
 } from "../../../platform/settings.ts";
+import { isHandlelessMirroredBookmark } from "../../../features/library/bookmarks.ts";
 import type { PanelContext } from "../panel-context.ts";
 import { MEDIA_LAYOUT_OPTIONS } from "../constants.ts";
 /**
@@ -957,18 +958,51 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     bookmarkInput.placeholder = ctx.t("Search local bookmarks");
     bookmarkInput.setAttribute("aria-label", ctx.t("Find local bookmarks"));
     bookmarkInput.spellcheck = false;
+
+    const reviewBar = ctx.el("div", "av-inline-controls");
+    const reviewLabel = ctx.el("label", "av-inline-toggle");
+    const reviewToggle = document.createElement("input");
+    reviewToggle.type = "checkbox";
+    reviewToggle.checked = ctx.state.bookmarkReviewHandleless;
+    reviewToggle.setAttribute("aria-label", ctx.t("Review mirrored bookmarks with no handle"));
+    reviewLabel.append(reviewToggle, ctx.el("span", "", ctx.t("Review mirrored bookmarks with no handle")));
+
+    const selectedReviewIds = new Set<string>();
+    const removeSelected = ctx.el(
+      "button",
+      "av-button av-button-secondary",
+      ctx.t("Remove selected")
+    ) as HTMLButtonElement;
+    removeSelected.type = "button";
+    removeSelected.hidden = !ctx.state.bookmarkReviewHandleless;
+    removeSelected.disabled = true;
+    reviewBar.append(reviewLabel, removeSelected);
+
     const bookmarkResults = ctx.el("div", "av-search-results");
     bookmarkResults.setAttribute("role", "list");
     bookmarkResults.setAttribute("aria-live", "polite");
 
+    const syncRemoveSelected = (): void => {
+      removeSelected.hidden = !ctx.state.bookmarkReviewHandleless;
+      removeSelected.disabled = selectedReviewIds.size === 0;
+    };
+
     const renderBookmarks = (): void => {
       bookmarkResults.replaceChildren();
-      const matches = ctx.options.searchBookmarks!(ctx.state.bookmarkQuery).slice(0, 30);
+      selectedReviewIds.clear();
+      syncRemoveSelected();
+      const rawMatches = ctx.options.searchBookmarks!(ctx.state.bookmarkQuery);
+      const matches = (
+        ctx.state.bookmarkReviewHandleless
+          ? rawMatches.filter(isHandlelessMirroredBookmark)
+          : rawMatches
+      ).slice(0, 30);
       if (matches.length === 0) {
         // An empty library and an unmatched search are different problems and need different
         // guidance: one tells you how to start, the other only that this query found nothing.
-        const copy =
-          status.total === 0
+        const copy = ctx.state.bookmarkReviewHandleless
+          ? ctx.t("No mirrored bookmarks with missing handles need review.")
+          : status.total === 0
             ? ctx.t("Nothing saved yet. Use Save locally on any post to keep a copy here.")
             : ctx.t("No local bookmarks match this search.");
         bookmarkResults.append(ctx.el("div", "av-row-description", copy));
@@ -977,13 +1011,35 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       for (const entry of matches) {
         const item = ctx.el("div", "av-search-hit av-bookmark-hit");
         item.setAttribute("role", "listitem");
-        const head = ctx.el("span", "av-row-label", `@${entry.handle ?? "anon"} · ${entry.tweetId ?? entry.id}`);
+        if (ctx.state.bookmarkReviewHandleless) {
+          const selectLabel = ctx.el("label", "av-inline-toggle");
+          const selectBox = document.createElement("input");
+          selectBox.type = "checkbox";
+          selectBox.value = entry.id;
+          selectBox.setAttribute(
+            "aria-label",
+            `${ctx.t("Select bookmark")} ${entry.tweetId ?? entry.id}`
+          );
+          selectBox.addEventListener("change", () => {
+            if (selectBox.checked) selectedReviewIds.add(entry.id);
+            else selectedReviewIds.delete(entry.id);
+            syncRemoveSelected();
+          });
+          selectLabel.append(
+            selectBox,
+            ctx.el("span", "av-row-label", `@${entry.handle ?? "anon"} · ${entry.tweetId ?? entry.id}`)
+          );
+          item.append(selectLabel);
+        } else {
+          const head = ctx.el("span", "av-row-label", `@${entry.handle ?? "anon"} · ${entry.tweetId ?? entry.id}`);
+          item.append(head);
+        }
         const body = ctx.el(
           "span",
           "av-row-description",
           entry.text.slice(0, 180) || entry.url || ctx.t("(no text)")
         );
-        item.append(head, body);
+        item.append(body);
 
         const editor = ctx.el("div", "av-bookmark-editor");
         const tags = ctx.bookmarkField("Bookmark tags", entry.tags.join(", "), "Tags, comma-separated");
@@ -1050,8 +1106,32 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       ctx.state.bookmarkQuery = bookmarkInput.value;
       renderBookmarks();
     });
+    reviewToggle.addEventListener("change", () => {
+      ctx.state.bookmarkReviewHandleless = reviewToggle.checked;
+      renderBookmarks();
+    });
+    removeSelected.addEventListener("click", () => {
+      const ids = [...selectedReviewIds];
+      if (ids.length === 0) return;
+      removeSelected.disabled = true;
+      const run = ctx.options.removeBookmarks
+        ? ctx.options.removeBookmarks(ids)
+        : Promise.all(ids.map((id) => ctx.options.removeBookmark!(id))).then(
+            (outcomes) => outcomes.filter(Boolean).length
+          );
+      void run
+        .then((removedCount) => {
+          ctx.setStatusCopy("Removed {count} selected bookmarks.", { count: removedCount });
+          ctx.render();
+        })
+        .catch((error: unknown) => {
+          ctx.options.onError("Bookmark batch removal failed", error);
+          ctx.setStatus("Could not remove selected bookmarks.");
+          syncRemoveSelected();
+        });
+    });
     renderBookmarks();
-    bookmarkRow.append(bookmarkCopy, bookmarkInput, bookmarkResults);
+    bookmarkRow.append(bookmarkCopy, bookmarkInput, reviewBar, bookmarkResults);
     rows.push(bookmarkRow);
 
     if (ctx.options.exportBookmarks) {
@@ -1968,7 +2048,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "Filename template",
-      "Fields: {handle}, {account}, {tweetId}, {mediaId}, {index}, {total}, {date}, {text}, {ext}. {account} is an alias for the publishing handle and can create per-account folders.",
+      "Fields: {handle}, {account}, {tweetId}, {mediaId}, {index}, {total}, {date} (download date), {postDate} (post date), {text}, {ext}. {account} is an alias for the publishing handle and can create per-account folders.",
       ctx.options.settings.media.filenameTemplate,
       async (value) => {
         ctx.options.settings.media.filenameTemplate = value.length > 0 ? value : "{handle}_{tweetId}_{index}";

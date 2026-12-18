@@ -88,29 +88,29 @@ const DELIVERY_BUDGETS = [
   // X's rebuilt web client (2026-12-16): the DOM adapter that translates its markup back to the
   // ids every feature reads, plus browser-session stamps on storage locks. Measured 3,033,386
   // bytes from a clean checkout; about 30 kB of headroom again.
-  { file: "aviary.user.js", maxBytes: 3_064_000 },
+  // F357 + UTF-8 output (`charset: "utf8"` in tools/build.mjs): emitting real UTF-8 instead of
+  // `\uXXXX` escapes for non-ASCII locales cut ~480 kB from the readable userscript while making
+  // non-English translations readable in the artifact itself. Measured 2,616,565 bytes including
+  // F348/F349/F355/F361/F362/F363/F364/F371 and the working-tree consent code; 2,920,000 keeps
+  // ~11.6% headroom.
+  { file: "aviary.user.js", maxBytes: 2_920_000 },
   { file: "aviary.meta.js", maxBytes: 4_000 },
   // F298 keeps the document-start bootstrap below half of the previous 2.42 MB ceiling. The
   // panel, archive, WACZ worker, viewer, and translated catalog live in the separately budgeted
   // web-accessible chunk below.
   { file: "extension-chrome/content.js", maxBytes: 1_210_000 },
   { file: "extension-firefox/content.js", maxBytes: 1_210_000 },
-  // Same F314 catalog growth as the userscript above, in the chunk that carries the panel and its
-  // translations. Measured 2.18 MB against the 2.135 MB that stood before.
-  // Same F293 and F294 growth in the chunk that carries the panel. Measured 2.22 MB.
-  // The post-open guard's row and its 32 translations land here too. Measured 2,249,126 bytes,
-  // which is 874 bytes under the ceiling that stood before: close enough that the next translated
-  // string would have tripped a gate about something unrelated to it. Raised with the same narrow
-  // headroom as the userscript above.
-  // The same cleanup controls, task guidance and translations live in this lazy chunk. Measured
-  // 2,397,788 bytes, so the ceiling keeps the same narrow headroom as the readable userscript.
-  // F343's structural observation (the measurement module, its Privacy & diagnostics row and four
-  // translated strings) lands here. Measured 2,436,195 bytes against the 2,430,000 that stood
-  // before; about 30 kB of headroom again. F357 is the structural fix: split this chunk by
-  // destination instead of raising it once per feature.
-  // F351's 416 cleanup translations land in the catalog this chunk carries. Measured 2,487,833.
-  { file: "extension-chrome/chunks/extension-panel.js", maxBytes: 2_518_000 },
-  { file: "extension-firefox/chunks/extension-panel.js", maxBytes: 2_518_000 },
+  // F357 splits the extension panel by destination (`extension-panel-data.js` for Downloads/Saved
+  // posts/Import & export/Delete X activity and `extension-panel-more.js` for the seven More tools
+  // destinations) alongside UTF-8 esbuild output. Together they cut the always-loaded panel chunk
+  // by 25.3% before the new features (2,530 kB -> 1,890 kB) and measure 1,927,409 bytes after
+  // F348/F349/F355/F361/F362/F363/F364/F371. Re-baselined at 2,160,000 (~12.1% headroom).
+  { file: "extension-chrome/chunks/extension-panel.js", maxBytes: 2_160_000 },
+  { file: "extension-firefox/chunks/extension-panel.js", maxBytes: 2_160_000 },
+  { file: "extension-chrome/chunks/extension-panel-data.js", maxBytes: 140_000 },
+  { file: "extension-firefox/chunks/extension-panel-data.js", maxBytes: 140_000 },
+  { file: "extension-chrome/chunks/extension-panel-more.js", maxBytes: 130_000 },
+  { file: "extension-firefox/chunks/extension-panel-more.js", maxBytes: 130_000 },
   { file: `aviary-source-v${pkg.version}.zip`, maxBytes: 10_000_000 }
 ];
 
@@ -283,10 +283,13 @@ async function checkManifests() {
     }
     const resources = manifest.web_accessible_resources ?? [];
     const panelResource = resources.find((resource) =>
-      Array.isArray(resource.resources) && resource.resources.includes("chunks/extension-panel.js")
+      Array.isArray(resource.resources) &&
+      resource.resources.includes("chunks/extension-panel.js") &&
+      resource.resources.includes("chunks/extension-panel-data.js") &&
+      resource.resources.includes("chunks/extension-panel-more.js")
     );
     if (!panelResource || JSON.stringify(panelResource.matches) !== JSON.stringify(matchLines)) {
-      failures.push(`${target}: web-accessible panel chunk must be limited to the three X match patterns`);
+      failures.push(`${target}: web-accessible panel chunks must be limited to the three X match patterns`);
     }
     if (resources.some((resource) => resource.resources?.some((entry) => entry.includes("*")))) {
       failures.push(`${target}: web-accessible resources must name exact chunks, not a wildcard`);
@@ -556,6 +559,23 @@ async function checkBundles() {
       }
     } catch (error) {
       failures.push(`${target}: panel chunk missing (${error.message})`);
+    }
+    for (const [chunkName, marker] of [
+      ["extension-panel-data.js", "dataSectionBuilders"],
+      ["extension-panel-more.js", "specialistSectionBuilders"]
+    ]) {
+      const chunkPath = path.join(root, "dist", target, "chunks", chunkName);
+      try {
+        const chunkText = await readFile(chunkPath, "utf8");
+        if (!chunkText.includes(marker)) {
+          failures.push(`${target}: ${chunkName} is missing its ${marker} export`);
+        }
+        if (/\beval\s*\(/.test(chunkText) || /new\s+Function\s*\(/.test(chunkText)) {
+          failures.push(`${target}: ${chunkName} contains a forbidden dynamic-code primitive`);
+        }
+      } catch (error) {
+        failures.push(`${target}: ${chunkName} missing (${error.message})`);
+      }
     }
 
     try {

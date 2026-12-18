@@ -127,14 +127,153 @@ function advancedOptions(ctx: PanelContext, disabled: boolean): HTMLElement {
     ctx.el(
       "span",
       "av-cleanup-advanced-description",
-      ctx.t("Change deletion speed or pause after a set number of actions.")
+      ctx.t("Save local copies before deleting, keep selected posts, or adjust speed and batch size.")
     )
   );
   summary.append(copy);
   const body = ctx.el("div", "av-cleanup-advanced-body");
-  body.append(pacingRow(ctx, disabled), actionLimitRow(ctx, disabled));
+  body.append(
+    archiveBeforeDeleteRow(ctx, disabled),
+    minAgeDaysRow(ctx, disabled),
+    keepMinLikesRow(ctx, disabled),
+    keepMinRepostsRow(ctx, disabled),
+    keepPinnedRow(ctx, disabled),
+    pacingRow(ctx, disabled),
+    actionLimitRow(ctx, disabled)
+  );
   details.append(summary, body);
   return details;
+}
+
+function cleanupToggleRow(
+  ctx: PanelContext,
+  label: string,
+  description: string,
+  checked: boolean,
+  disabled: boolean,
+  onChange: (checked: boolean) => void
+): HTMLElement {
+  const row = ctx.el("label", "av-row");
+  row.dataset.avLabel = label;
+  const copy = ctx.el("span", "av-row-copy");
+  copy.append(
+    ctx.el("span", "av-row-label", ctx.t(label)),
+    ctx.el("span", "av-row-description", ctx.t(description))
+  );
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.disabled = disabled;
+  input.addEventListener("change", () => {
+    onChange(input.checked);
+  });
+  const toggleControl = ctx.el("span", "av-toggle-control");
+  const toggle = ctx.el("span", "av-toggle");
+  toggle.setAttribute("aria-hidden", "true");
+  toggleControl.append(input, toggle);
+  row.append(copy, toggleControl);
+  return row;
+}
+
+function cleanupNumberRow(
+  ctx: PanelContext,
+  label: string,
+  description: string,
+  value: number,
+  max: number,
+  disabled: boolean,
+  onChange: (value: number) => void
+): HTMLElement {
+  const row = ctx.el("label", "av-row");
+  row.dataset.avLabel = label;
+  const copy = ctx.el("span", "av-row-copy");
+  copy.append(
+    ctx.el("span", "av-row-label", ctx.t(label)),
+    ctx.el("span", "av-row-description", ctx.t(description))
+  );
+  const input = document.createElement("input");
+  input.type = "number";
+  input.className = "av-cleanup-number";
+  input.min = "0";
+  input.max = String(max);
+  input.step = "1";
+  input.value = String(value);
+  input.disabled = disabled;
+  input.setAttribute("aria-label", ctx.t(label));
+  input.addEventListener("input", () => {
+    const numeric = Number(input.value);
+    onChange(Number.isFinite(numeric) ? Math.min(max, Math.max(0, Math.trunc(numeric))) : 0);
+  });
+  row.append(copy, input);
+  return row;
+}
+
+function archiveBeforeDeleteRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  return cleanupToggleRow(
+    ctx,
+    "Save a local copy before deleting",
+    "Stores each post or reply in Saved posts under Deleted by cleanup before clicking Delete. If saving fails, that post is skipped.",
+    ctx.state.accountCleanupArchiveBeforeDelete,
+    disabled,
+    (checked) => {
+      ctx.state.accountCleanupArchiveBeforeDelete = checked;
+    }
+  );
+}
+
+function minAgeDaysRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  return cleanupNumberRow(
+    ctx,
+    "Only items older than (days)",
+    "Keep newer activity. Use 0 for any age. Likes and bookmarks use this rule only where X shows a date.",
+    ctx.state.accountCleanupKeepRules.minAgeDays,
+    36_500,
+    disabled,
+    (value) => {
+      ctx.state.accountCleanupKeepRules.minAgeDays = value;
+    }
+  );
+}
+
+function keepMinLikesRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  return cleanupNumberRow(
+    ctx,
+    "Keep posts with at least this many likes",
+    "Applies to posts, replies, and reposts. Use 0 to disable.",
+    ctx.state.accountCleanupKeepRules.minLikes,
+    100_000_000,
+    disabled,
+    (value) => {
+      ctx.state.accountCleanupKeepRules.minLikes = value;
+    }
+  );
+}
+
+function keepMinRepostsRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  return cleanupNumberRow(
+    ctx,
+    "Keep posts with at least this many reposts",
+    "Applies to posts, replies, and reposts. Use 0 to disable.",
+    ctx.state.accountCleanupKeepRules.minReposts,
+    100_000_000,
+    disabled,
+    (value) => {
+      ctx.state.accountCleanupKeepRules.minReposts = value;
+    }
+  );
+}
+
+function keepPinnedRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  return cleanupToggleRow(
+    ctx,
+    "Keep my pinned post",
+    "Skip your pinned post when cleaning posts, replies, or reposts.",
+    ctx.state.accountCleanupKeepRules.keepPinned,
+    disabled,
+    (checked) => {
+      ctx.state.accountCleanupKeepRules.keepPinned = checked;
+    }
+  );
 }
 
 function actionWorkspace(ctx: PanelContext, input: {
@@ -236,7 +375,9 @@ function startOptions(ctx: PanelContext): AccountCleanupStartOptions {
   return {
     categories: { ...ctx.state.accountCleanupCategories },
     pacing: ctx.state.accountCleanupPacing,
-    maxActions: ctx.state.accountCleanupMaxActions
+    maxActions: ctx.state.accountCleanupMaxActions,
+    archiveBeforeDelete: ctx.state.accountCleanupArchiveBeforeDelete,
+    keepRules: { ...ctx.state.accountCleanupKeepRules }
   };
 }
 
@@ -269,6 +410,10 @@ function describeTotals(ctx: PanelContext, run: AccountCleanupRun): string {
   return run.plan.map((category) => {
     const stats = run.stats[category];
     const count = run.settings.mode === "preview" ? stats.previewed : stats.completed;
-    return `${ctx.t(ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS[category].label)} ${count}`;
+    const kept = stats.kept ?? 0;
+    const label = ctx.t(ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS[category].label);
+    return kept > 0
+      ? `${label} ${count} (${ctx.localizedCopy("{count} kept", { count: kept })})`
+      : `${label} ${count}`;
   }).join(" · ");
 }

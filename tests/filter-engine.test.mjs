@@ -166,6 +166,51 @@ test("home fixture exposes verified, photo, and video markers required by the fi
   assert.match(html, /data-testid="videoPlayer"|data-testid="videoComponent"/);
 });
 
+test("hideGrokReplies hides posts authored by @grok without hiding mentions of Grok", async () => {
+  const { compileFilters, judge } = await importSourceModule(
+    "src/features/filtering/predicates.ts"
+  );
+  const { DEFAULT_SETTINGS } = await importSourceModule("src/platform/settings.ts");
+  const { applyPreset, getPreset } = await importSourceModule("src/features/core/presets.ts");
+
+  assert.equal(DEFAULT_SETTINGS.filter.hideGrokReplies, false);
+  const quiet = applyPreset(DEFAULT_SETTINGS, getPreset("quiet-reader"));
+  assert.equal(quiet.filter.hideGrokReplies, true);
+
+  const enabled = compileFilters({
+    keywords: [],
+    regex: [],
+    whitelist: [],
+    premium: "off",
+    media: emptyMedia(),
+    hideGrokReplies: true,
+    generation: 1
+  });
+
+  assert.deepEqual(
+    judge({ text: "Here is an AI answer", handle: "Grok", premium: true, media: emptyMedia() }, enabled),
+    { action: "hide", cause: { kind: "grok" } }
+  );
+  assert.deepEqual(
+    judge({ text: "I asked @grok about this", handle: "alice", premium: false, media: emptyMedia() }, enabled),
+    { action: "show", cause: null }
+  );
+
+  const whitelisted = compileFilters({
+    keywords: [],
+    regex: [],
+    whitelist: ["grok"],
+    premium: "off",
+    media: emptyMedia(),
+    hideGrokReplies: true,
+    generation: 2
+  });
+  assert.deepEqual(
+    judge({ text: "Whitelisted", handle: "grok", premium: true, media: emptyMedia() }, whitelisted),
+    { action: "show", cause: null }
+  );
+});
+
 function emptyMedia() {
   return { photo: false, video: false, gif: false };
 }

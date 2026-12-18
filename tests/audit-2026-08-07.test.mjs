@@ -205,10 +205,10 @@ test("the options page is localized without importing the whole catalog", async 
     // measured feature growth, and only with the measurement written down: 114.7KB before F314,
     // 117.5KB after, from the storage measurement bridge and the capture-size settings the options
     // page pulls in with the rest of the storage module. 121.8KB before F353, 128.8KB after, from
-    // the yt-dlp helper card's copy in nine languages. The panel catalog is 240KB, so a ceiling
-    // this side of 136KB still cannot hide one.
+    // the yt-dlp helper card's copy in nine languages; 148.9KB after F356's four Firefox consent
+    // rows. The panel catalog is 240KB, so a ceiling this side of 160KB still cannot hide one.
     assert.ok(
-      bytes < 136_000,
+      bytes < 160_000,
       `the options bundle is ${Math.round(bytes / 1024)}KB — too large for a page that ships a few KB`
     );
     // The subset is defined in, so the strings are there while the panel's own catalog is not.

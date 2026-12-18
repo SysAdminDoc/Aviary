@@ -593,3 +593,96 @@ test("a failed deletion start restores an enabled Run button", async () => {
     label: "Run"
   });
 });
+
+test("keep-rules read DOM timestamps, likes, reposts, and pinned markers and wire through Advanced options", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const profile = document.createElement("a");
+    profile.dataset.testid = "AppTabBar_Profile_Link";
+    profile.href = "/alice";
+    document.body.append(profile);
+
+    const article = document.createElement("article");
+    article.dataset.testid = "tweet";
+    const social = document.createElement("div");
+    social.dataset.testid = "socialContext";
+    social.textContent = "Pinned";
+    const link = document.createElement("a");
+    link.href = "/alice/status/1900000000000000020";
+    const time = document.createElement("time");
+    time.setAttribute("datetime", "2026-12-10T00:00:00.000Z");
+    link.append(time);
+    const like = document.createElement("button");
+    like.dataset.testid = "like";
+    like.setAttribute("aria-label", "1.2K Likes");
+    const repost = document.createElement("button");
+    repost.dataset.testid = "retweet";
+    repost.textContent = "45";
+    const text = document.createElement("div");
+    text.dataset.testid = "tweetText";
+    text.textContent = "Keep this post";
+    article.append(social, link, text, like, repost);
+    document.body.append(article);
+
+    const metrics = AviaryAccountCleanupDom.readAccountCleanupTargetMetrics({
+      article,
+      id: "1900000000000000020"
+    });
+    const record = AviaryAccountCleanupDom.extractAccountCleanupRecord({
+      article,
+      author: "alice",
+      id: "1900000000000000020"
+    });
+
+    let startedWith = null;
+    const handle = AviaryAccountCleanupDom.mountControlCenter({
+      settings: AviaryAccountCleanupDom.cloneSettings(AviaryAccountCleanupDom.DEFAULT_SETTINGS),
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {},
+      getAccountCleanupStatus: () => ({
+        activeHandle: "alice",
+        run: null,
+        runningInThisTab: false,
+        message: "Ready."
+      }),
+      startAccountCleanup: async (opts) => {
+        startedWith = opts;
+        return { ok: true };
+      }
+    });
+    const shadow = document.querySelector("#av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="account"]').click();
+    shadow.querySelector(".av-cleanup-category input").click();
+
+    const row = (label) =>
+      [...shadow.querySelectorAll(".av-row")].find((candidate) => candidate.dataset.avLabel === label);
+    const ageInput = row("Only items older than (days)").querySelector("input");
+    ageInput.value = "30";
+    ageInput.dispatchEvent(new Event("input", { bubbles: true }));
+    const likesInput = row("Keep posts with at least this many likes").querySelector("input");
+    likesInput.value = "25";
+    likesInput.dispatchEvent(new Event("input", { bubbles: true }));
+    row("Keep my pinned post").querySelector("input").click();
+
+    shadow.querySelector("[data-av-cleanup-primary]").click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    handle.destroy();
+    return { metrics, record, startedWith };
+  });
+
+  assert.equal(result.metrics.pinned, true);
+  assert.equal(result.metrics.likes, 1200);
+  assert.equal(result.metrics.reposts, 45);
+  assert.equal(result.metrics.createdAtMs, Date.parse("2026-12-10T00:00:00.000Z"));
+  assert.equal(result.record.text, "Keep this post");
+  assert.equal(result.record.permalink, "https://x.com/alice/status/1900000000000000020");
+  assert.equal(result.startedWith.archiveBeforeDelete, true);
+  assert.deepEqual(result.startedWith.keepRules, {
+    minAgeDays: 30,
+    minLikes: 25,
+    minReposts: 0,
+    keepPinned: true
+  });
+});

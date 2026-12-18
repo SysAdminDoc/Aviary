@@ -4,6 +4,7 @@ export interface FilenameFields {
   index: number;
   total: number;
   date: Date;
+  postDate?: Date | string | null;
   ext: string;
   text: string;
   mediaId: string | null;
@@ -14,6 +15,7 @@ const COLLAPSING_WHITESPACE = /\s+/g;
 
 export function renderFilename(template: string, fields: FilenameFields): string {
   const datePart = formatDate(fields.date);
+  const postDatePart = formatPostDate(fields.postDate);
   const safeHandle = sanitizeSegment(fields.handle ?? "unknown");
   const safeText = sanitizeSegment(fields.text).slice(0, 60);
   const tweetId = sanitizeSegment(fields.tweetId ?? "0");
@@ -29,6 +31,7 @@ export function renderFilename(template: string, fields: FilenameFields): string
     index: indexLabel,
     total: totalLabel,
     date: datePart,
+    postDate: postDatePart,
     text: safeText,
     ext: fields.ext.toLowerCase()
   };
@@ -54,6 +57,13 @@ export function renderFilename(template: string, fields: FilenameFields): string
 
 function sanitizeSegment(value: string): string {
   return value.replace(FORBIDDEN, "").replace(COLLAPSING_WHITESPACE, " ").trim();
+}
+
+function formatPostDate(value: Date | string | null | undefined): string {
+  if (!value) return "unknown-date";
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "unknown-date";
+  return formatDate(parsed);
 }
 
 function formatDate(date: Date): string {

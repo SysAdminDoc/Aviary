@@ -820,3 +820,53 @@ test("userscript downloads try the original image before the bounded fallback", 
     }
   }
 });
+
+test("renderFilename formats {postDate} from post timestamps and falls back to unknown-date", async () => {
+  const { renderFilename } = await importSourceModule("src/features/media/template.ts");
+  const downloadDate = new Date("2026-12-18T12:00:00Z");
+
+  assert.equal(
+    renderFilename("{postDate}_{handle}_{tweetId}_{index}", {
+      handle: "archivist",
+      tweetId: "1900000000000000020",
+      index: 0,
+      total: 1,
+      date: downloadDate,
+      postDate: "2025-03-13T01:44:34.949Z",
+      ext: "jpg",
+      text: "hello",
+      mediaId: "AviaryFixtureA"
+    }),
+    "2025-03-13_archivist_1900000000000000020_01.jpg"
+  );
+
+  assert.equal(
+    renderFilename("{date}_vs_{postDate}", {
+      handle: "archivist",
+      tweetId: "1900000000000000020",
+      index: 0,
+      total: 1,
+      date: downloadDate,
+      postDate: null,
+      ext: "png",
+      text: "hello",
+      mediaId: "AviaryFixtureB"
+    }),
+    "2026-12-18_vs_unknown-date.png"
+  );
+
+  assert.equal(
+    renderFilename("{handle}_{tweetId}_{index}", {
+      handle: "archivist",
+      tweetId: "1900000000000000020",
+      index: 0,
+      total: 1,
+      date: downloadDate,
+      postDate: "not-a-date",
+      ext: "jpg",
+      text: "hello",
+      mediaId: "AviaryFixtureC"
+    }),
+    "archivist_1900000000000000020_01.jpg"
+  );
+});

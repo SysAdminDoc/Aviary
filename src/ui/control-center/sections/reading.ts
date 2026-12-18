@@ -689,6 +689,18 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
   );
 
   rows.push(
+    ctx.toggleRow(
+      "Hide replies from @grok",
+      "Hide posts authored by @grok on every filtered surface. Posts from other accounts that merely mention Grok stay visible.",
+      ctx.options.settings.filter.hideGrokReplies,
+      async (checked) => {
+        ctx.options.settings.filter.hideGrokReplies = checked;
+        await ctx.save(checked ? "@grok replies hidden." : "@grok replies shown again.");
+      }
+    )
+  );
+
+  rows.push(
     ctx.selectRow(
       "Say why a post was filtered",
       ctx.options.settings.filter.showReason,

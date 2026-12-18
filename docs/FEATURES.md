@@ -225,6 +225,10 @@ default) drops them.
 - The whole row is hidden rather than the media inside it, because X positions conversation rows
   absolutely and hiding the article alone leaves its slot reserved.
 
+**Hide replies from @grok** (Content filters, off by default; enabled by the Quiet Reader preset)
+hides posts authored by `@grok` (case-insensitive) on every filtered surface without hiding posts
+from other accounts that merely mention Grok. Whitelisted handles still take precedence.
+
 This is deliberately separate from the media filters above it. Those are per-surface, so pointing
 them at a conversation hides the post you came to read along with the memes under it.
 
@@ -281,8 +285,11 @@ The Control Center "Media" section exposes:
 - Original-quality preference (`name=orig` first, then `4096x4096` only if the original transfer fails).
   Transient network, timeout, and server errors retry `orig` first. A cancellation never starts a
   fallback, and PNG, JPEG, and WebP source formats stay intact when the URL has no `format=` query.
-- Filename template with `{handle}`, `{account}`, `{tweetId}`, `{mediaId}`, `{index}`, `{total}`, `{date}`, `{text}`, `{ext}` fields.
-  `{handle}`, `{text}` and `{tweetId}` follow the media's owner, so a photo saved out of a quoted
+- Filename template with `{handle}`, `{account}`, `{tweetId}`, `{mediaId}`, `{index}`, `{total}`, `{date}`, `{postDate}`, `{text}`, `{ext}` fields.
+  `{date}` is the UTC download date (`YYYY-MM-DD`); `{postDate}` is the owning post's UTC creation
+  date (`YYYY-MM-DD`, falling back to `unknown-date` when neither a post timestamp nor a captured
+  date is available).
+  `{handle}`, `{text}`, `{postDate}` and `{tweetId}` follow the media's owner, so a photo saved out of a quoted
   post carries the quoted account's handle and text. `{account}` is an alias for `{handle}` and is
   useful as a folder segment when you want files grouped by publisher. Where X renders no permalink inside the quote
   card and no captured record supplies its id, `{tweetId}` falls back to the post the asset was
@@ -590,7 +597,7 @@ The Control Center "Integrations" section gates each integration behind a per-fe
 
 - **Aria2 handoff**, when configured and the request exceeds the minimum-bytes threshold, `Downloader` posts an `aria2.addUri` JSON-RPC call to your self-hosted Aria2 daemon (with optional `token:` secret). Falls through to GM_download / extension SW / anchor otherwise. The Integrations panel also lists in-flight transfers and lets you cancel one with a click.
 - **Adaptive yt-dlp handoff**, keeps direct MP4 as the default and offers a local authenticated helper only when an observed X adaptive manifest can improve the saved quality. The helper uses yt-dlp's best-video-plus-audio policy, merges to MP4 when compatible, and reports each job state. The browser sends only the observed manifest, filename, and format policy. Start it with `npm run yt-dlp:helper` and `AVIARY_YTDLP_TOKEN`, then copy the same secret into Integrations.
-- **Bluesky / Mastodon crosspost**, sends the current composer text to your Bluesky AT-protocol account or your Mastodon instance. Two explicit Control Center actions; never auto-cross. Toggle "Crosspost as thread" to chunk on blank lines, Bluesky gets `reply.root/parent` refs, Mastodon chains `in_reply_to_id`.
+- **Bluesky / Mastodon crosspost**, sends the current composer text to your Bluesky AT-protocol account or your Mastodon instance. Two explicit Control Center actions; never auto-cross. Mastodon post visibility (`public`, `unlisted`, `private`, or `direct`) can be chosen in Connections. Toggle "Crosspost as thread" to chunk on blank lines, Bluesky gets `reply.root/parent` refs, Mastodon chains `in_reply_to_id`.
 - **Crosspost media (opt-in)**, the "Attach last download" toggle uploads the last successful Aviary media source to Bluesky or Mastodon and attaches it to the first post only. The source URL and filename stay local until that explicit action.
 - **AI provider runner**, when enabled, the per-tweet AI command menu shows the provider, endpoint, fields, character/token estimate, retention notice, network status, and budget before POSTing a prompt to Anthropic, OpenAI, or an OpenAI-compatible endpoint. Per-request and daily UTF-8 byte limits stop calls before they leave the browser; OpenAI-compatible endpoints negotiate their supported completion-limit name once per endpoint and report a provider reason when both names are refused. With no key, the menu remains a local prompt builder.
 - **Semantic search**, embeds captured records via your provider's embeddings endpoint and keeps the

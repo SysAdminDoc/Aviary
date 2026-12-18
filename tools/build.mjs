@@ -31,6 +31,18 @@ const matchLines = [
   "https://pro.x.com/*",
 ];
 
+const extensionDeferredSectionsPlugin = {
+  name: "aviary-extension-deferred-sections",
+  setup(build) {
+    build.onResolve({ filter: /control-center[\\/]deferred-sections\.ts$/ }, (args) => {
+      const requested = path.resolve(args.resolveDir, args.path);
+      const eager = path.join(root, "src/ui/control-center/deferred-sections.ts");
+      if (requested !== eager) return undefined;
+      return { path: path.join(root, "src/extension/deferred-sections-lazy.ts") };
+    });
+  }
+};
+
 const extensionI18nRuntimePlugin = {
   name: "aviary-extension-i18n-runtime",
   setup(build) {
@@ -175,6 +187,7 @@ const waczWorkerBuild = await esbuild.build({
   format: "iife",
   target: "es2022",
   platform: "browser",
+  charset: "utf8",
   minify: true,
   legalComments: "none"
 });
@@ -197,6 +210,7 @@ await esbuild.build({
   define: contentDefines,
   target: "es2022",
   platform: "browser",
+  charset: "utf8",
   minify: false,
   legalComments: "inline",
   banner: {
@@ -220,6 +234,7 @@ for (const target of ["extension-chrome", "extension-firefox"]) {
     define: { ...contentDefines, __AVIARY_EXTENSION_LAZY__: "true" },
     target: "es2022",
     platform: "browser",
+    charset: "utf8",
     minify: false,
     legalComments: "inline",
     plugins: [extensionI18nRuntimePlugin]
@@ -236,6 +251,36 @@ for (const target of ["extension-chrome", "extension-firefox"]) {
     define: contentDefines,
     target: "es2022",
     platform: "browser",
+    charset: "utf8",
+    minify: false,
+    legalComments: "inline",
+    plugins: [extensionDeferredSectionsPlugin]
+  });
+
+  await esbuild.build({
+    entryPoints: [path.join(root, "src/entrypoints/extension-panel-data.ts")],
+    outfile: path.join(chunksDir, "extension-panel-data.js"),
+    bundle: true,
+    format: "iife",
+    globalName: "AviaryExtensionDataChunk",
+    define: contentDefines,
+    target: "es2022",
+    platform: "browser",
+    charset: "utf8",
+    minify: false,
+    legalComments: "inline"
+  });
+
+  await esbuild.build({
+    entryPoints: [path.join(root, "src/entrypoints/extension-panel-more.ts")],
+    outfile: path.join(chunksDir, "extension-panel-more.js"),
+    bundle: true,
+    format: "iife",
+    globalName: "AviaryExtensionSpecialistChunk",
+    define: contentDefines,
+    target: "es2022",
+    platform: "browser",
+    charset: "utf8",
     minify: false,
     legalComments: "inline"
   });
@@ -249,6 +294,7 @@ for (const target of ["extension-chrome", "extension-firefox"]) {
     format: "iife",
     target: "es2022",
     platform: "browser",
+    charset: "utf8",
     minify: false,
     legalComments: "inline"
   });
@@ -260,6 +306,7 @@ for (const target of ["extension-chrome", "extension-firefox"]) {
     format: "esm",
     target: "es2022",
     platform: "browser",
+    charset: "utf8",
     minify: false,
     legalComments: "inline"
   });
@@ -272,6 +319,7 @@ for (const target of ["extension-chrome", "extension-firefox"]) {
     format: "iife",
     target: "es2022",
     platform: "browser",
+    charset: "utf8",
     minify: false,
     legalComments: "inline"
   });

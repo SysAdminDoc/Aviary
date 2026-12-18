@@ -168,6 +168,7 @@ function refreshCompiled(ctx: FeatureContext): void {
     premium: ctx.settings.filter.premiumRule,
     media: ctx.settings.filter.mediaTypes,
     quotePosts: ctx.settings.filter.quotePosts,
+    hideGrokReplies: ctx.settings.filter.hideGrokReplies,
     engagement: {
       action: ctx.settings.filter.engagementRule,
       metric: ctx.settings.filter.engagementMetric,
@@ -210,6 +211,7 @@ function filterSignature(ctx: FeatureContext): string {
     filter.premiumRule,
     filter.mediaTypes,
     filter.quotePosts,
+    filter.hideGrokReplies,
     filter.engagementRule,
     filter.engagementMetric,
     filter.engagementMin,
@@ -291,6 +293,8 @@ function processArticle(
 function describeCause(ctx: FeatureContext, cause: FilterCause, action: FilterDecision): string {
   const dimmed = action === "dim";
   switch (cause.kind) {
+    case "grok":
+      return ft(ctx, "Hidden: reply from @grok");
     case "rule":
       return `${ft(ctx, dimmed ? "Dimmed by your rule" : "Hidden by your rule")}: ${cause.label}`;
     case "keyword":

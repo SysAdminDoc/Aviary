@@ -58,6 +58,8 @@ test("isUnderFloor answers for a listed feature and refuses an unlisted one", as
   assert.equal(isUnderFloor(":has()"), true);
   assert.equal(isUnderFloor("Popover API"), false);
   assert.equal(isUnderFloor("content-visibility"), true);
+  assert.equal(isUnderFloor("URLPattern"), true);
+  assert.equal(isUnderFloor("Navigation API"), true);
   assert.equal(isUnderFloor("@scope"), false);
   assert.equal(isUnderFloor("View Transitions"), false);
 });

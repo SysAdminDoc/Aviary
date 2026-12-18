@@ -4,6 +4,20 @@ import { escapeXmlText, safeExternalHref } from "../export/text-safety.ts";
 
 export const BOOKMARKS_KEY = "aviary.library.bookmarks.v1";
 export const BOOKMARKS_LIMIT = 5000;
+/** Date X changed its bookmark GraphQL user shape, causing mirrored rows to lack a handle. */
+export const HANDLELESS_MIRROR_CUTOFF_ISO = "2026-07-28T00:00:00.000Z";
+const HANDLELESS_MIRROR_CUTOFF_MS = Date.parse(HANDLELESS_MIRROR_CUTOFF_ISO);
+
+/**
+ * Mirrored bookmarks captured on or after 2026-07-28 with no handle could be either phantom rows
+ * parsed from an account object or legitimate media-only posts, so they are surfaced for review
+ * rather than removed automatically.
+ */
+export function isHandlelessMirroredBookmark(entry: BookmarkRecord): boolean {
+  if (entry.source !== "captured" || entry.handle !== null) return false;
+  const capturedMs = Date.parse(entry.capturedAt);
+  return Number.isFinite(capturedMs) && capturedMs >= HANDLELESS_MIRROR_CUTOFF_MS;
+}
 
 export type BookmarkSource = "manual" | "captured";
 
@@ -206,6 +220,26 @@ export class BookmarkStore {
     // Named explicitly, or the merge would find it still present in another tab's copy and put
     // the bookmark the user just deleted straight back.
     await this.#persist({ added: [], removed: [id] });
+  }
+
+  async removeMany(ids: readonly string[]): Promise<number> {
+    await this.load();
+    const targets = new Set(ids.filter((id) => typeof id === "string" && id.length > 0));
+    if (targets.size === 0) return 0;
+    const removed: string[] = [];
+    const remaining: BookmarkRecord[] = [];
+    for (const entry of this.#state.entries) {
+      if (targets.has(entry.id)) removed.push(entry.id);
+      else remaining.push(entry);
+    }
+    if (removed.length === 0) return 0;
+    this.#state.entries = remaining;
+    await this.#persist({ added: [], removed });
+    return removed.length;
+  }
+
+  handlelessMirrored(): BookmarkRecord[] {
+    return this.#state.entries.filter(isHandlelessMirroredBookmark).map(cloneBookmark);
   }
 
   list(filter?: { tag?: string; folder?: string }): BookmarkRecord[] {

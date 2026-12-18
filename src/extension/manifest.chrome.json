@@ -78,7 +78,9 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "chunks/extension-panel.js"
+        "chunks/extension-panel.js",
+        "chunks/extension-panel-data.js",
+        "chunks/extension-panel-more.js"
       ],
       "matches": [
         "https://x.com/*",

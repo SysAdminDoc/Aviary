@@ -16,13 +16,11 @@
  * needs 103. `optional_host_permissions`, the file-targeted `scripting.executeScript` path,
  * Declarative Net Request session rules and tab IDs are all older.
  *
- * ## Firefox 140
+ * ## Firefox 153
  *
- * Firefox 140.15 received security fixes on 2026-09-01 and remains the oldest supported ESR line
- * in this release decision. The `"world": "MAIN"` declaration arrived earlier, in Firefox 128,
- * but 140 keeps the supported floor on a maintained ESR without excluding that release. Firefox
- * 153 is the current ESR line and Firefox 155 is the current stable tested by the smoke lane.
- * Raising the floor to 153 would incorrectly label Firefox 140 unsupported just because 153 exists.
+ * Firefox 140 ESR reached end of life on 2026-10-13, leaving Firefox 153 ESR as the oldest
+ * maintained ESR line. Raising the floor to 153.0 brings both `URLPattern` (Firefox 142) and the
+ * Navigation API (Firefox 147) under both extension floors alongside Chromium 111.
  *
  * ## The rule that follows from the floor
  *
@@ -33,7 +31,7 @@
  */
 
 export const CHROME_FLOOR = "111";
-export const FIREFOX_FLOOR = "140.0";
+export const FIREFOX_FLOOR = "153.0";
 
 export interface PlatformFeatureFloor {
   feature: string;
@@ -49,9 +47,9 @@ export const PLATFORM_FEATURE_FLOORS: readonly PlatformFeatureFloor[] = [
   { feature: "Web Locks", chrome: 69, firefox: 96, underFloor: true },
   { feature: "content-visibility", chrome: 85, firefox: 130, underFloor: true },
   { feature: "RegExp.escape", chrome: 136, firefox: 134, underFloor: false },
-  { feature: "URLPattern", chrome: 95, firefox: 142, underFloor: false },
+  { feature: "URLPattern", chrome: 95, firefox: 142, underFloor: true },
   { feature: "@scope", chrome: 118, firefox: 146, underFloor: false },
-  { feature: "Navigation API", chrome: 102, firefox: 147, underFloor: false }
+  { feature: "Navigation API", chrome: 102, firefox: 147, underFloor: true }
 ];
 
 /** Whether a listed feature can be used without a detection branch at the declared floors. */

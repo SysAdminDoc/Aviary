@@ -72,6 +72,11 @@ const DOWNLOAD_TRACKING_LIMIT = 64;
 /** Terminal receipts are retained so a fallback can answer for its original report id. */
 const DOWNLOAD_TERMINAL_LIMIT = 64;
 const PANEL_CHUNK_RESOURCE = "chunks/extension-panel.js";
+const PANEL_CHUNK_RESOURCES = new Set<string>([
+  PANEL_CHUNK_RESOURCE,
+  "chunks/extension-panel-data.js",
+  "chunks/extension-panel-more.js"
+]);
 /** One reconciliation per worker lifetime is enough; a failed pass may be retried by a lifecycle event. */
 let sessionReconciliation: Promise<void> | null = null;
 type BackgroundTaskCode =
@@ -303,7 +308,8 @@ runtime?.onMessage?.addListener((message, sender, sendResponse) => {
     if (
       tabId === undefined ||
       tabId === null ||
-      resource !== PANEL_CHUNK_RESOURCE ||
+      typeof resource !== "string" ||
+      !PANEL_CHUNK_RESOURCES.has(resource) ||
       !scripting?.executeScript
     ) {
       sendResponse({ ok: false, error: "Aviary panel injection is unavailable" });
@@ -313,7 +319,7 @@ runtime?.onMessage?.addListener((message, sender, sendResponse) => {
     // present at the Chromium floor. The content script then waits for the injected global, so an
     // in-flight or failed executeScript call cannot be mistaken for a ready panel.
     sendResponse({ ok: true });
-    void scripting.executeScript({ target: { tabId }, files: [PANEL_CHUNK_RESOURCE] }).catch((error: unknown) => {
+    void scripting.executeScript({ target: { tabId }, files: [resource] }).catch((error: unknown) => {
       console.error("[aviary] panel injection failed", errorMessage(error));
     });
     return false;

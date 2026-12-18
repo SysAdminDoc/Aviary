@@ -660,3 +660,111 @@ test("a staged toggle also survives a section rebuild and still commits", async 
   assert.equal(result.state, "saved", `the toggle must commit, status was ${result.status}`);
   assert.equal(result.saved, 1, "the toggle must reach onChange exactly once");
 });
+
+test("invalid number fields expose aria-invalid and a persistent inline range message until corrected", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const settings = AviaryDrafts.cloneSettings(AviaryDrafts.DEFAULT_SETTINGS);
+    const handle = AviaryDrafts.mountControlCenter({
+      settings,
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {}
+    });
+    const shadow = document.getElementById("av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="media"]').click();
+
+    const row = [...shadow.querySelectorAll(".av-row")].find(
+      (candidate) => candidate.dataset.avLabel === "Concurrent downloads"
+    );
+    const field = row.querySelector('input[type="number"]');
+    const errorNode = row.querySelector(".av-field-error");
+
+    field.value = "99";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    shadow.querySelector(".av-transaction-save").click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const describedBy = field.getAttribute("aria-describedby") ?? "";
+    const invalidState = {
+      ariaInvalid: field.getAttribute("aria-invalid"),
+      describedByIncludesErrorId: describedBy.split(/\s+/).includes(errorNode.id),
+      errorHidden: errorNode.hidden,
+      errorText: errorNode.textContent
+    };
+
+    field.value = "3";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const clearedState = {
+      ariaInvalid: field.getAttribute("aria-invalid"),
+      ariaDescribedBy: field.getAttribute("aria-describedby"),
+      errorHidden: errorNode.hidden,
+      errorText: errorNode.textContent
+    };
+
+    handle.destroy();
+    return { invalidState, clearedState };
+  });
+
+  assert.equal(result.invalidState.ariaInvalid, "true");
+  assert.equal(result.invalidState.describedByIncludesErrorId, true);
+  assert.equal(result.invalidState.errorHidden, false);
+  assert.match(result.invalidState.errorText, /between 1 and 6/);
+
+  assert.equal(result.clearedState.ariaInvalid, null);
+  assert.equal(result.clearedState.ariaDescribedBy, null);
+  assert.equal(result.clearedState.errorHidden, true);
+  assert.equal(result.clearedState.errorText, "");
+});
+
+test("Mastodon post visibility round-trips through Save and Revert in Connections", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const settings = AviaryDrafts.cloneSettings(AviaryDrafts.DEFAULT_SETTINGS);
+    const handle = AviaryDrafts.mountControlCenter({
+      settings,
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {}
+    });
+    const shadow = document.getElementById("av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector(".av-nav-group-toggle").click();
+    shadow.querySelector('[data-av-section="integrations"]').click();
+
+    const findSelect = () =>
+      [...shadow.querySelectorAll(".av-row")]
+        .find((row) => row.dataset.avLabel === "Mastodon post visibility")
+        ?.querySelector("select");
+
+    const initial = findSelect()?.value;
+    const select = findSelect();
+    select.value = "unlisted";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    shadow.querySelector(".av-transaction-revert").click();
+    const afterRevert = {
+      live: settings.integrations.mastodon.visibility,
+      control: findSelect()?.value
+    };
+
+    const selectAgain = findSelect();
+    selectAgain.value = "private";
+    selectAgain.dispatchEvent(new Event("change", { bubbles: true }));
+    shadow.querySelector(".av-transaction-save").click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const afterSave = {
+      live: settings.integrations.mastodon.visibility,
+      control: findSelect()?.value
+    };
+    handle.destroy();
+    return { initial, afterRevert, afterSave };
+  });
+
+  assert.equal(result.initial, "public");
+  assert.deepEqual(result.afterRevert, { live: "public", control: "public" });
+  assert.deepEqual(result.afterSave, { live: "private", control: "private" });
+});
