@@ -205,20 +205,28 @@ function buildControls(
     ],
     state.sort
   );
-  sortSelect.addEventListener("change", () => {
-    state.sort = sortSelect.value as CatchUpSort;
-    state.scrollTop = 0;
-    rerender();
-  });
-  controls.append(field(ft(ctx, "Sort"), sortSelect));
-
   const groupLabel = document.createElement("label");
   groupLabel.className = "av-catch-up-check";
   const group = document.createElement("input");
   group.type = "checkbox";
   group.checked = state.groupByAuthor || state.sort === "author";
+  sortSelect.addEventListener("change", () => {
+    state.sort = sortSelect.value as CatchUpSort;
+    if (state.sort === "author") {
+      state.groupByAuthor = true;
+      group.checked = true;
+    }
+    state.scrollTop = 0;
+    rerender();
+  });
+  controls.append(field(ft(ctx, "Sort"), sortSelect));
+
   group.addEventListener("change", () => {
     state.groupByAuthor = group.checked;
+    if (!group.checked && state.sort === "author") {
+      state.sort = "newest";
+      sortSelect.value = "newest";
+    }
     rerender();
   });
   groupLabel.append(group, document.createTextNode(ft(ctx, "Group by author")));
@@ -297,12 +305,13 @@ function appendRecords(
   records: readonly CatchUpRecord[],
   grouped: boolean
 ): void {
-  let lastAuthor = "";
+  let lastAuthor: string | null = null;
   for (const record of records) {
-    if (grouped && record.handle !== lastAuthor) {
+    const key = (record.handle ?? "").toLowerCase();
+    if (grouped && key !== lastAuthor) {
       const heading = element("h3", record.handle ? `@${record.handle}` : ft(ctx, "Unknown account"), "av-catch-up-author");
       parent.append(heading);
-      lastAuthor = record.handle ?? "";
+      lastAuthor = key;
     }
     parent.append(recordRow(ctx, record));
   }
@@ -336,12 +345,24 @@ function recordRow(ctx: FeatureContext, record: CatchUpRecord): HTMLElement {
       );
       preview.setAttribute("aria-label", `${ft(ctx, "Load preview")}: ${item.kind}`);
       preview.addEventListener("click", () => {
+        if (item.kind === "video") {
+          const video = document.createElement("video");
+          video.controls = true;
+          video.preload = "metadata";
+          video.playsInline = true;
+          video.src = item.url;
+          if (item.poster) video.poster = item.poster;
+          preview.replaceWith(video);
+          video.focus();
+          return;
+        }
         if (item.kind === "audio") {
           const audio = document.createElement("audio");
           audio.controls = true;
           audio.preload = "metadata";
           audio.src = item.url;
           preview.replaceWith(audio);
+          audio.focus();
           return;
         }
         if (item.kind === "subtitle") {
@@ -351,6 +372,7 @@ function recordRow(ctx: FeatureContext, record: CatchUpRecord): HTMLElement {
           link.rel = "noopener noreferrer";
           link.textContent = ft(ctx, "Open captions");
           preview.replaceWith(link);
+          link.focus();
           return;
         }
         const image = document.createElement("img");
@@ -358,7 +380,9 @@ function recordRow(ctx: FeatureContext, record: CatchUpRecord): HTMLElement {
         image.alt = item.altText ?? `${item.kind} from the post`;
         image.loading = "lazy";
         image.referrerPolicy = "no-referrer";
+        image.tabIndex = -1;
         preview.replaceWith(image);
+        image.focus();
       }, { once: true });
       media.append(preview);
     }
@@ -456,7 +480,7 @@ function readState(): CatchUpUiState {
       category: parsed.category === "original" || parsed.category === "replies" || parsed.category === "quotes" || parsed.category === "reposts" || parsed.category === "filtered" ? parsed.category : "all",
       author: typeof parsed.author === "string" ? parsed.author : null,
       sort: parsed.sort === "oldest" || parsed.sort === "density" || parsed.sort === "author" ? parsed.sort : "newest",
-      groupByAuthor: parsed.groupByAuthor === true,
+      groupByAuthor: parsed.groupByAuthor === true || parsed.sort === "author",
       scrollTop: typeof parsed.scrollTop === "number" && parsed.scrollTop > 0 ? parsed.scrollTop : 0
     };
   } catch {
@@ -496,6 +520,10 @@ function ensureStyle(): void {
   box-shadow: 0 26px 90px rgba(0, 0, 0, .55);
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+.av-catch-up-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 .av-catch-up-dialog::backdrop { background: rgba(3, 7, 12, .72); }
 .av-catch-up-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 18px 24px 14px; border-bottom: 1px solid rgba(148, 163, 184, .16); }
 .av-catch-up-heading h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
@@ -509,7 +537,7 @@ function ensureStyle(): void {
 .av-catch-up-filters { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 24px 12px; border-bottom: 1px solid rgba(148, 163, 184, .16); }
 .av-catch-up-filter { padding: 7px 10px; cursor: pointer; font-size: 13px; }
 .av-catch-up-filter.is-active { border-color: var(--av-accent, #54d5c5); color: var(--av-accent, #8ef1e4); background: color-mix(in srgb, var(--av-accent, #54d5c5) 12%, transparent); }
-.av-catch-up-scroll { height: calc(100% - 162px); overflow: auto; }
+.av-catch-up-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .av-catch-up-content { max-width: 860px; margin: 0 auto; padding: 16px 24px 30px; }
 .av-catch-up-record { position: relative; padding: 16px 0; border-bottom: 1px solid rgba(148, 163, 184, .13); }
 .av-catch-up-record:last-of-type { border-bottom: 0; }
@@ -538,7 +566,6 @@ function ensureStyle(): void {
   .av-catch-up-dialog { width: 100vw; height: 100vh; border: 0; border-radius: 0; }
   .av-catch-up-header, .av-catch-up-controls, .av-catch-up-filters { padding-left: 18px; padding-right: 18px; }
   .av-catch-up-content { padding-left: 18px; padding-right: 18px; }
-  .av-catch-up-scroll { height: calc(100% - 194px); }
 }
 `;
   (document.head ?? document.documentElement).append(style);

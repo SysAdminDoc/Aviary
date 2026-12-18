@@ -517,12 +517,7 @@ function structuralCss(filters: CompiledFilters, ctx?: FeatureContext): string[]
   }
 
   const hidden = structuralSelectorsFor(plan.hide);
-  if (hidden.length > 0 && ctx?.settings.filter.showReason === "all") {
-    // Under "all" the hide rules below are replaced by the collapse above; emitting both would
-    // remove the strip the reader is meant to be able to open.
-    return blocks;
-  }
-  if (hidden.length > 0) {
+  if (hidden.length > 0 && ctx?.settings.filter.showReason !== "all") {
     blocks.push(`${ROOT} ${UNDECIDED}:has(${hidden.join(", ")}) { ${HIDDEN} }`);
     // The row has to collapse with the post or X's absolutely-positioned virtualizer leaves a
     // full-height gap. `:has()` cannot nest, so the article condition and the media it must

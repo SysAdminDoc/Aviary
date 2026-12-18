@@ -57,6 +57,8 @@ export class SeenPostStore {
    * what I have seen" in another tab is not undone by this tab's next flush.
    */
   #pending = new Map<string, number>();
+  #inFlight = new Set<Map<string, number>>();
+  #clearGeneration = 0;
 
   constructor(storage: StorageGateway) {
     this.#storage = storage;
@@ -118,25 +120,46 @@ export class SeenPostStore {
     this.#prune(now);
     const pending = this.#pending;
     this.#pending = new Map();
+    this.#inFlight.add(pending);
+    const generation = this.#clearGeneration;
     this.#tail = this.#tail
       .then(async () => {
-        const merged = await mutateStored<unknown>(
-          this.#storage,
-          SEEN_POSTS_KEY,
-          undefined,
-          (stored) => {
-            const combined = parse(stored);
-            for (const [id, at] of pending) {
-              // This tab's timestamp wins only when it is the later sighting.
-              const existing = combined.get(id);
+        try {
+          const merged = await mutateStored<unknown>(
+            this.#storage,
+            SEEN_POSTS_KEY,
+            undefined,
+            (stored) => {
+              const combined = parse(stored);
+              for (const [id, at] of pending) {
+                // This tab's timestamp wins only when it is the later sighting.
+                const existing = combined.get(id);
+                if (existing === undefined || existing < at) {
+                  combined.set(id, at);
+                }
+              }
+              return { version: 1, seen: Object.fromEntries(prune(combined, now)) } satisfies StoredSeenPosts;
+            }
+          );
+          if (this.#clearGeneration !== generation) return;
+          const next = parse(merged);
+          // Preserve marks still pending or in flight in later queued flushes.
+          for (const batch of [...this.#inFlight, this.#pending]) {
+            if (batch === pending) continue;
+            for (const [id, at] of batch) {
+              const existing = next.get(id);
               if (existing === undefined || existing < at) {
-                combined.set(id, at);
+                next.set(id, at);
               }
             }
-            return { version: 1, seen: Object.fromEntries(prune(combined, now)) } satisfies StoredSeenPosts;
           }
-        );
-        this.#seen = parse(merged);
+          this.#seen = next;
+          if (this.#pending.size > 0) {
+            this.#dirty = true;
+          }
+        } finally {
+          this.#inFlight.delete(pending);
+        }
       })
       .then(
         () => undefined,
@@ -149,8 +172,10 @@ export class SeenPostStore {
   }
 
   async clear(): Promise<void> {
+    this.#clearGeneration += 1;
     this.#seen = new Map();
     this.#pending = new Map();
+    this.#inFlight.clear();
     this.#dirty = false;
     this.#loaded = true;
     // A replace, not a merge: forgetting what has been seen must not be undone by another tab.

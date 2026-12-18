@@ -561,13 +561,14 @@ function compare(haystack: string, condition: RuleCondition): boolean {
     pattern.lastIndex = 0;
     return pattern.test(haystack);
   }
-  const value = condition.value.toLowerCase();
-  const subject = haystack.toLowerCase().replace(/^@/, "");
+  const isHandleField = condition.field === "handle";
+  const value = isHandleField ? condition.value.toLowerCase().replace(/^@/, "") : condition.value.toLowerCase();
+  const subject = isHandleField ? haystack.toLowerCase().replace(/^@/, "") : haystack.toLowerCase();
   switch (condition.operator) {
     case "contains":
       return subject.includes(value);
     case "is":
-      return subject === value.replace(/^@/, "");
+      return subject === value;
     case "starts":
       return subject.startsWith(value);
     case "ends":

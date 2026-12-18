@@ -476,21 +476,44 @@ function classifyArticle(article: Element, filterReason: string | null): CatchUp
 
 function readMetrics(article: Element): CatchUpMetrics {
   return {
-    replies: readMetric(article, "reply"),
-    likes: readMetric(article, "like"),
-    reposts: readMetric(article, "retweet") || readMetric(article, "repost")
+    replies: readMetric(article, ["reply"]),
+    likes: readMetric(article, ["like", "unlike"]),
+    reposts: readMetric(article, ["retweet", "unretweet", "repost"])
   };
 }
 
-function readMetric(article: Element, testId: string): number {
-  const node = article.querySelector(`[data-testid="${testId}"], [data-testid="${testId}Toggle"]`);
-  const source = node?.getAttribute("aria-label") ?? node?.textContent ?? "";
-  const match = /([\d,.]+)\s*(?:[KMB])?/i.exec(source);
-  if (!match) return 0;
-  const raw = match[1]!.replace(/,/g, "");
-  const value = Number(raw);
-  if (!Number.isFinite(value)) return 0;
-  const suffix = /([KMB])/i.exec(source)?.[1]?.toUpperCase();
+function readMetric(article: Element, testIds: readonly string[]): number {
+  const selector = testIds.map((id) => `[data-testid="${id}"], [data-testid="${id}Toggle"]`).join(", ");
+  const node = article.querySelector(selector);
+  if (!node) return 0;
+  const candidates = [node.textContent ?? "", node.getAttribute("aria-label") ?? ""];
+  for (const source of candidates) {
+    const parsed = parseEngagementCount(source);
+    if (parsed !== null) return parsed;
+  }
+  return 0;
+}
+
+function parseEngagementCount(raw: string): number | null {
+  const match = raw.match(
+    /(?:(\d{1,3}(?:,\d{3})+(?:\.\d+)?)|(\d{1,3}(?:\.\d{3})+(?:,\d+)?)|(\d{1,3}(?:[\s\u00A0]\d{3})+)|(\d+(?:[.,]\d+)?))(?!(?:\d|[.,]\d))(?:\s*([KMB])(?!\p{L}))?/iu
+  );
+  if (!match) return null;
+  const suffix = match[5]?.toUpperCase() ?? "";
+  let rawNumber: string;
+  if (match[1]) {
+    rawNumber = match[1].replace(/,/g, "");
+  } else if (match[2]) {
+    rawNumber = match[2].replace(/\./g, "").replace(",", ".");
+  } else if (match[3]) {
+    rawNumber = match[3].replace(/[\s\u00A0]/g, "");
+  } else if (match[4]) {
+    rawNumber = match[4].replace(",", ".");
+  } else {
+    return null;
+  }
+  const value = Number.parseFloat(rawNumber);
+  if (!Number.isFinite(value)) return null;
   const multiplier = suffix === "K" ? 1_000 : suffix === "M" ? 1_000_000 : suffix === "B" ? 1_000_000_000 : 1;
-  return Math.max(0, Math.floor(value * multiplier));
+  return Math.max(0, Math.round(value * multiplier));
 }

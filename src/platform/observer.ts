@@ -67,7 +67,7 @@ export function observeAddedElements(root: Element, onAdded: AddedNodeHandler): 
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       for (const node of Array.from(mutation.addedNodes)) {
-        if (!(node instanceof Element)) {
+        if (!(node instanceof Element) || isAviaryOwnedChrome(node)) {
           continue;
         }
         if (pending.size >= MAX_BATCH_NODES) {
@@ -96,4 +96,16 @@ export function observeAddedElements(root: Element, onAdded: AddedNodeHandler): 
     cancelScheduled();
     pending = new Set();
   };
+}
+
+function isAviaryOwnedChrome(node: Element): boolean {
+  if (
+    node.hasAttribute("data-av-reading-separator") ||
+    node.hasAttribute("data-av-ui") ||
+    node.id === "av-control-center" ||
+    node.classList.contains("av-toast-region")
+  ) {
+    return true;
+  }
+  return Boolean(node.closest?.("[data-av-reading-separator], [data-av-ui], .av-toast-region"));
 }

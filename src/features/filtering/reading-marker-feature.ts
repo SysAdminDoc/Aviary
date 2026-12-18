@@ -199,31 +199,71 @@ function scheduleFlush(): void {
 function renderSeparator(ctx: FeatureContext, preservePosition: boolean): void {
   if (!activeSurface || !store) return;
   const marker = store.get(activeSurface);
-  const anchor = preservePosition ? readingAnchor() : null;
   const articles = Array.from(document.querySelectorAll<Element>(ARTICLE_SELECTOR))
     .map((article) => ({ article, id: readTweetId(article) }))
     .filter((entry): entry is { article: Element; id: string } => entry.id !== null);
-  for (const { article } of articles) article.removeAttribute(NEW_ATTR);
-  removeSeparator();
+
   if (!marker) {
+    const hasChanges = articles.some(({ article }) => article.hasAttribute(NEW_ATTR)) ||
+      document.querySelector(`[${SEPARATOR_ATTR}]`) !== null;
+    if (!hasChanges) return;
+    const anchor = preservePosition ? readingAnchor() : null;
+    for (const { article } of articles) {
+      if (article.hasAttribute(NEW_ATTR)) article.removeAttribute(NEW_ATTR);
+    }
+    removeSeparator();
     restoreReadingAnchor(anchor);
     return;
   }
 
   const newEntries = articles.filter(({ id }) => compareTweetIds(id, marker.lastReadId) > 0);
+  const newSet = new Set(newEntries.map((entry) => entry.article));
+  for (const { article } of articles) {
+    const shouldMark = newSet.has(article);
+    const isMarked = article.hasAttribute(NEW_ATTR);
+    if (shouldMark && !isMarked) article.setAttribute(NEW_ATTR, "1");
+    else if (!shouldMark && isMarked) article.removeAttribute(NEW_ATTR);
+  }
+
   if (newEntries.length === 0) {
+    if (document.querySelector(`[${SEPARATOR_ATTR}]`) === null) return;
+    const anchor = preservePosition ? readingAnchor() : null;
+    removeSeparator();
     restoreReadingAnchor(anchor);
     return;
   }
-  for (const { article } of newEntries) article.setAttribute(NEW_ATTR, "1");
 
   const firstOldIndex = articles.findIndex(({ id }) => compareTweetIds(id, marker.lastReadId) <= 0);
+  const lastArticle = articles.at(-1)?.article ?? null;
+  const targetParent = firstOldIndex >= 0
+    ? articles[firstOldIndex]!.article.parentElement
+    : lastArticle?.parentElement ?? null;
+  const existing = document.querySelector<HTMLElement>(`[${SEPARATOR_ATTR}]`);
+  const afterLast = lastArticle?.nextSibling ?? null;
+  const targetBefore: ChildNode | null = firstOldIndex >= 0
+    ? articles[firstOldIndex]!.article
+    : existing !== null && afterLast === existing
+      ? existing.nextSibling
+      : afterLast;
+
+  const signature = `${marker.lastReadId}:${newEntries.length}:${ctx.settings.i18n.locale}`;
+  const inExactPlace =
+    existing !== null &&
+    existing.dataset.avReadingSig === signature &&
+    existing.parentElement === targetParent &&
+    (firstOldIndex >= 0
+      ? existing.nextSibling === targetBefore
+      : existing.previousSibling === lastArticle);
+  if (inExactPlace) {
+    return;
+  }
+
+  const anchor = preservePosition ? readingAnchor() : null;
+  removeSeparator();
   const separator = buildSeparator(ctx, newEntries);
-  if (firstOldIndex >= 0) {
-    articles[firstOldIndex]!.article.parentElement?.insertBefore(separator, articles[firstOldIndex]!.article);
-  } else {
-    const last = articles.at(-1)?.article;
-    last?.parentElement?.insertBefore(separator, last.nextSibling);
+  separator.dataset.avReadingSig = signature;
+  if (targetParent) {
+    targetParent.insertBefore(separator, targetBefore);
   }
   restoreReadingAnchor(anchor);
 }

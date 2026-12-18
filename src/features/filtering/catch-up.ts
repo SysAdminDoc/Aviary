@@ -19,6 +19,7 @@ export interface CatchUpMedia {
   kind: "photo" | "video" | "thumbnail" | "audio" | "subtitle";
   url: string;
   altText?: string;
+  poster?: string;
 }
 
 /**
@@ -55,6 +56,7 @@ export interface CatchUpDigestOptions {
   category?: CatchUpCategory | "all";
   author?: string | null;
   sort?: CatchUpSort;
+  groupByAuthor?: boolean;
 }
 
 export interface CatchUpLink {
@@ -76,6 +78,8 @@ export class CatchUpStore {
   readonly #limit: number;
   #entries = new Map<string, CatchUpRecord>();
   #pending = new Map<string, CatchUpRecord>();
+  #inFlight = new Set<Map<string, CatchUpRecord>>();
+  #clearGeneration = 0;
   #loaded = false;
   #dirty = false;
   #tail: Promise<void> = Promise.resolve();
@@ -138,7 +142,12 @@ export class CatchUpStore {
       media: record.media
         .filter((media) => media.url.length > 0)
         .slice(0, 4)
-        .map((media) => ({ kind: media.kind, url: media.url, ...(media.altText ? { altText: media.altText } : {}) })),
+        .map((media) => ({
+          kind: media.kind,
+          url: media.url,
+          ...(media.altText ? { altText: media.altText } : {}),
+          ...(media.poster ? { poster: media.poster } : {})
+        })),
       metrics
     });
   }
@@ -148,22 +157,40 @@ export class CatchUpStore {
     this.#dirty = false;
     const pending = this.#pending;
     this.#pending = new Map();
+    this.#inFlight.add(pending);
+    const generation = this.#clearGeneration;
     this.#tail = this.#tail
       .then(async () => {
-        const merged = await mutateStored<unknown>(
-          this.#storage,
-          CATCH_UP_KEY,
-          { version: 1, entries: [] } satisfies StoredCatchUp,
-          (stored) => {
-            const combined = parseStored(stored, now, this.#limit);
-            for (const [id, entry] of pending) {
-              const existing = combined.get(id);
-              combined.set(id, normalizeRecord(entry, existing?.seenAt));
+        try {
+          const merged = await mutateStored<unknown>(
+            this.#storage,
+            CATCH_UP_KEY,
+            { version: 1, entries: [] } satisfies StoredCatchUp,
+            (stored) => {
+              const combined = parseStored(stored, now, this.#limit);
+              for (const [id, entry] of pending) {
+                const existing = combined.get(id);
+                combined.set(id, normalizeRecord(entry, existing?.seenAt));
+              }
+              return { version: 1, entries: trimEntries(combined, now, this.#limit) } satisfies StoredCatchUp;
             }
-            return { version: 1, entries: trimEntries(combined, now, this.#limit) } satisfies StoredCatchUp;
+          );
+          if (this.#clearGeneration !== generation) return;
+          const next = parseStored(merged, now, this.#limit);
+          for (const batch of [...this.#inFlight, this.#pending]) {
+            if (batch === pending) continue;
+            for (const [id, entry] of batch) {
+              const existing = next.get(id);
+              next.set(id, normalizeRecord(entry, existing?.seenAt));
+            }
           }
-        );
-        this.#entries = parseStored(merged, now, this.#limit);
+          this.#entries = next;
+          if (this.#pending.size > 0) {
+            this.#dirty = true;
+          }
+        } finally {
+          this.#inFlight.delete(pending);
+        }
       })
       .then(
         () => undefined,
@@ -176,8 +203,10 @@ export class CatchUpStore {
   }
 
   async clear(): Promise<void> {
+    this.#clearGeneration += 1;
     this.#entries = new Map();
     this.#pending = new Map();
+    this.#inFlight.clear();
     this.#dirty = false;
     this.#loaded = true;
     await replaceStored(this.#storage, CATCH_UP_KEY, { version: 1, entries: [] } satisfies StoredCatchUp);
@@ -205,7 +234,7 @@ export function buildCatchUpDigest(
     if (category === "all") return entry.category !== "filtered";
     return entry.category === category;
   });
-  const author = normalizeHandle(options.author);
+  const author = normalizeHandle(options.author)?.toLowerCase() ?? null;
   if (author) records = records.filter((entry) => (entry.handle ?? "").toLowerCase() === author);
 
   const authorCounts = new Map<string, number>();
@@ -217,7 +246,13 @@ export function buildCatchUpDigest(
     .sort((left, right) => right.count - left.count || left.handle.localeCompare(right.handle));
 
   const sort = options.sort ?? "newest";
-  records = [...records].sort((left, right) => compareRecords(left, right, sort));
+  const grouped = options.groupByAuthor === true || sort === "author";
+  records = [...records].sort((left, right) =>
+    grouped
+      ? (left.handle ?? "").toLowerCase().localeCompare((right.handle ?? "").toLowerCase()) ||
+        compareRecords(left, right, sort === "author" ? "newest" : sort)
+      : compareRecords(left, right, sort)
+  );
   return {
     records,
     counts,
@@ -308,10 +343,12 @@ function normalizeRecord(record: CatchUpRecord, seenAtOverride?: number): CatchU
           .slice(0, 4)
           .map((media) => {
             const altText = cleanText(media.altText, 500);
+            const poster = normalizeUrl(media.poster);
             return {
               kind: isMediaKind(media.kind) ? media.kind : "photo",
               url: normalizeUrl(media.url) ?? "",
-              ...(altText ? { altText } : {})
+              ...(altText ? { altText } : {}),
+              ...(poster ? { poster } : {})
             };
           })
           .filter((media) => media.url.length > 0)
