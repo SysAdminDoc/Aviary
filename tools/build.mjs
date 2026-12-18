@@ -226,107 +226,129 @@ await esbuild.build({
 // script carries, so a manager cannot see one version here and another there.
 await writeFile(path.join(dist, "aviary.meta.js"), userscriptBanner(pkg.version));
 
+// Extension JS bundles are byte-identical across Chromium and Firefox; compile once into the
+// primary extension directory (including the ~791 KB i18n panel catalog) and copy the compiled
+// outputs to Firefox instead of running esbuild twice per bundle.
+const chromeDir = path.join(dist, "extension-chrome");
+const chromeChunksDir = path.join(chromeDir, "chunks");
+await mkdir(chromeChunksDir, { recursive: true });
+
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-content.ts")],
+  outfile: path.join(chromeDir, "content.js"),
+  bundle: true,
+  format: "iife",
+  define: { ...contentDefines, __AVIARY_EXTENSION_LAZY__: "true" },
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline",
+  plugins: [extensionI18nRuntimePlugin]
+});
+
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-panel.ts")],
+  outfile: path.join(chromeChunksDir, "extension-panel.js"),
+  bundle: true,
+  format: "iife",
+  globalName: "AviaryExtensionPanelChunk",
+  define: contentDefines,
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline",
+  plugins: [extensionDeferredSectionsPlugin]
+});
+
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-panel-data.ts")],
+  outfile: path.join(chromeChunksDir, "extension-panel-data.js"),
+  bundle: true,
+  format: "iife",
+  globalName: "AviaryExtensionDataChunk",
+  define: contentDefines,
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline"
+});
+
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-panel-more.ts")],
+  outfile: path.join(chromeChunksDir, "extension-panel-more.js"),
+  bundle: true,
+  format: "iife",
+  globalName: "AviaryExtensionSpecialistChunk",
+  define: contentDefines,
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline"
+});
+
+// The page-world agent. Declared in both manifests with "world": "MAIN", which is the only
+// place X's own fetch is visible; see src/page/page-agent.ts.
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-page.ts")],
+  outfile: path.join(chromeDir, "page.js"),
+  bundle: true,
+  format: "iife",
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline"
+});
+
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-background.ts")],
+  outfile: path.join(chromeDir, "background.js"),
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline"
+});
+
+const optionsI18nSubset = await optionsCatalogSubset();
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-options.ts")],
+  outfile: path.join(chromeDir, "options.js"),
+  define: { __AVIARY_OPTIONS_I18N__: JSON.stringify(optionsI18nSubset) },
+  bundle: true,
+  format: "iife",
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline"
+});
+
+const SHARED_EXTENSION_BUNDLES = [
+  "content.js",
+  "page.js",
+  "background.js",
+  "options.js",
+  "chunks/extension-panel.js",
+  "chunks/extension-panel-data.js",
+  "chunks/extension-panel-more.js"
+];
+
 for (const target of ["extension-chrome", "extension-firefox"]) {
   const targetDir = path.join(dist, target);
-  await mkdir(targetDir, { recursive: true });
-
-  await esbuild.build({
-    entryPoints: [path.join(root, "src/entrypoints/extension-content.ts")],
-    outfile: path.join(targetDir, "content.js"),
-    bundle: true,
-    format: "iife",
-    define: { ...contentDefines, __AVIARY_EXTENSION_LAZY__: "true" },
-    target: "es2022",
-    platform: "browser",
-    charset: "utf8",
-    minify: false,
-    legalComments: "inline",
-    plugins: [extensionI18nRuntimePlugin]
-  });
-
   const chunksDir = path.join(targetDir, "chunks");
   await mkdir(chunksDir, { recursive: true });
-  await esbuild.build({
-    entryPoints: [path.join(root, "src/entrypoints/extension-panel.ts")],
-    outfile: path.join(chunksDir, "extension-panel.js"),
-    bundle: true,
-    format: "iife",
-    globalName: "AviaryExtensionPanelChunk",
-    define: contentDefines,
-    target: "es2022",
-    platform: "browser",
-    charset: "utf8",
-    minify: false,
-    legalComments: "inline",
-    plugins: [extensionDeferredSectionsPlugin]
-  });
-
-  await esbuild.build({
-    entryPoints: [path.join(root, "src/entrypoints/extension-panel-data.ts")],
-    outfile: path.join(chunksDir, "extension-panel-data.js"),
-    bundle: true,
-    format: "iife",
-    globalName: "AviaryExtensionDataChunk",
-    define: contentDefines,
-    target: "es2022",
-    platform: "browser",
-    charset: "utf8",
-    minify: false,
-    legalComments: "inline"
-  });
-
-  await esbuild.build({
-    entryPoints: [path.join(root, "src/entrypoints/extension-panel-more.ts")],
-    outfile: path.join(chunksDir, "extension-panel-more.js"),
-    bundle: true,
-    format: "iife",
-    globalName: "AviaryExtensionSpecialistChunk",
-    define: contentDefines,
-    target: "es2022",
-    platform: "browser",
-    charset: "utf8",
-    minify: false,
-    legalComments: "inline"
-  });
-
-  // The page-world agent. Declared in both manifests with "world": "MAIN", which is the only
-  // place X's own fetch is visible; see src/page/page-agent.ts.
-  await esbuild.build({
-    entryPoints: [path.join(root, "src/entrypoints/extension-page.ts")],
-    outfile: path.join(targetDir, "page.js"),
-    bundle: true,
-    format: "iife",
-    target: "es2022",
-    platform: "browser",
-    charset: "utf8",
-    minify: false,
-    legalComments: "inline"
-  });
-
-  await esbuild.build({
-    entryPoints: [path.join(root, "src/entrypoints/extension-background.ts")],
-    outfile: path.join(targetDir, "background.js"),
-    bundle: true,
-    format: "esm",
-    target: "es2022",
-    platform: "browser",
-    charset: "utf8",
-    minify: false,
-    legalComments: "inline"
-  });
-
-  await esbuild.build({
-    entryPoints: [path.join(root, "src/entrypoints/extension-options.ts")],
-    outfile: path.join(targetDir, "options.js"),
-    define: { __AVIARY_OPTIONS_I18N__: JSON.stringify(await optionsCatalogSubset()) },
-    bundle: true,
-    format: "iife",
-    target: "es2022",
-    platform: "browser",
-    charset: "utf8",
-    minify: false,
-    legalComments: "inline"
-  });
+  if (target !== "extension-chrome") {
+    for (const rel of SHARED_EXTENSION_BUNDLES) {
+      await copyFile(path.join(chromeDir, rel), path.join(targetDir, rel));
+    }
+  }
 
   for (const asset of ["options.html", "options.css"]) {
     await copyFile(path.join(root, "src/extension", asset), path.join(targetDir, asset));

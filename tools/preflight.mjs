@@ -111,6 +111,12 @@ const DELIVERY_BUDGETS = [
   { file: "extension-firefox/chunks/extension-panel-data.js", maxBytes: 140_000 },
   { file: "extension-chrome/chunks/extension-panel-more.js", maxBytes: 130_000 },
   { file: "extension-firefox/chunks/extension-panel-more.js", maxBytes: 130_000 },
+  { file: "extension-chrome/page.js", maxBytes: 28_000 },
+  { file: "extension-firefox/page.js", maxBytes: 28_000 },
+  { file: "extension-chrome/background.js", maxBytes: 120_000 },
+  { file: "extension-firefox/background.js", maxBytes: 120_000 },
+  { file: "extension-chrome/options.js", maxBytes: 165_000 },
+  { file: "extension-firefox/options.js", maxBytes: 165_000 },
   { file: `aviary-source-v${pkg.version}.zip`, maxBytes: 10_000_000 }
 ];
 
@@ -534,7 +540,8 @@ async function checkBundles() {
     const contentPath = path.join(root, "dist", target, "content.js");
     const bgPath = path.join(root, "dist", target, "background.js");
     const optionsPath = path.join(root, "dist", target, "options.js");
-    for (const filePath of [contentPath, bgPath, optionsPath]) {
+    const pagePath = path.join(root, "dist", target, "page.js");
+    for (const filePath of [contentPath, bgPath, optionsPath, pagePath]) {
       try {
         const text = await readFile(filePath, "utf8");
         if (/\beval\s*\(/.test(text)) {
@@ -542,6 +549,9 @@ async function checkBundles() {
         }
         if (/new\s+Function\s*\(/.test(text)) {
           failures.push(`${path.relative(root, filePath)} constructs new Function() — MV3 forbids this`);
+        }
+        if (filePath === pagePath && /\b(?:innerHTML|insertAdjacentHTML)\b/.test(text)) {
+          failures.push(`${path.relative(root, filePath)} contains forbidden HTML injection sink`);
         }
       } catch (error) {
         failures.push(`${target}: ${path.basename(filePath)} missing (${(error).message})`);

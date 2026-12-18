@@ -29,6 +29,17 @@ const RELEASE_ASSETS = (version) => [
   `aviary-source-v${version}.zip`
 ];
 
+function validateFlagValue(value, flag) {
+  if (typeof value !== "string" || value.length === 0 || value.startsWith("-")) {
+    throw new Error(`Missing value for ${flag}`);
+  }
+  return value;
+}
+
+function requireFlagValue(args, index, flag) {
+  return validateFlagValue(args[index + 1], flag);
+}
+
 export function parseReleaseArgs(args) {
   const options = {
     plan: false,
@@ -42,14 +53,27 @@ export function parseReleaseArgs(args) {
     const arg = args[index];
     if (arg === "--plan") options.plan = true;
     else if (arg === "--publish") options.publish = true;
-    else if (arg === "--historical") options.historical = args[++index];
-    else if (arg === "--version") options.version = args[++index];
-    else if (arg.startsWith("--version=")) options.version = arg.slice("--version=".length);
-    else if (arg === "--state-dir") options.stateDir = path.resolve(args[++index]);
-    else if (arg.startsWith("--state-dir=")) options.stateDir = path.resolve(arg.slice("--state-dir=".length));
-    else if (arg === "--key") options.keyPath = path.resolve(args[++index]);
-    else if (arg.startsWith("--key=")) options.keyPath = path.resolve(arg.slice("--key=".length));
-    else if (arg === "--help" || arg === "-h") options.help = true;
+    else if (arg === "--historical") {
+      options.historical = requireFlagValue(args, index, "--historical");
+      index += 1;
+    } else if (arg.startsWith("--historical=")) {
+      options.historical = validateFlagValue(arg.slice("--historical=".length), "--historical");
+    } else if (arg === "--version") {
+      options.version = requireFlagValue(args, index, "--version");
+      index += 1;
+    } else if (arg.startsWith("--version=")) {
+      options.version = validateFlagValue(arg.slice("--version=".length), "--version");
+    } else if (arg === "--state-dir") {
+      options.stateDir = path.resolve(requireFlagValue(args, index, "--state-dir"));
+      index += 1;
+    } else if (arg.startsWith("--state-dir=")) {
+      options.stateDir = path.resolve(validateFlagValue(arg.slice("--state-dir=".length), "--state-dir"));
+    } else if (arg === "--key") {
+      options.keyPath = path.resolve(requireFlagValue(args, index, "--key"));
+      index += 1;
+    } else if (arg.startsWith("--key=")) {
+      options.keyPath = path.resolve(validateFlagValue(arg.slice("--key=".length), "--key"));
+    } else if (arg === "--help" || arg === "-h") options.help = true;
     else throw new Error(`Unknown release option: ${arg}`);
   }
   if (options.historical && !/^\d+\.\d+\.\d+$/.test(options.historical)) {
@@ -135,7 +159,9 @@ export async function prepareReleaseArtifacts({
   historical = false
 }) {
   const dist = path.join(buildRoot, "dist");
-  const releaseDir = path.join(releaseRoot, "dist", "release");
+  const releaseDir = historical
+    ? path.join(releaseRoot, "dist", "release-historical", `v${version}`)
+    : path.join(releaseRoot, "dist", "release");
   await rm(releaseDir, { recursive: true, force: true });
   await mkdir(releaseDir, { recursive: true });
 
@@ -174,7 +200,7 @@ export async function prepareReleaseArtifacts({
   const manifestDigest = await digestFile(path.join(releaseDir, manifestName));
   const checksumsName = `SHA256SUMS-v${version}.txt`;
   const checksums = Object.entries({ ...digests, [manifestName]: manifestDigest })
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([name, digest]) => `${digest.slice("sha256:".length)}  ${name}`)
     .join("\n");
   await writeFile(path.join(releaseDir, checksumsName), `${checksums}\n`, "utf8");
@@ -292,10 +318,12 @@ async function publishCurrentRelease({ root: projectRoot, options, plan }) {
     await verifyReleaseArtifacts(state.releaseDir, state.assets, state.digests);
   }
 
+  state.phase = "tagging";
+  await writeState(statePath, state);
   await ensureTag(projectRoot, tag, plan.commit);
   state.phase = "tagged";
   await writeState(statePath, state);
-  await ensureRemoteRelease(projectRoot, tag, version, state);
+  await ensureRemoteRelease(projectRoot, tag, version, state, statePath);
   state.phase = "published";
   await writeState(statePath, state);
   console.log(`[release:local] published ${tag} with ${state.assets.length} verified assets.`);
@@ -312,14 +340,17 @@ async function publishHistoricalRelease({ root: projectRoot, options, plan }) {
   let state = await readState(statePath);
   validateState(state, { version, commit: ledgerEntry.commit });
   if (hasResumableReleaseState(state, { version, commit: ledgerEntry.commit })) {
+    const resumedFrom = state.phase;
     await verifyReleaseArtifacts(state.releaseDir, state.assets, state.digests);
+    state.phase = "tagging";
+    await writeState(statePath, state);
     await ensureTag(projectRoot, `v${version}`, ledgerEntry.commit);
     state.phase = "tagged";
     await writeState(statePath, state);
-    await ensureRemoteRelease(projectRoot, `v${version}`, version, state);
+    await ensureRemoteRelease(projectRoot, `v${version}`, version, state, statePath);
     state.phase = "published";
     await writeState(statePath, state);
-    console.log(`[release:local] resumed ${version} from ${state.phase} phase.`);
+    console.log(`[release:local] resumed ${version} from ${resumedFrom} phase.`);
     return;
   }
   const tempParent = await mkdtemp(path.join(os.tmpdir(), "aviary-release-worktree-"));
@@ -353,10 +384,12 @@ async function publishHistoricalRelease({ root: projectRoot, options, plan }) {
       keyFingerprint: prepared.keyFingerprint,
     };
     await writeState(statePath, state);
+    state.phase = "tagging";
+    await writeState(statePath, state);
     await ensureTag(projectRoot, `v${version}`, ledgerEntry.commit);
     state.phase = "tagged";
     await writeState(statePath, state);
-    await ensureRemoteRelease(projectRoot, `v${version}`, version, state);
+    await ensureRemoteRelease(projectRoot, `v${version}`, version, state, statePath);
     state.phase = "published";
     await writeState(statePath, state);
     console.log(`[release:local] rebuilt ${version} in a temporary worktree and published it.`);
@@ -373,18 +406,25 @@ async function ensureTag(projectRoot, tag, commit) {
   await runGit(["push", "origin", tag], { cwd: projectRoot, inherit: true });
 }
 
-async function ensureRemoteRelease(projectRoot, tag, version, state) {
+async function ensureRemoteRelease(projectRoot, tag, version, state, statePath) {
   let exists = false;
   try {
     await runGh(["release", "view", tag, "--json", "tagName"], { cwd: projectRoot });
     exists = true;
   } catch {
+    state.phase = "creating-release";
+    if (statePath) await writeState(statePath, state);
     await runGh([
       "release", "create", tag, "--verify-tag", "--title", `Aviary ${tag}`,
       "--notes", `Aviary ${version}. Download the ZIP for a self-hosted extension install.`
     ], { cwd: projectRoot, inherit: true });
   }
-  if (!exists) state.phase = "release-created";
+  if (!exists) {
+    state.phase = "release-created";
+    if (statePath) await writeState(statePath, state);
+  }
+  state.phase = "uploading-assets";
+  if (statePath) await writeState(statePath, state);
   for (const asset of state.assets) {
     await runGh(["release", "upload", tag, path.join(state.releaseDir, asset), "--clobber"], {
       cwd: projectRoot,
