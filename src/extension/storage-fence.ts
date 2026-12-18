@@ -108,14 +108,24 @@ export class ExtensionStorageFenceAuthority implements StorageFenceMutationAutho
     });
   }
 
-  async mutate<T>(fence: StorageLockFence, action: () => Promise<T>): Promise<T> {
+  async mutate<T>(
+    fence: StorageLockFence,
+    action: (activeFence: StorageLockFence) => Promise<T>
+  ): Promise<T> {
     this.assertFence(fence);
     return this.#serialize(fence.name, async () => {
       const current = await this.read(fence.name);
       if (!matchesFence(current, fence) || current!.expiresAt <= Date.now()) {
         throw new StorageFenceLostError("The storage lease expired before the write could commit.");
       }
-      const result = await action();
+      const activeFence: StorageLockFence = {
+        version: 1,
+        name: current!.name,
+        owner: current!.owner,
+        generation: current!.generation,
+        expiresAt: current!.expiresAt
+      };
+      const result = await action(activeFence);
       const after = await this.read(fence.name);
       if (!matchesFence(after, fence) || after!.expiresAt <= Date.now()) {
         throw new StorageFenceLostError("The storage lease changed before the write completed.");
@@ -139,14 +149,14 @@ export class ExtensionStorageFenceAuthority implements StorageFenceMutationAutho
           return { ok: true, result: null };
         case "set":
           if (!storage) throw new StorageFenceLostError("Extension storage is unavailable.");
-          await this.mutate(request.fence, () =>
-            writeFencedOperation(storage, request.key, request.value, request.fence)
+          await this.mutate(request.fence, (activeFence) =>
+            writeFencedOperation(storage, request.key, request.value, activeFence)
           );
           return { ok: true, result: null };
         case "remove":
           if (!storage) throw new StorageFenceLostError("Extension storage is unavailable.");
-          await this.mutate(request.fence, () =>
-            writeFencedOperation(storage, request.key, undefined, request.fence, "remove")
+          await this.mutate(request.fence, (activeFence) =>
+            writeFencedOperation(storage, request.key, undefined, activeFence, "remove")
           );
           return { ok: true, result: null };
       }

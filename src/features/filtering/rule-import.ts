@@ -26,7 +26,7 @@ export async function applyFilterRuleImportAtomic(
   payload: string,
   mode: RuleSetImportMode
 ): Promise<RuleSetImportPlan> {
-  return withStorageLock(SETTINGS_KEY, async () => {
+  return withStorageLock(SETTINGS_KEY, async (fence) => {
     const latest = normalizeSettings(
       await ctx.storage.get<AviarySettings>(SETTINGS_KEY, cloneSettings(ctx.settings))
     );
@@ -36,7 +36,7 @@ export async function applyFilterRuleImportAtomic(
     const next = cloneSettings(latest);
     next.filter.rules = [...plan.lines];
     const normalized = normalizeSettings(next);
-    await ctx.storage.set(SETTINGS_KEY, normalized);
+    await ctx.storage.set(SETTINGS_KEY, normalized, fence);
     ctx.settings.filter.rules = [...normalized.filter.rules];
     return plan;
   });

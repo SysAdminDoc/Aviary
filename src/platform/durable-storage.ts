@@ -203,6 +203,7 @@ export class DurableStorageGateway implements StorageGateway {
   readonly #namespace: string;
   readonly #legacyBackend: "legacy" | "userscript-manager";
   #initialized = false;
+  #initPromise: Promise<StorageStatus> | null = null;
   #usable = true;
   #status: StorageStatus = {
     backend: "legacy",
@@ -239,18 +240,31 @@ export class DurableStorageGateway implements StorageGateway {
     if (this.#initialized) {
       return this.getStatus();
     }
-    this.#initialized = true;
+    if (this.#initPromise) {
+      return this.#initPromise;
+    }
     if (!this.#backend) {
+      this.#initialized = true;
       return this.getStatus();
     }
 
+    const pending = this.#runInitialize(keys).finally(() => {
+      if (this.#initPromise === pending) {
+        this.#initPromise = null;
+      }
+    });
+    this.#initPromise = pending;
+    return pending;
+  }
+
+  async #runInitialize(keys: readonly string[]): Promise<StorageStatus> {
     // Writes made during a previous fallback session live only in legacy, and the migration below
     // deliberately refuses to overwrite a key the backend already holds -- which is correct for a
     // first migration and exactly wrong here, because those legacy values are the *newer* ones.
     // Reconciling them first is what stops a fallback session from being silently reverted.
     try {
       await this.#reconcilePendingWrites();
-      const previous = await this.#backend.getMeta();
+      const previous = await this.#backend!.getMeta();
       const migratedKeys = new Set(previous?.migratedKeys ?? []);
       const entries: Array<readonly [string, unknown]> = [];
       const discoveredKeys = this.#legacy.keys ? await this.#legacy.keys() : [];
@@ -260,7 +274,7 @@ export class DurableStorageGateway implements StorageGateway {
       ])];
 
       for (const key of scopedKeys) {
-        const existing = await readDurableBackend(this.#backend, key);
+        const existing = await readDurableBackend(this.#backend!, key);
         if (existing.found) {
           migratedKeys.add(key);
           continue;
@@ -277,7 +291,7 @@ export class DurableStorageGateway implements StorageGateway {
         migratedKeys: [...migratedKeys].sort(),
         migratedAt: new Date().toISOString()
       };
-      await this.#backend.putMany(entries, meta);
+      await this.#backend!.putMany(entries, meta);
 
       // A committed transaction is not enough evidence to delete the only old copy. Hash every
       // value as read back through the backend first; a mismatched clone or partial implementation
@@ -299,6 +313,8 @@ export class DurableStorageGateway implements StorageGateway {
       await this.refreshEstimate();
     } catch (error) {
       this.#fallback(error);
+    } finally {
+      this.#initialized = true;
     }
     return this.getStatus();
   }
@@ -456,7 +472,7 @@ export class DurableStorageGateway implements StorageGateway {
   }
 
   async #ensureInitialized(): Promise<void> {
-    if (!this.#initialized) {
+    if (!this.#initialized || this.#initPromise) {
       await this.initialize();
     }
   }
@@ -646,12 +662,45 @@ export function createIndexedDbStorageBackend(
 }
 
 export class IndexedDbStorageBackend implements DurableStorageBackend {
-  readonly #database: Promise<IDBDatabase>;
+  readonly #factory: IDBFactory;
+  #database: Promise<IDBDatabase> | null = null;
   /** One eviction-exemption request per worker; see `#ensurePersisted`. */
   #persistRequested = false;
 
   constructor(factory: IDBFactory) {
-    this.#database = openDatabase(factory);
+    this.#factory = factory;
+  }
+
+  #open(): Promise<IDBDatabase> {
+    if (!this.#database) {
+      const opening = openDatabase(this.#factory).then(
+        (database) => {
+          const reset = () => {
+            if (this.#database === opening) {
+              this.#database = null;
+            }
+          };
+          database.onclose = reset;
+          database.onversionchange = () => {
+            reset();
+            try {
+              database.close();
+            } catch {
+              // Ignore close errors on an already closing database.
+            }
+          };
+          return database;
+        },
+        (error) => {
+          if (this.#database === opening) {
+            this.#database = null;
+          }
+          throw error;
+        }
+      );
+      this.#database = opening;
+    }
+    return this.#database;
   }
 
   async get(key: string): Promise<unknown | undefined> {
@@ -660,7 +709,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
   }
 
   async read(key: string): Promise<DurableStorageRead> {
-    const database = await this.#database;
+    const database = await this.#open();
     const record = await idbRequest<DurableIndexedValue | undefined>(
       database
         .transaction(DURABLE_OBJECT_STORE, "readonly")
@@ -681,7 +730,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
     fence?: StorageLockFence,
     operation?: DurableOperation
   ): Promise<void> {
-    const database = await this.#database;
+    const database = await this.#open();
     const requestedOperation = operation ?? createDurableOperation();
     await fencedIndexedDbMutation(database, key, fence, requestedOperation, (store, appliedOperation) => {
       store.put({
@@ -699,7 +748,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
     fence?: StorageLockFence,
     operation?: DurableOperation
   ): Promise<void> {
-    const database = await this.#database;
+    const database = await this.#open();
     const requestedOperation = operation ?? createDurableOperation();
     await fencedIndexedDbMutation(database, key, fence, requestedOperation, (store, appliedOperation) => {
       store.put({
@@ -719,7 +768,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
   }
 
   async putMany(entries: ReadonlyArray<readonly [string, unknown]>, meta: DurableStorageMeta): Promise<void> {
-    const database = await this.#database;
+    const database = await this.#open();
     await idbTransaction(database, "readwrite", (store) => {
       for (const [key, value] of entries) {
         store.put({
@@ -743,7 +792,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
       throw new Error("Invalid durable pending write");
     }
     const durableWrite = normalizePendingWrite(write);
-    const database = await this.#database;
+    const database = await this.#open();
     const marker: DurablePendingMarker = {
       schemaVersion: 1,
       write: durableWrite,
@@ -767,7 +816,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
       throw new Error("Invalid durable pending write");
     }
     const valueHash = write.kind === "put" ? await hashStorageValue(write.value) : null;
-    return commitPendingWriteTransaction(await this.#database, write, fence, valueHash);
+    return commitPendingWriteTransaction(await this.#open(), write, fence, valueHash);
   }
 
   /**
@@ -778,7 +827,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
    * so a large library is never held in memory twice.
    */
   async measure(): Promise<DurableStorageBreakdown> {
-    const database = await this.#database;
+    const database = await this.#open();
     const collections = await new Promise<DurableCollectionUsage[]>((resolve, reject) => {
       const transaction = database.transaction(DURABLE_OBJECT_STORE, "readonly");
       const request = transaction.objectStore(DURABLE_OBJECT_STORE).openCursor();

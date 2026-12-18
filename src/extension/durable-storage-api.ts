@@ -26,6 +26,7 @@ import {
 
 export const DURABLE_STORAGE_MESSAGE = "AVIARY_DURABLE_STORAGE";
 const MIGRATION_BATCH_LIMIT = 16;
+const PUT_MANY_BATCH_LIMIT = 64;
 const MAX_KEY_LENGTH = 512;
 const LEGACY_MIGRATION_SEAL_STORE = "__aviary_migration_seal__";
 
@@ -176,12 +177,34 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
     entries: ReadonlyArray<readonly [string, unknown]>,
     meta: DurableStorageMeta
   ): Promise<void> {
-    await this.#call({
-      type: DURABLE_STORAGE_MESSAGE,
-      operation: "put-many",
-      entries: entries.map(([key, value]) => [key, value]),
-      meta
-    });
+    if (entries.length <= PUT_MANY_BATCH_LIMIT) {
+      await this.#call({
+        type: DURABLE_STORAGE_MESSAGE,
+        operation: "put-many",
+        entries: entries.map(([key, value]) => [key, value]),
+        meta
+      });
+      return;
+    }
+    const accumulatedKeys = new Set<string>();
+    for (let offset = 0; offset < entries.length; offset += PUT_MANY_BATCH_LIMIT) {
+      const slice = entries.slice(offset, offset + PUT_MANY_BATCH_LIMIT);
+      const isFinal = offset + PUT_MANY_BATCH_LIMIT >= entries.length;
+      for (const [key] of slice) accumulatedKeys.add(key);
+      const batchMeta: DurableStorageMeta = isFinal
+        ? meta
+        : {
+            schemaVersion: meta.schemaVersion,
+            migratedKeys: [...accumulatedKeys].sort(),
+            migratedAt: meta.migratedAt
+          };
+      await this.#call({
+        type: DURABLE_STORAGE_MESSAGE,
+        operation: "put-many",
+        entries: slice.map(([key, value]) => [key, value]),
+        meta: batchMeta
+      });
+    }
   }
 
   async stagePendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<void> {
@@ -552,6 +575,9 @@ async function migrationEntries(records: DurableIndexedValue[]): Promise<LegacyM
     if (!record || !validKey(record.key)) {
       throw new Error("The legacy durable database contains an invalid key");
     }
+    // Tombstones represent keys that were intentionally deleted; migrating them as live null
+    // records would resurrect deleted keys in the shared background database.
+    if (record.removed === true) continue;
     entries.push({
       key: record.key,
       value: record.value,
@@ -586,27 +612,67 @@ async function importHostEntries(
     }
   }
 
+  const preservedKeys = new Set<string>();
+  const missingEntries: LegacyMigrationEntry[] = [];
+  for (const entry of entries) {
+    if (entry.key === DURABLE_META_KEY) continue;
+    const alreadyExists = backend.read
+      ? (await backend.read(entry.key)).found
+      : (await backend.get(entry.key)) !== undefined;
+    if (alreadyExists) {
+      preservedKeys.add(entry.key);
+    } else {
+      missingEntries.push(entry);
+    }
+  }
+
   const sourceMeta = entries.find((entry) => entry.key === DURABLE_META_KEY)?.value;
   const previousMeta = await backend.getMeta();
-  const meta = isDurableStorageMeta(sourceMeta)
-    ? sourceMeta
-    : {
-        schemaVersion: DURABLE_STORAGE_SCHEMA_VERSION,
-        migratedKeys: [...new Set([
-          ...(previousMeta?.migratedKeys ?? []),
-          ...entries.map((entry) => entry.key).filter((key) => key !== DURABLE_META_KEY)
-        ])].sort(),
-        migratedAt: new Date().toISOString()
-      };
+  const mergedKeys = [
+    ...new Set([
+      ...(previousMeta?.migratedKeys ?? []),
+      ...(isDurableStorageMeta(sourceMeta) ? sourceMeta.migratedKeys : []),
+      ...entries.map((entry) => entry.key).filter((key) => key !== DURABLE_META_KEY)
+    ])
+  ].sort();
+  const meta: DurableStorageMeta = previousMeta
+    ? {
+        schemaVersion: Math.max(previousMeta.schemaVersion, DURABLE_STORAGE_SCHEMA_VERSION),
+        migratedKeys: mergedKeys,
+        migratedAt: previousMeta.migratedAt
+      }
+    : isDurableStorageMeta(sourceMeta)
+      ? {
+          schemaVersion: sourceMeta.schemaVersion,
+          migratedKeys: mergedKeys,
+          migratedAt: sourceMeta.migratedAt
+        }
+      : {
+          schemaVersion: DURABLE_STORAGE_SCHEMA_VERSION,
+          migratedKeys: mergedKeys,
+          migratedAt: new Date().toISOString()
+        };
+
   await backend.putMany(
-    entries
-      .filter((entry) => entry.key !== DURABLE_META_KEY)
-      .map((entry) => [entry.key, entry.value]),
+    missingEntries.map((entry) => [entry.key, entry.value]),
     meta
   );
 
+  const expectedMetaHash = await hashStorageValue(meta);
   const hashes: Record<string, string> = {};
   for (const entry of entries) {
+    if (entry.key === DURABLE_META_KEY) {
+      const storedMeta = await backend.getMeta();
+      if (!storedMeta || (await hashStorageValue(storedMeta)) !== expectedMetaHash) {
+        throw new Error(`Legacy storage import did not retain ${entry.key}`);
+      }
+      hashes[entry.key] = entry.hash;
+      continue;
+    }
+    if (preservedKeys.has(entry.key)) {
+      hashes[entry.key] = entry.hash;
+      continue;
+    }
     const stored = await backend.get(entry.key);
     if (stored === undefined) {
       throw new Error(`Legacy storage import did not retain ${entry.key}`);

@@ -159,8 +159,8 @@ export class IntegrationUsageLedger {
     budget: UsageBudget
   ): Promise<UsageDecision> {
     await this.load();
-    return withStorageLock(INTEGRATION_USAGE_KEY, () =>
-      this.#reserveLocked(kind, requestBytes, records, budget)
+    return withStorageLock(INTEGRATION_USAGE_KEY, (fence) =>
+      this.#reserveLocked(kind, requestBytes, records, budget, fence)
     );
   }
 
@@ -168,7 +168,8 @@ export class IntegrationUsageLedger {
     kind: UsageKind,
     requestBytes: number,
     records: number,
-    budget: UsageBudget
+    budget: UsageBudget,
+    fence?: import("../../platform/storage-fence.ts").StorageLockFence
   ): Promise<UsageDecision> {
     // Another tab may have spent since this one loaded, and the check below is only meaningful
     // against what is actually recorded now. Combined with what this tab already knows rather
@@ -219,7 +220,7 @@ export class IntegrationUsageLedger {
     }
     this.#trimHistory();
     try {
-      await this.#storage.set(INTEGRATION_USAGE_KEY, this.#state);
+      await this.#storage.set(INTEGRATION_USAGE_KEY, this.#state, fence);
     } catch {
       this.#state = before;
       return this.blocked(

@@ -296,7 +296,7 @@ async function runUnderRegisterLock<T>(
     // still receives one fence covering the whole multi-key transaction.
     const needsFence = mode === "exclusive" || store.kind === "userscript";
     const remoteFence = needsFence ? await sendStorageFenceControl("acquire", localFence) : undefined;
-    let fence = needsFence
+    const fence = needsFence
       ? remoteFence ?? (store.kind === "userscript" ? localFence : undefined)
       : undefined;
     if (needsFence && !fence && hasExtensionFenceTransport()) {
@@ -315,10 +315,17 @@ async function runUnderRegisterLock<T>(
               expiresAt: contender.expiresAt
             } satisfies StorageLockFence;
             const remoteRenewed = await sendStorageFenceControl("renew", renewed);
-            fence = remoteRenewed ?? (store.kind === "userscript" ? renewed : undefined);
-            if (!fence && hasExtensionFenceTransport()) {
-              throw new Error("The extension background did not renew the storage fence");
+            const nextFence = remoteRenewed ?? (store.kind === "userscript" ? renewed : undefined);
+            if (!nextFence) {
+              if (hasExtensionFenceTransport()) {
+                throw new Error("The extension background did not renew the storage fence");
+              }
+              return;
             }
+            // Mutate the live fence object in place so callbacks and activeStorageFences observe
+            // the extended expiresAt on writes committed after the first 30s lease window.
+            fence.expiresAt = nextFence.expiresAt;
+            fence.generation = nextFence.generation;
           }
         } catch (error) {
           renewalFailure = error;

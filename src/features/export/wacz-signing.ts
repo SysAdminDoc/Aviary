@@ -119,9 +119,9 @@ export class WaczSigningKeyStore implements WaczDigestSigner {
   }
 
   async replace(): Promise<WaczSigningStatus> {
-    const identity = await withStorageLock(WACZ_SIGNING_KEY, async () => {
+    const identity = await withStorageLock(WACZ_SIGNING_KEY, async (fence) => {
       const created = await createIdentity();
-      await this.#storage.set(WACZ_SIGNING_KEY, created);
+      await this.#storage.set(WACZ_SIGNING_KEY, created, fence);
       return created;
     });
     this.#identity = identity;
@@ -134,13 +134,13 @@ export class WaczSigningKeyStore implements WaczDigestSigner {
     if (this.#status.state === "invalid") {
       throw new Error("The stored WACZ signing keypair is invalid and was not replaced");
     }
-    const identity = await withStorageLock(WACZ_SIGNING_KEY, async () => {
+    const identity = await withStorageLock(WACZ_SIGNING_KEY, async (fence) => {
       const stored = await this.#storage.get<unknown>(WACZ_SIGNING_KEY, undefined);
       if (stored !== undefined && stored !== null) {
         return readIdentity(stored);
       }
       const created = await createIdentity();
-      await this.#storage.set(WACZ_SIGNING_KEY, created);
+      await this.#storage.set(WACZ_SIGNING_KEY, created, fence);
       return created;
     });
     this.#identity = identity;
