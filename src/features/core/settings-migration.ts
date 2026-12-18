@@ -33,6 +33,7 @@ export const REDACTED_SECRET = "__aviary_redacted__";
  */
 const SECRET_PATHS: ReadonlyArray<readonly [keyof AviarySettings["integrations"], string]> = [
   ["aria2", "secret"],
+  ["ytDlp", "secret"],
   ["bluesky", "appPassword"],
   ["mastodon", "token"],
   ["ai", "apiKey"],

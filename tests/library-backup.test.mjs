@@ -718,3 +718,71 @@ test("tampering with the profile list invalidates the backup checksum", async ()
     "checksum dispatch must not accept an envelope and manifest with different versions"
   );
 });
+
+test("settings export and library backup redact integrations.ytDlp.secret and every integration secret field (F378)", async () => {
+  const { buildSettingsExport, parseSettingsImport, REDACTED_SECRET } =
+    await importSourceModule("src/features/core/settings-migration.ts");
+  const { createLibraryBackup, restoreLibraryBackup } =
+    await importSourceModule("src/features/core/library-backup.ts");
+  const { cloneSettings, DEFAULT_SETTINGS, SETTINGS_KEY } =
+    await importSourceModule("src/platform/settings.ts");
+
+  const populated = cloneSettings(DEFAULT_SETTINGS);
+  const secretKeyPattern = /secret|token|password|apikey/i;
+  const discoveredSecretPaths = [];
+  for (const [group, section] of Object.entries(populated.integrations)) {
+    if (!section || typeof section !== "object") continue;
+    for (const key of Object.keys(section)) {
+      if (secretKeyPattern.test(key)) {
+        section[key] = `fixture-${group}-${key}-value`;
+        discoveredSecretPaths.push([group, key]);
+      }
+    }
+  }
+  assert.ok(
+    discoveredSecretPaths.some(([g, k]) => g === "ytDlp" && k === "secret"),
+    "expected integrations.ytDlp.secret to exist"
+  );
+
+  const exported = buildSettingsExport(populated);
+  assert.equal(exported.secretsRedacted, true);
+  for (const [group, key] of discoveredSecretPaths) {
+    assert.equal(
+      exported.settings.integrations[group][key],
+      REDACTED_SECRET,
+      `integrations.${group}.${key} must be redacted on default settings export`
+    );
+  }
+
+  const imported = parseSettingsImport(JSON.stringify(exported), populated);
+  assert.equal(imported.applied, true);
+  for (const [group, key] of discoveredSecretPaths) {
+    assert.equal(
+      imported.settings.integrations[group][key],
+      `fixture-${group}-${key}-value`,
+      `integrations.${group}.${key} must preserve existing local secret on redacted import`
+    );
+  }
+
+  const source = new Map([[SETTINGS_KEY, populated]]);
+  const backup = await createLibraryBackup(storageFrom(source), {
+    selectedKeys: [SETTINGS_KEY],
+    includeCredentials: false,
+    createdAt: "2026-12-18T00:00:00.000Z"
+  });
+  const backupText = new TextDecoder().decode(backup.artifact.data);
+  for (const [group, key] of discoveredSecretPaths) {
+    assert.ok(
+      !backupText.includes(`fixture-${group}-${key}-value`),
+      `integrations.${group}.${key} must not appear in plaintext inside a redacted library backup`
+    );
+  }
+  const envelope = JSON.parse(backupText);
+  const settingsCollection = envelope.collections.find((c) => c.key === SETTINGS_KEY);
+  assert.ok(settingsCollection.redactedPaths.includes("integrations.ytDlp.secret"));
+
+  const target = new Map([[SETTINGS_KEY, populated]]);
+  const restore = await restoreLibraryBackup(storageFrom(target), backupText);
+  assert.equal(restore.applied, true, restore.errors.join("; "));
+  assert.equal(target.get(SETTINGS_KEY).integrations.ytDlp.secret, "fixture-ytDlp-secret-value");
+});

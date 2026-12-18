@@ -60,7 +60,7 @@ export interface AccountCleanupRunnerDependencies {
     rules: AccountCleanupKeepRules,
     nowMs: number
   ) => string | null;
-  captureBeforeDelete: (target: AccountCleanupTarget) => Promise<boolean>;
+  captureBeforeDelete: (target: AccountCleanupTarget, signal?: AbortSignal) => Promise<boolean>;
 }
 
 interface AccountCleanupRunnerOptions {
@@ -157,7 +157,7 @@ export class AccountCleanupStore {
     let saved: AccountCleanupRun | null = null;
     await mutateStored<unknown>(this.#storage, ACCOUNT_CLEANUP_KEY, null, (stored) => {
       const current = normalizeAccountCleanupRun(stored);
-      if (!current || current.id !== run.id || current.ownerId !== ownerId) {
+      if (!current || current.id !== run.id || current.ownerId !== ownerId || current.status !== "running") {
         throw new AccountCleanupLockLostError();
       }
       const now = this.#clock();
@@ -326,26 +326,26 @@ export class AccountCleanupRunner {
   }
 
   async pause(): Promise<AccountCleanupCommandResult> {
+    this.#abortController?.abort();
+    this.#stopRenewal();
     const current = await this.#store.load();
     if (!current) return { ok: false, reason: "nothing_to_pause" };
     const ownerId = this.#ownerId ?? readAccountCleanupTabToken(this.#sessionStorage) ?? "";
-    this.#abortController?.abort();
     const result = await this.#store.pause(ownerId);
     if (result.ok) {
-      this.#stopRenewal();
       this.#emit("status", result.run ?? null, cleanupCopy("Account cleanup paused."));
     }
     return commandResult(result.ok, result.reason);
   }
 
   async stop(): Promise<AccountCleanupCommandResult> {
+    this.#abortController?.abort();
+    this.#stopRenewal();
     const current = await this.#store.load();
     if (!current) return { ok: false, reason: "nothing_to_stop" };
     const ownerId = this.#ownerId ?? readAccountCleanupTabToken(this.#sessionStorage) ?? "";
-    this.#abortController?.abort();
     const result = await this.#store.stop(ownerId);
     if (result.ok) {
-      this.#stopRenewal();
       writeAccountCleanupTabToken(null, this.#sessionStorage);
       this.#emit("status", result.run ?? null, cleanupCopy("Account cleanup stopped."));
     }
@@ -373,7 +373,7 @@ export class AccountCleanupRunner {
     const signal = this.#abortController.signal;
     this.#runningPromise = this.#runLoop(run, signal)
       .catch(async (error: unknown) => {
-        if (isAbortError(error)) return;
+        if (isAbortError(error) || signal.aborted) return;
         if (error instanceof AccountCleanupLockLostError) {
           this.#emit("error", await this.#store.load(), cleanupCopy("This cleanup moved to another X tab."));
           return;
@@ -410,6 +410,7 @@ export class AccountCleanupRunner {
         run.phase = "navigating";
         run.reason = category;
         await this.#save(run);
+        throwIfAborted(signal);
         const nextUrl = new URL(accountCleanupRouteFor(category, run.account), "https://x.com").href;
         this.#emit(
           "navigation",
@@ -611,14 +612,17 @@ export class AccountCleanupRunner {
       if (!handleBeforeAction || !sameAccountCleanupHandle(handleBeforeAction, run.account)) continue;
       run.phase = "acting";
       await this.#save(run);
+      throwIfAborted(signal);
 
-      if (target.kind === "delete" && run.settings.archiveBeforeDelete) {
+      if (target.kind === "delete" && run.settings.archiveBeforeDelete && target.control.isConnected !== false) {
         let captured = false;
         try {
-          captured = await this.#dependencies.captureBeforeDelete(target);
-        } catch {
+          captured = await this.#dependencies.captureBeforeDelete(target, signal);
+        } catch (error) {
+          if (isAbortError(error) || signal.aborted) throwIfAborted(signal);
           captured = false;
         }
+        throwIfAborted(signal);
         if (!captured) {
           processed.add(target.id);
           run.processed[category] = boundedIds(processed);
@@ -634,7 +638,9 @@ export class AccountCleanupRunner {
         }
       }
 
+      throwIfAborted(signal);
       const outcome = await this.#performTarget(target, signal);
+      throwIfAborted(signal);
       if (outcome.status === "success") {
         processed.add(target.id);
         run.processed[category] = boundedIds(processed);
@@ -728,6 +734,7 @@ export class AccountCleanupRunner {
       run.phase = "verification_reload";
       run.reason = category;
       await this.#save(run);
+      throwIfAborted(signal);
       this.#emit(
         "navigation",
         run,
@@ -797,6 +804,7 @@ export class AccountCleanupRunner {
     run.likeRateWindowActions = 0;
     run.phase = "recovering";
     await this.#save(run);
+    throwIfAborted(signal);
     this.#emit("navigation", run, cleanupCopy("Reloading Likes for the next X rate window."));
     this.#stopRenewal();
     this.#location.assign(new URL(this.#location.pathname, "https://x.com").href);
@@ -834,6 +842,7 @@ export class AccountCleanupRunner {
     await this.#dependencies.sleep(waitMs, signal);
     run.phase = "recovering";
     await this.#save(run);
+    throwIfAborted(signal);
     this.#emit(
       "navigation",
       run,
@@ -886,9 +895,11 @@ export class AccountCleanupRunner {
 
   #startRenewal(): void {
     this.#stopRenewal();
+    const signal = this.#abortController?.signal;
     this.#renewTimer = globalThis.setInterval(() => {
-      if (!this.#runId || !this.#ownerId) return;
+      if (!this.#runId || !this.#ownerId || signal?.aborted) return;
       void this.#store.renew(this.#runId, this.#ownerId).catch(async (error: unknown) => {
+        if (signal?.aborted) return;
         this.#abortController?.abort();
         this.#emit(
           "error",
@@ -986,7 +997,8 @@ export async function archiveCleanupTarget(
   if (record.mediaUrls.length > 0) {
     noteParts.push(`Media: ${record.mediaUrls.join(", ")}`);
   }
-  const mergedNotes = [existing?.notes, noteParts.join("\n")].filter(Boolean).join("\n").trim();
+  const freshNoteParts = noteParts.filter((part) => !(existing?.notes ?? "").includes(part));
+  const mergedNotes = [existing?.notes, freshNoteParts.join("\n")].filter(Boolean).join("\n").trim();
   const tags = [...new Set([...(existing?.tags ?? []), "deleted-by-cleanup"])];
   await store.upsert({
     tweetId: record.tweetId,

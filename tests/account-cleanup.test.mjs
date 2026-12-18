@@ -1296,3 +1296,73 @@ test("keep-rules protect pinned, recent, and high-engagement posts without ever 
   assert.equal(run.stats.posts.kept, 1);
   assert.equal(run.stats.posts.completed, 1);
 });
+
+test("pause and stop mid-capture never fire destructive clicks or overwrite status back to running (F379)", async () => {
+  for (const action of ["pause", "stop"]) {
+    const storage = memoryStorage();
+    const session = sessionStorageStub();
+    const events = [];
+    const performed = [];
+    let releaseCapture = null;
+    let captureEntered = null;
+    const enteredPromise = new Promise((resolve) => {
+      captureEntered = resolve;
+    });
+
+    const runner = new source.AccountCleanupRunner({
+      storage,
+      documentObject: {},
+      windowObject: {},
+      locationObject: { pathname: "/alice", assign() {} },
+      sessionStorageObject: session,
+      onEvent: (event) => events.push(event),
+      dependencies: {
+        getActiveHandle: () => "alice",
+        waitForValue: async (read) => read(),
+        isChallengePresent: () => false,
+        findTargets: () => [
+          { category: "posts", kind: "delete", id: "3001", author: "alice", article: {}, control: { isConnected: true } }
+        ],
+        evaluateKeepRules: () => null,
+        captureBeforeDelete: async () => {
+          captureEntered();
+          await new Promise((resolve) => {
+            releaseCapture = resolve;
+          });
+          return true;
+        },
+        performTarget: async (target) => {
+          performed.push(target.id);
+          return { status: "success" };
+        },
+        scrollForMore: async () => ({ changed: false, visible: 0 }),
+        sleep: async () => {}
+      }
+    });
+
+    assert.deepEqual(
+      await runner.start("cleanup", "alice", {
+        categories: selected("posts"),
+        pacing: "brisk",
+        maxActions: 0,
+        archiveBeforeDelete: true
+      }),
+      { ok: true }
+    );
+    await enteredPromise;
+    const outcome = action === "pause" ? await runner.pause() : await runner.stop();
+    assert.equal(outcome.ok, true, `${action} must succeed`);
+    releaseCapture();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    runner.teardown();
+
+    const persisted = await runner.load();
+    assert.equal(performed.length, 0, `${action}: no destructive click may fire after abort`);
+    assert.equal(persisted.status, action === "pause" ? "paused" : "stopped", `${action}: status must remain ${action}d`);
+    assert.equal(
+      events.some((event) => event.type === "error"),
+      false,
+      `${action}: must not emit spurious lock-lost error`
+    );
+  }
+});

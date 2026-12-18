@@ -179,6 +179,7 @@ export async function performAccountCleanupTarget(
 ): Promise<AccountCleanupActionOutcome> {
   const documentObject = options.documentObject ?? document;
   const windowObject = options.windowObject ?? window;
+  if (options.signal?.aborted) throw abortError();
   if (!target.control.isConnected) return { status: "stale", reason: "control_missing" };
 
   if (target.kind === "delete") {
@@ -367,11 +368,16 @@ function targetForCategory(
 function hasReplyContextLink(article: Element): boolean {
   const tweetText = article.querySelector('[data-testid="tweetText"]');
   if (!tweetText) return false;
+  const excludedSelector =
+    '[data-testid="User-Name"], [data-testid="Tweet-User-Avatar"], [data-testid="socialContext"], [data-testid^="UserAvatar"]';
   return Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href^="/"]')).some((link) => {
-    if (link.closest('[data-testid="User-Name"]')) return false;
+    if (link.closest(excludedSelector) || link.querySelector(excludedSelector)) {
+      return false;
+    }
     const href = link.getAttribute("href") ?? "";
     if (!/^\/[A-Za-z0-9_]{1,30}\/?$/.test(href)) return false;
-    return Boolean(link.compareDocumentPosition(tweetText) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!(link.compareDocumentPosition(tweetText) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+    return (link.textContent ?? "").trim().length > 0;
   });
 }
 
@@ -404,6 +410,10 @@ async function deleteAccountCleanupPost(
     toggleMenuClosed(target.control, documentObject);
     return { status: "skipped", reason: "delete_item_missing" };
   }
+  if (signal?.aborted) {
+    toggleMenuClosed(target.control, documentObject);
+    throw abortError();
+  }
   deleteItem.click();
   const confirmButton = await waitForAccountCleanupValue(
     () => findAccountCleanupConfirmationButton(documentObject, windowObject),
@@ -412,6 +422,10 @@ async function deleteAccountCleanupPost(
   if (!confirmButton) {
     toggleMenuClosed(target.control, documentObject);
     return { status: "failed", reason: "confirmation_missing" };
+  }
+  if (signal?.aborted) {
+    toggleMenuClosed(target.control, documentObject);
+    throw abortError();
   }
   confirmButton.click();
   return waitForAccountCleanupTargetChange(
@@ -436,6 +450,7 @@ async function clickAndConfirmAccountCleanupTarget(
     { timeoutMs: ACCOUNT_CLEANUP_TIMING.menuTimeoutMs, signal }
   );
   if (!confirmButton) return { status: "failed", reason: "confirmation_missing" };
+  if (signal?.aborted) throw abortError();
   confirmButton.click();
   return waitForAccountCleanupTargetChange(target, documentObject, signal, activeSelector);
 }
@@ -484,7 +499,8 @@ function compareDecimalIds(left: string, right: string): number {
   return normalizedLeft > normalizedRight ? 1 : -1;
 }
 
-const PINNED_PATTERN = /\b(?:pinned|fijad[oa]|fixad[oa]|[ée]pingl[ée]|angeheftet)\b|固定|고정|مثبت|נעוץ/i;
+const PINNED_PATTERN =
+  /(?<!\p{L})(?:pinned|fijad[oa]|fixad[oa]|[ée]pingl[ée]e?|angeheftet)(?!\p{L})|固定|고정|مثبت|נעוץ/iu;
 
 export function readAccountCleanupTargetMetrics(
   target: Pick<AccountCleanupTarget, "article" | "id">
@@ -504,7 +520,7 @@ export function readAccountCleanupTargetMetrics(
     createdAtMs,
     likes,
     reposts,
-    pinned: PINNED_PATTERN.test(socialContext)
+    pinned: PINNED_PATTERN.test(socialContext.normalize("NFC"))
   };
 }
 
@@ -603,10 +619,23 @@ function readMetricCount(article: Element, selector: string): number | null {
 }
 
 function parseCompactMetric(raw: string): number | null {
-  const match = raw.match(/(\d+(?:[.,]\d+)?)\s*([KMB])?\b/i);
-  if (!match?.[1]) return null;
-  const suffix = match[2]?.toUpperCase() ?? "";
-  const rawNumber = suffix ? match[1].replace(",", ".") : match[1].replace(/,/g, "");
+  const match = raw.match(
+    /(?:(\d{1,3}(?:,\d{3})+(?:\.\d+)?)|(\d{1,3}(?:\.\d{3})+(?:,\d+)?)|(\d{1,3}(?:[\s\u00A0]\d{3})+)|(\d+(?:[.,]\d+)?))(?![\d.,])(?:\s*([KMB])(?![A-Za-z]))?/i
+  );
+  if (!match) return null;
+  const suffix = match[5]?.toUpperCase() ?? "";
+  let rawNumber: string;
+  if (match[1]) {
+    rawNumber = match[1].replace(/,/g, "");
+  } else if (match[2]) {
+    rawNumber = match[2].replace(/\./g, "").replace(",", ".");
+  } else if (match[3]) {
+    rawNumber = match[3].replace(/[\s\u00A0]/g, "");
+  } else if (match[4]) {
+    rawNumber = match[4].replace(",", ".");
+  } else {
+    return null;
+  }
   const numeric = Number.parseFloat(rawNumber);
   if (!Number.isFinite(numeric)) return null;
   if (suffix === "K") return Math.round(numeric * 1_000);

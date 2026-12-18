@@ -686,3 +686,145 @@ test("keep-rules read DOM timestamps, likes, reposts, and pinned markers and wir
     keepPinned: true
   });
 });
+
+test("reply discovery ignores Tweet-User-Avatar links on classic X top-level posts (F377)", async () => {
+  const result = await page.evaluate(() => {
+    document.body.replaceChildren();
+    const makePost = (id, withReplyContext) => {
+      const article = document.createElement("article");
+      article.dataset.testid = "tweet";
+      const avatar = document.createElement("div");
+      avatar.dataset.testid = "Tweet-User-Avatar";
+      const avatarLink = document.createElement("a");
+      avatarLink.href = "/alice";
+      const img = document.createElement("img");
+      img.alt = "Alice";
+      avatarLink.append(img);
+      avatar.append(avatarLink);
+
+      const name = document.createElement("div");
+      name.dataset.testid = "User-Name";
+      const authorLink = document.createElement("a");
+      authorLink.href = "/alice";
+      authorLink.textContent = "@alice";
+      name.append(authorLink);
+
+      article.append(avatar, name);
+      if (id === "1003") {
+        // Self-repost banner with <span data-testid="socialContext"> nested inside <a href="/alice">
+        const repostLink = document.createElement("a");
+        repostLink.href = "/alice";
+        const social = document.createElement("span");
+        social.dataset.testid = "socialContext";
+        social.textContent = "You reposted";
+        repostLink.append(social);
+        article.prepend(repostLink);
+      }
+      if (withReplyContext) {
+        const replyRow = document.createElement("div");
+        replyRow.textContent = "Replying to ";
+        const replyLink = document.createElement("a");
+        replyLink.href = "/bob";
+        replyLink.textContent = "@bob";
+        replyRow.append(replyLink);
+        article.append(replyRow);
+      }
+
+      const text = document.createElement("div");
+      text.dataset.testid = "tweetText";
+      text.textContent = `Post ${id}`;
+      const status = document.createElement("a");
+      status.href = `/alice/status/${id}`;
+      status.append(document.createElement("time"));
+      const caret = document.createElement("button");
+      caret.dataset.testid = "caret";
+      article.append(text, status, caret);
+      document.body.append(article);
+    };
+
+    makePost("1001", false);
+    makePost("1002", true);
+    makePost("1003", false);
+    return AviaryAccountCleanupDom.findAccountCleanupTargets("replies", "alice", document).map(
+      (target) => target.id
+    );
+  });
+
+  assert.deepEqual(result, ["1002"]);
+});
+
+test("French pinned labels and European/multi-comma metric counts parse accurately (F380)", async () => {
+  const result = await page.evaluate(() => {
+    document.body.replaceChildren();
+    const make = (socialText, likeText, repostText) => {
+      const article = document.createElement("article");
+      article.dataset.testid = "tweet";
+      const social = document.createElement("span");
+      social.dataset.testid = "socialContext";
+      social.textContent = socialText;
+      const like = document.createElement("button");
+      like.dataset.testid = "like";
+      like.textContent = likeText;
+      const repost = document.createElement("button");
+      repost.dataset.testid = "retweet";
+      repost.textContent = repostText;
+      article.append(social, like, repost);
+      document.body.append(article);
+      return AviaryAccountCleanupDom.readAccountCleanupTargetMetrics({ article, id: "1900000000000000020" });
+    };
+
+    return {
+      frenchPinned: make("Épinglé par Alice", "1.234", "1,234,567"),
+      frenchLower: make("E\u0301pingle\u0301e", "1,5M", "12.345"),
+      cjkAndDecimals: make("", "21件のいいね", "1,234件のいいね"),
+      cjkCompact: make("", "1.2K件", "1000개"),
+      decimalsAndMixed: make("", "1.2345", "1,234.567"),
+      euroMixed: make("", "1.234,567", "12 Me gusta")
+    };
+  });
+
+  assert.equal(result.frenchPinned.pinned, true);
+  assert.equal(result.frenchPinned.likes, 1234);
+  assert.equal(result.frenchPinned.reposts, 1234567);
+  assert.equal(result.frenchLower.pinned, true);
+  assert.equal(result.frenchLower.likes, 1500000);
+  assert.equal(result.frenchLower.reposts, 12345);
+  assert.equal(result.cjkAndDecimals.likes, 21);
+  assert.equal(result.cjkAndDecimals.reposts, 1234);
+  assert.equal(result.cjkCompact.likes, 1200);
+  assert.equal(result.cjkCompact.reposts, 1000);
+  assert.equal(result.decimalsAndMixed.likes, 1);
+  assert.equal(result.decimalsAndMixed.reposts, 1235);
+  assert.equal(result.euroMixed.likes, 1235);
+  assert.equal(result.euroMixed.reposts, 12);
+});
+
+test("performAccountCleanupTarget throws AbortError without clicking when signal is already aborted (F379)", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    let clicked = false;
+    const article = document.createElement("article");
+    const button = document.createElement("button");
+    button.dataset.testid = "unlike";
+    button.addEventListener("click", () => {
+      clicked = true;
+    });
+    article.append(button);
+    document.body.append(article);
+
+    const controller = new AbortController();
+    controller.abort();
+    let errorName = null;
+    try {
+      await AviaryAccountCleanupDom.performAccountCleanupTarget(
+        { category: "likes", kind: "unlike", id: "55", author: "alice", article, control: button },
+        { documentObject: document, windowObject: window, signal: controller.signal }
+      );
+    } catch (error) {
+      errorName = error?.name ?? null;
+    }
+    return { clicked, errorName };
+  });
+
+  assert.deepEqual(result, { clicked: false, errorName: "AbortError" });
+});

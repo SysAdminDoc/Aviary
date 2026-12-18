@@ -41,6 +41,7 @@ export const MAX_LIBRARY_BACKUP_BYTES = 100 * 1024 * 1024;
 
 const REDACTED_SETTINGS_PATHS = [
   "integrations.aria2.secret",
+  "integrations.ytDlp.secret",
   "integrations.bluesky.appPassword",
   "integrations.mastodon.token",
   "integrations.ai.apiKey",
