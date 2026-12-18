@@ -652,9 +652,9 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
 }
 
 .av-ai-review-send {
-  border-color: var(--av-accent, rgb(29, 155, 240));
-  background: var(--av-accent, rgb(29, 155, 240));
-  color: white;
+  border-color: var(--av-accent, rgb(15, 108, 176));
+  background: var(--av-accent, rgb(15, 108, 176));
+  color: var(--av-on-accent, #ffffff);
 }
 
 .av-ai-review-button:disabled {

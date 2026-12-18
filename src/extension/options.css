@@ -6,6 +6,7 @@
   --av-text: rgb(243, 247, 249);
   --av-muted: rgb(163, 175, 185);
   --av-accent: rgb(77, 211, 208);
+  --av-accent-hover: color-mix(in srgb, var(--av-accent) 86%, white);
   --av-ok: rgb(92, 219, 168);
   --av-danger: rgb(255, 130, 140);
   --av-on-accent: rgb(3, 20, 24);
@@ -20,7 +21,8 @@
     --av-border: rgb(194, 207, 214);
     --av-text: rgb(15, 24, 31);
     --av-muted: rgb(78, 94, 105);
-    --av-accent: rgb(0, 126, 132);
+    --av-accent: rgb(0, 108, 114);
+    --av-accent-hover: rgb(0, 88, 94);
     --av-ok: rgb(0, 115, 75);
     --av-danger: rgb(183, 36, 50);
     --av-on-accent: rgb(247, 252, 252);
@@ -351,7 +353,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent) 86%, white);
+  background: var(--av-accent-hover);
   transform: translateY(-1px);
 }
 
@@ -377,7 +379,8 @@ button.ghost {
 
 button.ghost:hover:not(:disabled),
 #media-grant:hover:not(:disabled),
-#helper-grant:hover:not(:disabled) {
+#helper-grant:hover:not(:disabled),
+.open-x:hover:not(:disabled) {
   border-color: var(--av-border);
   background: var(--av-surface-raised);
   color: var(--av-text);
@@ -408,7 +411,9 @@ button.ghost:hover:not(:disabled),
 }
 
 .quick-start {
-  padding: 24px 0 24px 32px;
+  padding-block: 24px;
+  padding-inline-start: 32px;
+  padding-inline-end: 0;
   border-inline-start: 1px solid var(--av-border);
 }
 
@@ -431,13 +436,15 @@ button.ghost:hover:not(:disabled),
   display: grid;
   gap: 3px;
   min-height: 82px;
-  padding: 4px 0 18px 52px;
+  padding-block: 4px 18px;
+  padding-inline-start: 52px;
+  padding-inline-end: 0;
   border-bottom: 1px solid var(--av-border);
   counter-increment: quick-step;
 }
 
 .quick-start li + li {
-  padding-top: 18px;
+  padding-block-start: 18px;
 }
 
 .quick-start li::before {
@@ -494,36 +501,6 @@ button.ghost:hover:not(:disabled),
 
   button:hover:not(:disabled) {
     transform: none;
-  }
-}
-
-@media (forced-colors: active) {
-  :root {
-    --av-bg: Canvas;
-    --av-surface: Canvas;
-    --av-surface-raised: Canvas;
-    --av-border: ButtonText;
-    --av-text: CanvasText;
-    --av-muted: GrayText;
-    --av-accent: Highlight;
-    --av-ok: Highlight;
-    --av-danger: Mark;
-    --av-on-accent: HighlightText;
-    color-scheme: light;
-  }
-
-  button,
-  button.ghost,
-  #media-grant,
-  #helper-grant,
-  .open-x {
-    border-color: ButtonText;
-    background: ButtonFace;
-    color: ButtonText;
-  }
-
-  button:focus-visible {
-    outline-color: Highlight;
   }
 }
 
@@ -621,6 +598,19 @@ button.ghost:hover:not(:disabled),
 }
 
 @media (forced-colors: active) {
+  :root {
+    --av-bg: Canvas;
+    --av-surface: Canvas;
+    --av-surface-raised: Canvas;
+    --av-border: ButtonText;
+    --av-text: CanvasText;
+    --av-muted: GrayText;
+    --av-accent: Highlight;
+    --av-ok: Highlight;
+    --av-danger: Mark;
+    --av-on-accent: HighlightText;
+  }
+
   .workspace,
   .permission-row,
   .quick-start,
@@ -634,8 +624,14 @@ button.ghost:hover:not(:disabled),
   }
 
   .permission-icon,
-  button {
-    border: 1px solid ButtonBorder;
+  button,
+  button.ghost,
+  #media-grant,
+  #helper-grant,
+    .open-x {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
   }
 
   button:focus-visible,

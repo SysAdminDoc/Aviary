@@ -64,6 +64,7 @@ function mountNotice(ctx: FeatureContext): void {
   const reduceMotion = prefersReducedMotion(ctx);
   const host = document.createElement("div");
   host.id = HOST_ID;
+  host.dir = document.documentElement.dir || "ltr";
   host.style.position = "fixed";
   host.style.zIndex = "2147483000";
   host.style.insetInlineStart = "16px";
@@ -72,13 +73,15 @@ function mountNotice(ctx: FeatureContext): void {
 
   const style = document.createElement("style");
   style.textContent = `
+    :host { direction: ltr; }
+    :host([dir="rtl"]) { direction: rtl; }
     .card {
       max-width: 320px;
       padding: 13px 14px;
-      border: 1px solid #2f3336;
+      border: 1px solid var(--av-border, #2f3336);
       border-radius: 9px;
-      background: #16181c;
-      color: #e7e9ea;
+      background: var(--av-surface, #16181c);
+      color: var(--av-text, #e7e9ea);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       font-size: 13px;
       line-height: 1.5;
@@ -98,17 +101,17 @@ function mountNotice(ctx: FeatureContext): void {
       padding: 0 14px;
       border: 0;
       border-radius: 7px;
-      background: #1d9bf0;
+      background: var(--av-accent, #1d9bf0);
       /* White on X blue is 3.00:1, and 13px at weight 700 is not WCAG large text. Every other
          primary button in the codebase puts this dark ink on the accent fill; this one was missed,
          on the first control a new user ever sees. */
-      color: rgb(5, 10, 15);
+      color: var(--av-on-accent, rgb(5, 10, 15));
       font-family: inherit;
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
     }
-    button:focus-visible { outline: 2px solid #1d9bf0; outline-offset: 2px; }
+    button:focus-visible { outline: 2px solid var(--av-accent, #1d9bf0); outline-offset: 2px; }
   `;
 
   const card = document.createElement("div");

@@ -2,6 +2,7 @@ import type { FeatureModule } from "../features/registry.ts";
 import { AVIARY_VERSION } from "../platform/build-version.ts";
 import { ft } from "../features/core/feature-i18n.ts";
 import { selectorHealthHasBreak } from "../features/core/selector-health.ts";
+import { detectPageColorMode } from "../platform/theme-palettes.ts";
 
 const HOST_ID = "av-control-center";
 const NAV_SELECTOR = '[data-testid^="AppTabBar_"]';
@@ -28,6 +29,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
     host.dataset.avDraftState = "clean";
     host.dataset.avLoadState = "ready";
     host.dataset.avVersion = AVIARY_VERSION;
+    host.dataset.avColorMode = detectPageColorMode(ctx.settings);
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     style.textContent = `
@@ -37,17 +39,36 @@ export const controlCenterLauncherFeature: FeatureModule = {
         min-height: 40px;
         max-width: 220px;
         padding: 0 16px;
-        border: 1px solid rgba(29, 155, 240, 0.34);
+        border: 1px solid rgba(77, 211, 208, 0.55);
         border-radius: 999px;
-        background: rgba(29, 155, 240, 0.1);
-        color: #e7e9ea;
+        background: rgb(20, 32, 42);
+        color: #f0f4f6;
         font: 700 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
         cursor: pointer;
       }
-      button:hover { background: rgba(29, 155, 240, 0.18); }
-      button:focus-visible { outline: 2px solid #1d9bf0; outline-offset: 3px; }
+      button:hover { background: rgb(28, 46, 58); }
+      button:focus-visible { outline: 2px solid #4dd3d0; outline-offset: 3px; }
       button[aria-busy="true"] { cursor: progress; opacity: 0.72; }
       button[data-state="error"] { border-color: #f4212e; color: #ff8e96; }
+      :host([data-av-color-mode="light"]) button {
+        border-color: rgb(0, 108, 114);
+        background: rgb(229, 237, 241);
+        color: rgb(15, 24, 31);
+      }
+      :host([data-av-color-mode="light"]) button:hover {
+        background: rgb(214, 227, 233);
+      }
+      :host([data-av-color-mode="light"]) button:focus-visible {
+        outline-color: rgb(0, 108, 114);
+      }
+      :host([data-av-color-mode="light"]) button[data-state="error"] {
+        border-color: rgb(179, 28, 44);
+        color: rgb(155, 22, 36);
+      }
+      :host([data-av-color-mode="light"]) button[data-av-selector-health="degraded"] {
+        border-color: rgb(179, 28, 44);
+        box-shadow: 0 0 0 3px rgba(179, 28, 44, 0.16);
+      }
       button[data-av-selector-health="degraded"] {
         border-color: #f4212e;
         box-shadow: 0 0 0 3px rgba(244, 33, 46, 0.14);
@@ -124,6 +145,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
     const state = { destroyed: false, observer: undefined as MutationObserver | undefined };
     const mount = (): void => {
       if (state.destroyed) return;
+      host.dataset.avColorMode = detectPageColorMode(ctx.settings);
       const nav = document.querySelector<HTMLElement>(NAV_SELECTOR)?.closest<HTMLElement>("nav");
       if (nav) {
         if (host.parentElement !== nav) nav.append(host);
@@ -148,6 +170,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
       missingRequired: []
     });
     const state = degraded ? "degraded" : "healthy";
+    host.dataset.avColorMode = detectPageColorMode(ctx.settings);
     host.dataset.avSelectorHealth = state;
     button.dataset.avSelectorHealth = state;
     const baseLabel = ft(ctx, "Aviary settings");

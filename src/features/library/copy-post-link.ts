@@ -233,9 +233,7 @@ const COPY_LINK_CSS = `
   color: var(--av-text, rgb(231, 233, 234));
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .av-copy-link-button {
-    transition: opacity 120ms ease, color 120ms ease;
-  }
+html:not(.av-reduce-motion) .av-copy-link-button {
+  transition: opacity 120ms ease, color 120ms ease;
 }
 `;

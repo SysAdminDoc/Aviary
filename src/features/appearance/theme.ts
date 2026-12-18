@@ -1,6 +1,7 @@
 import type { FeatureModule } from "../registry.ts";
-import { COUNT_METRICS, type AviarySettings, type ThemeId } from "../../platform/settings.ts";
+import { COUNT_METRICS, type AviarySettings } from "../../platform/settings.ts";
 import { conversationPosts, focalPostIndex } from "../../platform/conversation.ts";
+import { detectPageColorMode, LIGHT_PAGE_VARS, THEME_PALETTE_VARS } from "../../platform/theme-palettes.ts";
 
 const STYLE_ID = "av-theme-foundation";
 const ACTIVE_NAV_ATTRIBUTE = "data-av-active-route";
@@ -70,9 +71,11 @@ export const themeFeature: FeatureModule = {
       "av-hide-borders",
       "av-high-contrast",
       "av-reduce-motion",
+      "av-motion-allow",
       "av-chirp"
     );
     delete document.documentElement.dataset.avTheme;
+    delete document.documentElement.dataset.avPageTone;
     delete document.documentElement.dataset.avWidth;
     delete document.documentElement.dataset.avSurface;
     syncActiveNavigation(false);
@@ -99,7 +102,13 @@ export function applyTheme(settings: AviarySettings): void {
   if (theme === "off") {
     delete root.dataset.avTheme;
     delete root.dataset.avSurface;
+    if (detectPageColorMode(settings) === "light") {
+      setDatasetValue(root, "avPageTone", "light");
+    } else {
+      delete root.dataset.avPageTone;
+    }
   } else {
+    delete root.dataset.avPageTone;
     setDatasetValue(root, "avTheme", theme);
     setDatasetValue(root, "avSurface", currentSurface());
   }
@@ -124,6 +133,7 @@ export function applyTheme(settings: AviarySettings): void {
   root.classList.toggle("av-hide-borders", settings.appearance.hideBorders);
   root.classList.toggle("av-high-contrast", settings.accessibility.highContrast);
   root.classList.toggle("av-reduce-motion", shouldReduceMotion(settings));
+  root.classList.toggle("av-motion-allow", settings.accessibility.reduceMotion === "never");
   setColorScheme(root, theme === "off" ? undefined : "dark");
 }
 
@@ -630,133 +640,15 @@ function ensureThemeStyle(): void {
 // Every name a `var(--av-*)` anywhere in `src/` reads is defined here, in all six palettes. Five
 // used to be referenced and defined nowhere (`--av-danger`, the four `--av-media-*`), so a theme
 // could not change them and the hard-coded fallback painted in every palette.
-const themeVars: Record<Exclude<ThemeId, "off">, string> = {
-  dim: `
-    --av-bg: rgb(0, 0, 0);
-    --av-surface: rgb(15, 20, 25);
-    --av-surface-raised: rgb(22, 24, 28);
-    --av-border: rgb(47, 51, 54);
-    --av-text: rgb(239, 243, 244);
-    /* X's own secondary grey measures 3.96:1 on the panel row, below AA for the 12px
-       descriptions and status line it carries. Lifted to the nearest value that clears 4.5. */
-    --av-muted: rgb(132, 139, 145);
-    --av-accent: rgb(29, 155, 240);
-    --av-danger: rgb(255, 120, 128);
-    --av-warn: rgb(247, 183, 73);
-    --av-ok: rgb(72, 211, 147);
-    --av-on-accent: rgb(5, 10, 15);
-    --av-on-danger: rgb(28, 8, 8);
-    --av-media-success: rgb(120, 200, 130);
-    --av-media-error: rgb(220, 110, 110);
-    --av-media-success-text: rgb(206, 240, 210);
-    --av-media-error-text: rgb(248, 200, 200);
-    --av-accent-secondary: rgb(29, 155, 240);
-  `,
-  lightsOut: `
-    --av-bg: rgb(0, 0, 0);
-    --av-surface: rgb(5, 6, 7);
-    --av-surface-raised: rgb(14, 15, 17);
-    --av-border: rgb(36, 39, 43);
-    --av-text: rgb(245, 247, 248);
-    --av-muted: rgb(132, 139, 145);
-    --av-accent: rgb(29, 155, 240);
-    --av-danger: rgb(255, 120, 128);
-    --av-warn: rgb(247, 183, 73);
-    --av-ok: rgb(72, 211, 147);
-    --av-on-accent: rgb(5, 10, 15);
-    --av-on-danger: rgb(28, 8, 8);
-    --av-media-success: rgb(120, 200, 130);
-    --av-media-error: rgb(220, 110, 110);
-    --av-media-success-text: rgb(206, 240, 210);
-    --av-media-error-text: rgb(248, 200, 200);
-    --av-accent-secondary: rgb(29, 155, 240);
-  `,
-  graphite: `
-    --av-bg: rgb(8, 9, 11);
-    --av-surface: rgb(18, 20, 23);
-    --av-surface-raised: rgb(27, 30, 34);
-    --av-border: rgb(55, 60, 66);
-    --av-text: rgb(241, 244, 246);
-    --av-muted: rgb(150, 157, 164);
-    --av-accent: rgb(91, 176, 255);
-    --av-danger: rgb(255, 128, 136);
-    --av-warn: rgb(247, 189, 90);
-    --av-ok: rgb(88, 214, 155);
-    --av-on-accent: rgb(6, 10, 14);
-    --av-on-danger: rgb(28, 8, 8);
-    --av-media-success: rgb(126, 204, 137);
-    --av-media-error: rgb(222, 116, 116);
-    --av-media-success-text: rgb(208, 241, 212);
-    --av-media-error-text: rgb(248, 203, 203);
-    --av-accent-secondary: rgb(91, 176, 255);
-  `,
-  plum: `
-    --av-bg: rgb(9, 5, 12);
-    --av-surface: rgb(21, 14, 27);
-    --av-surface-raised: rgb(32, 22, 41);
-    --av-border: rgb(62, 45, 73);
-    --av-text: rgb(246, 241, 249);
-    --av-muted: rgb(164, 148, 174);
-    --av-accent: rgb(205, 142, 255);
-    --av-danger: rgb(255, 133, 150);
-    --av-warn: rgb(246, 191, 108);
-    --av-ok: rgb(112, 216, 168);
-    --av-on-accent: rgb(14, 6, 18);
-    --av-on-danger: rgb(30, 8, 12);
-    --av-media-success: rgb(140, 206, 160);
-    --av-media-error: rgb(224, 124, 132);
-    --av-media-success-text: rgb(215, 242, 224);
-    --av-media-error-text: rgb(249, 208, 212);
-    --av-accent-secondary: rgb(205, 142, 255);
-  `,
-  midnight: `
-    --av-bg: rgb(2, 8, 16);
-    --av-surface: rgb(9, 18, 30);
-    --av-surface-raised: rgb(16, 31, 49);
-    --av-border: rgb(38, 60, 82);
-    --av-text: rgb(239, 246, 252);
-    --av-muted: rgb(139, 160, 178);
-    --av-accent: rgb(68, 171, 255);
-    --av-danger: rgb(255, 126, 138);
-    --av-warn: rgb(247, 187, 96);
-    --av-ok: rgb(88, 216, 164);
-    --av-on-accent: rgb(3, 12, 22);
-    --av-on-danger: rgb(26, 8, 12);
-    --av-media-success: rgb(126, 205, 150);
-    --av-media-error: rgb(222, 118, 124);
-    --av-media-success-text: rgb(210, 242, 220);
-    --av-media-error-text: rgb(248, 205, 208);
-    --av-accent-secondary: rgb(68, 171, 255);
-  `,
-  noir: `
-    --av-bg: rgb(5, 8, 12);
-    --av-surface: rgb(11, 16, 22);
-    --av-surface-raised: rgb(18, 25, 33);
-    --av-border: rgb(46, 58, 69);
-    --av-text: rgb(238, 242, 245);
-    --av-muted: rgb(151, 164, 175);
-    --av-accent: rgb(110, 194, 226);
-    --av-accent-secondary: rgb(164, 148, 224);
-    --av-danger: rgb(255, 130, 140);
-    --av-warn: rgb(248, 190, 100);
-    --av-ok: rgb(92, 219, 168);
-    --av-on-accent: rgb(4, 16, 22);
-    --av-on-danger: rgb(26, 8, 10);
-    --av-media-success: rgb(128, 208, 152);
-    --av-media-error: rgb(224, 120, 126);
-    --av-media-success-text: rgb(212, 243, 222);
-    --av-media-error-text: rgb(249, 206, 210);
-  `
-};
-
 /** Exported so tests can mount the real stylesheet rather than a copy of it. */
 export const THEME_CSS = `
-html.av-theme-dim { ${themeVars.dim} }
-html.av-theme-lightsOut { ${themeVars.lightsOut} }
-html.av-theme-graphite { ${themeVars.graphite} }
-html.av-theme-plum { ${themeVars.plum} }
-html.av-theme-midnight { ${themeVars.midnight} }
-html.av-theme-noir { ${themeVars.noir} }
+html.av-theme-dim { ${THEME_PALETTE_VARS.dim} }
+html.av-theme-lightsOut { ${THEME_PALETTE_VARS.lightsOut} }
+html.av-theme-graphite { ${THEME_PALETTE_VARS.graphite} }
+html.av-theme-plum { ${THEME_PALETTE_VARS.plum} }
+html.av-theme-midnight { ${THEME_PALETTE_VARS.midnight} }
+html.av-theme-noir { ${THEME_PALETTE_VARS.noir} }
+html[data-av-page-tone="light"] { ${LIGHT_PAGE_VARS} }
 
 html[data-av-theme] {
   color-scheme: dark;
@@ -904,7 +796,7 @@ html[data-av-theme] [data-testid="videoComponent"] {
    under every Aviary theme the answer was this one, which made success, failure, opened and
    duplicate all render as an untouched button. Excluding the states here is what leaves the
    feature that raises them in charge of what they look like. */
-html[data-av-theme] [data-av-media-action]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate) {
+html[data-av-theme] [data-av-media-action]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([data-av-media-copy]) {
   min-width: 108px;
   min-height: 40px;
   padding: 7px 12px;
@@ -915,7 +807,7 @@ html[data-av-theme] [data-av-media-action]:not(.is-success):not(.is-error):not(.
   box-shadow: none;
 }
 
-html[data-av-theme] [data-av-media-action]:hover:not(:disabled) {
+html[data-av-theme] [data-av-media-action]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([data-av-media-copy]):hover:not(:disabled) {
   border-color: transparent;
   background: color-mix(in srgb, var(--av-accent) 86%, white);
   color: var(--av-on-accent, rgb(3, 20, 24));
@@ -989,7 +881,7 @@ html.av-theme-noir [data-testid="app-shell"] {
 }
 
 html.av-theme-noir header[role="banner"] > div > div:has([data-testid="AppTabBar_Home_Link"]) {
-  border-right: 1px solid color-mix(in srgb, var(--av-border) 66%, transparent);
+  border-inline-end: 1px solid color-mix(in srgb, var(--av-border) 66%, transparent);
   background: rgb(8, 11, 16);
 }
 
@@ -1024,6 +916,13 @@ html.av-theme-noir nav:has([data-testid="AppTabBar_Home_Link"])
   background: color-mix(in srgb, var(--av-accent) 9%, var(--av-surface-raised));
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--av-accent) 82%, white);
   color: var(--av-text);
+}
+
+html[dir="rtl"].av-theme-noir nav:has([data-testid="AppTabBar_Home_Link"])
+  [data-av-nav-item][aria-current="page"],
+html[dir="rtl"].av-theme-noir nav:has([data-testid="AppTabBar_Home_Link"])
+  [data-av-nav-item][data-av-active-route="1"] {
+  box-shadow: inset -3px 0 0 color-mix(in srgb, var(--av-accent) 82%, white);
 }
 
 html.av-theme-noir nav:has([data-testid="AppTabBar_Home_Link"])

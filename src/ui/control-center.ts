@@ -8,6 +8,7 @@ import {
   isThemeId,
   cloneSettings
 } from "../platform/settings.ts";
+import { detectPageColorMode, THEME_PALETTE_VARS } from "../platform/theme-palettes.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
 import { buildAppearanceRows, buildFilterRows, buildLayoutRows } from "./control-center/sections/reading.ts";
 import { buildPresetRows } from "./control-center/sections/presets.ts";
@@ -1227,8 +1228,18 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     // Mirrored onto the host because shadow content cannot see the page-level motion class.
     host.dataset.avMotion = prefersReducedMotion(draftSettings) ? "reduce" : "full";
     navLauncherHost.dataset.avMotion = host.dataset.avMotion;
-    host.dataset.avColorMode = controlCenterColorMode(draftSettings);
-    navLauncherHost.dataset.avColorMode = host.dataset.avColorMode;
+    const colorMode = controlCenterColorMode(draftSettings);
+    host.dataset.avColorMode = colorMode;
+    navLauncherHost.dataset.avColorMode = colorMode;
+    if (draftSettings.appearance.theme === "off") {
+      delete host.dataset.avTheme;
+      delete navLauncherHost.dataset.avTheme;
+    } else {
+      host.dataset.avTheme = draftSettings.appearance.theme;
+      navLauncherHost.dataset.avTheme = draftSettings.appearance.theme;
+    }
+    host.dataset.avHighContrast = draftSettings.accessibility.highContrast ? "true" : "false";
+    navLauncherHost.dataset.avHighContrast = host.dataset.avHighContrast;
     syncSelectorHealthIndicator();
     reconcileLauncherMount();
     const registry = sectionRegistry();
@@ -1236,7 +1247,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       activeSectionId = registry[0]?.id ?? "presets";
     }
     const activeEntry = registry.find((entry) => entry.id === activeSectionId) ?? registry[0];
-    panel.style.setProperty("--av-page-accent", activeEntry?.accent ?? "rgb(77, 199, 255)");
+    panel.style.setProperty("--av-page-accent", colorMode === "light" ? "var(--av-accent)" : (activeEntry?.accent ?? "var(--av-accent)"));
     body.replaceChildren(buildNav(registry), buildContent(registry));
 
     // Filled after the body exists so the number counts the render that just happened,
@@ -1351,7 +1362,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const panelSection = (id: ControlCenterSectionId, build: () => HTMLElement[]): PanelSection => {
     const metadata = CONTROL_CENTER_SECTION_MANIFEST.find((entry) => entry.id === id);
     if (!metadata) throw new Error(`Missing Control Center section metadata: ${id}`);
-    return { ...metadata, accent: "rgb(72, 211, 193)", build };
+    return { ...metadata, accent: "var(--av-accent)", build };
   };
 
   const sectionRegistry = (): PanelSection[] => [
@@ -2007,23 +2018,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
  * reading surface so opening settings never drops a dark modal onto a light timeline.
  */
 function controlCenterColorMode(settings: AviarySettings): "dark" | "light" {
-  if (settings.appearance.theme !== "off") return "dark";
-
-  for (const node of [
-    document.querySelector<HTMLElement>('[data-testid="primaryColumn"]'),
-    document.body,
-    document.documentElement
-  ]) {
-    if (!node) continue;
-    const match = getComputedStyle(node).backgroundColor.match(
-      /rgba?\(\s*(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)\D+(\d+(?:\.\d+)?)(?:\D+(\d*(?:\.\d+)?))?\s*\)/i
-    );
-    if (!match || (match[4] !== undefined && Number(match[4]) === 0)) continue;
-    const perceived = Number(match[1]) * 0.299 + Number(match[2]) * 0.587 + Number(match[3]) * 0.114;
-    return perceived >= 170 ? "light" : "dark";
-  }
-
-  return globalThis.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  return detectPageColorMode(settings);
 }
 
 const FOCUSABLE_SELECTOR = "button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])";
@@ -2927,12 +2922,22 @@ const CONTROL_CENTER_CSS = `
   --av-text: rgb(243, 247, 249);
   --av-muted: rgb(163, 175, 185);
   --av-accent: rgb(77, 211, 208);
+  --av-on-accent: rgb(4, 16, 22);
   --av-danger: rgb(255, 130, 140);
+  --av-danger-fill: rgb(185, 28, 44);
+  --av-danger-fill-hover: rgb(158, 22, 36);
   --av-warn: rgb(248, 190, 100);
   --av-ok: rgb(92, 219, 168);
   color-scheme: dark;
   font-family: TwitterChirp, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+
+:host([data-av-theme="dim"]) { ${THEME_PALETTE_VARS.dim} }
+:host([data-av-theme="lightsOut"]) { ${THEME_PALETTE_VARS.lightsOut} }
+:host([data-av-theme="graphite"]) { ${THEME_PALETTE_VARS.graphite} }
+:host([data-av-theme="plum"]) { ${THEME_PALETTE_VARS.plum} }
+:host([data-av-theme="midnight"]) { ${THEME_PALETTE_VARS.midnight} }
+:host([data-av-theme="noir"]) { ${THEME_PALETTE_VARS.noir} }
 
 :host([data-av-color-mode="light"]) {
   --av-bg: rgb(237, 243, 246);
@@ -2941,11 +2946,19 @@ const CONTROL_CENTER_CSS = `
   --av-border: rgb(194, 207, 214);
   --av-text: rgb(15, 24, 31);
   --av-muted: rgb(78, 94, 105);
-  --av-accent: rgb(0, 126, 132);
+  --av-accent: rgb(0, 108, 114);
+  --av-on-accent: rgb(255, 255, 255);
   --av-danger: rgb(183, 36, 50);
+  --av-danger-fill: rgb(179, 28, 44);
+  --av-danger-fill-hover: rgb(148, 20, 34);
   --av-warn: rgb(139, 91, 0);
   --av-ok: rgb(0, 115, 75);
   color-scheme: light;
+}
+
+:host([data-av-high-contrast="true"]) {
+  --av-border: color-mix(in srgb, var(--av-text) 56%, transparent);
+  --av-muted: color-mix(in srgb, var(--av-text) 82%, transparent);
 }
 
 :host([dir="rtl"]) {
@@ -2993,9 +3006,26 @@ const CONTROL_CENTER_CSS = `
   background: rgb(24, 42, 54);
 }
 
+:host([data-av-color-mode="light"]) .av-launcher {
+  border-color: color-mix(in srgb, var(--av-accent) 70%, var(--av-border));
+  background: var(--av-surface-raised, rgb(229, 237, 241));
+  color: var(--av-text, rgb(15, 24, 31));
+  box-shadow: 0 8px 24px rgba(15, 24, 31, 0.16);
+}
+
+:host([data-av-color-mode="light"]) .av-launcher:hover {
+  border-color: var(--av-accent);
+  background: var(--av-surface, rgb(250, 252, 253));
+}
+
 .av-launcher[data-av-selector-health="degraded"] {
   border-color: var(--av-danger, #f4212e);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--av-danger, #f4212e) 18%, transparent), 0 12px 34px rgba(0, 0, 0, 0.42);
+}
+
+:host([data-av-color-mode="light"]) .av-launcher[data-av-selector-health="degraded"] {
+  border-color: var(--av-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--av-danger) 18%, transparent), 0 8px 24px rgba(15, 24, 31, 0.16);
 }
 
 /* The forced-colors block below already lists .av-nav-item and textarea; leaving them out here
@@ -3142,13 +3172,24 @@ textarea:focus-visible {
 .av-button-primary {
   border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 82%, white 18%);
   background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 78%, white 8%);
-  color: rgb(5, 10, 15);
+  color: var(--av-on-accent, rgb(5, 10, 15));
   box-shadow: none;
 }
 
 .av-button-primary:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 68%, white 32%);
   background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 84%, white 12%);
+}
+
+:host([data-av-color-mode="light"]) .av-button-primary:not(:disabled) {
+  border-color: var(--av-page-accent, var(--av-accent));
+  background: var(--av-page-accent, var(--av-accent));
+  color: var(--av-on-accent, #ffffff);
+}
+
+:host([data-av-color-mode="light"]) .av-button-primary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 84%, black);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 84%, black);
 }
 
 .av-button-primary:disabled {
@@ -3483,13 +3524,17 @@ textarea:focus-visible {
 
 .av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button {
   border-color: transparent;
-  background: var(--av-page-accent, rgb(72, 211, 193));
-  color: rgb(3, 20, 24);
+  background: var(--av-page-accent, var(--av-accent, rgb(72, 211, 193)));
+  color: var(--av-on-accent, rgb(3, 20, 24));
   font-weight: 780;
 }
 
 .av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-page-accent, rgb(72, 211, 193)) 86%, white);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent, rgb(72, 211, 193))) 86%, white);
+}
+
+:host([data-av-color-mode="light"]) .av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 84%, black);
 }
 
 .av-section[data-av-section="media"] .av-row[data-av-label="Concurrent downloads"] {
@@ -4073,14 +4118,15 @@ input[type="checkbox"] {
 }
 
 .av-button-danger {
-  border-color: color-mix(in srgb, var(--av-danger, rgb(244, 33, 46)) 76%, white 12%);
-  background: color-mix(in srgb, var(--av-danger, rgb(244, 33, 46)) 82%, black 10%);
-  color: white;
+  border-color: color-mix(in srgb, var(--av-danger-fill, rgb(185, 28, 44)) 82%, white 18%);
+  background: var(--av-danger-fill, rgb(185, 28, 44));
+  color: #ffffff;
 }
 
 .av-button-danger:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--av-danger, rgb(244, 33, 46)) 62%, white 38%);
-  background: var(--av-danger, rgb(244, 33, 46));
+  border-color: color-mix(in srgb, var(--av-danger-fill-hover, rgb(158, 22, 36)) 76%, white 24%);
+  background: var(--av-danger-fill-hover, rgb(158, 22, 36));
+  color: #ffffff;
 }
 
 .av-cleanup-workspace,

@@ -379,7 +379,7 @@ function ensureStyle(): void {
 .av-reading-mark-button:focus-visible {
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
-html[data-av-motion="reduce"] .av-reading-mark-button { transition: none; }
+html.av-reduce-motion .av-reading-mark-button { transition: none; }
 `;
   (document.head ?? document.documentElement).append(style);
 }

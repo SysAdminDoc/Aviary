@@ -133,6 +133,14 @@ function ensureHost(): ShadowRoot {
 
 /* Offset above the hidden-post toast so the two never cover each other. */
 const TOAST_CSS = `
+:host {
+  direction: ltr;
+}
+
+:host([dir="rtl"]) {
+  direction: rtl;
+}
+
 .av-ftoast {
   position: fixed;
   inset: auto;
@@ -161,7 +169,7 @@ const TOAST_CSS = `
 
 /* Tone is carried by the accent rule AND the wording, never by colour alone. */
 .av-ftoast[data-tone="error"] {
-  border-inline-start-color: rgb(220, 110, 110);
+  border-inline-start-color: var(--av-danger, rgb(220, 110, 110));
 }
 
 .av-ftoast.is-open {
@@ -174,13 +182,6 @@ const TOAST_CSS = `
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .av-ftoast {
-    transition: none;
-    transform: none;
-  }
 }
 
 :host([data-av-motion="reduce"]) .av-ftoast {

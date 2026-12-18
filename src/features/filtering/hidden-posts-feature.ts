@@ -803,6 +803,14 @@ article[data-testid="tweet"]:focus-within .av-hide-button,
 /* Custom properties inherit through the shadow boundary, so the toast tracks the active
    theme instead of pinning the dim palette into every theme. */
 const TOAST_CSS = `
+:host {
+  direction: ltr;
+}
+
+:host([dir="rtl"]) {
+  direction: rtl;
+}
+
 .av-toast {
   position: fixed;
   inset: auto;
@@ -872,13 +880,6 @@ const TOAST_CSS = `
   .av-toast-undo {
     min-height: 44px;
     padding: 8px 16px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .av-toast {
-    transition: none;
-    transform: none;
   }
 }
 

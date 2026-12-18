@@ -1971,7 +1971,7 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
   border: 0;
   border-radius: 8px;
   background: var(--av-accent, rgb(29, 155, 240));
-  color: rgb(3, 20, 24);
+  color: var(--av-on-accent, rgb(3, 20, 24));
   cursor: pointer;
   font: 750 13px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
   white-space: nowrap;
@@ -2003,9 +2003,13 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
   line-height: 1;
 }
 
-[${ACTION_ATTR}]:hover:not(:disabled) {
+[${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):hover:not(:disabled) {
   background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 86%, white);
   transform: translateY(-1px);
+}
+
+html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(0, 108, 114)) 84%, black);
 }
 
 [${ACTION_ATTR}]:focus-visible {
@@ -2198,14 +2202,24 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
   }
 }
 
+html.av-reduce-motion [${BUTTON_ATTR}],
+html.av-reduce-motion [${ACTION_ATTR}] {
+  transition: none;
+}
+
+html.av-reduce-motion [${BUTTON_ATTR}].is-active .av-media-button-icon,
+html.av-reduce-motion [${ACTION_ATTR}].is-active .av-media-action-icon {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [${BUTTON_ATTR}],
-  [${ACTION_ATTR}] {
+  html:not(.av-motion-allow) [${BUTTON_ATTR}],
+  html:not(.av-motion-allow) [${ACTION_ATTR}] {
     transition: none;
   }
 
-  [${BUTTON_ATTR}].is-active .av-media-button-icon,
-  [${ACTION_ATTR}].is-active .av-media-action-icon {
+  html:not(.av-motion-allow) [${BUTTON_ATTR}].is-active .av-media-button-icon,
+  html:not(.av-motion-allow) [${ACTION_ATTR}].is-active .av-media-action-icon {
     animation: none;
   }
 }
