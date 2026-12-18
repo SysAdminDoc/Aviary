@@ -728,13 +728,16 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   if (ctx.options.crosspost) {
     const threadRow = ctx.el("label", "av-row av-inline-toggle");
     const copy = ctx.el("span", "av-row-copy");
+    const threadLabel = ctx.el("span", "av-row-label", ctx.t("Crosspost as thread"));
+    threadLabel.id = "av-crosspost-thread-label";
     copy.append(
-      ctx.el("span", "av-row-label", ctx.t("Crosspost as thread")),
+      threadLabel,
       ctx.el("span", "av-row-description", ctx.t("Split on blank lines and reply each segment to the previous one."))
     );
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.id = "av-crosspost-thread";
+    checkbox.setAttribute("aria-labelledby", threadLabel.id);
     threadRow.append(copy, checkbox);
     rows.push(threadRow);
 
@@ -1160,6 +1163,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       rows.push(ctx.readonlyRow("Recent integration errors", "None recorded."));
     } else {
       const row = ctx.el("div", "av-row av-row-stack");
+      row.dataset.avLabel = "Recent integration errors";
       const copy = ctx.el("span", "av-row-copy");
       copy.append(
         ctx.el("span", "av-row-label", ctx.t("Recent integration errors")),
@@ -1197,12 +1201,12 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.confirmActionRow(
         "Reset all preferences",
-        "Restores Aviary's defaults: ad-free mode stays on and every other visual or behavior control returns to off. Saved posts, notes, bookmarks, and download history are kept.",
+        "Restores Aviary's defaults (ad-free mode, Noir theme, media download buttons, original images, and reading marker stay on; optional filters and integrations turn off). Saved posts, notes, bookmarks, and download history are kept.",
         async () => {
           try {
             await ctx.options.resetSettings!();
             ctx.render();
-            ctx.setStatus("Preferences reset. Ad-free mode is on.");
+            ctx.setStatus("Preferences reset to Aviary defaults.");
           } catch (error) {
             ctx.options.onError("Could not reset settings", error);
             ctx.setStatus("Could not reset settings.");

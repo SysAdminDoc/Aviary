@@ -539,7 +539,7 @@ const SECTION_GROUP_BREAKS: Record<string, Array<{ before: string; title: string
   ],
   filtering: [
     { before: "Enable filters", title: "Filter status" },
-    { before: "Keyword rules", title: "Rules" },
+    { before: "Filter rules", title: "Rules" },
     { before: "Premium / verified posts", title: "Content types" },
     { before: "Active on", title: "Routes" }
   ],
@@ -1802,9 +1802,17 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     }
     const percent = Math.round((translatedStrings / renderedStrings) * 100);
     if (translatedStrings === renderedStrings) {
-      return `${label}: every panel string translated (${renderedStrings}).`;
+      return localizedCopy("{label}: every panel string translated ({count}).", {
+        label,
+        count: renderedStrings
+      });
     }
-    return `${label}: ${translatedStrings} of ${renderedStrings} panel strings translated (${percent}%). The rest fall back to English.`;
+    return localizedCopy("{label}: {translated} of {total} panel strings translated ({percent}%). The rest fall back to English.", {
+      label,
+      translated: translatedStrings,
+      total: renderedStrings,
+      percent
+    });
   };
 
   /**
@@ -1835,19 +1843,29 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       status.backend === "indexeddb"
         ? "IndexedDB"
         : status.backend === "indexeddb-fallback"
-          ? "IndexedDB fallback"
+          ? t("IndexedDB fallback")
           : status.backend === "userscript-manager"
-            ? "Userscript manager"
-          : "Browser storage";
-    const usage = status.usageBytes === null ? "usage unavailable" : `${formatBytes(status.usageBytes)} used`;
-    const quota = status.quotaBytes === null ? "quota unavailable" : `${formatBytes(status.quotaBytes)} available`;
+            ? t("Userscript manager")
+          : t("Browser storage");
+    const usage =
+      status.usageBytes === null
+        ? t("usage unavailable")
+        : localizedCopy("{bytes} used", { bytes: formatBytes(status.usageBytes) });
+    const quota =
+      status.quotaBytes === null
+        ? t("quota unavailable")
+        : localizedCopy("{bytes} available", { bytes: formatBytes(status.quotaBytes) });
     const error = status.lastError ? ` · ${status.lastError}` : "";
     // A fallback session's writes live only in the legacy store until the next healthy boot
     // folds them in. Saying so is the difference between "storage looks odd" and knowing
     // that this session's changes are waiting on a reload.
     const pending =
       status.pendingWrites > 0
-        ? ` · ${status.pendingWrites} change${status.pendingWrites === 1 ? "" : "s"} waiting for the next reload`
+        ? ` · ${
+            status.pendingWrites === 1
+              ? localizedCopy("{count} change waiting for the next reload", { count: status.pendingWrites })
+              : localizedCopy("{count} changes waiting for the next reload", { count: status.pendingWrites })
+          }`
         : "";
     // Usage and quota alone answered "how much have I stored" while leaving out "and can the
     // browser delete it". Best-effort is the default state, so the sentence has to be plain
@@ -1858,9 +1876,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         : status.persistence === "best-effort"
           ? t("Best effort: the browser may clear this library when disk space runs low. Keep a backup.")
           : t("The browser did not say whether it will keep this library. Keep a backup.");
+    const migrated = localizedCopy("{count} stores migrated", { count: status.migratedKeys });
     return dataRow(
       "Storage",
-      `${backend} · schema v${status.schemaVersion} · ${usage} · ${quota} · ${status.migratedKeys} stores migrated${pending}${error} · ${persistence}`
+      `${backend} · schema v${status.schemaVersion} · ${usage} · ${quota} · ${migrated}${pending}${error} · ${persistence}`
     );
   };
 
@@ -1887,11 +1906,16 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     }
     if (options.settings.privacy.blockAds) {
       const prerolls =
-        hooks.suppressedVideoAds > 0 ? ` · ${hooks.suppressedVideoAds} pre-rolls suppressed` : "";
+        hooks.suppressedVideoAds > 0
+          ? ` · ${localizedCopy("{count} pre-rolls suppressed", { count: hooks.suppressedVideoAds })}`
+          : "";
       rows.push(
         dataRow(
           "Ad protection",
-          `${hooks.hiddenPlacements} placements removed · ${hooks.blockedAdRequests} logging calls refused${prerolls}`
+          `${localizedCopy("{hidden} placements removed · {blocked} logging calls refused", {
+            hidden: hooks.hiddenPlacements,
+            blocked: hooks.blockedAdRequests
+          })}${prerolls}`
         )
       );
     }
@@ -1932,7 +1956,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       return [dataRow("Selector health", selectorSummary())];
     }
     if (!health.enabled) {
-      return [dataRow("Selector health", "Disabled")];
+      return [dataRow("Selector health", t("Disabled"))];
     }
     if (health.required === 0) {
       return [dataRow("Selector health", selectorSummary())];

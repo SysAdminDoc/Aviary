@@ -1,6 +1,7 @@
 import type { FeatureModule } from "../features/registry.ts";
 import { AVIARY_VERSION } from "../platform/build-version.ts";
 import { ft } from "../features/core/feature-i18n.ts";
+import { localeDirection } from "../platform/i18n-runtime.ts";
 import { selectorHealthHasBreak } from "../features/core/selector-health.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
 
@@ -30,6 +31,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
     host.dataset.avLoadState = "ready";
     host.dataset.avVersion = AVIARY_VERSION;
     host.dataset.avColorMode = detectPageColorMode(ctx.settings);
+    host.dir = localeDirection(ctx.settings.i18n.locale);
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     style.textContent = `
@@ -85,8 +87,8 @@ export const controlCenterLauncherFeature: FeatureModule = {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "av-launcher";
-    button.textContent = "Aviary";
-    button.setAttribute("aria-label", "Open Aviary controls");
+    button.textContent = ft(ctx, "Aviary");
+    button.setAttribute("aria-label", ft(ctx, "Aviary settings"));
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-expanded", "false");
 
@@ -110,10 +112,10 @@ export const controlCenterLauncherFeature: FeatureModule = {
       button.dataset.state = "error";
       button.removeAttribute("aria-busy");
       button.disabled = false;
-      button.textContent = "Aviary controls unavailable. Retry";
+      button.textContent = ft(ctx, "Aviary controls unavailable. Retry");
       button.setAttribute(
         "aria-label",
-        `Aviary controls unavailable. Retry. ${error instanceof Error ? error.name : "load error"}`
+        `${ft(ctx, "Aviary controls unavailable. Retry")}. ${error instanceof Error ? error.name : ft(ctx, "load error")}`
       );
       host.dataset.avLoadError = error instanceof Error ? error.message : String(error);
       host.dataset.avLoadState = "error";
@@ -124,8 +126,8 @@ export const controlCenterLauncherFeature: FeatureModule = {
       if (loading) return;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
-      button.textContent = "Loading Aviary…";
-      button.setAttribute("aria-label", "Loading Aviary controls");
+      button.textContent = ft(ctx, "Loading Aviary…");
+      button.setAttribute("aria-label", ft(ctx, "Loading Aviary…"));
       host.dataset.avLoadState = "loading";
       loading = Promise.resolve(ctx.loadControlCenter?.({ focusSelectorHealth: selectorHealthHasBreak(ctx.getSelectorHealth?.() ?? {
         enabled: false,
@@ -192,6 +194,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
     });
     const state = degraded ? "degraded" : "healthy";
     host.dataset.avColorMode = detectPageColorMode(ctx.settings);
+    host.dir = localeDirection(ctx.settings.i18n.locale);
     host.dataset.avSelectorHealth = state;
     button.dataset.avSelectorHealth = state;
     const baseLabel = ft(ctx, "Aviary settings");

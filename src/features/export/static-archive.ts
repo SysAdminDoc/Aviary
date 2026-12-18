@@ -9,7 +9,35 @@ import {
   safeRelativePath,
   stripInvalidXmlChars
 } from "./text-safety.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
+import { translateText } from "../../platform/i18n.ts";
 import type { ZipFileEntry } from "./zip-store.ts";
+
+const STATIC_ARCHIVE_COPY = {
+  title: "Aviary archive",
+  description: "A local archive of captured posts.",
+  unknownAuthor: "unknown author",
+  rssFeed: "RSS feed",
+  archiveNavigation: "Archive navigation",
+  backToArchive: "Back to the archive",
+  post: "Post",
+  original: "Original",
+  noOriginalAddress: "No usable original address was recorded for this post.",
+  threadNavigation: "Thread navigation",
+  thread: "Thread",
+  reply: "Reply",
+  captions: "Captions"
+} as const;
+
+type StaticArchiveCopy = Record<keyof typeof STATIC_ARCHIVE_COPY, string>;
+
+function resolveArchiveCopy(locale: string): StaticArchiveCopy {
+  const out = {} as StaticArchiveCopy;
+  for (const [key, english] of Object.entries(STATIC_ARCHIVE_COPY)) {
+    out[key as keyof StaticArchiveCopy] = translateText(locale, english);
+  }
+  return out;
+}
 
 /**
  * A static archive: plain HTML files that open from a folder, with no server and no network.
@@ -48,6 +76,8 @@ export interface StaticArchiveOptions {
   description?: string;
   /** Where the feed says it lives. Feed readers need an absolute base; a local export has none. */
   feedLink?: string;
+  /** Document language for generated HTML pages; defaults to "en". */
+  locale?: string;
 }
 
 const ENCODER = new TextEncoder();
@@ -60,8 +90,10 @@ export function buildStaticArchive(
   const withId = records.filter((record) => record.tweetId !== null);
   const visible = filterShareRecords(withId, normalizeAudienceSelection(options.audience));
   const generatedAt = options.generatedAt ?? new Date();
-  const title = options.title ?? "Aviary archive";
-  const description = options.description ?? "A local archive of captured posts.";
+  const locale = options.locale ?? "en";
+  const copy = resolveArchiveCopy(locale);
+  const title = options.title ?? copy.title;
+  const description = options.description ?? copy.description;
 
   // Sorted by id so two exports of one library agree, and so the index reads in a stable order
   // rather than in whatever order the collector happened to fill.
@@ -104,7 +136,7 @@ export function buildStaticArchive(
   entries.push({
     filename: "index.html",
     data: ENCODER.encode(
-      indexPage(ordered, slugs, title, description, generatedAt, withId.length - ordered.length)
+      indexPage(ordered, slugs, title, description, generatedAt, withId.length - ordered.length, locale, copy)
     ),
     date: generatedAt
   });
@@ -117,7 +149,7 @@ export function buildStaticArchive(
     written.add(filename);
     entries.push({
       filename,
-      data: ENCODER.encode(postPage(record, ordered, slugs, mediaPaths, title)),
+      data: ENCODER.encode(postPage(record, ordered, slugs, mediaPaths, title, locale, copy)),
       date: generatedAt
     });
   }
@@ -173,11 +205,12 @@ nav.thread { border-top: 1px solid var(--edge); margin-top: 16px; padding-top: 1
 nav.thread ul { list-style: none; margin: 4px 0 0; padding: 0; }
 `.trim();
 
-function head(pageTitle: string, canonical: string | null, depth: number): string {
+function head(pageTitle: string, canonical: string | null, depth: number, locale = "en"): string {
   const base = depth === 0 ? "" : "../";
+  const dir = localeDirection(locale);
   return [
     "<!doctype html>",
-    '<html lang="en" dir="ltr"><head>',
+    `<html lang="${escapeAttribute(locale)}" dir="${dir}"><head>`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${escapeText(pageTitle)}</title>`,
@@ -198,7 +231,9 @@ function indexPage(
   title: string,
   description: string,
   generatedAt: Date,
-  heldBack: number
+  heldBack: number,
+  locale: string,
+  copy: StaticArchiveCopy
 ): string {
   const items = records
     .map((record) => {
@@ -207,7 +242,7 @@ function indexPage(
       return [
         "  <li>",
         `    <a href="${escapeAttribute(href)}">${escapeText(summarize(record.text))}</a>`,
-        `    <p class="meta">${escapeText(record.handle ? `@${record.handle}` : "unknown author")}` +
+        `    <p class="meta">${escapeText(record.handle ? `@${record.handle}` : copy.unknownAuthor)}` +
           `${when ? ` · <time datetime="${escapeAttribute(when.toISOString())}">${escapeText(when.toISOString().slice(0, 10))}</time>` : ""}</p>`,
         "  </li>"
       ].join("\n");
@@ -215,7 +250,7 @@ function indexPage(
     .join("\n");
 
   return [
-    head(title, null, 0),
+    head(title, null, 0, locale),
     `<h1>${escapeText(title)}</h1>`,
     `<p>${escapeText(description)}</p>`,
     // The held-back count is stated rather than left as a difference between this page and the
@@ -224,7 +259,7 @@ function indexPage(
     `<p class="meta">${records.length} ${records.length === 1 ? "post" : "posts"}` +
       `${heldBack > 0 ? escapeText(`, ${heldBack} held back by the audience setting`) : ""} · ` +
       `generated <time datetime="${escapeAttribute(generatedAt.toISOString())}">${escapeText(generatedAt.toISOString())}</time> · ` +
-      '<a href="feed.xml">RSS feed</a></p>',
+      `<a href="feed.xml">${escapeText(copy.rssFeed)}</a></p>`,
     '<ul class="posts">',
     items,
     "</ul>",
@@ -237,11 +272,13 @@ function postPage(
   all: readonly ExportRecord[],
   slugs: ReadonlyMap<string, string>,
   mediaPaths: ReadonlyMap<ExportMedia, string>,
-  title: string
+  title: string,
+  locale: string,
+  copy: StaticArchiveCopy
 ): string {
   const when = authoredAt(record);
   const original = safeExternalHref(record.permalink ?? "");
-  const media = record.media.map((entry) => mediaBlock(entry, mediaPaths)).join("\n");
+  const media = record.media.map((entry) => mediaBlock(entry, mediaPaths, copy)).join("\n");
   const parent = record.parentId ? slugs.get(record.parentId) : undefined;
   const replies = all.filter((other) => other.parentId === record.tweetId);
 
@@ -256,25 +293,25 @@ function postPage(
   }
   for (const reply of replies) {
     threadLinks.push(
-      `    <li>Reply: <a href="${escapeAttribute(`../${slugs.get(reply.tweetId!)!}`)}">${escapeText(summarize(reply.text))}</a></li>`
+      `    <li>${escapeText(copy.reply)}: <a href="${escapeAttribute(`../${slugs.get(reply.tweetId!)!}`)}">${escapeText(summarize(reply.text))}</a></li>`
     );
   }
 
   return [
-    head(`${summarize(record.text, 60)} · ${title}`, original || null, 1),
-    '<nav aria-label="Archive navigation"><p class="meta"><a href="../index.html">Back to the archive</a></p></nav>',
+    head(`${summarize(record.text, 60)} · ${title}`, original || null, 1, locale),
+    `<nav aria-label="${escapeAttribute(copy.archiveNavigation)}"><p class="meta"><a href="../index.html">${escapeText(copy.backToArchive)}</a></p></nav>`,
     "<article>",
-    `  <h1>${escapeText(record.handle ? `@${record.handle}` : "Post")}</h1>`,
-    `  <p class="meta">${escapeText(record.handle ? `@${record.handle}` : "unknown author")}` +
+    `  <h1>${escapeText(record.handle ? `@${record.handle}` : copy.post)}</h1>`,
+    `  <p class="meta">${escapeText(record.handle ? `@${record.handle}` : copy.unknownAuthor)}` +
       `${when ? ` · <time datetime="${escapeAttribute(when.toISOString())}">${escapeText(when.toISOString())}</time>` : ""}</p>`,
     `  <p lang="${escapeAttribute(record.language ?? "und")}" dir="auto">${escapeText(record.text)}</p>`,
     media,
     original
-      ? `  <p class="meta">Original: <a href="${escapeAttribute(original)}" rel="canonical">${escapeText(original)}</a></p>`
-      : '  <p class="meta">No usable original address was recorded for this post.</p>',
+      ? `  <p class="meta">${escapeText(copy.original)}: <a href="${escapeAttribute(original)}" rel="canonical">${escapeText(original)}</a></p>`
+      : `  <p class="meta">${escapeText(copy.noOriginalAddress)}</p>`,
     "</article>",
     threadLinks.length > 0
-      ? `<nav class="thread" aria-label="Thread navigation"><p>Thread</p><ul>\n${threadLinks.join("\n")}\n</ul></nav>`
+      ? `<nav class="thread" aria-label="${escapeAttribute(copy.threadNavigation)}"><p>${escapeText(copy.thread)}</p><ul>\n${threadLinks.join("\n")}\n</ul></nav>`
       : "",
     "</main></body></html>"
   ]
@@ -289,7 +326,11 @@ function postPage(
  * bytes were never captured, and naming the address they would have come from, is the difference
  * between an archive with a gap and an archive that appears to be broken.
  */
-function mediaBlock(media: ExportMedia, mediaPaths: ReadonlyMap<ExportMedia, string>): string {
+function mediaBlock(
+  media: ExportMedia,
+  mediaPaths: ReadonlyMap<ExportMedia, string>,
+  copy: StaticArchiveCopy
+): string {
   const local = mediaPaths.get(media);
   if (local) {
     const src = escapeAttribute(`../${local}`);
@@ -301,7 +342,7 @@ function mediaBlock(media: ExportMedia, mediaPaths: ReadonlyMap<ExportMedia, str
     if (media.kind === "audio") return `  <figure><audio controls preload="none" src="${src}"></audio></figure>`;
     if (media.kind === "subtitle") {
       const label = escapeText(media.label ?? media.language ?? "captions");
-      return `  <figure><p class="meta">Captions (${label}): <a href="${src}">${escapeText(local)}</a></p></figure>`;
+      return `  <figure><p class="meta">${escapeText(copy.captions)} (${label}): <a href="${src}">${escapeText(local)}</a></p></figure>`;
     }
     return `  <figure><img src="${src}" alt="${alt}" loading="lazy"></figure>`;
   }

@@ -170,7 +170,7 @@ function openPalette(trigger: HTMLElement, ctx: FeatureContext): void {
   if (snippets.length === 0) {
     const empty = document.createElement("div");
     empty.className = "av-snippet-empty";
-    empty.textContent = ft(ctx, "No snippets yet. Add some in the Control Center → Library.");
+    empty.textContent = ft(ctx, "No snippets yet. Add some in the Control Center → Saved posts.");
     popover.append(empty);
   } else {
     for (const snippet of snippets) {

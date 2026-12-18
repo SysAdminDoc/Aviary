@@ -351,7 +351,8 @@ const nativeLiterals = harvestNativeLiterals(nativeSource);
 // never pass through a panel render or an ft() call. They are declared in one English map and
 // resolved from the catalog at generation time; harvest that map so they reach this manifest.
 const viewerSource = await readFile(path.join(root, "src/features/export/viewer.ts"), "utf8");
-const viewerLiterals = harvestViewerLiterals(viewerSource);
+const staticArchiveSource = await readFile(path.join(root, "src/features/export/static-archive.ts"), "utf8");
+const viewerLiterals = [...harvestCopyMap(viewerSource, "const VIEWER_COPY = {"), ...harvestCopyMap(staticArchiveSource, "const STATIC_ARCHIVE_COPY = {")];
 
 /**
  * Collects every string literal inside a `setStatus(...)`, `setStatusCopy(...)`, or `save(...)` call.
@@ -366,10 +367,10 @@ const viewerLiterals = harvestViewerLiterals(viewerSource);
  * catalog string like any other; without this harvest the sync step, which rewrites the catalog in
  * manifest order, would silently drop every one of them.
  */
-function harvestViewerLiterals(source) {
-  const start = source.indexOf("const VIEWER_COPY = {");
+function harvestCopyMap(source, marker) {
+  const start = source.indexOf(marker);
   if (start === -1) {
-    throw new Error("VIEWER_COPY was not found in viewer.ts; the viewer i18n harvest is broken");
+    throw new Error(`${marker} was not found; the export i18n harvest is broken`);
   }
   const block = source.slice(start, source.indexOf("} as const;", start));
   const literals = [];
@@ -377,7 +378,7 @@ function harvestViewerLiterals(source) {
     literals.push(JSON.parse('"' + match[1] + '"'));
   }
   if (literals.length === 0) {
-    throw new Error("VIEWER_COPY harvested no strings; the viewer i18n harvest is broken");
+    throw new Error(`${marker} harvested no strings; the export i18n harvest is broken`);
   }
   return literals;
 }
@@ -385,7 +386,7 @@ function harvestViewerLiterals(source) {
 async function readFeatureSources() {
   const { readdir } = await import("node:fs/promises");
   const roots = [path.join(root, "src/features"), path.join(root, "src/ui")];
-  const files = [];
+  const files = [path.join(root, "src/extension/control-center-launcher.ts")];
   const walk = async (dir) => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
@@ -445,7 +446,7 @@ function harvestOptionsLiterals(html, controller) {
       .replace(/&gt;/g, ">")
       .replace(/&quot;/g, String.fromCharCode(34))
       .replace(/&#39;/g, String.fromCharCode(39));
-  const attr = new RegExp('data-i18n="((?:[^"' + String.fromCharCode(92) + String.fromCharCode(92) + ']|' + String.fromCharCode(92) + String.fromCharCode(92) + '.)*)"', "g");
+  const attr = new RegExp('data-i18n(?:-aria-label)?="((?:[^"' + String.fromCharCode(92) + String.fromCharCode(92) + ']|' + String.fromCharCode(92) + String.fromCharCode(92) + '.)*)"', "g");
   for (const match of html.matchAll(attr)) {
     found.add(decode(match[1]));
   }
@@ -586,7 +587,7 @@ const { PANEL_STRINGS: previous } = await import(pathToFileURL(prevOut).href);
 // Matched as a whole quoted literal, not as a substring. "Snapshots cleared" occurs inside
 // "Snapshots cleared." -- which is exactly the rename that made this filter necessary -- so a
 // substring test keeps every string it was meant to retire.
-const sourceCorpus = [src, ...featureSources, optionsController, viewerSource, nativeSource].join("\n");
+const sourceCorpus = [src, ...featureSources, optionsController, viewerSource, staticArchiveSource, nativeSource].join("\n");
 const escaped = (value) => JSON.stringify(value).slice(1, -1);
 const stillInSource = (value) => {
   const body = escaped(value);

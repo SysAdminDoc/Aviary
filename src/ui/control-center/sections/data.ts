@@ -48,7 +48,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.readonlyRow(
           "No snapshots yet",
-          ctx.t("Open a profile's followers or following list, then use Capture snapshot to record it.")
+          "Open a profile's followers or following list, then use Capture snapshot to record it."
         )
       );
     }
@@ -295,6 +295,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.searchArchive) {
     const row = ctx.el("div", "av-row av-row-stack");
+    row.dataset.avLabel = "Search captured records";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Search captured records")),
@@ -385,7 +386,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.readonlyRow(
         "Destructive actions",
-        "Aviary never deletes posts, likes, or follows. The queue is a review list; approving or skipping only writes to the audit log."
+        "This review queue does not delete anything on its own; use Delete X activity when you want to remove items."
       )
     );
   }
@@ -572,12 +573,19 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         .then(async (payload) => {
           const result = await ctx.options.importUnderTheHood!(payload);
           if (!result.report) {
-            ctx.setStatus(result.errors[0] ?? ctx.t("Under the Hood report could not be read."));
+            if (result.errors[0]) {
+              ctx.setStatusCopy("Import failed: {errors}", { errors: result.errors[0] });
+            } else {
+              ctx.setStatus("Under the Hood report could not be read.");
+            }
             return;
           }
           ctx.render();
           const warning = result.warnings.length > 0 ? ` ${result.warnings[0]}` : "";
-          ctx.setStatus(`${ctx.t("Under the Hood report saved locally.")} ${result.report.period.startDate.slice(0, 7)}.${warning}`);
+          ctx.setStatusCopy("Under the Hood report saved locally ({period}).{warning}", {
+            period: result.report.period.startDate.slice(0, 7),
+            warning
+          });
         })
         .catch((error: unknown) => {
           ctx.options.onError("Under the Hood import failed", error);
@@ -599,13 +607,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         ...status.latest.accountLabels.map((label) => `account: ${label}`)
       ];
       maintenanceRows.push(
-        ctx.readonlyRow(
+        ctx.dataRow(
           "Labels in latest report",
           labels.length > 0 ? labels.join(" · ") : ctx.t("No visibility labels were reported for this month.")
         )
       );
     } else {
-      maintenanceRows.push(ctx.readonlyRow("Under the Hood reports", ctx.t("No X report imported yet.")));
+      maintenanceRows.push(ctx.readonlyRow("Under the Hood reports", "No X report imported yet."));
     }
 
     if (status.comparison && status.previous && status.latest) {
@@ -624,7 +632,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         )
       );
     } else if (status.reportCount > 0) {
-      maintenanceRows.push(ctx.readonlyRow("Month-over-month", ctx.t("Import another month to compare reports.")));
+      maintenanceRows.push(ctx.readonlyRow("Month-over-month", "Import another month to compare reports."));
     }
 
     if (ctx.options.exportUnderTheHood) {
@@ -635,7 +643,11 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           async () => {
             try {
               const result = await ctx.options.exportUnderTheHood!();
-              ctx.setStatus(`Under the Hood reports exported: ${result.filename} (${result.reports} reports, ${ctx.formatBytes(result.bytes)}).`);
+              ctx.setStatusCopy("Under the Hood reports exported: {filename} ({reports} reports, {bytes}).", {
+                filename: result.filename,
+                reports: result.reports,
+                bytes: ctx.formatBytes(result.bytes)
+              });
             } catch (error) {
               ctx.options.onError("Under the Hood export failed", error);
               ctx.setStatus("Could not export Under the Hood reports.");
@@ -648,6 +660,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.offlineSearch) {
     const row = ctx.el("div", "av-row av-row-stack");
+    row.dataset.avLabel = "Search all local collections";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Search all local collections")),
@@ -899,7 +912,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         // The results area has already been cleared, so without this the reader was left looking
         // at an empty pane with no message anywhere.
         ctx.options.onError("Library search failed", error);
-        ctx.setStatus("Library search failed. Check the embedding endpoint and key in Integrations.");
+        ctx.setStatus("Library search failed. Check the embedding endpoint and key in Connections.");
         return;
       }
       if (sequence !== searchSequence) return;
@@ -1335,7 +1348,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.readonlyRow(
           "No account notes yet",
-          ctx.t("Add one below as handle: note. Notes appear beside that account's posts.")
+          "Add one below as handle: note. Notes appear beside that account's posts."
         )
       );
     }
@@ -1558,7 +1571,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.readonlyRow(
           "No export jobs yet",
-          ctx.t("Turn Capture on, scroll a timeline, then export. Jobs and their records appear here.")
+          "Turn Capture on, scroll a timeline, then export. Jobs and their records appear here."
         )
       );
     }
@@ -1817,7 +1830,7 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
     const warc = ctx.button("WARC", "av-button av-button-secondary");
     archiveButtons.push(warc);
     warc.addEventListener("click", () => {
-      void run(warc, ctx.t("Building WARC archive…"), async () => {
+      void run(warc, "Building WARC archive…", async () => {
         try {
           const result = await ctx.options.downloadWarc!();
           ctx.setStatusCopy("WARC downloaded ({records} records).", { records: result.records });
@@ -1843,7 +1856,7 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
       cancelWacz.disabled = true;
     });
     wacz.addEventListener("click", () => {
-      void run(wacz, ctx.t("Building WACZ archive…"), async () => {
+      void run(wacz, "Building WACZ archive…", async () => {
         waczController = new AbortController();
         cancelWacz.hidden = false;
         cancelWacz.removeAttribute("aria-hidden");
@@ -1851,7 +1864,9 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
           const result = await ctx.options.downloadWacz!({
             signal: waczController.signal,
             onProgress: (progress) => {
-              ctx.setStatus(`${ctx.t("Building WACZ archive…")} ${Math.round(progress * 100)}%`);
+              ctx.setStatusCopy("Building WACZ archive… {percent}%", {
+                percent: Math.round(progress * 100)
+              });
             }
           });
           ctx.setStatusCopy("WACZ downloaded ({records} records, {size}).", {
@@ -1970,7 +1985,7 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
       const signed = ctx.button("Aviary-only WACZ proof", "av-button av-button-primary");
       actionButtons.push(signed);
       signed.addEventListener("click", () => {
-        void run(signed, ctx.t("Creating Aviary-only WACZ proof…"), async () => {
+        void run(signed, "Creating Aviary-only WACZ proof…", async () => {
           signingController = new AbortController();
           cancelSigning.hidden = false;
           cancelSigning.removeAttribute("aria-hidden");
@@ -1978,7 +1993,9 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
             const result = await ctx.options.downloadSignedWacz!({
               signal: signingController.signal,
               onProgress: (progress) => {
-                ctx.setStatus(`${ctx.t("Creating Aviary-only WACZ proof…")} ${Math.round(progress * 100)}%`);
+                ctx.setStatusCopy("Creating Aviary-only WACZ proof… {percent}%", {
+                  percent: Math.round(progress * 100)
+                });
               }
             });
             refresh();
@@ -2279,7 +2296,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     to.type = "date";
     to.className = "av-text-input";
     to.setAttribute("aria-label", ctx.t("History end date"));
-    const exportButton = ctx.button(ctx.t("Export range"), "av-button av-button-secondary");
+    const exportButton = ctx.button("Export range", "av-button av-button-secondary");
     exportButton.addEventListener("click", () => {
       exportButton.disabled = true;
       void ctx.options.exportMediaHistory!({ from: from.value || null, to: to.value || null })

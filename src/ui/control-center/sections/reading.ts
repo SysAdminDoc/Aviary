@@ -533,7 +533,7 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
 
   rows.push(
     ctx.surfaceRow(
-      "Hide seen posts on",
+      "Apply seen-post handling on",
       "Choose the feed surfaces where posts you have already seen are dimmed.",
       ctx.options.settings.filter.dimSeenSurfaces,
       async (surfaces) => {
@@ -1022,7 +1022,7 @@ export function buildCatchUpRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.readonlyRow(
         "Catch-up is waiting",
-        "Turn on Dim posts you have already seen in Filtering. Catch-up uses only rows Aviary has already rendered."
+        "Turn on Dim posts you have already seen in Content filters. Catch-up uses only rows Aviary has already rendered."
       )
     );
   } else {
@@ -1101,7 +1101,7 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
         ctx.options.settings.hidden.surfaces = next;
         await ctx.save(
           next.length > 0
-            ? `Hiding active on ${next.length} route${next.length === 1 ? "" : "s"}`
+            ? "Hidden post routes saved."
             : "Hiding off on every route."
         );
       },

@@ -180,10 +180,13 @@ export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<Exp
             formats,
             ctx.settings.media.lastSaveFolder,
             ctx.settings.media.zipChunkSize,
-            { audience: {
-              includeProtected: ctx.settings.export.includeProtected,
-              includeUnknown: ctx.settings.export.includeUnknown
-            } }
+            {
+              audience: {
+                includeProtected: ctx.settings.export.includeProtected,
+                includeUnknown: ctx.settings.export.includeUnknown
+              },
+              locale: ctx.settings.i18n.locale
+            }
           );
     await checkpointStore.finish(jobId);
     ctx.diagnostics.info("Export completed", { records: packageRecords.length, formats });
@@ -229,7 +232,9 @@ export async function rebuildCapturedThreads(ctx: FeatureContext): Promise<Captu
     return { data: null, filename: "aviary-threads.zip", records: 0, threads: 0 };
   }
   return {
-    data: await buildExportZip(records, ["json"], "aviary-threads"),
+    data: await buildExportZip(records, ["json"], "aviary-threads", {
+      locale: ctx.settings.i18n.locale
+    }),
     filename: "aviary-threads.zip",
     records: records.length,
     threads: threads.length
@@ -353,7 +358,7 @@ export async function buildExportZip(
   records: ExportRecord[],
   formats: readonly ExportFormat[],
   folder: string,
-  options: { audience?: Partial<ExportAudienceSelection> } = {}
+  options: { audience?: Partial<ExportAudienceSelection>; locale?: string } = {}
 ): Promise<Uint8Array> {
   const entries: ZipFileEntry[] = [];
   const safeFolder = sanitizeFolder(folder);
@@ -407,7 +412,11 @@ export async function buildExportZip(
   // The static site sits beside the viewer and shares the same `media/` folder, so the package
   // carries one set of bytes and two ways to read them: the viewer for searching a library, plain
   // pages and a feed for keeping it.
-  for (const entry of buildStaticArchive(prepared.records, { audience, generatedAt })) {
+  for (const entry of buildStaticArchive(prepared.records, {
+    audience,
+    generatedAt,
+    ...(options.locale ? { locale: options.locale } : {})
+  })) {
     const filename = packagePath(safeFolder, entry.filename);
     entries.push({ filename, data: entry.data });
     packageFiles.push({
@@ -459,7 +468,7 @@ export async function buildExportZipChunks(
   formats: readonly ExportFormat[],
   folder: string,
   chunkSize: number,
-  options: { audience?: Partial<ExportAudienceSelection> } = {}
+  options: { audience?: Partial<ExportAudienceSelection>; locale?: string } = {}
 ): Promise<ExportArtifact[]> {
   const orderedRecords = reconstructExportOrder(records);
   if (orderedRecords.length === 0) {

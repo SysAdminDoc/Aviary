@@ -123,12 +123,13 @@ function mountNotice(ctx: FeatureContext): void {
   title.textContent = ft(ctx, "Aviary is on");
 
   const intro = document.createElement("div");
-  intro.textContent = ft(ctx, "Two things are enabled from the start. Everything else stays off until you turn it on.");
+  intro.textContent = ft(ctx, "Aviary starts with its core reading and media defaults enabled. Optional filters and integrations stay off until you turn them on.");
 
   const list = document.createElement("ul");
   for (const line of [
     ft(ctx, "Sponsored posts, promoted trends and pre-rolls are hidden."),
-    ft(ctx, "Photos and videos get a download control that only acts when you click it.")
+    ft(ctx, "Photos and videos get a download control that only acts when you click it."),
+    ft(ctx, "Noir theme, original image quality, and the reading marker start on by default.")
   ]) {
     const item = document.createElement("li");
     item.textContent = line;

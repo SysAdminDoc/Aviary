@@ -42,7 +42,7 @@ export class NetworkPolicyNotInstalledError extends Error {
 export class LocalOnlyError extends Error {
   constructor(what: string) {
     super(
-      `${what} was blocked: Aviary is in local-only mode. Turn off "Local-only mode" in Trust to let configured integrations reach the network.`
+      `${what} was blocked: Aviary is in local-only mode. Turn off "Local-only mode" in Privacy & diagnostics to let configured integrations reach the network.`
     );
     this.name = "LocalOnlyError";
   }

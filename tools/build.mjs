@@ -113,7 +113,7 @@ async function optionsCatalogSubset() {
   const controller = await readFile(path.join(root, "src/entrypoints/extension-options.ts"), "utf8");
 
   const keys = new Set();
-  for (const match of html.matchAll(/data-i18n="((?:[^"\\]|\\.)*)"/g)) {
+  for (const match of html.matchAll(/data-i18n(?:-aria-label)?="((?:[^"\\]|\\.)*)"/g)) {
     keys.add(decodeHtmlEntities(match[1]));
   }
   for (const match of controller.matchAll(/\btranslate\(\s*"((?:[^"\\]|\\.)*)"/g)) {

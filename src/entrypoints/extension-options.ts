@@ -122,6 +122,13 @@ function applyTranslations(): void {
       node.textContent = translate(english);
     }
   }
+  for (const node of Array.from(document.querySelectorAll<HTMLElement>("[data-i18n-aria-label]"))) {
+    const english = node.dataset.i18nAriaLabel;
+    if (english) {
+      node.setAttribute("aria-label", translate(english));
+    }
+  }
+  document.title = translate("Aviary permissions");
   document.documentElement.lang = locale;
   document.documentElement.dir = localeDirection(locale);
 }
@@ -327,9 +334,9 @@ function updatePermissionHealth(): void {
   const downloadsReady = document.getElementById("downloads-state")?.dataset.granted === "true";
   const message = document.getElementById("health-message");
   if (message) {
-    message.textContent = translate(
-      downloadsReady ? "Granted. Media saves through the browser now." : "Grant download access"
-    );
+    message.textContent = downloadsReady
+      ? translate("Granted. Media saves through the browser now.")
+      : translate("Grant download access below to save media directly through your browser.");
   }
 }
 

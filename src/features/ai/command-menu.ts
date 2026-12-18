@@ -262,7 +262,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
           } else {
             ctx.diagnostics.warn("AI provider call failed");
             showFeatureToast(
-              `${ft(ctx, command.label)}: ${result.error ?? ft(ctx, "the provider did not respond")}. ${ft(ctx, "Check the key and model in Integrations.")}`,
+              `${ft(ctx, command.label)}: ${result.error ?? ft(ctx, "the provider did not respond")}. ${ft(ctx, "Check the key and model in Connections.")}`,
               { tone: "error", ctx }
             );
           }
