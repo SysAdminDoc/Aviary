@@ -200,6 +200,20 @@ export async function selectSettingsSection(page, section) {
     }
     button.click();
   }, section);
+  await page.waitForFunction(
+    (id) => {
+      const shadow = document.querySelector("#av-control-center")?.shadowRoot;
+      const rendered = shadow?.querySelector(`.av-section[data-av-section="${id}"]`);
+      const text = rendered?.textContent ?? "";
+      return Boolean(
+        rendered &&
+          !text.includes("Loading section…") &&
+          !text.includes("Retry loading section")
+      );
+    },
+    section,
+    { timeout: 15_000 }
+  );
   if (section === "library") {
     // This used to stay on Measuring forever in an installed extension because the profile
     // gateway dropped measureCollections. Screenshots must wait for a real terminal answer.

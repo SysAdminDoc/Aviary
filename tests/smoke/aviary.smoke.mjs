@@ -122,8 +122,27 @@ async function openSection(page, section) {
     if (!(button instanceof HTMLElement)) {
       throw new Error(`Control Center section missing: ${id}`);
     }
+    if (button.hidden) {
+      const toggle = host?.shadowRoot?.querySelector(".av-nav-group-toggle");
+      if (toggle instanceof HTMLElement) toggle.click();
+    }
     button.click();
   }, section);
+  await page.waitForFunction(
+    (id) => {
+      const rendered = document
+        .querySelector("#av-control-center")
+        ?.shadowRoot?.querySelector(`.av-section[data-av-section="${id}"]`);
+      const text = rendered?.textContent ?? "";
+      return Boolean(
+        rendered &&
+          !text.includes("Loading section…") &&
+          !text.includes("Retry loading section")
+      );
+    },
+    section,
+    { timeout: 15_000 }
+  );
   await page.waitForTimeout(100);
 }
 

@@ -21,7 +21,11 @@ const CRC32_TABLE = (() => {
 })();
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.join(root, "dist");
+const dist = process.env.AVIARY_OUT_DIR ? path.resolve(root, process.env.AVIARY_OUT_DIR) : path.join(root, "dist");
+const relRootFromDist = path.relative(dist, root);
+if (relRootFromDist === "" || (!relRootFromDist.startsWith("..") && !path.isAbsolute(relRootFromDist))) {
+  throw new Error(`AVIARY_OUT_DIR (${dist}) must not be or enclose the repository root (${root})`);
+}
 const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const STORE_ZIP_DATE = new Date("1980-01-01T00:00:00.000Z");
 const extensionIconSizes = [16, 32, 48, 128];
@@ -440,6 +444,7 @@ async function* walkSource(directory) {
   for (const entry of entries) {
     if ([".git", "node_modules", "dist", ".tmp", ".cache", "mockups"].includes(entry.name)) continue;
     const next = path.join(directory, entry.name);
+    if (path.resolve(next) === dist) continue;
     const relative = path.relative(root, next).replace(/\\/g, "/");
     if (isExcludedSourcePath(relative)) continue;
     if (entry.isDirectory()) {

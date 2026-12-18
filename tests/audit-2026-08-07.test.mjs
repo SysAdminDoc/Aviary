@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -271,17 +272,23 @@ test("both shipped artifacts carry the build version, not the fallback", async (
 
 test("store extension archives are byte-reproducible", async () => {
   const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  const outDir = await mkdtemp(path.join(tmpdir(), "aviary-repro-build-"));
   const archivePaths = [
-    path.join(root, "dist", `extension-chrome-v${packageJson.version}.zip`),
-    path.join(root, "dist", `extension-firefox-v${packageJson.version}.zip`)
+    path.join(outDir, `extension-chrome-v${packageJson.version}.zip`),
+    path.join(outDir, `extension-firefox-v${packageJson.version}.zip`)
   ];
+  const env = { ...process.env, AVIARY_OUT_DIR: outDir };
 
-  await execFileAsync(process.execPath, ["tools/build.mjs"], { cwd: root });
-  const first = await Promise.all(archivePaths.map(async (archivePath) => createHash("sha256").update(await readFile(archivePath)).digest("hex")));
-  await execFileAsync(process.execPath, ["tools/build.mjs"], { cwd: root });
-  const second = await Promise.all(archivePaths.map(async (archivePath) => createHash("sha256").update(await readFile(archivePath)).digest("hex")));
+  try {
+    await execFileAsync(process.execPath, ["tools/build.mjs"], { cwd: root, env });
+    const first = await Promise.all(archivePaths.map(async (archivePath) => createHash("sha256").update(await readFile(archivePath)).digest("hex")));
+    await execFileAsync(process.execPath, ["tools/build.mjs"], { cwd: root, env });
+    const second = await Promise.all(archivePaths.map(async (archivePath) => createHash("sha256").update(await readFile(archivePath)).digest("hex")));
 
-  assert.deepEqual(second, first, "repeated builds changed a tracked ZIP without source changes");
+    assert.deepEqual(second, first, "repeated builds changed a tracked ZIP without source changes");
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
 });
 
 /**

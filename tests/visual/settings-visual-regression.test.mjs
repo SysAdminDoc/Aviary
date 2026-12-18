@@ -56,10 +56,10 @@ test("desktop settings screenshots stay within the reviewed visual threshold", {
           await assertOptionsLayout(options, viewport);
           const disabled = await options.evaluate(() => ({
             grantEnabled: Array.from(document.querySelectorAll("button:not(.ghost)"))
-              .filter((button) => button instanceof HTMLButtonElement)
+              .filter((button) => button instanceof HTMLButtonElement && !button.closest("[hidden]"))
               .every((button) => !button.disabled),
             revokeDisabled: Array.from(document.querySelectorAll("button.ghost"))
-              .filter((button) => button instanceof HTMLButtonElement)
+              .filter((button) => button instanceof HTMLButtonElement && !button.closest("[hidden]"))
               .every((button) => button.disabled)
           }));
           assert.deepEqual(disabled, { grantEnabled: true, revokeDisabled: true });
