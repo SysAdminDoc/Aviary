@@ -1,4 +1,4 @@
-import type { IntegrationSettings } from "../../platform/settings.ts";
+import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import type { StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
@@ -45,6 +45,9 @@ export async function addUriToAria2(
   assertOutboundAllowed("The Aria2 handoff");
   if (!config.endpoint) {
     return { ok: false, error: "Aria2 endpoint not configured" };
+  }
+  if (!isSafeCredentialedUrl(config.endpoint)) {
+    return { ok: false, error: "Aria2 endpoint must use HTTPS (or loopback HTTP)." };
   }
   const token = config.secret ? `token:${config.secret}` : undefined;
   const params: unknown[] = token ? [token] : [];
@@ -203,6 +206,9 @@ export async function pingAria2Version(config: Aria2Config): Promise<Aria2Result
   if (!config.endpoint) {
     return { ok: false, error: "Aria2 endpoint not configured" };
   }
+  if (!isSafeCredentialedUrl(config.endpoint)) {
+    return { ok: false, error: "Aria2 endpoint must use HTTPS (or loopback HTTP)." };
+  }
   try {
     const result = await withNetworkTimeout(async (signal) => {
       const response = await fetch(`${config.endpoint}/jsonrpc`, {
@@ -269,6 +275,7 @@ export async function removeAria2Download(config: Aria2Config, gid: string): Pro
 export async function tellAria2Status(config: Aria2Config, gid: string): Promise<string | null> {
   if (!gid) return null;
   if (!config.endpoint) return null;
+  if (!isSafeCredentialedUrl(config.endpoint)) return null;
   // Inside the soft-failure contract, not above it. A status check is a background reconcile;
   // in local-only mode it must report "unknown" like any other unreachable endpoint rather than
   // throwing out of the caller and failing whatever feature happened to be initializing.
@@ -314,6 +321,7 @@ export async function tellAria2Status(config: Aria2Config, gid: string): Promise
 
 async function callAria2<T>(config: Aria2Config, method: string, args: unknown[]): Promise<T | null> {
   if (!config.endpoint) return null;
+  if (!isSafeCredentialedUrl(config.endpoint)) return null;
   const token = config.secret ? `token:${config.secret}` : undefined;
   const params: unknown[] = token ? [token, ...args] : args;
   const body = JSON.stringify({

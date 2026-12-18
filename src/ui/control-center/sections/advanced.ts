@@ -416,6 +416,31 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   const status = ctx.options.getIntegrationStatus?.();
   const usage = ctx.options.getIntegrationUsage?.();
   const integrations = ctx.options.settings.integrations;
+  const initialLocalOnly = ctx.options.settings.privacy.localOnly;
+  const initiallyEnabled = {
+    aria2: integrations.aria2.enabled,
+    ytDlp: integrations.ytDlp.enabled,
+    bluesky: integrations.bluesky.enabled,
+    mastodon: integrations.mastodon.enabled,
+    ai: integrations.ai.enabled,
+    semanticSearch: integrations.semanticSearch.enabled
+  };
+  const syncLocalOnlyOnToggle = (checked: boolean): void => {
+    if (checked) {
+      ctx.options.settings.privacy.localOnly = false;
+      return;
+    }
+    const anyNewlyEnabled =
+      (!initiallyEnabled.aria2 && integrations.aria2.enabled) ||
+      (!initiallyEnabled.ytDlp && integrations.ytDlp.enabled) ||
+      (!initiallyEnabled.bluesky && integrations.bluesky.enabled) ||
+      (!initiallyEnabled.mastodon && integrations.mastodon.enabled) ||
+      (!initiallyEnabled.ai && integrations.ai.enabled) ||
+      (!initiallyEnabled.semanticSearch && integrations.semanticSearch.enabled);
+    if (!anyNewlyEnabled) {
+      ctx.options.settings.privacy.localOnly = initialLocalOnly;
+    }
+  };
 
   // Aria2
   rows.push(
@@ -425,6 +450,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.aria2.enabled,
       async (checked) => {
         integrations.aria2.enabled = checked;
+        syncLocalOnlyOnToggle(checked);
         await ctx.save(checked ? "Aria2 handoff on." : "Aria2 handoff off.");
       }
     )
@@ -557,6 +583,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.ytDlp.enabled,
       async (checked) => {
         integrations.ytDlp.enabled = checked;
+        syncLocalOnlyOnToggle(checked);
         await ctx.save(checked ? "yt-dlp handoff on." : "yt-dlp handoff off.");
       }
     )
@@ -592,6 +619,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.bluesky.enabled,
       async (checked) => {
         integrations.bluesky.enabled = checked;
+        syncLocalOnlyOnToggle(checked);
         await ctx.save(checked ? "Bluesky on." : "Bluesky off.");
       }
     )
@@ -638,6 +666,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.mastodon.enabled,
       async (checked) => {
         integrations.mastodon.enabled = checked;
+        syncLocalOnlyOnToggle(checked);
         await ctx.save(checked ? "Mastodon on." : "Mastodon off.");
       }
     )
@@ -758,6 +787,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.ai.enabled,
       async (checked) => {
         integrations.ai.enabled = checked;
+        syncLocalOnlyOnToggle(checked);
         await ctx.save(checked ? "AI runs on." : "AI runs off.");
       }
     )
@@ -862,6 +892,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.semanticSearch.enabled,
       async (checked) => {
         integrations.semanticSearch.enabled = checked;
+        syncLocalOnlyOnToggle(checked);
         await ctx.save(checked ? "Semantic search on." : "Semantic search off.");
       }
     )

@@ -1,4 +1,4 @@
-import type { IntegrationSettings } from "../../platform/settings.ts";
+import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
 import {
@@ -69,6 +69,14 @@ export async function runAiPrompt(
   if (!config.enabled) return { ok: false, error: "AI provider integration disabled" };
   if (!config.apiKey) return { ok: false, error: "AI provider API key missing" };
   if (!config.model) return { ok: false, error: "AI provider model missing" };
+  const resolvedEndpoint =
+    config.endpoint ||
+    (config.provider === "anthropic"
+      ? "https://api.anthropic.com/v1/messages"
+      : "https://api.openai.com/v1/chat/completions");
+  if (!isSafeCredentialedUrl(resolvedEndpoint)) {
+    return { ok: false, error: "AI endpoint must use HTTPS (or loopback HTTP)." };
+  }
   assertOutboundAllowed("The AI request");
   if (options.usage) {
     const decision = await options.usage.reserveAi(
@@ -103,6 +111,9 @@ async function callAnthropic(
   request: AiProviderRequest
 ): Promise<AiProviderResponse> {
   const endpoint = config.endpoint || "https://api.anthropic.com/v1/messages";
+  if (!isSafeCredentialedUrl(endpoint)) {
+    return { ok: false, error: "AI endpoint must use HTTPS (or loopback HTTP)." };
+  }
   const result = await withNetworkTimeout(async (signal) => {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -145,6 +156,9 @@ async function callOpenAiCompatible(
   request: AiProviderRequest
 ): Promise<AiProviderResponse> {
   const endpoint = config.endpoint || "https://api.openai.com/v1/chat/completions";
+  if (!isSafeCredentialedUrl(endpoint)) {
+    return { ok: false, error: "AI endpoint must use HTTPS (or loopback HTTP)." };
+  }
   const headers: Record<string, string> = {
     "content-type": "application/json",
     authorization: `Bearer ${config.apiKey}`

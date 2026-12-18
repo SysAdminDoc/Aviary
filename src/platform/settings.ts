@@ -852,6 +852,8 @@ export function normalizeSettings(input: unknown): AviarySettings {
   // integration was, by enabling it, opting into those requests -- so honour that rather than
   // silently breaking a working setup on upgrade. New installs keep the local-only default,
   // because every integration ships disabled.
+  const isLegacyUnversioned =
+    typeof record.schemaVersion !== "number" || !Number.isFinite(record.schemaVersion) || record.schemaVersion < 2;
   const anyIntegrationEnabled = [
     integrationsAria,
     integrationsYtDlp,
@@ -1075,7 +1077,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
       commandMenu: booleanValue(ai.commandMenu, DEFAULT_SETTINGS.ai.commandMenu)
     },
     privacy: {
-      localOnly: anyIntegrationEnabled
+      localOnly: isLegacyUnversioned && anyIntegrationEnabled
         ? false
         : booleanValue(privacy.localOnly, DEFAULT_SETTINGS.privacy.localOnly),
       telemetry: false,
@@ -1104,7 +1106,10 @@ export function normalizeSettings(input: unknown): AviarySettings {
     integrations: {
       aria2: {
         enabled: booleanValue(integrationsAria.enabled, DEFAULT_SETTINGS.integrations.aria2.enabled),
-        endpoint: urlValue(integrationsAria.endpoint, DEFAULT_SETTINGS.integrations.aria2.endpoint),
+        endpoint: credentialedUrlValue(
+          integrationsAria.endpoint,
+          DEFAULT_SETTINGS.integrations.aria2.endpoint
+        ),
         secret: secretValue(integrationsAria.secret, DEFAULT_SETTINGS.integrations.aria2.secret),
         minBytes: integerValue(
           integrationsAria.minBytes,
@@ -1123,7 +1128,10 @@ export function normalizeSettings(input: unknown): AviarySettings {
       },
       bluesky: {
         enabled: booleanValue(integrationsBluesky.enabled, DEFAULT_SETTINGS.integrations.bluesky.enabled),
-        service: urlValue(integrationsBluesky.service, DEFAULT_SETTINGS.integrations.bluesky.service),
+        service: credentialedUrlValue(
+          integrationsBluesky.service,
+          DEFAULT_SETTINGS.integrations.bluesky.service
+        ),
         handle: handleOrEmpty(integrationsBluesky.handle),
         appPassword: secretValue(
           integrationsBluesky.appPassword,
@@ -1135,7 +1143,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
           integrationsMastodon.enabled,
           DEFAULT_SETTINGS.integrations.mastodon.enabled
         ),
-        instance: urlValue(
+        instance: credentialedUrlValue(
           integrationsMastodon.instance,
           DEFAULT_SETTINGS.integrations.mastodon.instance
         ),
@@ -1543,18 +1551,21 @@ function isLoopbackHost(hostname: string): boolean {
  * Loopback stays allowed on purpose: a self-hosted provider on `http://127.0.0.1` never puts the
  * key on a network, and refusing it would break the local-first setup this project exists to serve.
  */
+export function isSafeCredentialedUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || (parsed.protocol === "http:" && isLoopbackHost(parsed.hostname));
+  } catch {
+    return false;
+  }
+}
+
 function credentialedUrlValue(value: unknown, fallback: string): string {
   const resolved = urlValue(value, fallback);
   if (resolved.length === 0) return resolved;
-  try {
-    const parsed = new URL(resolved);
-    if (parsed.protocol === "https:" || isLoopbackHost(parsed.hostname)) {
-      return resolved;
-    }
-  } catch {
-    return fallback;
-  }
-  return fallback;
+  return isSafeCredentialedUrl(resolved) ? resolved : fallback;
 }
 
 function secretValue(value: unknown, fallback: string): string {

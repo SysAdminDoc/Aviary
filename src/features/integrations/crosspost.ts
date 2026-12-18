@@ -1,4 +1,4 @@
-import type { IntegrationSettings } from "../../platform/settings.ts";
+import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
 
@@ -125,6 +125,9 @@ async function postToBluesky(
   if (!config.service || !config.handle || !config.appPassword) {
     return { ok: false, target: "bluesky", error: "Bluesky credentials missing" };
   }
+  if (!isSafeCredentialedUrl(config.service)) {
+    return { ok: false, target: "bluesky", error: "Bluesky service must use HTTPS (or loopback HTTP)." };
+  }
   // Declared outside the try: a throw mid-thread has still published everything before it, and
   // the catch has to be able to say so.
   let firstUri: string | null = null;
@@ -227,6 +230,9 @@ async function postToMastodon(
   if (!config.enabled) return { ok: false, target: "mastodon", error: "Mastodon integration disabled" };
   if (!config.instance || !config.token) {
     return { ok: false, target: "mastodon", error: "Mastodon credentials missing" };
+  }
+  if (!isSafeCredentialedUrl(config.instance)) {
+    return { ok: false, target: "mastodon", error: "Mastodon instance must use HTTPS (or loopback HTTP)." };
   }
   let firstUrl: string | null = null;
   let posted = 0;

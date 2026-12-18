@@ -53,6 +53,7 @@ export const PRESETS: PresetDefinition[] = [
         hideRightSidebar: true,
         hideTrends: true,
         hideGrok: true,
+        suppressHoverPreviews: true,
         autoExpandPostText: true,
         restoreTimelinePosition: true
       },

@@ -1,6 +1,6 @@
 import type { StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
-import type { IntegrationSettings } from "../../platform/settings.ts";
+import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import type { ExportRecord } from "../export/types.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
@@ -98,61 +98,66 @@ export class SemanticIndex {
     if (!config.enabled || !config.endpoint || !config.apiKey || !config.model) {
       return { added: 0, skipped: records.length, errors: 0, dropped: 0, blocked: 0 };
     }
+    if (!isSafeCredentialedUrl(config.endpoint)) {
+      return { added: 0, skipped: records.length, errors: 0, dropped: 0, blocked: 0 };
+    }
+    assertOutboundAllowed("Embedding");
     await this.load();
     const before = cloneState(this.#state);
-    if (this.#state.model && this.#state.model !== config.model) {
-      this.#state = { entries: [], model: config.model };
-    } else {
-      this.#state.model = config.model;
-    }
-
-    const known = new Set(this.#state.entries.map((entry) => entry.id));
-    let added = 0;
-    let skipped = 0;
-    let errors = 0;
-    let blocked = 0;
-    for (let index = 0; index < records.length; index += 1) {
-      const record = records[index]!;
-      const id = `${record.tweetId ?? "no-id"}:${(record.text || "").slice(0, 80)}`;
-      if (known.has(id) || record.text.length === 0) {
-        skipped += 1;
-        continue;
-      }
-      if (this.#usage) {
-        const decision = await this.#usage.reserveEmbedding(
-          utf8Bytes(record.text),
-          defaultEmbeddingBudget(config)
-        );
-        if (!decision.allowed) {
-          blocked = records.length - index;
-          break;
-        }
-      }
-      const expectedDimension = this.#state.entries[0]?.vector.length;
-      const vector = await fetchEmbedding(config, record.text, expectedDimension);
-      if (!vector) {
-        errors += 1;
-        continue;
-      }
-      this.#state.entries.push({
-        id,
-        tweetId: record.tweetId,
-        handle: record.handle,
-        text: record.text,
-        vector: roundVector(vector),
-        embeddedAt: new Date().toISOString()
-      });
-      known.add(id);
-      added += 1;
-    }
-    const dropped = this.#trimToBudget();
     try {
+      if (this.#state.model && this.#state.model !== config.model) {
+        this.#state = { entries: [], model: config.model };
+      } else {
+        this.#state.model = config.model;
+      }
+
+      const known = new Set(this.#state.entries.map((entry) => entry.id));
+      let added = 0;
+      let skipped = 0;
+      let errors = 0;
+      let blocked = 0;
+      for (let index = 0; index < records.length; index += 1) {
+        const record = records[index]!;
+        const id = `${record.tweetId ?? "no-id"}:${(record.text || "").slice(0, 80)}`;
+        if (known.has(id) || record.text.length === 0) {
+          skipped += 1;
+          continue;
+        }
+        assertOutboundAllowed("Embedding");
+        if (this.#usage) {
+          const decision = await this.#usage.reserveEmbedding(
+            utf8Bytes(record.text),
+            defaultEmbeddingBudget(config)
+          );
+          if (!decision.allowed) {
+            blocked = records.length - index;
+            break;
+          }
+        }
+        const expectedDimension = this.#state.entries[0]?.vector.length;
+        const vector = await fetchEmbedding(config, record.text, expectedDimension);
+        if (!vector) {
+          errors += 1;
+          continue;
+        }
+        this.#state.entries.push({
+          id,
+          tweetId: record.tweetId,
+          handle: record.handle,
+          text: record.text,
+          vector: roundVector(vector),
+          embeddedAt: new Date().toISOString()
+        });
+        known.add(id);
+        added += 1;
+      }
+      const dropped = this.#trimToBudget();
       await this.#persist();
+      return { added, skipped, errors, dropped, blocked };
     } catch (error) {
       this.#state = before;
       throw error;
     }
-    return { added, skipped, errors, dropped, blocked };
   }
 
   async search(
@@ -165,8 +170,10 @@ export class SemanticIndex {
       return [];
     }
     if (options.allowProviderRequest === false) return [];
+    if (!isSafeCredentialedUrl(config.endpoint)) return [];
     await this.load();
     if (this.#state.entries.length === 0) return [];
+    assertOutboundAllowed("Embedding");
     if (this.#usage) {
       const decision = await this.#usage.reserveEmbedding(
         utf8Bytes(query),
@@ -226,6 +233,7 @@ async function fetchEmbedding(
   expectedDimension?: number
 ): Promise<number[] | null> {
   assertOutboundAllowed("Embedding");
+  if (!isSafeCredentialedUrl(config.endpoint)) return null;
   try {
     const payload = await withNetworkTimeout(async (signal) => {
       const response = await fetch(config.endpoint, {
