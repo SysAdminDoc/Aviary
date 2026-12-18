@@ -30,61 +30,76 @@ export function createYtDlpHelper({
   }
   const jobs = new Map();
   const server = createServer(async (request, response) => {
-    // A page that rebinds its own hostname to 127.0.0.1 still sends that hostname as Host, so only
-    // a loopback Host is served; and only X's own pages or an extension may call from a browser.
-    if (!loopbackHost(request.headers.host)) {
-      writeJson(response, 421, { state: "refused", error: "This helper only answers on the loopback address." });
-      return;
-    }
-    const origin = request.headers.origin;
-    if (!allowedOrigin(origin)) {
-      writeJson(response, 403, { state: "refused", error: "This helper only accepts requests from X or the Aviary extension." });
-      return;
-    }
-    applyCors(response, origin);
-    if (request.method === "OPTIONS") {
-      response.writeHead(204);
-      response.end();
-      return;
-    }
-    if (!authorized(request, token)) {
-      writeJson(response, 401, { state: "refused", error: "Authorization required." });
-      return;
-    }
-
-    const pathname = new URL(request.url ?? "/", `http://${host}`).pathname;
-    if (request.method === "POST" && pathname === "/v1/jobs") {
-      const body = await readBody(request);
-      if (body === null) {
-        writeJson(response, 413, { state: "failed", error: "Request body is too large." });
+    try {
+      // A page that rebinds its own hostname to 127.0.0.1 still sends that hostname as Host, so only
+      // a loopback Host is served; and only X's own pages or an extension may call from a browser.
+      if (!loopbackHost(request.headers.host)) {
+        writeJson(response, 421, { state: "refused", error: "This helper only answers on the loopback address." });
         return;
       }
-      const input = parseInput(body);
-      if (!input.ok) {
-        writeJson(response, 400, { state: "refused", error: input.error });
+      const origin = request.headers.origin;
+      if (!allowedOrigin(origin)) {
+        writeJson(response, 403, { state: "refused", error: "This helper only accepts requests from X or the Aviary extension." });
         return;
       }
-      const jobId = randomBytes(12).toString("base64url");
-      const job = { jobId, state: "running", error: undefined };
-      jobs.set(jobId, job);
-      trimJobs(jobs);
-      writeJson(response, 202, job);
-      void runJob(job, input.value, { outputDir, spawnProcess });
-      return;
-    }
-
-    const match = /^\/v1\/jobs\/([A-Za-z0-9_-]{16,80})$/.exec(pathname);
-    if (request.method === "GET" && match) {
-      const job = jobs.get(match[1]);
-      if (!job) {
-        writeJson(response, 404, { state: "missing" });
+      applyCors(response, origin);
+      if (request.method === "OPTIONS") {
+        response.writeHead(204);
+        response.end();
         return;
       }
-      writeJson(response, 200, job);
-      return;
-    }
+      if (!authorized(request, token)) {
+        writeJson(response, 401, { state: "refused", error: "Authorization required." });
+        return;
+      }
 
-    writeJson(response, 404, { state: "missing" });
+      const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+      let pathname;
+      try {
+        pathname = new URL(request.url ?? "/", `http://${urlHost}`).pathname;
+      } catch {
+        writeJson(response, 400, { state: "refused", error: "Malformed request URL." });
+        return;
+      }
+      if (request.method === "POST" && pathname === "/v1/jobs") {
+        const body = await readBody(request);
+        if (body === null) {
+          writeJson(response, 413, { state: "failed", error: "Request body is too large." });
+          return;
+        }
+        const input = parseInput(body);
+        if (!input.ok) {
+          writeJson(response, 400, { state: "refused", error: input.error });
+          return;
+        }
+        const jobId = randomBytes(12).toString("base64url");
+        const job = { jobId, state: "running", error: undefined };
+        jobs.set(jobId, job);
+        trimJobs(jobs);
+        writeJson(response, 202, job);
+        void runJob(job, input.value, { outputDir, spawnProcess });
+        return;
+      }
+
+      const match = /^\/v1\/jobs\/([A-Za-z0-9_-]{16,80})$/.exec(pathname);
+      if (request.method === "GET" && match) {
+        const job = jobs.get(match[1]);
+        if (!job) {
+          writeJson(response, 404, { state: "missing" });
+          return;
+        }
+        writeJson(response, 200, job);
+        return;
+      }
+
+      writeJson(response, 404, { state: "missing" });
+    } catch {
+      if (!response.headersSent && !response.writableEnded) {
+        writeJson(response, 500, { state: "failed", error: "Internal helper error." });
+      } else if (!response.writableEnded) {
+        response.end();
+      }
+    }
   });
 
   return {
@@ -163,7 +178,10 @@ export function safeFilename(value) {
   const segments = normalized.split("/").filter(Boolean);
   if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) return null;
   const cleaned = segments.map((segment) => segment.replace(/[<>:"/\\|?*]/g, "_").replace(/[. ]+$/g, "")).filter(Boolean);
-  return cleaned.length === segments.length ? cleaned.join(path.sep) : null;
+  if (cleaned.length !== segments.length || cleaned.some((segment) => segment.startsWith("-"))) {
+    return null;
+  }
+  return cleaned.join(path.sep);
 }
 
 async function runJob(job, input, { outputDir, spawnProcess }) {
@@ -175,7 +193,8 @@ async function runJob(job, input, { outputDir, spawnProcess }) {
       "--merge-output-format", MERGE_POLICY,
       "--output", input.filename,
       input.manifestUrl
-    ], { cwd: outputDir, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    ], { cwd: outputDir, shell: false, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    child.stdout?.resume?.();
     let stderr = "";
     child.stderr?.on("data", (chunk) => {
       stderr = `${stderr}${String(chunk)}`.slice(-800);

@@ -353,10 +353,10 @@ export function createPageBridge(options: {
       reason = "no-page-scope";
     } else {
       uninstallAgent = installPageAgent(target, dispatch);
-      const channel = openControlChannel(dispatch);
+      let activeChannel = openControlChannel(dispatch);
       send = (envelope) => {
-        if (channel) {
-          channel.post(envelope);
+        if (activeChannel) {
+          activeChannel.post(envelope);
           return;
         }
         // Fallback for a host without transferables: the agent still listens on the page window.
@@ -366,8 +366,18 @@ export function createPageBridge(options: {
           // handled by the ready-timeout path
         }
       };
-      controlChannel = channel;
-      sendHello(target, "*", channel);
+      if (!sendHello(target, "*", activeChannel)) {
+        activeChannel?.close();
+        activeChannel = undefined;
+      }
+      controlChannel = activeChannel;
+      handshakeTimer = setTimeout(() => {
+        if (status !== "connected") {
+          status = "unavailable";
+          reason = "agent-absent";
+          options.diagnostics.warn("Page bridge handshake timed out");
+        }
+      }, HANDSHAKE_TIMEOUT_MS);
     }
   } else {
     windowListener = (event: MessageEvent): void => {
@@ -381,10 +391,10 @@ export function createPageBridge(options: {
       dispatch(event.data);
     };
     globalThis.addEventListener("message", windowListener as EventListener);
-    const channel = openControlChannel(dispatch);
+    let activeChannel = openControlChannel(dispatch);
     send = (envelope) => {
-      if (channel) {
-        channel.post(envelope);
+      if (activeChannel) {
+        activeChannel.post(envelope);
         return;
       }
       try {
@@ -393,12 +403,17 @@ export function createPageBridge(options: {
         // handled by the ready-timeout path
       }
     };
-    controlChannel = channel;
-    sendHello(
-      globalThis as unknown as { postMessage(data: unknown, origin: string, transfer?: unknown[]): void },
-      globalThis.location?.origin ?? "*",
-      channel
-    );
+    if (
+      !sendHello(
+        globalThis as unknown as { postMessage(data: unknown, origin: string, transfer?: unknown[]): void },
+        globalThis.location?.origin ?? "*",
+        activeChannel
+      )
+    ) {
+      activeChannel?.close();
+      activeChannel = undefined;
+    }
+    controlChannel = activeChannel;
     handshakeTimer = setTimeout(() => {
       if (status !== "connected") {
         status = "unavailable";
@@ -484,17 +499,22 @@ export function createPageBridge(options: {
     target: { postMessage(data: unknown, origin: string, transfer?: unknown[]): void },
     targetOrigin: string,
     channel: ControlChannel | undefined
-  ): void {
+  ): boolean {
     const envelope = makeEnvelope("hello");
-    try {
-      if (channel) {
+    if (channel) {
+      try {
         target.postMessage(envelope, targetOrigin, [channel.transfer]);
-        return;
+        return true;
+      } catch {
+        // Fall back to plain window postMessage when transferring a MessagePort is rejected.
       }
+    }
+    try {
       target.postMessage(envelope, targetOrigin);
     } catch {
       // handled by the ready-timeout path
     }
+    return false;
   }
 
   function makeEnvelope(kind: PageAgentKind, payload?: unknown): PageAgentEnvelope {

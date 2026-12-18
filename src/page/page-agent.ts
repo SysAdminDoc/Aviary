@@ -257,13 +257,15 @@ function completeAsNetworkError(xhr: Record<string, unknown>): void {
 
   const dispatch = (type: string): void => {
     try {
+      const dispatchEvent = xhr.dispatchEvent;
+      if (typeof dispatchEvent === "function" && typeof ProgressEvent === "function") {
+        // Native EventTarget.dispatchEvent already invokes any registered `xhr.on<type>` handler.
+        (dispatchEvent as (event: unknown) => boolean).call(xhr, new ProgressEvent(type));
+        return;
+      }
       const handler = xhr[`on${type}`];
       if (typeof handler === "function") {
         (handler as (event: unknown) => void).call(xhr, { type, target: xhr });
-      }
-      const dispatchEvent = xhr.dispatchEvent;
-      if (typeof dispatchEvent === "function" && typeof ProgressEvent === "function") {
-        (dispatchEvent as (event: unknown) => boolean).call(xhr, new ProgressEvent(type));
       }
     } catch {
       // One listener throwing must not stop the remaining events.
@@ -582,14 +584,18 @@ export function installPageAgent(target: PageAgentTarget, sink?: PageAgentSink):
     sink
   };
 
+  const ownState = state;
   target.addEventListener("message", messageListener);
-  target.fetch = makePatchedFetch(originalFetch, target.location?.origin);
-  state.patchedFetch = target.fetch;
+  target.fetch = makePatchedFetch(originalFetch, ownState, target.location?.origin);
+  ownState.patchedFetch = target.fetch;
 
   if (originalSendBeacon && target.navigator) {
     target.navigator.sendBeacon = function patchedSendBeacon(url: string, data?: unknown): boolean {
+      if (state !== ownState) {
+        return originalSendBeacon.call(target.navigator, url, data);
+      }
       try {
-        const category = blockedRequestCategory(state?.config ?? INITIAL_CONFIG, String(url));
+        const category = blockedRequestCategory(ownState.config, String(url));
         if (category) {
           emit("blocked", { url: String(url), via: "sendBeacon", at: now(), category });
           // Report success: a refused beacon must look delivered, or X's client retries it.
@@ -600,24 +606,29 @@ export function installPageAgent(target: PageAgentTarget, sink?: PageAgentSink):
       }
       return originalSendBeacon.call(target.navigator, url, data);
     };
-    state.patchedSendBeacon = target.navigator.sendBeacon;
+    ownState.patchedSendBeacon = target.navigator.sendBeacon;
   }
 
-  if (xhrProto && state.originalXhrOpen && state.originalXhrSend) {
-    const originalOpen = state.originalXhrOpen;
-    const originalSend = state.originalXhrSend;
+  if (xhrProto && ownState.originalXhrOpen && ownState.originalXhrSend) {
+    const originalOpen = ownState.originalXhrOpen;
+    const originalSend = ownState.originalXhrSend;
     xhrProto.open = function patchedOpen(this: Record<string, unknown>, ...args: unknown[]): void {
-      try {
-        this.__aviaryUrl = requestUrl(String(args[1] ?? ""), target.location?.origin);
-      } catch {
-        // a frozen XHR instance is not worth failing the request over
+      if (state === ownState) {
+        try {
+          this.__aviaryUrl = requestUrl(String(args[1] ?? ""), target.location?.origin);
+        } catch {
+          // a frozen XHR instance is not worth failing the request over
+        }
       }
       return originalOpen.apply(this, args);
     };
     xhrProto.send = function patchedSend(this: Record<string, unknown>, ...args: unknown[]): void {
+      if (state !== ownState) {
+        return originalSend.apply(this, args);
+      }
       try {
         const url = String(this.__aviaryUrl ?? "");
-        const config = state?.config ?? INITIAL_CONFIG;
+        const config = ownState.config;
         const category = blockedRequestCategory(config, url);
         if (category) {
           emit("blocked", { url, via: "xhr", at: now(), category });
@@ -726,11 +737,18 @@ export function getLastUninstallOutcomes(): Record<string, string> | undefined {
   return lastUninstallOutcomes ? { ...lastUninstallOutcomes } : undefined;
 }
 
-function makePatchedFetch(originalFetch: typeof fetch, baseOrigin?: string): typeof fetch {
+function makePatchedFetch(
+  originalFetch: typeof fetch,
+  ownState: AgentState,
+  baseOrigin?: string
+): typeof fetch {
   return async function patchedFetch(
     input: RequestInfo | URL,
     init?: RequestInit
   ): Promise<Response> {
+    if (state !== ownState) {
+      return originalFetch(input, init);
+    }
     let url = "";
     try {
       url = requestUrl(input, baseOrigin);
@@ -738,7 +756,7 @@ function makePatchedFetch(originalFetch: typeof fetch, baseOrigin?: string): typ
       return originalFetch(input, init);
     }
 
-    const config = state?.config ?? INITIAL_CONFIG;
+    const config = ownState.config;
 
     const blockedCategory = blockedRequestCategory(config, url);
     if (blockedCategory) {
@@ -774,9 +792,14 @@ function makePatchedFetch(originalFetch: typeof fetch, baseOrigin?: string): typ
     if ((config.captureGraphql || config.captureMediaMetadata) && isGraphqlUrl(url)) {
       try {
         const cloned = response.clone();
-        void cloned.text().then((body) => {
-          emitCapturedGraphql(url, response.status, body);
-        });
+        void cloned
+          .text()
+          .then((body) => {
+            emitCapturedGraphql(url, response.status, body);
+          })
+          .catch(() => {
+            // Aborted or unreadable response streams must never leak unhandled rejections into MAIN.
+          });
       } catch {
         // capture is best-effort and must never affect the response the page receives
       }

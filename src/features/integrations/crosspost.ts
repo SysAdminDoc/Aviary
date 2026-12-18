@@ -292,27 +292,25 @@ async function uploadBlueskyImage(
   if (!media.contentType.startsWith("image/")) {
     throw new Error("Bluesky crosspost attachments must be images");
   }
-  const response = await withNetworkTimeout(
-    (signal) =>
-      fetch(`${service}/xrpc/com.atproto.repo.uploadBlob`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessJwt}`,
-          "content-type": media.contentType
-        },
-        body: media.blob,
-        signal
-      }),
-    NETWORK_TIMEOUTS.mediaTransfer
-  );
-  if (!response.ok) {
-    throw new Error(`Bluesky media upload HTTP ${response.status}`);
-  }
-  const payload = (await response.json()) as { blob?: unknown };
-  if (!isRecord(payload.blob)) {
+  const uploaded = await withNetworkTimeout(async (signal) => {
+    const response = await fetch(`${service}/xrpc/com.atproto.repo.uploadBlob`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessJwt}`,
+        "content-type": media.contentType
+      },
+      body: media.blob,
+      signal
+    });
+    if (!response.ok) {
+      throw new Error(`Bluesky media upload HTTP ${response.status}`);
+    }
+    return (await response.json()) as { blob?: unknown };
+  }, NETWORK_TIMEOUTS.mediaTransfer);
+  if (!isRecord(uploaded.blob)) {
     throw new Error("Bluesky media response was malformed");
   }
-  return payload.blob;
+  return uploaded.blob;
 }
 
 async function uploadMastodonMedia(
@@ -323,24 +321,22 @@ async function uploadMastodonMedia(
   const media = await fetchAttachment(attachment);
   const form = new FormData();
   form.append("file", media.blob, safeFilename(attachment.filename));
-  const response = await withNetworkTimeout(
-    (signal) =>
-      fetch(`${instance}/api/v1/media`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
-        body: form,
-        signal
-      }),
-    NETWORK_TIMEOUTS.mediaTransfer
-  );
-  if (!response.ok) {
-    throw new Error(`Mastodon media upload HTTP ${response.status}`);
-  }
-  const payload = (await response.json()) as { id?: unknown };
-  if (typeof payload.id !== "string" || payload.id.length === 0) {
+  const uploaded = await withNetworkTimeout(async (signal) => {
+    const response = await fetch(`${instance}/api/v1/media`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+      signal
+    });
+    if (!response.ok) {
+      throw new Error(`Mastodon media upload HTTP ${response.status}`);
+    }
+    return (await response.json()) as { id?: unknown };
+  }, NETWORK_TIMEOUTS.mediaTransfer);
+  if (typeof uploaded.id !== "string" || uploaded.id.length === 0) {
     throw new Error("Mastodon media response missing id");
   }
-  return payload.id;
+  return uploaded.id;
 }
 
 async function fetchAttachment(
