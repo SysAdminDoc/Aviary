@@ -151,6 +151,11 @@ import {
   getMediaQueue,
   refreshMediaDownloadMarkers
 } from "../media/media-buttons.ts";
+import {
+  closeProfileMediaGallery,
+  openProfileMediaGallery,
+  parseProfileMediaRoute
+} from "../media/profile-gallery.ts";
 import { getLastDownload } from "../media/last-download.ts";
 import { buildMediaHistoryExportArtifacts } from "../media/history.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
@@ -1075,6 +1080,20 @@ export const controlCenterFeature: FeatureModule = {
       resumeAccountCleanup,
       stopAccountCleanup,
       getCleanupArchiveIds: (handle) => collectArchiveCleanupIds(getCheckpointStore(), handle),
+      openProfileMediaGallery(handle) {
+        const route = typeof location !== "undefined" ? parseProfileMediaRoute(location.pathname) : null;
+        const resolvedHandle = handle ?? route?.handle ?? null;
+        const kind =
+          route?.tab === "photos"
+            ? "photo"
+            : route?.tab === "videos"
+              ? "video"
+              : "all";
+        return openProfileMediaGallery(ctx, collectAllRecords(getCheckpointStore()), {
+          handle: resolvedHandle,
+          kind
+        });
+      },
       async crosspost(target, options) {
         const text = readComposerText();
         if (!text) {
@@ -1403,6 +1422,7 @@ export const controlCenterFeature: FeatureModule = {
     // The digest is opened from this panel and lives on <body> with its own stylesheet, so this is
     // the teardown that owns it.
     closeCatchUpDigest();
+    closeProfileMediaGallery();
     controlCenter?.destroy();
     controlCenter = undefined;
     delete ctx.refreshControlCenter;

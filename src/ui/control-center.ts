@@ -335,6 +335,7 @@ export interface ControlCenterOptions {
   resumeAccountCleanup?: () => Promise<AccountCleanupCommandResult>;
   stopAccountCleanup?: () => Promise<AccountCleanupCommandResult>;
   getCleanupArchiveIds?: (handle: string) => string[];
+  openProfileMediaGallery?: (handle?: string) => { count: number; duplicates: number };
   pauseMediaBatch?: () => { ok: boolean; error?: string };
   resumeMediaBatch?: () => { ok: boolean; error?: string };
   cancelMediaBatch?: () => { ok: boolean; error?: string };

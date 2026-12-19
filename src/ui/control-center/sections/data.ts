@@ -949,6 +949,27 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     if (mediaReviewPanel) rows.push(mediaReviewPanel);
   }
 
+  if (ctx.options.openProfileMediaGallery) {
+    rows.push(
+      ctx.actionRow(
+        "Open profile media gallery",
+        "Browse captured photos and videos in a local masonry view with ownership labels and duplicate grouping.",
+        async () => {
+          try {
+            const result = ctx.options.openProfileMediaGallery!();
+            ctx.setStatusCopy("Opened profile media gallery ({count} items, {duplicates} duplicates).", {
+              count: result.count,
+              duplicates: result.duplicates
+            });
+          } catch (error) {
+            ctx.options.onError("Could not open profile media gallery", error);
+            ctx.setStatus("Could not open profile media gallery.");
+          }
+        }
+      )
+    );
+  }
+
   if (ctx.options.getBookmarkStatus && ctx.options.searchBookmarks && ctx.options.updateBookmark && ctx.options.removeBookmark) {
     const status = ctx.options.getBookmarkStatus();
     rows.push(
