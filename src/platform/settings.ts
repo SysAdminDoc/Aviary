@@ -377,6 +377,8 @@ export interface AviarySettings {
     buttons: boolean;
     /** Add a post-level action that copies the best direct URL for each owned media asset. */
     copyMediaLinks: boolean;
+    /** Add a post-level Card action that renders a local PNG card carrying alt text and media ownership. */
+    postCardButton: boolean;
     preferOriginalImages: boolean;
     inlineOriginalImages: boolean;
     filenameTemplate: string;
@@ -558,6 +560,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
   media: {
     buttons: true,
     copyMediaLinks: false,
+    postCardButton: false,
     preferOriginalImages: true,
     inlineOriginalImages: false,
     filenameTemplate: "{handle}_{tweetId}_{index}",
@@ -995,6 +998,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
     media: {
       buttons: booleanValue(media.buttons, DEFAULT_SETTINGS.media.buttons),
       copyMediaLinks: booleanValue(media.copyMediaLinks, DEFAULT_SETTINGS.media.copyMediaLinks),
+      postCardButton: booleanValue(media.postCardButton, DEFAULT_SETTINGS.media.postCardButton),
       preferOriginalImages: booleanValue(media.preferOriginalImages, DEFAULT_SETTINGS.media.preferOriginalImages),
       inlineOriginalImages: booleanValue(media.inlineOriginalImages, DEFAULT_SETTINGS.media.inlineOriginalImages),
       filenameTemplate: stringValue(media.filenameTemplate, DEFAULT_SETTINGS.media.filenameTemplate, 160),

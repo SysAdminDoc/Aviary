@@ -37,6 +37,7 @@ import { autoExpandPostsFeature } from "./features/layout/auto-expand-posts.ts";
 import { timelinePositionFeature } from "./features/layout/timeline-position.ts";
 import { inlineOriginalImagesFeature } from "./features/media/inline-original-images.ts";
 import { mediaButtonsFeature } from "./features/media/media-buttons.ts";
+import { postCardFeature } from "./features/media/post-card-feature.ts";
 import { mediaPresentationFeature } from "./features/media/media-presentation.ts";
 import { FeatureRegistry, type FeatureContext } from "./features/registry.ts";
 import { setLocalOnlyPolicy } from "./features/integrations/network-policy.ts";
@@ -441,6 +442,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   registry.register(readingMarkerFeature);
   registry.register(hiddenPostsFeature);
   registry.register(mediaButtonsFeature);
+  registry.register(postCardFeature);
   registry.register(mediaPresentationFeature);
   if (!EXTENSION_LAZY) {
     for (const feature of optionalFeatureModules) {

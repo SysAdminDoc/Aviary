@@ -2098,6 +2098,17 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   );
   rows.push(
     ctx.toggleRow(
+      "Show post image card button",
+      "Add a Card action to each post that renders a local PNG card with explicit author, timestamp, permalink, media ownership, and alt text.",
+      ctx.options.settings.media.postCardButton,
+      async (checked) => {
+        ctx.options.settings.media.postCardButton = checked;
+        await ctx.save(checked ? "Post image card button on." : "Post image card button off.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
       "Prefer original quality",
       "Try source-format name=orig first, then 4096x4096 if it fails.",
       ctx.options.settings.media.preferOriginalImages,

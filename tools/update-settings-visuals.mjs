@@ -8,7 +8,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // that has nothing to do with what changed.
 const testFiles = [
   path.join(root, "tests", "visual", "settings-visual-regression.test.mjs"),
-  path.join(root, "tests", "visual", "injected-visual-regression.test.mjs")
+  path.join(root, "tests", "visual", "injected-visual-regression.test.mjs"),
+  path.join(root, "tests", "visual", "post-card-visual.test.mjs")
 ];
 // One file at a time, for the same reason `test:visual` does it: each of these launches its own
 // headless Chromium with a persistent profile, and `node --test` otherwise runs the files at
