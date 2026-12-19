@@ -1170,7 +1170,6 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
     const restore = ctx.el("button", "av-button av-button-secondary", ctx.t("Restore")) as HTMLButtonElement;
     restore.type = "button";
     restore.addEventListener("click", () => {
-      if (ctx.guardDraft()) return;
       restore.disabled = true;
       void ctx.options
         .unhidePost?.(entry.key)
