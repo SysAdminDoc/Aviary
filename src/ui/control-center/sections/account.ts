@@ -1,8 +1,10 @@
 import {
   ACCOUNT_CLEANUP_CATEGORIES,
   ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS,
+  defaultAccountCleanupCategories,
   formatAccountCleanupCopy,
   localizeAccountCleanupValues,
+  type AccountCleanupArchiveOutcome,
   type AccountCleanupCommandResult,
   type AccountCleanupRun,
   type AccountCleanupStartOptions
@@ -350,6 +352,60 @@ function actionWorkspace(ctx: PanelContext, input: {
     ctx.t("Deleted posts and replies can't be restored. Aviary can't bring back removed likes, reposts or bookmarks.")
   ));
 
+  if (
+    input.run?.status === "complete" &&
+    input.run.settings.mode === "cleanup" &&
+    input.run.unreachablePostCount !== null &&
+    input.run.unreachablePostCount > 0
+  ) {
+    const beforeAfter =
+      input.run.profilePostCountBefore !== null && input.run.profilePostCountAfter !== null
+        ? ` (${input.run.profilePostCountBefore} → ${input.run.profilePostCountAfter})`
+        : "";
+    workspace.append(
+      ctx.el(
+        "span",
+        "av-cleanup-guidance av-cleanup-unreachable",
+        `${ctx.localizedCopy(
+          "Profile still shows {count} posts unreachable from the timeline. Import your X archive in Snapshots to finish older posts by ID.",
+          { count: input.run.unreachablePostCount }
+        )}${beforeAfter}`
+      )
+    );
+  }
+
+  const archiveOutcomeEntries = Object.entries(input.run?.archiveOutcomes ?? {});
+  if (archiveOutcomeEntries.length > 0) {
+    const counts: Record<AccountCleanupArchiveOutcome, number> = {
+      deleted: 0,
+      already_gone: 0,
+      kept: 0,
+      failed: 0,
+      skipped: 0
+    };
+    for (const [, outcome] of archiveOutcomeEntries) {
+      counts[outcome] += 1;
+    }
+    const summaryText = ctx.localizedCopy(
+      "Archive pass: {deleted} deleted · {gone} already gone · {kept} kept · {skipped} skipped · {failed} failed.",
+      {
+        deleted: counts.deleted,
+        gone: counts.already_gone,
+        kept: counts.kept,
+        skipped: counts.skipped,
+        failed: counts.failed
+      }
+    );
+    const details = ctx.el("details", "av-cleanup-archive-outcomes");
+    details.append(ctx.el("summary", "av-cleanup-guidance", summaryText));
+    const list = ctx.el("ul", "av-cleanup-archive-list");
+    for (const [id, outcome] of archiveOutcomeEntries.slice(-200)) {
+      list.append(ctx.el("li", "av-row-description", `${id}: ${outcome}`));
+    }
+    details.append(list);
+    workspace.append(details);
+  }
+
   const controls = ctx.el("div", "av-cleanup-buttons");
   if (input.runStatus === "running") {
     const pause = ctx.button("Pause", "av-button av-button-secondary");
@@ -410,6 +466,23 @@ function actionWorkspace(ctx: PanelContext, input: {
     });
   });
   controls.append(run);
+  const archiveIds = input.activeHandle ? (ctx.options.getCleanupArchiveIds?.(input.activeHandle) ?? []) : [];
+  if (archiveIds.length > 0 && ctx.options.startAccountCleanup) {
+    const archiveRun = ctx.button("Finish remaining from X archive", "av-button av-button-secondary");
+    archiveRun.type = "button";
+    archiveRun.addEventListener("click", () => {
+      setPendingButton(archiveRun, ctx.t("Starting deletion…"));
+      void runCommand(ctx, "Starting deletion…", async () => {
+        const result = await ctx.options.startAccountCleanup?.({
+          ...startOptions(ctx),
+          categories: defaultAccountCleanupCategories(),
+          archiveIds
+        });
+        return result ?? { ok: false, reason: "not_ready" };
+      });
+    });
+    controls.append(archiveRun);
+  }
   workspace.append(controls);
   return workspace;
 }

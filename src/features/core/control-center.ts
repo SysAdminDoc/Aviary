@@ -1074,6 +1074,7 @@ export const controlCenterFeature: FeatureModule = {
       pauseAccountCleanup,
       resumeAccountCleanup,
       stopAccountCleanup,
+      getCleanupArchiveIds: (handle) => collectArchiveCleanupIds(getCheckpointStore(), handle),
       async crosspost(target, options) {
         const text = readComposerText();
         if (!text) {
@@ -1833,6 +1834,37 @@ function collectAllRecords(
     all.push(...store.records(job.jobId));
   }
   return all;
+}
+
+function collectArchiveCleanupIds(
+  store: ReturnType<typeof getCheckpointStore>,
+  handle: string
+): string[] {
+  if (!store) return [];
+  const targetHandle = handle.trim().replace(/^@/, "").toLocaleLowerCase();
+  if (!targetHandle) return [];
+  const lastRun = getAccountCleanupStatus().run;
+  const alreadyDone = new Set<string>();
+  if (lastRun && lastRun.account.toLocaleLowerCase() === targetHandle) {
+    for (const id of lastRun.deletedIds ?? []) alreadyDone.add(id);
+    for (const [id, outcome] of Object.entries(lastRun.archiveOutcomes ?? {})) {
+      if (outcome === "deleted" || outcome === "already_gone") alreadyDone.add(id);
+    }
+  }
+  const ids = new Set<string>();
+  for (const job of store.list()) {
+    if (job.surface !== "archive") continue;
+    for (const record of store.records(job.jobId)) {
+      if (record.surface !== "archive") continue;
+      if (!record.tweetId || !/^\d{1,25}$/.test(record.tweetId)) continue;
+      if (!record.handle || record.handle.replace(/^@/, "").toLocaleLowerCase() !== targetHandle) {
+        continue;
+      }
+      if (/^RT\s+@/i.test(record.text ?? "")) continue;
+      if (!alreadyDone.has(record.tweetId)) ids.add(record.tweetId);
+    }
+  }
+  return [...ids];
 }
 
 function exportAudienceSelection(ctx: { settings: AviarySettings }): ExportAudienceSelection {

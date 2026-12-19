@@ -13,6 +13,12 @@ export type AccountCleanupCategory = (typeof ACCOUNT_CLEANUP_CATEGORIES)[number]
 export type AccountCleanupMode = "preview" | "cleanup";
 export type AccountCleanupPacing = "careful" | "balanced" | "brisk";
 export type AccountCleanupRunStatus = "running" | "paused" | "blocked" | "complete" | "stopped";
+export type AccountCleanupArchiveOutcome =
+  | "deleted"
+  | "already_gone"
+  | "kept"
+  | "failed"
+  | "skipped";
 
 export interface AccountCleanupCategoryDefinition {
   readonly label: string;
@@ -178,6 +184,22 @@ export interface AccountCleanupRun {
   updatedAt: number;
   finishedAt: number | null;
   leaseUntil: number;
+  /** Profile post count observed before cleaning posts/replies, when readable. */
+  profilePostCountBefore: number | null;
+  /** Profile post count observed after the timeline pass finishes, when readable. */
+  profilePostCountAfter: number | null;
+  /** Remaining posts on the profile that the timeline pass could not reach. */
+  unreachablePostCount: number | null;
+  /** Remaining status IDs queued from an imported X archive for one-by-one status-page deletion. */
+  archiveIds: string[];
+  /** Cursor into `archiveIds`. */
+  archiveIndex: number;
+  /** Status ID currently being navigated to, so an X redirect never loops reloads. */
+  archiveNavigatedId: string | null;
+  /** Per-id outcome recorded during an archive-driven status-page pass. */
+  archiveOutcomes: Record<string, AccountCleanupArchiveOutcome>;
+  /** Status IDs deleted across timeline and archive passes (preserved across verification reloads). */
+  deletedIds: string[];
 }
 
 export interface AccountCleanupStatus {
@@ -251,6 +273,8 @@ export interface AccountCleanupStartOptions {
   maxActions: number;
   archiveBeforeDelete?: boolean;
   keepRules?: Partial<AccountCleanupKeepRules>;
+  /** Optional status IDs from an imported X archive to delete via `/<handle>/status/<id>`. */
+  archiveIds?: readonly string[];
 }
 
 export interface AccountCleanupCommandResult {
@@ -319,6 +343,19 @@ export function accountCleanupRouteMatches(
   return ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS[category].acceptedRoutes(handle).some(
     (route) => normalizePath(route).toLocaleLowerCase() === normalized
   );
+}
+
+export function accountCleanupStatusRouteFor(handle: string, statusId: string): string {
+  return `/${handle}/status/${statusId}`;
+}
+
+export function accountCleanupStatusRouteMatches(
+  handle: string,
+  statusId: string,
+  pathname: string
+): boolean {
+  const normalized = normalizePath(pathname).toLocaleLowerCase();
+  return normalized === `/${handle.toLocaleLowerCase()}/status/${statusId}`;
 }
 
 /** Nothing is selected until the reader chooses: Run starts deleting with no confirmation step. */
@@ -419,6 +456,12 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
       .filter(([, attempts]) => attempts > 0)
   );
   const status = isAccountCleanupStatus(source.status) ? source.status : "paused";
+  const archiveIds = normalizeArchiveIds(source.archiveIds);
+  const archiveOutcomes = normalizeArchiveOutcomes(source.archiveOutcomes);
+  const deletedIds = normalizeArchiveIds(source.deletedIds).slice(-10_000);
+  const profilePostCountBefore = optionalCount(source.profilePostCountBefore);
+  const profilePostCountAfter = optionalCount(source.profilePostCountAfter);
+  const unreachablePostCount = optionalCount(source.unreachablePostCount);
   return {
     schema: 1,
     id: source.id,
@@ -458,7 +501,17 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
     startedAt: finiteNumber(source.startedAt, Date.now()),
     updatedAt: finiteNumber(source.updatedAt, Date.now()),
     finishedAt: source.finishedAt === null ? null : finiteNumber(source.finishedAt, null),
-    leaseUntil: finiteNumber(source.leaseUntil, 0)
+    leaseUntil: finiteNumber(source.leaseUntil, 0),
+    profilePostCountBefore,
+    profilePostCountAfter,
+    unreachablePostCount,
+    archiveIds,
+    archiveIndex: clampInteger(source.archiveIndex, 0, archiveIds.length, 0),
+    archiveNavigatedId: typeof source.archiveNavigatedId === "string" && /^\d{1,25}$/.test(source.archiveNavigatedId)
+      ? source.archiveNavigatedId
+      : null,
+    archiveOutcomes,
+    deletedIds
   };
 }
 
@@ -475,6 +528,7 @@ export function createAccountCleanupRun(input: {
     mode: input.mode
   });
   const plan = ACCOUNT_CLEANUP_CATEGORIES.filter((category) => settings.categories[category]);
+  const archiveIds = normalizeArchiveIds(input.options.archiveIds);
   return {
     schema: 1,
     id: createAccountCleanupToken(),
@@ -499,7 +553,15 @@ export function createAccountCleanupRun(input: {
     startedAt: now,
     updatedAt: now,
     finishedAt: null,
-    leaseUntil: now + ACCOUNT_CLEANUP_TIMING.leaseMs
+    leaseUntil: now + ACCOUNT_CLEANUP_TIMING.leaseMs,
+    profilePostCountBefore: null,
+    profilePostCountAfter: null,
+    unreachablePostCount: null,
+    archiveIds,
+    archiveIndex: 0,
+    archiveNavigatedId: null,
+    archiveOutcomes: {},
+    deletedIds: []
   };
 }
 
@@ -578,4 +640,41 @@ function finiteNumber(value: unknown, fallback: number): number;
 function finiteNumber(value: unknown, fallback: null): number | null;
 function finiteNumber(value: unknown, fallback: number | null): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function optionalCount(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return Math.min(100_000_000, Math.trunc(value));
+}
+
+function normalizeArchiveIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of value) {
+    const id = String(entry ?? "").trim();
+    if (!/^\d{1,25}$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= 25_000) break;
+  }
+  return out;
+}
+
+const ARCHIVE_OUTCOMES = new Set<AccountCleanupArchiveOutcome>([
+  "deleted",
+  "already_gone",
+  "kept",
+  "failed",
+  "skipped"
+]);
+
+function normalizeArchiveOutcomes(
+  value: unknown
+): Record<string, AccountCleanupArchiveOutcome> {
+  if (!value || typeof value !== "object") return {};
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([id, outcome]) => /^\d{1,25}$/.test(id) && ARCHIVE_OUTCOMES.has(outcome as AccountCleanupArchiveOutcome))
+    .slice(-5_000);
+  return Object.fromEntries(entries) as Record<string, AccountCleanupArchiveOutcome>;
 }

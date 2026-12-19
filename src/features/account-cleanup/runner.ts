@@ -6,6 +6,8 @@ import {
   ACCOUNT_CLEANUP_TIMING,
   accountCleanupRouteFor,
   accountCleanupRouteMatches,
+  accountCleanupStatusRouteFor,
+  accountCleanupStatusRouteMatches,
   cleanupCopy,
   clearAccountCleanupTransientState,
   createAccountCleanupRun,
@@ -28,9 +30,12 @@ import {
   accountCleanupSleep,
   extractAccountCleanupRecord,
   findAccountCleanupTargets,
+  findStatusPageDeleteTarget,
   isAccountCleanupChallengePresent,
+  isStatusPageMissing,
   performAccountCleanupTarget,
   readAccountCleanupTargetMetrics,
+  readProfilePostCount,
   scrollAccountCleanupForMore,
   shouldKeepAccountCleanupTarget,
   waitForAccountCleanupValue,
@@ -49,6 +54,9 @@ export interface AccountCleanupRunnerEvent {
 
 export interface AccountCleanupRunnerDependencies {
   findTargets: typeof findAccountCleanupTargets;
+  findStatusTarget: typeof findStatusPageDeleteTarget;
+  isStatusMissing: typeof isStatusPageMissing;
+  readProfilePostCount: typeof readProfilePostCount;
   performTarget: typeof performAccountCleanupTarget;
   scrollForMore: typeof scrollAccountCleanupForMore;
   isChallengePresent: typeof isAccountCleanupChallengePresent;
@@ -119,9 +127,16 @@ export class AccountCleanupStore {
       }
 
       const candidate = createAccountCleanupRun({ account, ownerId, mode, options, now });
-      if (candidate.plan.length === 0) {
+      if (candidate.plan.length === 0 && candidate.archiveIds.length === 0) {
         result = { ok: false, reason: "no_categories" };
         return current;
+      }
+      if (current && sameAccountCleanupHandle(current.account, candidate.account)) {
+        const carried = new Set(current.deletedIds ?? []);
+        for (const [id, outcome] of Object.entries(current.archiveOutcomes ?? {})) {
+          if (outcome === "deleted" || outcome === "already_gone") carried.add(id);
+        }
+        candidate.deletedIds = [...carried].slice(-10_000);
       }
       result = { ok: true, run: candidate };
       return candidate;
@@ -262,6 +277,9 @@ export class AccountCleanupRunner {
     const fallbackBookmarks = new BookmarkStore(options.storage);
     this.#dependencies = {
       findTargets: findAccountCleanupTargets,
+      findStatusTarget: findStatusPageDeleteTarget,
+      isStatusMissing: isStatusPageMissing,
+      readProfilePostCount,
       performTarget: performAccountCleanupTarget,
       scrollForMore: scrollAccountCleanupForMore,
       isChallengePresent: isAccountCleanupChallengePresent,
@@ -424,6 +442,15 @@ export class AccountCleanupRunner {
 
       run.phase = "scanning";
       run.reason = category;
+      if (
+        category === "posts" &&
+        run.profilePostCountBefore === null &&
+        run.categoryVerificationPasses === 0 &&
+        run.stats.posts.completed === 0
+      ) {
+        const before = this.#dependencies.readProfilePostCount(this.#document);
+        if (before !== null) run.profilePostCountBefore = before;
+      }
       await this.#save(run);
       this.#emit(
         "status",
@@ -437,10 +464,31 @@ export class AccountCleanupRunner {
       const stored = await this.#store.load();
       if (!stored) throw new AccountCleanupLockLostError();
       run = stored;
+      if (category === "posts") {
+        run.profilePostCountAfter = this.#dependencies.readProfilePostCount(this.#document);
+      }
       run.stepIndex += 1;
       run.phase = "category_complete";
       run.reason = category;
       await this.#save(run);
+    }
+
+    if (run.archiveIndex < run.archiveIds.length) {
+      const archiveResult = await this.#processArchiveIds(run, signal);
+      if (archiveResult !== "complete") return;
+      const stored = await this.#store.load();
+      if (!stored) throw new AccountCleanupLockLostError();
+      run = stored;
+    }
+
+    if (
+      run.settings.mode === "cleanup" &&
+      run.plan.includes("posts") &&
+      run.profilePostCountAfter !== null
+    ) {
+      const keptTotal = (run.stats.posts.kept ?? 0) + (run.stats.replies.kept ?? 0);
+      const archiveDeleted = Object.values(run.archiveOutcomes).filter((v) => v === "deleted").length;
+      run.unreachablePostCount = Math.max(0, run.profilePostCountAfter - keptTotal - archiveDeleted);
     }
 
     run.status = "complete";
@@ -455,8 +503,255 @@ export class AccountCleanupRunner {
       run,
       run.settings.mode === "preview"
         ? cleanupCopy("Preview complete. No X account data was changed.")
-        : cleanupCopy("Selected account cleanup passes are complete.")
+        : run.unreachablePostCount !== null && run.unreachablePostCount > 0
+          ? cleanupCopy(
+              "Timeline pass stopped with {count} posts still shown on your profile and unreachable from the timeline.",
+              { count: run.unreachablePostCount }
+            )
+          : cleanupCopy("Selected account cleanup passes are complete.")
     );
+  }
+
+  async #processArchiveIds(
+    run: AccountCleanupRun,
+    signal: AbortSignal
+  ): Promise<"complete" | "paused" | "blocked" | "navigating"> {
+    const pacing = ACCOUNT_CLEANUP_PACING[run.settings.pacing];
+    const alreadyDone = new Set([
+      ...run.deletedIds,
+      ...run.processed.posts,
+      ...run.processed.replies
+    ]);
+    let handleMissingSince: number | null = null;
+
+    while (run.archiveIndex < run.archiveIds.length) {
+      throwIfAborted(signal);
+      if (this.#dependencies.isChallengePresent(this.#document, this.#location)) {
+        await this.#blockRun("challenge_detected");
+        return "blocked";
+      }
+      const activeHandle = this.#dependencies.getActiveHandle(this.#document);
+      if (!activeHandle) {
+        handleMissingSince ??= this.#clock();
+        if (this.#clock() - handleMissingSince >= ACCOUNT_CLEANUP_TIMING.missingHandleLimitMs) {
+          await this.#blockRun("login_required");
+          return "blocked";
+        }
+        await this.#dependencies.sleep(ACCOUNT_CLEANUP_TIMING.missingHandlePollMs, signal);
+        continue;
+      }
+      handleMissingSince = null;
+      if (!sameAccountCleanupHandle(activeHandle, run.account)) {
+        await this.#blockRun("account_changed");
+        return "blocked";
+      }
+
+      const statusId = run.archiveIds[run.archiveIndex];
+      if (!statusId) break;
+      if (alreadyDone.has(statusId) || statusId in run.archiveOutcomes) {
+        run.archiveIndex += 1;
+        await this.#save(run);
+        continue;
+      }
+
+      if (run.settings.maxActions > 0 && run.actionsThisSession >= run.settings.maxActions) {
+        run.status = "paused";
+        run.phase = "paused";
+        run.reason = "action_limit_reached";
+        run.leaseUntil = 0;
+        await this.#save(run);
+        this.#emit(
+          "status",
+          run,
+          cleanupCopy("The action limit was reached. Resume to run another batch.")
+        );
+        return "paused";
+      }
+
+      if (!accountCleanupStatusRouteMatches(run.account, statusId, this.#location.pathname)) {
+        // If we already navigated to this status ID and X redirected elsewhere (e.g., an RT or
+        // non-authored post that canonicalizes to another handle), do not reload in a loop.
+        if (run.archiveNavigatedId === statusId) {
+          run.archiveNavigatedId = null;
+          run.archiveOutcomes[statusId] = "skipped";
+          run.stats.posts.skipped += 1;
+          run.archiveIndex += 1;
+          run.phase = "archive_scanning";
+          run.reason = statusId;
+          await this.#save(run);
+          this.#emit(
+            "action",
+            run,
+            cleanupCopy("Archived post {current} of {total}: {outcome}.", {
+              current: run.archiveIndex,
+              total: run.archiveIds.length,
+              outcome: "skipped"
+            })
+          );
+          continue;
+        }
+        run.archiveNavigatedId = statusId;
+        run.phase = "archive_navigating";
+        run.reason = statusId;
+        await this.#save(run);
+        throwIfAborted(signal);
+        const nextUrl = new URL(accountCleanupStatusRouteFor(run.account, statusId), "https://x.com").href;
+        this.#emit(
+          "navigation",
+          run,
+          cleanupCopy("Opening archived post {current} of {total}.", {
+            current: run.archiveIndex + 1,
+            total: run.archiveIds.length
+          })
+        );
+        this.#stopRenewal();
+        this.#location.assign(nextUrl);
+        return "navigating";
+      }
+
+      run.archiveNavigatedId = null;
+      run.phase = "archive_scanning";
+      run.reason = statusId;
+      await this.#save(run);
+
+      const probe = await this.#dependencies.waitForValue(
+        () => {
+          const found = this.#dependencies.findStatusTarget(statusId, run.account, this.#document);
+          if (found) return { kind: "target" as const, target: found };
+          if (this.#dependencies.isStatusMissing(this.#document)) return { kind: "missing" as const };
+          return null;
+        },
+        { timeoutMs: ACCOUNT_CLEANUP_TIMING.actionTimeoutMs, intervalMs: 250, signal }
+      );
+      throwIfAborted(signal);
+
+      let actedSuccessfully = false;
+      if (probe?.kind === "missing") {
+        run.archiveOutcomes[statusId] = "already_gone";
+        alreadyDone.add(statusId);
+        run.archiveIndex += 1;
+        await this.#save(run);
+        this.#emit(
+          "action",
+          run,
+          cleanupCopy("Archived post {id} is already gone.", { id: statusId })
+        );
+      } else if (!probe) {
+        // Fail closed: a wait timeout (slow load, 429, or selector drift) is a failure to inspect,
+        // never proof that the post was deleted.
+        run.archiveOutcomes[statusId] = "failed";
+        run.stats.posts.failed += 1;
+        run.archiveIndex += 1;
+        await this.#save(run);
+        this.#emit(
+          "action",
+          run,
+          cleanupCopy("Archived post {current} of {total}: {outcome}.", {
+            current: run.archiveIndex,
+            total: run.archiveIds.length,
+            outcome: "failed"
+          })
+        );
+      } else {
+        let target = probe.target;
+        const keepReason = this.#dependencies.evaluateKeepRules(
+          target,
+          run.settings.keepRules,
+          this.#clock()
+        );
+        if (keepReason) {
+          run.archiveOutcomes[statusId] = "kept";
+          run.stats.posts.kept += 1;
+          run.archiveIndex += 1;
+          await this.#save(run);
+          this.#emit(
+            "action",
+            run,
+            cleanupCopy("Kept archived post {id} under your keep rules.", { id: statusId })
+          );
+        } else {
+          let backupFailed = false;
+          if (run.settings.archiveBeforeDelete) {
+            try {
+              const saved = await this.#dependencies.captureBeforeDelete(target, signal);
+              if (!saved) backupFailed = true;
+            } catch (error) {
+              if (isAbortError(error) || signal.aborted) throwIfAborted(signal);
+              backupFailed = true;
+            }
+            throwIfAborted(signal);
+          }
+          if (backupFailed) {
+            run.archiveOutcomes[statusId] = "skipped";
+            run.stats.posts.skipped += 1;
+            run.archiveIndex += 1;
+            await this.#save(run);
+            this.#emit(
+              "action",
+              run,
+              cleanupCopy("Skipped archived post {id} because saving a local copy failed.", { id: statusId })
+            );
+          } else {
+            let outcome: AccountCleanupActionOutcome = { status: "failed" };
+            for (let attempt = 0; attempt < ACCOUNT_CLEANUP_TIMING.staleRetryLimit; attempt += 1) {
+              outcome = await this.#performTarget(target, signal);
+              throwIfAborted(signal);
+              if (outcome.status !== "stale") break;
+              const refreshed = this.#dependencies.findStatusTarget(statusId, run.account, this.#document);
+              if (!refreshed) break;
+              target = refreshed;
+            }
+            if (outcome.status === "success") {
+              run.archiveOutcomes[statusId] = "deleted";
+              alreadyDone.add(statusId);
+              run.deletedIds = [...alreadyDone].slice(-10_000);
+              run.stats.posts.completed += 1;
+              run.actionsThisSession += 1;
+              actedSuccessfully = true;
+            } else if (outcome.status === "skipped") {
+              run.archiveOutcomes[statusId] = "skipped";
+              run.stats.posts.skipped += 1;
+            } else {
+              run.archiveOutcomes[statusId] = "failed";
+              run.stats.posts.failed += 1;
+            }
+            run.archiveIndex += 1;
+            await this.#save(run);
+            this.#emit(
+              "action",
+              run,
+              cleanupCopy("Archived post {current} of {total}: {outcome}.", {
+                current: run.archiveIndex,
+                total: run.archiveIds.length,
+                outcome: run.archiveOutcomes[statusId] ?? "failed"
+              })
+            );
+          }
+        }
+      }
+
+      if (run.archiveIndex < run.archiveIds.length) {
+        if (actedSuccessfully && run.stats.posts.completed > 0 && run.stats.posts.completed % pacing.batchSize === 0) {
+          run.phase = "batch_pause";
+          await this.#save(run);
+          this.#emit(
+            "status",
+            run,
+            cleanupCopy(
+              "Resting for {seconds} seconds after {count} actions. Deletion continues automatically.",
+              { seconds: Math.ceil(pacing.batchPauseMs / 1_000), count: pacing.batchSize }
+            )
+          );
+          await this.#dependencies.sleep(pacing.batchPauseMs, signal);
+        } else {
+          await this.#dependencies.sleep(
+            randomBetween(pacing.minDelayMs, pacing.maxDelayMs, this.#random),
+            signal
+          );
+        }
+      }
+    }
+    return "complete";
   }
 
   async #processCategory(
@@ -644,6 +939,11 @@ export class AccountCleanupRunner {
       if (outcome.status === "success") {
         processed.add(target.id);
         run.processed[category] = boundedIds(processed);
+        if (category === "posts" || category === "replies") {
+          const mergedDeleted = new Set(run.deletedIds);
+          mergedDeleted.add(target.id);
+          run.deletedIds = [...mergedDeleted].slice(-10_000);
+        }
         run.stats[category].completed += 1;
         run.actionsThisSession += 1;
         if (category === "likes") {

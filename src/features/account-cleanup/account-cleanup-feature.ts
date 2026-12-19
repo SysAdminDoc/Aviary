@@ -211,9 +211,16 @@ function selectedCategories(options: AccountCleanupStartOptions): string[] {
 function describeRun(run: AccountCleanupRun | null): AccountCleanupCopy {
   if (!run) return EMPTY_STATUS.copy;
   if (run.status === "complete") {
-    return run.settings.mode === "preview"
-      ? cleanupCopy("Preview complete. No X account data was changed.")
-      : cleanupCopy("Deletion complete.");
+    if (run.settings.mode === "preview") {
+      return cleanupCopy("Preview complete. No X account data was changed.");
+    }
+    if (run.unreachablePostCount !== null && run.unreachablePostCount > 0) {
+      return cleanupCopy(
+        "Timeline pass stopped with {count} posts still shown on your profile and unreachable from the timeline.",
+        { count: run.unreachablePostCount }
+      );
+    }
+    return cleanupCopy("Deletion complete.");
   }
   if (run.status === "paused") {
     return run.reason === "action_limit_reached"

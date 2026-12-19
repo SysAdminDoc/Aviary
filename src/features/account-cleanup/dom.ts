@@ -644,6 +644,108 @@ function parseCompactMetric(raw: string): number | null {
   return Math.round(numeric);
 }
 
+const PROFILE_POST_COUNT_RE =
+  /^\s*(?:([\d.,\s\u00A0]+(?:\s*(?:[KMBkmb万萬千]|mil|Tsd\.?|Mio\.?))?)\s*(?:posts?|tweets?|publicaciones?|publicações?|beitr(?:ag|äge)|件のポスト|件のツイート|게시물|منشورات?|منشور|פוסטים?)|(?:게시물)\s*([\d.,\s\u00A0]+(?:\s*[만천KMBkmb])?)\s*개?)\s*$/i;
+
+const STATUS_MISSING_RE =
+  /this (?:post|page) (?:doesn't|does not) exist|this post was deleted|post is unavailable|hmm\.\.\.this page doesn't exist/i;
+
+/**
+ * Reads the profile header's declared post count (e.g. "3,412 posts" or "4.2K posts") from the
+ * primary column header outside any tweet article or profile bio so timeline/bio copy can never
+ * spoof the count, checking leaf nodes so numeric display names never concatenate with the count.
+ */
+export function readProfilePostCount(documentObject: Document = document): number | null {
+  if (!documentObject || typeof documentObject.querySelector !== "function") return null;
+  const column = documentObject.querySelector('[data-testid="primaryColumn"]') ?? documentObject.body;
+  if (!column) return null;
+  const headerRoots: Element[] = [];
+  for (const heading of Array.from(column.querySelectorAll("h1, h2"))) {
+    if (heading.closest('article[data-testid="tweet"]')) continue;
+    const parent = heading.parentElement;
+    if (parent) {
+      headerRoots.push(parent);
+      if (parent.parentElement && parent.parentElement !== column) {
+        headerRoots.push(parent.parentElement);
+      }
+    }
+  }
+  const visited = new Set<Element>();
+  for (const root of headerRoots) {
+    if (!root || visited.has(root) || root.closest('article[data-testid="tweet"]')) continue;
+    visited.add(root);
+    const candidates = Array.from(root.querySelectorAll<HTMLElement>("div, span, p"));
+    for (const node of candidates) {
+      if (node.closest('article[data-testid="tweet"]') || node.closest('[data-testid="UserDescription"]')) continue;
+      if (node.children.length > 0) continue;
+      const text = node.textContent?.trim() ?? "";
+      if (!text || text.length > 48) continue;
+      const match = PROFILE_POST_COUNT_RE.exec(text);
+      const token = match?.[1] ?? match?.[2];
+      if (!token) continue;
+      const parsed = parseProfileCountToken(token);
+      if (parsed !== null) return parsed;
+    }
+  }
+  return null;
+}
+
+function parseProfileCountToken(raw: string): number | null {
+  const trimmed = raw.trim();
+  const cjk = /^(\d+(?:[.,]\d+)?)\s*([万萬만千천])$/.exec(trimmed);
+  if (cjk?.[1] && cjk[2]) {
+    const n = Number.parseFloat(cjk[1].replace(",", "."));
+    if (!Number.isFinite(n)) return null;
+    const multiplier = cjk[2] === "千" || cjk[2] === "천" ? 1_000 : 10_000;
+    return Math.round(n * multiplier);
+  }
+  const localizedUnit = /^(\d+(?:[.,]\d+)?)\s*(mil|Tsd\.?|Mio\.?)$/i.exec(trimmed);
+  if (localizedUnit?.[1] && localizedUnit[2]) {
+    const n = Number.parseFloat(localizedUnit[1].replace(",", "."));
+    if (!Number.isFinite(n)) return null;
+    const unit = localizedUnit[2].toLowerCase();
+    return Math.round(n * (unit.startsWith("mio") ? 1_000_000 : 1_000));
+  }
+  return parseCompactMetric(trimmed);
+}
+
+/**
+ * Finds the exact authored post on `/<handle>/status/<statusId>` and reuses the same fail-closed
+ * delete target wiring as timeline cleanup.
+ */
+export function findStatusPageDeleteTarget(
+  statusId: string,
+  handle: string,
+  documentObject: Document = document
+): AccountCleanupTarget | null {
+  if (!documentObject || typeof documentObject.querySelectorAll !== "function") return null;
+  const articles = Array.from(
+    documentObject.querySelectorAll<HTMLElement>('article[data-testid="tweet"]')
+  );
+  for (const article of articles) {
+    if (!article.isConnected) continue;
+    const status = getPrimaryAccountCleanupStatus(article);
+    if (!status || status.id !== statusId) continue;
+    if (!sameAccountCleanupHandle(status.author, handle)) continue;
+    const target = targetForCategory("posts", handle, article, status);
+    if (target) return target;
+  }
+  return null;
+}
+
+/** Detects X's "post deleted / doesn't exist" placeholder on a status page (never transient 429 errors). */
+export function isStatusPageMissing(documentObject: Document = document): boolean {
+  if (!documentObject || typeof documentObject.querySelector !== "function") return false;
+  const errorDetail = documentObject.querySelector('[data-testid="error-detail"]');
+  if (errorDetail) {
+    return STATUS_MISSING_RE.test(errorDetail.textContent ?? "");
+  }
+  const primary = documentObject.querySelector('[data-testid="primaryColumn"]');
+  if (!primary) return false;
+  if (primary.querySelector('article[data-testid="tweet"]')) return false;
+  return STATUS_MISSING_RE.test(primary.textContent ?? "");
+}
+
 function abortError(): DOMException {
   return new DOMException("Account cleanup was interrupted", "AbortError");
 }

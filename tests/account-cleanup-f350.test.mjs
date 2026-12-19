@@ -1,0 +1,373 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const abs = (file) => path.resolve(root, file).replace(/\\/g, "/");
+
+test("F350: profile post count reader, unreachable remainder reporting, archive status-page pass, and Control Center UI", async () => {
+  const temp = await mkdtemp(path.join(tmpdir(), "aviary-f350-"));
+  let bundleCode;
+  try {
+    const entry = path.join(temp, "entry.ts");
+    await writeFile(
+      entry,
+      `export { AccountCleanupRunner } from ${JSON.stringify(abs("src/features/account-cleanup/runner.ts"))};
+export { defaultAccountCleanupCategories, defaultAccountCleanupKeepRules } from ${JSON.stringify(abs("src/features/account-cleanup/state.ts"))};
+export { readProfilePostCount, findStatusPageDeleteTarget, isStatusPageMissing } from ${JSON.stringify(abs("src/features/account-cleanup/dom.ts"))};
+export { mountControlCenter } from ${JSON.stringify(abs("src/ui/control-center.ts"))};
+export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};`,
+      "utf8"
+    );
+    const built = await build({
+      entryPoints: [entry],
+      bundle: true,
+      write: false,
+      format: "iife",
+      globalName: "F350Test",
+      platform: "browser",
+      target: "es2022",
+      define: { __AVIARY_VERSION__: JSON.stringify("1.54.0") }
+    });
+    bundleCode = built.outputFiles[0].text;
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.setContent(`<!doctype html><html><body>
+      <main data-testid="primaryColumn">
+        <div id="profile-header">
+          <h2 role="heading">Alice</h2>
+          <div id="post-count">3,412 posts</div>
+        </div>
+        <article data-testid="tweet">
+          <a href="/alice/status/1900000000000000020"><time datetime="2025-03-13T01:44:34.949Z">Mar 13</time></a>
+          <div data-testid="tweetText">999,999 posts in a tweet body must never spoof the header</div>
+          <button type="button" data-testid="caret">More</button>
+        </article>
+      </main>
+    </body></html>`);
+    await page.addScriptTag({ content: bundleCode });
+
+    const out = await page.evaluate(async () => {
+      const {
+        AccountCleanupRunner,
+        defaultAccountCleanupCategories,
+        defaultAccountCleanupKeepRules,
+        readProfilePostCount,
+        findStatusPageDeleteTarget,
+        isStatusPageMissing,
+        mountControlCenter,
+        DEFAULT_SETTINGS,
+        cloneSettings
+      } = window.F350Test;
+
+      // 1. readProfilePostCount parses English, compact, localized counts, rebuilt X numeric display name, and ignores bio/tweet bodies
+      const countEn = readProfilePostCount(document);
+      document.getElementById("post-count").textContent = "4.2K posts";
+      const countCompact = readProfilePostCount(document);
+      document.getElementById("post-count").textContent = "1.5万 件のポスト";
+      const countJa = readProfilePostCount(document);
+      document.getElementById("post-count").textContent = "25 publicaciones";
+      const countEs = readProfilePostCount(document);
+      document.getElementById("post-count").textContent = "1 Beitrag";
+      const countDe = readProfilePostCount(document);
+      document.getElementById("post-count").textContent = "게시물 1,234개";
+      const countKo = readProfilePostCount(document);
+      // Numeric display name + bio spoof resistance (rebuilt X plain <h1>)
+      document.getElementById("profile-header").innerHTML = `
+        <h1>42</h1>
+        <div>5 posts</div>
+        <div data-testid="UserDescription"><span>999 posts</span></div>
+      `;
+      const countNumericName = readProfilePostCount(document);
+
+      // 2. findStatusPageDeleteTarget matches exact status id + author
+      const statusTargetHit = findStatusPageDeleteTarget("1900000000000000020", "alice", document);
+      const statusTargetWrongId = findStatusPageDeleteTarget("1900000000000000021", "alice", document);
+      const statusTargetWrongAuthor = findStatusPageDeleteTarget("1900000000000000020", "bob", document);
+
+      // Helper in-memory storage & sessionStorage
+      const makeMemoryStorage = () => {
+        const map = new Map();
+        return {
+          async get(k, fallback) { return map.has(k) ? structuredClone(map.get(k)) : fallback; },
+          async set(k, v) { map.set(k, structuredClone(v)); },
+          async remove(k) { map.delete(k); }
+        };
+      };
+      const makeSession = () => {
+        const map = new Map();
+        return {
+          getItem(k) { return map.get(k) ?? null; },
+          setItem(k, v) { map.set(k, String(v)); },
+          removeItem(k) { map.delete(k); }
+        };
+      };
+
+      // 3. Timeline pass with posts still showing on profile reports unreachable count instead of "complete"
+      const store1 = makeMemoryStorage();
+      const session1 = makeSession();
+      let pathname1 = "/alice";
+      let profileReads = 0;
+      const events1 = [];
+      const runner1 = new AccountCleanupRunner({
+        storage: store1,
+        sessionStorageObject: session1,
+        locationObject: {
+          get pathname() { return pathname1; },
+          assign(url) { pathname1 = new URL(url).pathname; }
+        },
+        dependencies: {
+          getActiveHandle: () => "alice",
+          isChallengePresent: () => false,
+          readProfilePostCount: () => {
+            profileReads += 1;
+            return profileReads === 1 ? 3500 : 300;
+          },
+          findTargets: () => [],
+          scrollForMore: async () => ({ changed: false }),
+          sleep: async () => {},
+          waitForValue: async (fn) => fn()
+        },
+        onEvent: (e) => events1.push(e)
+      });
+
+      const cats = defaultAccountCleanupCategories();
+      cats.posts = true;
+      await runner1.start("cleanup", "alice", {
+        categories: cats,
+        pacing: "brisk",
+        maxActions: 0,
+        archiveBeforeDelete: false,
+        keepRules: defaultAccountCleanupKeepRules()
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      // First pass triggers verification reload -> resume to finish verification pass
+      await runner1.resume({ automatic: true });
+      await new Promise((r) => setTimeout(r, 30));
+      const finalRun1 = await runner1.load();
+      const completeEvent1 = events1.find((e) => e.type === "complete");
+
+      // 4. Archive-driven status-page pass visits each id one by one, handles redirect without looping,
+      //    fails closed on timeout (not already_gone), respects pacing & keep rules & missing status
+      const store2 = makeMemoryStorage();
+      const session2 = makeSession();
+      let pathname2 = "/alice";
+      const visitedPaths = [];
+      const sleepDurations = [];
+      const performCalls = [];
+      const runner2 = new AccountCleanupRunner({
+        storage: store2,
+        sessionStorageObject: session2,
+        locationObject: {
+          get pathname() { return pathname2; },
+          assign(url) {
+            const p = new URL(url).pathname;
+            // Simulate X redirecting an RT status ID to another author's handle
+            pathname2 = p.endsWith("/1900000000000000023") ? "/other/status/1900000000000000099" : p;
+            visitedPaths.push(p);
+          }
+        },
+        dependencies: {
+          getActiveHandle: () => "alice",
+          isChallengePresent: () => false,
+          findStatusTarget: (id) => {
+            if (id === "1900000000000000021" || id === "1900000000000000024") return null;
+            return {
+              category: "posts",
+              kind: "delete",
+              article: document.querySelector('article[data-testid="tweet"]'),
+              control: document.querySelector('[data-testid="caret"]'),
+              author: "alice",
+              id
+            };
+          },
+          isStatusMissing: () => pathname2.endsWith("/1900000000000000021"),
+          evaluateKeepRules: (target) => (target.id === "1900000000000000022" ? "likes" : null),
+          performTarget: async (target) => {
+            performCalls.push(target.id);
+            return { status: "success" };
+          },
+          sleep: async (ms) => { sleepDurations.push(ms); },
+          waitForValue: async (fn) => fn()
+        }
+      });
+
+      await runner2.start("cleanup", "alice", {
+        categories: defaultAccountCleanupCategories(),
+        pacing: "balanced",
+        maxActions: 0,
+        archiveBeforeDelete: false,
+        keepRules: defaultAccountCleanupKeepRules(),
+        archiveIds: [
+          "1900000000000000020",
+          "1900000000000000021",
+          "1900000000000000022",
+          "1900000000000000023",
+          "1900000000000000024"
+        ]
+      });
+      // Simulate page reload resume after each navigation
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+        const st = await runner2.load();
+        if (st?.status === "complete") break;
+        await runner2.resume({ automatic: true });
+      }
+      const finalRun2 = await runner2.load();
+
+      // 4b. Replies-only pass does NOT report profile's total posts as unreachable
+      const store3 = makeMemoryStorage();
+      const session3 = makeSession();
+      let pathname3 = "/alice/with_replies";
+      const runner3 = new AccountCleanupRunner({
+        storage: store3,
+        sessionStorageObject: session3,
+        locationObject: {
+          get pathname() { return pathname3; },
+          assign(url) { pathname3 = new URL(url).pathname; }
+        },
+        dependencies: {
+          getActiveHandle: () => "alice",
+          isChallengePresent: () => false,
+          readProfilePostCount: () => 500,
+          findTargets: () => [],
+          scrollForMore: async () => ({ changed: false }),
+          sleep: async () => {},
+          waitForValue: async (fn) => fn()
+        }
+      });
+      const repliesOnly = defaultAccountCleanupCategories();
+      repliesOnly.replies = true;
+      await runner3.start("cleanup", "alice", {
+        categories: repliesOnly,
+        pacing: "brisk",
+        maxActions: 0,
+        archiveBeforeDelete: false,
+        keepRules: defaultAccountCleanupKeepRules()
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      await runner3.resume({ automatic: true });
+      await new Promise((r) => setTimeout(r, 30));
+      const finalRun3 = await runner3.load();
+
+      // 5. Missing status DOM check vs transient 429 error-detail
+      document.querySelector('[data-testid="primaryColumn"]').innerHTML = '<div data-testid="error-detail">Something went wrong. Try reloading.</div>';
+      const transientErrorNotMissing = isStatusPageMissing(document);
+      document.querySelector('[data-testid="primaryColumn"]').innerHTML = '<div data-testid="error-detail">Hmm...this page doesn\'t exist.</div>';
+      const missingDetected = isStatusPageMissing(document);
+
+      // 6. Control Center Delete X activity renders unreachable notice, archive pass button, and per-id outcomes
+      const settings = cloneSettings(DEFAULT_SETTINGS);
+      let startedArchiveOpts = null;
+      const handle = mountControlCenter({
+        settings,
+        onChange: async () => {},
+        onError: () => {},
+        diagnostics: () => [],
+        getAccountCleanupStatus: () => ({
+          activeHandle: "alice",
+          run: {
+            ...finalRun1,
+            archiveOutcomes: finalRun2.archiveOutcomes
+          },
+          runningInThisTab: false,
+          message: completeEvent1.message,
+          copy: completeEvent1.copy
+        }),
+        getCleanupArchiveIds: () => ["1900000000000000020", "1900000000000000021"],
+        startAccountCleanup: async (opts) => {
+          startedArchiveOpts = opts;
+          return { ok: true };
+        }
+      });
+      const shadow = document.getElementById("av-control-center").shadowRoot;
+      shadow.querySelector(".av-launcher").click();
+      shadow.querySelector('[data-av-section="account"]').click();
+      const unreachableText = shadow.querySelector(".av-cleanup-unreachable")?.textContent ?? "";
+      const archiveSummary = shadow.querySelector(".av-cleanup-archive-outcomes summary")?.textContent ?? "";
+      const archiveBtn = [...shadow.querySelectorAll(".av-cleanup-buttons button")].find(
+        (b) => b.textContent === "Finish remaining from X archive"
+      );
+      archiveBtn?.click();
+      await new Promise((r) => setTimeout(r, 20));
+      handle.destroy();
+
+      return {
+        countEn,
+        countCompact,
+        countJa,
+        countEs,
+        countDe,
+        countKo,
+        countNumericName,
+        statusTargetHitId: statusTargetHit?.id ?? null,
+        statusTargetWrongId,
+        statusTargetWrongAuthor,
+        finalRun1Unreachable: finalRun1.unreachablePostCount,
+        finalRun1Before: finalRun1.profilePostCountBefore,
+        finalRun1After: finalRun1.profilePostCountAfter,
+        completeMessage1: completeEvent1?.message ?? "",
+        visitedPaths,
+        performCalls,
+        sleepCount: sleepDurations.length,
+        archiveOutcomes: finalRun2.archiveOutcomes,
+        repliesOnlyUnreachable: finalRun3.unreachablePostCount,
+        transientErrorNotMissing,
+        missingDetected,
+        unreachableText,
+        archiveSummary,
+        startedArchiveIds: startedArchiveOpts?.archiveIds ?? null
+      };
+    });
+
+    assert.equal(out.countEn, 3412);
+    assert.equal(out.countCompact, 4200);
+    assert.equal(out.countJa, 15000);
+    assert.equal(out.countEs, 25);
+    assert.equal(out.countDe, 1);
+    assert.equal(out.countKo, 1234);
+    assert.equal(out.countNumericName, 5);
+    assert.equal(out.statusTargetHitId, "1900000000000000020");
+    assert.equal(out.statusTargetWrongId, null);
+    assert.equal(out.statusTargetWrongAuthor, null);
+    assert.equal(out.finalRun1Before, 3500);
+    assert.equal(out.finalRun1After, 300);
+    assert.equal(out.finalRun1Unreachable, 300);
+    assert.match(out.completeMessage1, /300.*unreachable/i);
+    assert.doesNotMatch(out.completeMessage1, /Deletion complete\./i);
+    assert.deepEqual(out.visitedPaths, [
+      "/alice/status/1900000000000000020",
+      "/alice/status/1900000000000000021",
+      "/alice/status/1900000000000000022",
+      "/alice/status/1900000000000000023",
+      "/alice/status/1900000000000000024"
+    ]);
+    assert.deepEqual(out.performCalls, ["1900000000000000020"]);
+    assert.ok(out.sleepCount >= 3, "archive pass must pace between status pages");
+    assert.deepEqual(out.archiveOutcomes, {
+      "1900000000000000020": "deleted",
+      "1900000000000000021": "already_gone",
+      "1900000000000000022": "kept",
+      "1900000000000000023": "skipped",
+      "1900000000000000024": "failed"
+    });
+    assert.equal(out.repliesOnlyUnreachable, null);
+    assert.equal(out.transientErrorNotMissing, false);
+    assert.equal(out.missingDetected, true);
+    assert.match(out.unreachableText, /300.*unreachable/i);
+    assert.match(out.archiveSummary, /1 deleted.*1 already gone.*1 kept/i);
+    assert.deepEqual(out.startedArchiveIds, ["1900000000000000020", "1900000000000000021"]);
+  } finally {
+    await browser.close();
+  }
+});
