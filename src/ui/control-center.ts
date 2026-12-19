@@ -1121,6 +1121,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
 
   const findByIdentity = (identity: string): HTMLElement | null => {
     for (const candidate of Array.from(body.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))) {
+      if (candidate.hidden) continue;
       if (focusIdentity(candidate) === identity) {
         return candidate;
       }
@@ -1172,8 +1173,11 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
           const target = button.isConnected
             ? button
             : findByIdentity(pendingActionFocus) ?? (pendingActionLabel ? findActionButton(pendingActionLabel) : null);
-          if (!target) return;
-          target.focus({ preventScroll: true });
+          if (target) {
+            target.focus({ preventScroll: true });
+          }
+        }
+        if (pendingActionLabel === label) {
           pendingActionFocus = null;
           pendingActionLabel = null;
         }
@@ -1226,8 +1230,11 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
           const target = button.isConnected
             ? button
             : findByIdentity(pendingActionFocus) ?? (pendingActionLabel ? findActionButton(pendingActionLabel) : null);
-          if (!target) return;
-          target.focus({ preventScroll: true });
+          if (target) {
+            target.focus({ preventScroll: true });
+          }
+        }
+        if (pendingActionLabel === label) {
           pendingActionFocus = null;
           pendingActionLabel = null;
         }
@@ -1245,7 +1252,15 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     // Every render replaces every row, so the caret has to be put back deliberately —
     // otherwise saving a setting drops focus to the document.
     const active = shadow.activeElement as HTMLElement | null;
-    const identity = focusIdentity(active) ?? pendingActionFocus;
+    const activeNeedsActionFallback =
+      !active ||
+      active.hidden ||
+      (active as HTMLButtonElement).disabled === true ||
+      active.classList.contains("av-confirm-button") ||
+      active.classList.contains("av-confirm-cancel");
+    const identity = activeNeedsActionFallback
+      ? pendingActionFocus ?? focusIdentity(active)
+      : focusIdentity(active) ?? pendingActionFocus;
     const selection = captureSelection(active);
     // `body` is the grid that holds the rail and the content pane; it is `overflow: hidden` and
     // never scrolls, so reading its scrollTop restored nothing. Both children scroll, and both
@@ -1320,7 +1335,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       activeSectionId = registry[0]?.id ?? "presets";
     }
     const activeEntry = registry.find((entry) => entry.id === activeSectionId) ?? registry[0];
-    panel.style.setProperty("--av-page-accent", colorMode === "light" ? "var(--av-accent)" : (activeEntry?.accent ?? "var(--av-accent)"));
+    panel.style.setProperty(
+      "--av-page-accent",
+      activeEntry?.accent ?? (colorMode === "light" ? "rgb(0, 108, 114)" : "rgb(77, 211, 208)")
+    );
     body.replaceChildren(buildNav(registry), buildContent(registry));
 
     // Filled after the body exists so the number counts the render that just happened,
@@ -1438,7 +1456,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const panelSection = (id: ControlCenterSectionId, build: () => HTMLElement[]): PanelSection => {
     const metadata = CONTROL_CENTER_SECTION_MANIFEST.find((entry) => entry.id === id);
     if (!metadata) throw new Error(`Missing Control Center section metadata: ${id}`);
-    return { ...metadata, accent: "var(--av-accent)", build };
+    const accent =
+      controlCenterColorMode(draftSettings) === "light" ? "rgb(0, 108, 114)" : "rgb(77, 211, 208)";
+    return { ...metadata, accent, build };
   };
 
   const sectionRegistry = (): PanelSection[] => [
@@ -1526,9 +1546,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
           const groupToggle = el("button", "av-nav-group av-nav-group-toggle") as HTMLButtonElement;
           groupToggle.type = "button";
           groupToggle.setAttribute("aria-expanded", String(moreToolsExpanded));
-          groupToggle.setAttribute("aria-label", t(MORE_TOOLS_GROUP));
           const count = el("span", "av-nav-group-count", String(moreToolsCount));
-          count.setAttribute("aria-hidden", "true");
           groupToggle.append(el("span", "av-nav-group-label", t(MORE_TOOLS_GROUP)), count);
           groupToggle.addEventListener("click", () => {
             moreToolsExpanded = !moreToolsExpanded;

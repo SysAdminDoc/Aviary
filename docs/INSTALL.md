@@ -186,12 +186,12 @@ manifest documentation.
 
 ## Reproduce the source archive on Linux ARM64
 
-`.node-version` pins Node 24.18.1, which is inside the package engine range. Select it before the
+`.node-version` pins Node 24.24.0, which is inside the package engine range. Select it before the
 install so a host image with an older Node release does not produce a misleading build:
 
 ```sh
-nvm install 24.18.1
-nvm use 24.18.1
+nvm install 24.24.0
+nvm use 24.24.0
 npm ci --ignore-scripts
 npm run build
 sha256sum dist/aviary-source-v1.54.0.zip

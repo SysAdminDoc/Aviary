@@ -84,13 +84,21 @@ test("rejected Control Center actions report failure and re-enable their buttons
     shadow.querySelector(".av-launcher").click();
     shadow.querySelector('[data-av-section="integrations"]').click();
 
-    const clickAction = async (label) => {
+    const clickAction = async (label, { confirm = false } = {}) => {
       const button = [...shadow.querySelectorAll(".av-button")].find((candidate) => candidate.textContent === label);
       if (!button) throw new Error(`missing action: ${label}`);
       button.click();
+      let confirmBtn = null;
+      if (confirm) {
+        confirmBtn = button.closest(".av-row")?.querySelector(".av-confirm-button");
+        if (!confirmBtn) throw new Error(`missing confirm action: ${label}`);
+        confirmBtn.click();
+      }
       await new Promise((resolve) => setTimeout(resolve, 35));
       return {
-        disabled: button.disabled,
+        disabled: confirm
+          ? Boolean(confirmBtn.disabled || button.disabled || button.hidden || !confirmBtn.hidden)
+          : button.disabled,
         status: shadow.querySelector(".av-status").textContent
       };
     };
@@ -98,7 +106,7 @@ test("rejected Control Center actions report failure and re-enable their buttons
     const aria2 = await clickAction("Test Aria2 connection");
     const bluesky = await clickAction("Crosspost composer → Bluesky");
     const mastodon = await clickAction("Crosspost composer → Mastodon");
-    const semantic = await clickAction("Clear semantic index");
+    const semantic = await clickAction("Clear semantic index", { confirm: true });
     window.removeEventListener("unhandledrejection", onUnhandled);
     panel.destroy();
     return { aria2, bluesky, mastodon, semantic, errors, unhandled };
@@ -671,6 +679,7 @@ test("snapshot capture and clear refresh the count while preserving action focus
     );
     clear.focus();
     clear.click();
+    clear.closest(".av-row")?.querySelector(".av-confirm-button")?.click();
     await new Promise((resolve) => setTimeout(resolve, 25));
     const afterClear = {
       count: readCount(),

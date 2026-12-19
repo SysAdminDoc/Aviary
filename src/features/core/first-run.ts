@@ -76,15 +76,15 @@ function mountNotice(ctx: FeatureContext): void {
     :host { direction: ltr; }
     :host([dir="rtl"]) { direction: rtl; }
     .card {
-      max-width: 320px;
-      padding: 13px 14px;
+      max-width: 360px;
+      padding: 11px 14px;
       border: 1px solid var(--av-border, #2f3336);
       border-radius: 9px;
       background: var(--av-surface, #16181c);
       color: var(--av-text, #e7e9ea);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       font-size: 13px;
-      line-height: 1.5;
+      line-height: 1.38;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
       ${reduceMotion ? "" : "animation: rise 160ms ease-out;"}
     }
@@ -92,10 +92,10 @@ function mountNotice(ctx: FeatureContext): void {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: none; }
     }
-    .title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
-    ul { margin: 7px 0 0; padding-inline-start: 18px; }
-    li { margin-bottom: 3px; }
-    .actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+    .title { font-weight: 700; font-size: 15px; margin-bottom: 3px; }
+    ul { margin: 5px 0 0; padding-inline-start: 18px; }
+    li { margin-bottom: 2px; }
+    .actions { display: flex; justify-content: flex-end; margin-top: 8px; }
     button {
       min-height: 32px;
       padding: 0 14px;

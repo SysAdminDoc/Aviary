@@ -28,7 +28,7 @@ try {
   ({ chromium } = await import("playwright"));
 } catch {
   console.error(
-    "Playwright is not installed. Run:\n  npm install --save-dev playwright@1.62.1\n  npx playwright install chromium"
+    "Playwright is not installed. Run:\n  npm install --save-dev playwright@1.66.1\n  npx playwright install chromium"
   );
   process.exit(3);
 }
@@ -416,9 +416,9 @@ async function selectLocale(page, value) {
   await page.waitForTimeout(450);
 }
 
-async function clickAction(page, section, label) {
+async function clickAction(page, section, label, { confirm = false } = {}) {
   await openSection(page, section);
-  await page.evaluate((label) => {
+  await page.evaluate(({ label, confirm }) => {
     const host = document.querySelector("#av-control-center");
     const row = [...(host?.shadowRoot?.querySelectorAll(".av-row") ?? [])].find(
       (candidate) => candidate.querySelector(".av-row-label")?.textContent === label
@@ -428,7 +428,14 @@ async function clickAction(page, section, label) {
       throw new Error(`Action missing: ${label}`);
     }
     button.click();
-  }, label);
+    if (confirm) {
+      const confirmBtn = row?.querySelector(".av-confirm-button");
+      if (!(confirmBtn instanceof HTMLElement)) {
+        throw new Error(`Confirm action missing: ${label}`);
+      }
+      confirmBtn.click();
+    }
+  }, { label, confirm });
 }
 
 async function rowText(page, section, label) {
@@ -685,7 +692,7 @@ try {
     { timeout: 8_000 }
   );
   const snapshotAfterCapture = await rowText(page, "snapshots", "Snapshots stored");
-  await clickAction(page, "snapshots", "Clear all snapshots");
+  await clickAction(page, "snapshots", "Clear all snapshots", { confirm: true });
   await page.waitForFunction(
     () => [...(document.querySelector("#av-control-center")?.shadowRoot?.querySelectorAll(".av-row") ?? [])]
       .some((row) => row.querySelector(".av-row-label")?.textContent === "Snapshots stored" && row.textContent?.includes("0 entries")),

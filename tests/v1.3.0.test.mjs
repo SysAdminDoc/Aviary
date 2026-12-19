@@ -45,7 +45,7 @@ test("settings carry an integrations envelope with defaults disabled and URL val
 
   const normalized = normalizeSettings({
     integrations: {
-      aria2: { enabled: true, endpoint: "http://aria2.local:6800", secret: "s3cret", minBytes: 1024 },
+      aria2: { enabled: true, endpoint: "http://127.0.0.1:6800", secret: "s3cret", minBytes: 1024 },
       bluesky: {
         enabled: true,
         service: "https://bsky.social/",
@@ -63,7 +63,7 @@ test("settings carry an integrations envelope with defaults disabled and URL val
     }
   });
 
-  assert.equal(normalized.integrations.aria2.endpoint, "http://aria2.local:6800");
+  assert.equal(normalized.integrations.aria2.endpoint, "http://127.0.0.1:6800");
   assert.equal(normalized.integrations.aria2.minBytes, 1_000_000, "minBytes is clamped to >= 1_000_000");
   assert.equal(normalized.integrations.bluesky.handle, "you.bsky.social");
   // trailing slash trimmed

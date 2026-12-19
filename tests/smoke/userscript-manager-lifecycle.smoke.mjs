@@ -38,17 +38,17 @@ const TAMPERMONKEY = {
   name: "Tampermonkey",
   env: "AVIARY_TAMPERMONKEY_PACKAGE",
   url: "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=140.0.7339.207&acceptformat=crx3&x=id%3Ddhdgffkkebhmkfjojejmpbldmpobfkfo%26uc",
-  sha256: "bcaec082c439e11c4df683f43d07e9ac3d4439251d72b91c5b452f977dac15d5",
-  version: "5.5.0",
+  sha256: "b5167937817e636adeba462ed9bf9b32ff01c2888f78a9afc6aa4f8e655fe872",
+  version: "5.5.1",
   id: "dhdgffkkebhmkfjojejmpbldmpobfkfo",
   archive: "tampermonkey.crx"
 };
 const VIOLENTMONKEY = {
   name: "Violentmonkey",
   env: "AVIARY_VIOLENTMONKEY_PACKAGE",
-  url: "https://github.com/violentmonkey/violentmonkey/releases/download/v2.47.0/Violentmonkey-webext-v2.47.0.zip",
-  sha256: "97fc23ccc32ea7bd093d235221810cf9b012f6f00c6344e0bf6ec8fb66961219",
-  version: "2.47.0",
+  url: "https://github.com/violentmonkey/violentmonkey/releases/download/v2.50.0/Violentmonkey-webext-v2.50.0.zip",
+  sha256: "ef9c61a6ef9c975d4823c26b493d2017464f240bba39c476da1cd7795382d8b1",
+  version: "2.50.0",
   id: "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}",
   archive: "violentmonkey.zip"
 };

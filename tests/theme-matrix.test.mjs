@@ -306,7 +306,7 @@ test("every --av-* token is set somewhere, and every palette token is set by all
   );
 
   // The palette half: whatever one palette sets, all of them must set.
-  const themeSource = await readFile(nodePath.join(repo, "src/features/appearance/theme.ts"), "utf8");
+  const themeSource = await readFile(nodePath.join(repo, "src/platform/theme-palettes.ts"), "utf8");
   const palettes = ["dim", "lightsOut", "graphite", "plum", "midnight", "noir"];
   const perPalette = new Map();
   for (const palette of palettes) {

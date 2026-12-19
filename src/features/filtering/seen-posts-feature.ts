@@ -166,13 +166,13 @@ function scan(ctx: FeatureContext, root: ParentNode | Element): void {
     const tracked = visibility.get(article);
     if (tracked && tracked.id !== id) {
       cancelDwell(article);
-      visibilityObserver?.unobserve(article);
+      if (typeof visibilityObserver?.unobserve === "function") visibilityObserver.unobserve(article);
       visibility.delete(article);
     }
     if (store!.has(id)) {
       if (visibility.has(article)) {
         cancelDwell(article);
-        visibilityObserver?.unobserve(article);
+        if (typeof visibilityObserver?.unobserve === "function") visibilityObserver.unobserve(article);
         visibility.delete(article);
       }
       article.setAttribute(MARKER, "1");
@@ -273,7 +273,7 @@ function handleVisibility(ctx: FeatureContext, entry: IntersectionObserverEntry)
   if (!id || !store || store.has(id)) {
     cancelDwell(article);
     if (id && store?.has(id)) {
-      visibilityObserver?.unobserve(article);
+      if (typeof visibilityObserver?.unobserve === "function") visibilityObserver.unobserve(article);
       visibility.delete(article);
     }
     return;
@@ -289,7 +289,7 @@ function refreshTrackedVisibility(ctx: FeatureContext): void {
   for (const article of [...visibility.keys()]) {
     if (!article.isConnected) {
       cancelDwell(article);
-      visibilityObserver?.unobserve(article);
+      if (typeof visibilityObserver?.unobserve === "function") visibilityObserver.unobserve(article);
       visibility.delete(article);
       continue;
     }
@@ -297,7 +297,7 @@ function refreshTrackedVisibility(ctx: FeatureContext): void {
     if (!id || !store || store.has(id)) {
       cancelDwell(article);
       if (id && store?.has(id)) {
-        visibilityObserver?.unobserve(article);
+        if (typeof visibilityObserver?.unobserve === "function") visibilityObserver.unobserve(article);
         visibility.delete(article);
       }
       continue;
@@ -357,7 +357,7 @@ function qualify(ctx: FeatureContext, article: Element, id: string): { marked: b
   if (!store || store.has(id)) return { marked: false, captured: false };
   const marked = store.mark(id, now());
   cancelDwell(article);
-  visibilityObserver?.unobserve(article);
+  if (typeof visibilityObserver?.unobserve === "function") visibilityObserver.unobserve(article);
   visibility.delete(article);
   article.removeAttribute(MARKER);
   let captured = false;

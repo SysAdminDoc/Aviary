@@ -1,5 +1,3 @@
-import { THEME_PALETTE_VARS } from "../../platform/theme-palettes.ts";
-
 export const NAV_LAUNCHER_CSS = `
 :host {
   display: block;
@@ -151,13 +149,6 @@ export const CONTROL_CENTER_CSS = `
   color-scheme: dark;
   font-family: TwitterChirp, Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
-
-:host([data-av-theme="dim"]) { ${THEME_PALETTE_VARS.dim} }
-:host([data-av-theme="lightsOut"]) { ${THEME_PALETTE_VARS.lightsOut} }
-:host([data-av-theme="graphite"]) { ${THEME_PALETTE_VARS.graphite} }
-:host([data-av-theme="plum"]) { ${THEME_PALETTE_VARS.plum} }
-:host([data-av-theme="midnight"]) { ${THEME_PALETTE_VARS.midnight} }
-:host([data-av-theme="noir"]) { ${THEME_PALETTE_VARS.noir} }
 
 :host([data-av-color-mode="light"]) {
   --av-bg: rgb(237, 243, 246);

@@ -49,14 +49,14 @@ test("tellActiveAria2 parses RPC results and removeAria2Download issues aria2.re
   };
 
   try {
-    const active = await tellActiveAria2({ endpoint: "http://aria.local", secret: "" });
+    const active = await tellActiveAria2({ endpoint: "http://127.0.0.1:6800", secret: "" });
     assert.equal(active.length, 1);
     assert.equal(active[0].gid, "abc");
     assert.equal(active[0].totalLength, 100);
     assert.equal(active[0].completedLength, 40);
     assert.equal(active[0].files[0].path, "/tmp/foo.mp4");
 
-    const cancel = await removeAria2Download({ endpoint: "http://aria.local", secret: "s3cret" }, "abc");
+    const cancel = await removeAria2Download({ endpoint: "http://127.0.0.1:6800", secret: "s3cret" }, "abc");
     assert.equal(cancel.ok, true);
     assert.equal(cancel.gid, "abc");
     // Last call should have prefixed with `token:s3cret`.

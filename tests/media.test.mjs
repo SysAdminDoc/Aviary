@@ -728,7 +728,7 @@ test("Aria2 history persists queued gids and reconciles completed or failed work
   try {
     const history = new Aria2History(storage);
     await history.load();
-    const result = await history.reconcile({ endpoint: "http://aria.test", secret: "" });
+    const result = await history.reconcile({ endpoint: "https://aria.test", secret: "" });
     assert.deepEqual(result, { completed: 1, removed: 1 });
     assert.equal(history.hasUrl("https://cdn.test/done.mp4"), true);
     assert.equal(history.hasUrl("https://cdn.test/gone.mp4"), false);
@@ -768,7 +768,7 @@ test("Aria2 downloader history prevents the same URL from requeueing", async () 
 
   try {
     const integrations = {
-      aria2: { enabled: true, endpoint: "http://aria.test", secret: "", minBytes: 1 },
+      aria2: { enabled: true, endpoint: "https://aria.test", secret: "", minBytes: 1 },
       bluesky: { enabled: false, service: "", handle: "", appPassword: "" },
       mastodon: { enabled: false, instance: "", token: "", visibility: "public" },
       ai: { enabled: false, provider: "anthropic", endpoint: "", apiKey: "", model: "" },

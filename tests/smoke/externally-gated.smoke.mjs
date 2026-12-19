@@ -28,7 +28,7 @@ try {
   ({ chromium } = await import("playwright"));
 } catch {
   console.error(
-    "Playwright is not installed. Run:\n  npm install --save-dev playwright@1.62.1\n  npx playwright install chromium"
+    "Playwright is not installed. Run:\n  npm install --save-dev playwright@1.66.1\n  npx playwright install chromium"
   );
   process.exit(3);
 }
@@ -420,9 +420,9 @@ async function selectValue(page, section, label, value) {
   await page.waitForTimeout(500);
 }
 
-async function clickAction(page, section, label) {
+async function clickAction(page, section, label, { confirm = false } = {}) {
   await openSection(page, section);
-  await page.evaluate((label) => {
+  await page.evaluate(({ label, confirm }) => {
     const host = document.querySelector("#av-control-center");
     const row = [...(host?.shadowRoot?.querySelectorAll(".av-row") ?? [])].find(
       (candidate) => candidate.querySelector(".av-row-label")?.textContent === label
@@ -430,7 +430,12 @@ async function clickAction(page, section, label) {
     const button = row?.querySelector("button");
     if (!(button instanceof HTMLElement)) throw new Error(`Action missing: ${label}`);
     button.click();
-  }, label);
+    if (confirm) {
+      const confirmBtn = row?.querySelector(".av-confirm-button");
+      if (!(confirmBtn instanceof HTMLElement)) throw new Error(`Confirm action missing: ${label}`);
+      confirmBtn.click();
+    }
+  }, { label, confirm });
 }
 
 async function waitStatus(page, text) {
@@ -648,7 +653,7 @@ try {
     null,
     { timeout: 8_000 }
   );
-  await clickAction(page, "integrations", "Clear semantic index");
+  await clickAction(page, "integrations", "Clear semantic index", { confirm: true });
   await waitStatus(page, "Semantic index cleared");
   await setToggle(page, "trust", "Local-only mode", true);
   const embeddingsBeforeRefusal = calls(provider.state, "/embeddings").length;
@@ -784,7 +789,7 @@ try {
   optionsPage = undefined;
   await setToggle(page, "integrations", "Aria2 handoff", false);
   await setField(page, "integrations", "Aria2 endpoint", "");
-  await clickAction(page, "media", "Clear download history");
+  await clickAction(page, "media", "Clear download history", { confirm: true });
   await waitStatus(page, "History cleared");
   await clickAction(page, "media", "Download all visible media");
   await waitStatus(page, "Batch finished:");

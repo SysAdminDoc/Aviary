@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { buildExportViewer } from "../src/features/export/viewer.ts";
 import { THEME_CSS } from "../src/features/appearance/theme.ts";
-import { THEME_PALETTE_VARS } from "../src/platform/theme-palettes.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -44,7 +43,7 @@ function contrastRatio(fgStr, bgStr, baseBg = [0, 0, 0]) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-test("Control Center light/dark contrast, theme forwarding, high-contrast, danger button, and document-start launcher (F395, F396, F423)", async () => {
+test("Control Center light/dark contrast, branded palette stability, high-contrast, danger button, and document-start launcher (F395, F396, F423)", async () => {
   const ccSource = await readFile(path.join(root, "src/ui/control-center.ts"), "utf8");
   const ccStylesSource = await readFile(path.join(root, "src/ui/control-center/styles.ts"), "utf8");
   const launcherSource = await readFile(path.join(root, "src/extension/control-center-launcher.ts"), "utf8");
@@ -56,10 +55,7 @@ test("Control Center light/dark contrast, theme forwarding, high-contrast, dange
   const startMarker = "export const CONTROL_CENTER_CSS = `";
   const start = ccStylesSource.indexOf(startMarker) + startMarker.length;
   const end = ccStylesSource.indexOf("`;", start);
-  let css = ccStylesSource.slice(start, end);
-  for (const [key, vars] of Object.entries(THEME_PALETTE_VARS)) {
-    css = css.replace(`\${THEME_PALETTE_VARS.${key}}`, vars);
-  }
+  const css = ccStylesSource.slice(start, end);
 
   const lStartMarker = "style.textContent = `";
   const lStart = launcherSource.indexOf(lStartMarker) + lStartMarker.length;
@@ -80,7 +76,7 @@ test("Control Center light/dark contrast, theme forwarding, high-contrast, dange
           style.textContent = cssText;
           const panel = document.createElement("div");
           panel.className = "av-panel";
-          panel.style.setProperty("--av-page-accent", "var(--av-accent)");
+          panel.style.setProperty("--av-page-accent", mode === "light" ? "rgb(0, 108, 114)" : "rgb(77, 211, 208)");
 
           const launcher = document.createElement("button");
           launcher.className = "av-launcher";
@@ -177,7 +173,7 @@ test("Control Center light/dark contrast, theme forwarding, high-contrast, dange
         assert.ok(ratio >= 4.5, `${mode} ${name} contrast ${ratio.toFixed(2)}:1 (${fg} on ${bg}) is below 4.5:1`);
       }
     }
-    assert.equal(samples.plumAccent, "rgb(205, 142, 255)");
+    assert.equal(samples.plumAccent, "rgb(77, 211, 208)");
     assert.ok(samples.hcBorder.length > 0);
   } finally {
     await browser.close();
