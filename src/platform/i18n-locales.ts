@@ -5,7 +5,7 @@
  * translation catalog (`i18n.ts`) so locale additions never drift across two tables.
  */
 
-export type LocaleCode = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ko" | "ar" | "he";
+export type LocaleCode = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ko" | "zh-CN" | "ar" | "he";
 
 export interface LocaleEntry {
   code: LocaleCode;
@@ -21,6 +21,7 @@ export const LOCALES: LocaleEntry[] = [
   { code: "de", label: "Deutsch", direction: "ltr" },
   { code: "ja", label: "日本語", direction: "ltr" },
   { code: "ko", label: "한국어", direction: "ltr" },
+  { code: "zh-CN", label: "简体中文", direction: "ltr" },
   { code: "ar", label: "العربية", direction: "rtl" },
   { code: "he", label: "עברית", direction: "rtl" }
 ];

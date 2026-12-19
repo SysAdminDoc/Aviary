@@ -95,7 +95,7 @@ test("release matrix rejects malformed state, provider bodies, Unicode overflow,
   ]) {
     const settings = normalizeSettings(input);
     assert.ok(THEMES.includes(settings.appearance.theme));
-    assert.ok(["en", "es", "pt", "fr", "de", "ja", "ko", "ar", "he"].includes(settings.i18n.locale));
+    assert.ok(["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"].includes(settings.i18n.locale));
     assert.ok(Number.isFinite(settings.integrations.ai.maxRequestBytes));
     assert.ok(settings.integrations.ai.dailyRequestBytes >= 0);
   }

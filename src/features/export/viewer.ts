@@ -203,8 +203,16 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     ? "tweet:" + record.tweetId
     : ["record", record.surface || "", record.permalink || "", record.capturedAt || "", String(record.text || "").slice(0, 160)].join("|");
   function localeFromBrowser() {
-    const candidate = (navigator.language || "en").slice(0, 2).toLowerCase();
-    return LOCALES.includes(candidate) ? candidate : "en";
+    const raw = (navigator.language || "en").trim();
+    const lower = raw.toLowerCase().replace(/_/g, "-");
+    const exact = LOCALES.find((code) => code.toLowerCase() === lower);
+    if (exact) return exact;
+    if (lower === "zh" || lower.startsWith("zh-hans") || lower === "zh-sg") {
+      const zh = LOCALES.find((code) => code.toLowerCase() === "zh-cn");
+      if (zh) return zh;
+    }
+    const primary = lower.split("-")[0];
+    return LOCALES.includes(primary) ? primary : "en";
   }
   function populateSelect(select, options, selected) {
     clear(select);

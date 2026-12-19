@@ -169,7 +169,35 @@ test("the generated viewer knows exactly the locales the registry lists", async 
 
   // Nothing in the generated document may name a locale the registry does not have.
   const known = new Set(registry.map((locale) => locale.code));
-  for (const match of html.matchAll(/data-locale="([a-z-]+)"/g)) {
+  for (const match of html.matchAll(/data-locale="([a-zA-Z-]+)"/g)) {
     assert.ok(known.has(match[1]), `the viewer offers ${match[1]}, which the registry does not list`);
+  }
+});
+
+test("the generated viewer resolves Simplified Chinese browser locales accurately", async () => {
+  const { chromium } = await import("playwright");
+  const html = new TextDecoder().decode(mod.buildExportViewer([]));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const cases = [
+      { browserLocale: "zh-CN", expected: "zh-CN" },
+      { browserLocale: "zh-Hans-CN", expected: "zh-CN" },
+      { browserLocale: "zh-TW", expected: "en" },
+      { browserLocale: "ja-JP", expected: "ja" }
+    ];
+    for (const { browserLocale, expected } of cases) {
+      const context = await browser.newContext({ locale: browserLocale });
+      const page = await context.newPage();
+      await page.setContent(html);
+      const resolved = await page.evaluate(() => ({
+        lang: document.documentElement.lang,
+        selected: document.getElementById("locale")?.value ?? null
+      }));
+      assert.equal(resolved.lang, expected, `${browserLocale} should resolve html lang to ${expected}`);
+      assert.equal(resolved.selected, expected, `${browserLocale} should select ${expected}`);
+      await context.close();
+    }
+  } finally {
+    await browser.close();
   }
 });

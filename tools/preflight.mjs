@@ -175,7 +175,7 @@ if (warnings.length > 0) {
 async function checkManifests() {
   const floors = await readBrowserFloors();
   const nativeMessages = await readNativeMessageDefinition();
-  const nativeLocales = ["en", "es", "pt", "fr", "de", "ja", "ko", "ar", "he"];
+  const nativeLocales = ["en", "es", "pt", "fr", "de", "ja", "ko", "zh_CN", "ar", "he"];
   for (const target of ["extension-chrome", "extension-firefox"]) {
     const manifestPath = path.join(root, "dist", target, "manifest.json");
     let manifest;

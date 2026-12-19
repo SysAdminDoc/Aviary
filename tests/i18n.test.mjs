@@ -10,7 +10,7 @@ import { build } from "esbuild";
 import { readI18nManifest } from "./helpers/i18n-manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const LOCALES = ["es", "pt", "fr", "de", "ja", "ko", "ar", "he"];
+const LOCALES = ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"];
 
 test("every locale covers the whole panel manifest", async () => {
   const { panelCatalog, PANEL_STRINGS } = await importSourceModule("src/platform/i18n-catalog.ts");
@@ -112,7 +112,7 @@ test("RTL locales are declared right-to-left and LTR ones are not", async () => 
 
   assert.equal(localeDirection("ar"), "rtl");
   assert.equal(localeDirection("he"), "rtl");
-  for (const locale of ["en", "es", "pt", "fr", "de", "ja", "ko"]) {
+  for (const locale of ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN"]) {
     assert.equal(localeDirection(locale), "ltr", `${locale} should be left-to-right`);
   }
 });
@@ -187,6 +187,7 @@ test("the Control Center actually renders translated copy, not just English", as
 
     const english = await render("en");
     const japanese = await render("ja");
+    const simplifiedChinese = await render("zh-CN");
 
     assert.ok(english.labels.length > 0, "the panel rendered no rows");
     // If a helper stopped calling the translator, its copy would come out identical in both.
@@ -196,9 +197,27 @@ test("the Control Center actually renders translated copy, not just English", as
       japanese.labels.some((label, index) => label !== english.labels[index]),
       "not one row label changed with the locale"
     );
+    assert.notDeepEqual(
+      simplifiedChinese.sections,
+      english.sections,
+      "the nav rail is not translated for zh-CN"
+    );
+    assert.notEqual(
+      simplifiedChinese.title,
+      english.title,
+      "the section heading is not translated for zh-CN"
+    );
+    assert.ok(
+      simplifiedChinese.labels.some((label, index) => label !== english.labels[index]),
+      "not one row label changed for zh-CN"
+    );
     // The coverage readout counts what the translator saw; a helper bypassing it would leave the
     // tally claiming a locale is complete while the panel renders English.
     assert.ok(japanese.accounted > 20, `only ${japanese.accounted} strings reached the translator`);
+    assert.ok(
+      simplifiedChinese.accounted > 20,
+      `only ${simplifiedChinese.accounted} zh-CN strings reached the translator`
+    );
   } finally {
     await browser.close();
     await rm(temp, { recursive: true, force: true });

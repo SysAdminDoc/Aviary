@@ -156,9 +156,9 @@ function nativeLocaleMessages(copy, catalog, locale) {
 }
 
 async function writeNativeLocaleBundles(targetDir, copy, catalog) {
-  const locales = ["en", "es", "pt", "fr", "de", "ja", "ko", "ar", "he"];
+  const locales = ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"];
   for (const locale of locales) {
-    const localeDir = path.join(targetDir, "_locales", locale);
+    const localeDir = path.join(targetDir, "_locales", locale.replace(/-/g, "_"));
     await mkdir(localeDir, { recursive: true });
     await writeFile(
       path.join(localeDir, "messages.json"),
