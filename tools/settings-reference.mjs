@@ -18,7 +18,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const SECTION_FILES = [
   "src/ui/control-center/sections/reading.ts",
-  "src/ui/control-center/sections/data.ts",
+  "src/ui/control-center/sections/snapshots.ts",
+  "src/ui/control-center/sections/library.ts",
+  "src/ui/control-center/sections/export.ts",
+  "src/ui/control-center/sections/media.ts",
   "src/ui/control-center/sections/advanced.ts",
   "src/ui/control-center/sections/account.ts",
   "src/ui/control-center/sections/presets.ts"

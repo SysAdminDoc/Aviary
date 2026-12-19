@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { storageCapReport } from "../../platform/durable-storage.ts";
@@ -656,13 +657,6 @@ async function finishCaptureSession(ctx: FeatureContext): Promise<void> {
       activeJobId = undefined;
     }
   }
-}
-
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return { name: error.name, message: error.message };
-  }
-  return { message: String(error) };
 }
 
 async function autoIndexExport(ctx: FeatureContext, records: readonly ExportRecord[]): Promise<void> {

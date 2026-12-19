@@ -1,4 +1,5 @@
 import { supportedLocales } from "../../platform/i18n.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import type { DurableStorageBreakdown } from "../../platform/durable-storage.ts";
 import { AVIARY_VERSION } from "../../platform/build-version.ts";
 import { redactDiagnosticEvent, type DiagnosticEvent } from "../../platform/diagnostics.ts";
@@ -1746,18 +1747,6 @@ async function processArchiveImportAction(
     return { ok: false, error: "Archive import produced no records" };
   }
   return { ok: true };
-}
-
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message
-    };
-  }
-  return {
-    message: String(error)
-  };
 }
 
 function replaceSettings(target: AviarySettings, next: AviarySettings): void {

@@ -1,4 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
+import { normalizeHandle } from "../../platform/handles.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
@@ -248,11 +249,6 @@ function readHandle(article: Element): string | null {
     }
   }
   return null;
-}
-
-function normalizeHandle(value: string): string | null {
-  const cleaned = value.replace(/^@/, "").trim().toLowerCase();
-  return /^[a-z0-9_]{1,15}$/.test(cleaned) ? cleaned : null;
 }
 
 function ensureStyle(): void {

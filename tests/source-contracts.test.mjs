@@ -294,7 +294,9 @@ test("the shipped options page carries no inline script, handler, or pill stylin
  * signature is already a typecheck failure if it stops being true, so only the bans are here.
  */
 test("Control Center section files reach the panel only through their context", async () => {
-  const SECTION_FILES = ["advanced.ts", "data.ts", "presets.ts", "reading.ts"];
+  const sectionDir = path.join(root, "src/ui/control-center/sections");
+  const SECTION_FILES = (await listFiles(sectionDir, ".ts")).map((file) => path.basename(file));
+  assert.ok(SECTION_FILES.length >= 8, "expected all Control Center section modules to be scanned");
   const SHARED_HELPERS = [
     "actionRow", "toggleRow", "selectRow", "readonlyRow", "dataRow", "textInputRow",
     "secretInputRow", "integerInputRow", "textareaRow", "surfaceRow", "setStatus", "setStatusCopy",
@@ -303,10 +305,7 @@ test("Control Center section files reach the panel only through their context", 
 
   const offenders = [];
   for (const filename of SECTION_FILES) {
-    const source = await readFile(
-      path.join(root, "src/ui/control-center/sections", filename),
-      "utf8"
-    );
+    const source = await readFile(path.join(sectionDir, filename), "utf8");
     for (const helper of SHARED_HELPERS) {
       if (new RegExp(String.raw`(?<![\w.])${helper}\(`).test(source)) {
         offenders.push(`${filename}: calls ${helper}() directly`);
@@ -515,6 +514,11 @@ test("every popover surface states its closed appearance", async () => {
       continue;
     }
     const relative = path.relative(root, file);
+    let cssSearchText = text;
+    for (const styleImport of text.matchAll(/\bfrom\s+["'](\.[^"']*styles\.ts)["']/g)) {
+      const stylePath = path.resolve(path.dirname(file), styleImport[1]);
+      cssSearchText += "\n" + (await readFile(stylePath, "utf8"));
+    }
 
     // Per popover surface, not per file: a module can create two and guard only one, which a
     // file-level check waves through. The class is tied to the element by variable name, because
@@ -538,13 +542,13 @@ test("every popover surface states its closed appearance", async () => {
         const declaresDisplay = new RegExp(
           `\\.${className}\\s*\\{[^}]*\\bdisplay\\s*:`,
           "s"
-        ).test(text);
+        ).test(cssSearchText);
         if (!declaresDisplay) continue;
         // Either form states the closed appearance: hiding it explicitly, or driving the visible
         // state from `:popover-open` while the base rule is already invisible.
         if (
-          !text.includes(`.${className}:not(:popover-open)`) &&
-          !text.includes(`.${className}:popover-open`)
+          !cssSearchText.includes(`.${className}:not(:popover-open)`) &&
+          !cssSearchText.includes(`.${className}:popover-open`)
         ) {
           silent.push(`${relative} .${className}`);
         }

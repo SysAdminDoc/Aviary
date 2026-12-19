@@ -1,6 +1,6 @@
 import { translateText } from "../../platform/i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
-import { postStatusId } from "../../platform/x-dom-adapter.ts";
+import { readTweetId } from "../../platform/article-dom.ts";
 import {
   compareTweetIds,
   isReadingMarkerSurface,
@@ -329,16 +329,6 @@ function restoreReadingAnchor(anchor: ReadingAnchor | null): void {
 
 function removeSeparator(): void {
   document.querySelector(`[${SEPARATOR_ATTR}]`)?.remove();
-}
-
-function readTweetId(article: Element): string | null {
-  const own = postStatusId(article);
-  if (own) return own;
-  for (const link of Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'))) {
-    const match = /\/status\/(\d{1,25})/.exec(link.getAttribute("href") ?? "");
-    if (match?.[1]) return match[1];
-  }
-  return null;
 }
 
 function ensureStyle(): void {

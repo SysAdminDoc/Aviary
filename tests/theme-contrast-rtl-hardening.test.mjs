@@ -46,16 +46,17 @@ function contrastRatio(fgStr, bgStr, baseBg = [0, 0, 0]) {
 
 test("Control Center light/dark contrast, theme forwarding, high-contrast, danger button, and document-start launcher (F395, F396, F423)", async () => {
   const ccSource = await readFile(path.join(root, "src/ui/control-center.ts"), "utf8");
+  const ccStylesSource = await readFile(path.join(root, "src/ui/control-center/styles.ts"), "utf8");
   const launcherSource = await readFile(path.join(root, "src/extension/control-center-launcher.ts"), "utf8");
   assert.ok(ccSource.includes("host.dataset.avTheme = draftSettings.appearance.theme"));
   assert.ok(ccSource.includes("host.dataset.avHighContrast = draftSettings.accessibility.highContrast"));
-  assert.ok(ccSource.includes(':host([data-av-color-mode="light"]) .av-launcher'));
+  assert.ok(ccStylesSource.includes(':host([data-av-color-mode="light"]) .av-launcher'));
   assert.ok(launcherSource.includes("detectPageColorMode(ctx.settings)"));
 
-  const startMarker = "const CONTROL_CENTER_CSS = `";
-  const start = ccSource.indexOf(startMarker) + startMarker.length;
-  const end = ccSource.indexOf("`;", start);
-  let css = ccSource.slice(start, end);
+  const startMarker = "export const CONTROL_CENTER_CSS = `";
+  const start = ccStylesSource.indexOf(startMarker) + startMarker.length;
+  const end = ccStylesSource.indexOf("`;", start);
+  let css = ccStylesSource.slice(start, end);
   for (const [key, vars] of Object.entries(THEME_PALETTE_VARS)) {
     css = css.replace(`\${THEME_PALETTE_VARS.${key}}`, vars);
   }

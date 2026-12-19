@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import { postStatusPath } from "../../platform/x-dom-adapter.ts";
 
 const STORAGE_PREFIX = "aviary.timeline-position.v1:";
@@ -467,7 +468,3 @@ function now(): number {
   return globalThis.performance?.now?.() ?? Date.now();
 }
 
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) return { name: error.name, message: error.message };
-  return { message: String(error) };
-}

@@ -1,0 +1,433 @@
+import type { PanelContext } from "../panel-context.ts";
+
+/**
+ * What each archive layout is called in the import report.
+ *
+ * X's export changed by accretion rather than by version, so the reader needs the name of the
+ * shape that was read before any count means anything. These are deliberately not translated:
+ * two are literal filenames from inside the archive and the third is the format's own name, so
+ * they are the strings a reader would search for, in every locale. The extractor only harvests
+ * literals it can see at a call site, and a translated name reached through a lookup would have
+ * shipped English everywhere while looking translated -- which is the defect that had 28 panel
+ * strings untranslated until this release.
+ */
+const ARCHIVE_LAYOUT_LABELS: Record<string, string> = {
+  current: "tweets.js",
+  "tweet-js": "tweet.js",
+  grailbird: "Grailbird",
+  unknown: "unrecognised"
+};
+
+export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
+  const rows: HTMLElement[] = [];
+
+  if (ctx.options.getSnapshotStatus) {
+    const status = ctx.options.getSnapshotStatus();
+    rows.push(
+      ctx.dataRow(
+        "Snapshots stored",
+        status.latestAt
+          ? ctx.localizedCopy("{count} entries · latest {kind} of {latestCount} @ {at}", {
+              count: status.total,
+              kind: status.latestKind ?? "snapshot",
+              latestCount: status.latestCount,
+              at: status.latestAt
+            })
+          : ctx.localizedCopy("{count} entries", { count: status.total })
+      )
+    );
+    if (status.total === 0) {
+      rows.push(
+        ctx.readonlyRow(
+          "No snapshots yet",
+          "Open a profile's followers or following list, then use Capture snapshot to record it."
+        )
+      );
+    }
+  }
+
+  if (ctx.options.captureSnapshot) {
+    rows.push(
+      ctx.actionRow(
+        "Capture followers from this view",
+        "Walks UserCell rows on the current page. Open a /handle/followers view first.",
+        async () => {
+          try {
+            const result = await ctx.options.captureSnapshot!("followers");
+            ctx.render();
+            if (result) {
+              // Say which of the two this was. A capture that stopped at the fold is a slice of the
+              // list, and a reader who is not told that will later read a comparison against it as
+              // a list of people who unfollowed them.
+              ctx.setStatusCopy(
+                result.reachedEnd
+                  ? "Captured {count} followers for @{handle}. The list had finished loading, so this is all of them."
+                  : "Captured {count} followers for @{handle}. The list was still loading, so this is only what was on screen. Scroll to the end and capture again for the whole list.",
+                {
+                  count: result.count,
+                  handle: result.handle
+                }
+              );
+            } else {
+              ctx.setStatus("No UserCell rows found.");
+            }
+          } catch (error) {
+            ctx.options.onError("Snapshot failed", error);
+            ctx.setStatus("Snapshot failed.");
+          }
+        }
+      )
+    );
+    rows.push(
+      ctx.actionRow(
+        "Capture following from this view",
+        "Walks UserCell rows on the current page. Open a /handle/following view first.",
+        async () => {
+          try {
+            const result = await ctx.options.captureSnapshot!("following");
+            ctx.render();
+            if (result) {
+              // Say which of the two this was. A capture that stopped at the fold is a slice of the
+              // list, and a reader who is not told that will later read a comparison against it as
+              // a list of people who unfollowed them.
+              ctx.setStatusCopy(
+                result.reachedEnd
+                  ? "Captured {count} following for @{handle}. The list had finished loading, so this is all of them."
+                  : "Captured {count} following for @{handle}. The list was still loading, so this is only what was on screen. Scroll to the end and capture again for the whole list.",
+                {
+                  count: result.count,
+                  handle: result.handle
+                }
+              );
+            } else {
+              ctx.setStatus("No UserCell rows found.");
+            }
+          } catch (error) {
+            ctx.options.onError("Snapshot failed", error);
+            ctx.setStatus("Snapshot failed.");
+          }
+        }
+      )
+    );
+  }
+
+  if (ctx.options.clearSnapshots) {
+    rows.push(
+      ctx.confirmActionRow("Clear all snapshots", "Drop every stored follower/following snapshot.", async () => {
+        try {
+          await ctx.options.clearSnapshots!();
+          await ctx.save("Snapshots cleared.");
+        } catch (error) {
+          ctx.options.onError("Could not clear snapshots", error);
+          ctx.setStatus("Could not clear snapshots.");
+        }
+      })
+    );
+  }
+
+  const archiveStatus = ctx.options.getArchiveImportStatus?.();
+  const archiveLibraryStatus = ctx.options.getArchiveLibraryStatus?.();
+  if (archiveLibraryStatus) {
+    rows.push(
+      ctx.dataRow(
+        "Imported collections",
+        ctx.localizedCopy(
+          "{posts} posts · {likes} likes · {messages} direct messages (kept out of public search) · {media} media refs · {followers} followers · {following} following · {lists} lists",
+          {
+            posts: archiveLibraryStatus.authoredPosts,
+            likes: archiveLibraryStatus.likes,
+            messages: archiveLibraryStatus.directMessages,
+            media: archiveLibraryStatus.media,
+            followers: archiveLibraryStatus.followers,
+            following: archiveLibraryStatus.following,
+            lists: archiveLibraryStatus.lists
+          }
+        )
+      )
+    );
+    if (archiveLibraryStatus.hasImport) {
+      rows.push(
+        ctx.dataRow(
+          "Offline archive repairs",
+          ctx.localizedCopy(
+            "{archiveLinks} archive links + {corpusLinks} captured links expanded · {participants} participant IDs resolved · {unresolved} kept as unresolved IDs · no requests made",
+            {
+              archiveLinks: archiveLibraryStatus.repairs.archiveLinksExpanded,
+              corpusLinks: archiveLibraryStatus.repairs.corpusLinksExpanded,
+              participants: archiveLibraryStatus.repairs.participantIdsResolved,
+              unresolved: archiveLibraryStatus.repairs.participantIdsUnresolved
+            }
+          )
+        )
+      );
+    }
+  }
+  if (archiveStatus) {
+    for (const job of archiveStatus.jobs) {
+      rows.push(
+        ctx.dataRow(
+          "Archive import",
+          `${ctx.localizedCopy("{status} · {filename} · {records} records · {files} files · {warnings} warnings", {
+            status: job.status,
+            filename: job.filename,
+            records: job.recordCount,
+            files: job.filesParsed,
+            warnings: job.warningCount
+          })}${job.error ? ` · ${job.error}` : ""}`
+        )
+      );
+      if (job.status === "running" && ctx.options.pauseArchiveImport) {
+        rows.push(
+          ctx.actionRow("Pause archive import", { source: "Pause {filename}.", values: { filename: job.filename } }, async () => {
+            const result = await ctx.options.pauseArchiveImport!(job.jobId);
+            if (!result.ok) throw new Error(result.error ?? "Archive import could not be paused");
+            ctx.render();
+            ctx.setStatus("Archive import paused.");
+          },
+          "The import could not be paused. It may have already finished. Reopen this section to see where it got to.")
+        );
+      }
+      if ((job.status === "paused" || job.status === "queued") && ctx.options.resumeArchiveImport) {
+        rows.push(
+          ctx.actionRow("Resume archive import", { source: "Resume {filename}.", values: { filename: job.filename } }, async () => {
+            const result = await ctx.options.resumeArchiveImport!(job.jobId);
+            if (!result.ok) throw new Error(result.error ?? "Archive import could not be resumed");
+            ctx.render();
+            ctx.setStatus("Archive import resumed.");
+          },
+          "The import could not be resumed. Its saved source may have been cleared. Retry it to start again from the file.")
+        );
+      }
+      if (
+        (job.status === "running" || job.status === "paused" || job.status === "queued") &&
+        ctx.options.cancelArchiveImport
+      ) {
+        rows.push(
+          ctx.actionRow("Cancel archive import", { source: "Cancel {filename}.", values: { filename: job.filename } }, async () => {
+            const result = await ctx.options.cancelArchiveImport!(job.jobId);
+            if (!result.ok) throw new Error(result.error ?? "Archive import could not be cancelled");
+            ctx.render();
+            ctx.setStatus("Archive import cancelled.");
+          },
+          "The import could not be cancelled. It may have already finished. Reopen this section to see where it got to.")
+        );
+      }
+      if ((job.status === "failed" || job.status === "cancelled") && ctx.options.retryArchiveImport) {
+        rows.push(
+          ctx.actionRow("Retry archive import", { source: "Retry {filename}.", values: { filename: job.filename } }, async () => {
+            const result = await ctx.options.retryArchiveImport!(job.jobId);
+            if (!result.ok) throw new Error(result.error ?? "Archive import could not be retried");
+            ctx.render();
+            ctx.setStatus("Archive import retry started.");
+          },
+          "The import could not be retried. Pick the archive file again to start a fresh import.")
+        );
+      }
+    }
+  }
+
+  if (ctx.options.importArchive) {
+    const row = ctx.el("div", "av-row av-row-stack");
+    const copy = ctx.el("span", "av-row-copy");
+    copy.append(
+      ctx.el("span", "av-row-label", ctx.t("Import official X archive")),
+      ctx.el("span", "av-row-description", ctx.t("Pick a ZIP exported from x.com. STORE and DEFLATE entries are supported; the source stays local while it is resumable."))
+    );
+    const archiveLabel = copy.querySelector<HTMLElement>(".av-row-label")!;
+    archiveLabel.id = "av-import-archive-label";
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".zip,application/zip";
+    input.className = "av-file-input";
+    input.id = "av-import-archive";
+    input.setAttribute("aria-labelledby", archiveLabel.id);
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      void (async () => {
+        ctx.setStatus("Reading archive, large files take a moment…");
+        try {
+          const result = await ctx.options.importArchive!(file);
+          ctx.render();
+          // Name the layout, and name what that layout has no place for. Reporting "0 direct
+          // messages" for an archive that never had a file for them is how three other importers
+          // told people their history was empty when it was only absent from that export.
+          const layout = ARCHIVE_LAYOUT_LABELS[result.vintage ?? "unknown"] ?? "unrecognised";
+          const absent = (result.collectionsAbsent ?? []).length > 0
+            ? ` ${ctx.t("Not in this layout:")} ${(result.collectionsAbsent ?? []).join(", ")}.`
+            : "";
+          ctx.setStatusCopy(
+            "Read a {layout} archive. Imported {records} records. Repairs: {archiveLinks} archive links, {corpusLinks} captured links, {participants} participant IDs resolved, {unresolved} kept unresolved. Warnings: {warnings}; errors: {errors}. Files: {recognized} recognized, {skipped} skipped, {malformed} malformed.{absent}",
+            {
+              records: result.records,
+              archiveLinks: result.archiveLinksExpanded ?? 0,
+              corpusLinks: result.corpusLinksExpanded ?? 0,
+              participants: result.participantIdsResolved ?? 0,
+              unresolved: result.participantIdsUnresolved ?? 0,
+              warnings: result.warnings,
+              errors: result.errors,
+              recognized: result.recognizedFiles ?? 0,
+              skipped: result.skippedFiles ?? 0,
+              malformed: result.malformedFiles ?? 0,
+              layout,
+              absent
+            }
+          );
+        } catch (error) {
+          ctx.options.onError("Archive import failed", error);
+          ctx.setStatus("Archive import failed.");
+        } finally {
+          input.value = "";
+        }
+      })();
+    });
+    row.append(copy, input);
+    rows.push(row);
+  }
+
+  if (ctx.options.searchArchive) {
+    const row = ctx.el("div", "av-row av-row-stack");
+    row.dataset.avLabel = "Search captured records";
+    const copy = ctx.el("span", "av-row-copy");
+    copy.append(
+      ctx.el("span", "av-row-label", ctx.t("Search captured records")),
+      ctx.el("span", "av-row-description", ctx.t("Full-text search across the latest export collector run."))
+    );
+    const archiveSearchLabel = copy.querySelector<HTMLElement>(".av-row-label")!;
+    const input = document.createElement("input");
+    input.type = "search";
+    input.placeholder = ctx.t("@handle, keyword, phrase…");
+    archiveSearchLabel.id = "av-search-archive-label";
+    input.id = "av-search-archive";
+    input.setAttribute("aria-labelledby", archiveSearchLabel.id);
+    input.className = "av-text-input";
+    const results = ctx.el("div", "av-search-results");
+    results.setAttribute("role", "list");
+    results.setAttribute("aria-live", "polite");
+    const runSearch = (): void => {
+      const query = input.value.trim();
+      results.replaceChildren();
+      if (query.length === 0) {
+        results.append(
+          ctx.el("div", "av-row-description", ctx.t("Type to search the records captured by export runs."))
+        );
+        return;
+      }
+      const hits = ctx.options.searchArchive!(query);
+      if (hits.length === 0) {
+        results.append(
+          ctx.el(
+            "div",
+            "av-row-description",
+            ctx.formatCopy(ctx.t("No captured records match “{query}”."), { query })
+          )
+        );
+        return;
+      }
+      for (const hit of hits.slice(0, 10)) {
+        const item = ctx.el("div", "av-search-hit");
+        item.setAttribute("role", "listitem");
+        const head = ctx.el("span", "av-row-label", `@${hit.handle ?? "anon"} · ${hit.tweetId ?? "unknown"}`);
+        const body = ctx.el("span", "av-row-description", hit.text.slice(0, 140));
+        item.append(head, body);
+        results.append(item);
+      }
+    };
+    // Searching a large imported archive walks every record; running that per keystroke
+    // froze the panel while typing.
+    let searchTimer: ReturnType<typeof setTimeout> | undefined;
+    input.addEventListener("input", () => {
+      if (searchTimer !== undefined) {
+        clearTimeout(searchTimer);
+      }
+      searchTimer = setTimeout(runSearch, 180);
+    });
+    runSearch();
+    row.append(copy, input, results);
+    rows.push(row);
+  }
+
+  if (ctx.options.downloadReport) {
+    rows.push(
+      ctx.actionRow("Download Markdown report", "Audit log + snapshot diff + cleanup preview.", async () => {
+        ctx.setStatus("Building report…");
+        try {
+          await ctx.options.downloadReport!();
+          ctx.setStatus("Report downloaded.");
+        } catch (error) {
+          ctx.options.onError("Could not build report", error);
+          ctx.setStatus("Could not build report.");
+        }
+      })
+    );
+  }
+
+  if (ctx.options.getCleanupQueueSize) {
+    const queueStatus = ctx.options.getCleanupQueueSize();
+    rows.push(
+      ctx.dataRow(
+        "Cleanup review queue",
+        ctx.localizedCopy("{total} items · queued {queued} · approved {approved} · skipped {skipped}", {
+          total: queueStatus.total,
+          queued: queueStatus.queued,
+          approved: queueStatus.approved,
+          skipped: queueStatus.skipped
+        })
+      )
+    );
+    rows.push(
+      ctx.readonlyRow(
+        "Destructive actions",
+        "This review queue does not delete anything on its own; use Delete X activity when you want to remove items."
+      )
+    );
+  }
+
+  if (ctx.options.enqueueCleanupReview) {
+    rows.push(
+      ctx.actionRow(
+        "Enqueue cleanup preview for review",
+        "Append every non-protected candidate from the latest cleanup preview to the queue (no destructive action).",
+        async () => {
+          ctx.setStatus("Building cleanup preview…");
+        try {
+            const result = await ctx.options.enqueueCleanupReview!();
+            ctx.render();
+            ctx.setStatusCopy("Enqueued {added} items ({protected} protected skipped).", {
+              added: result.added,
+              protected: result.protected
+            });
+          } catch (error) {
+            ctx.options.onError("Could not enqueue cleanup", error);
+            ctx.setStatus("Could not enqueue cleanup.");
+          }
+        }
+      )
+    );
+  }
+
+  if (ctx.options.clearCleanupQueue) {
+    rows.push(
+      ctx.actionRow("Clear cleanup queue", "Drop every queued item without touching account data.", async () => {
+        try {
+          await ctx.options.clearCleanupQueue!();
+          await ctx.save("Cleanup queue cleared.");
+        } catch (error) {
+          ctx.options.onError("Could not clear cleanup queue", error);
+          ctx.setStatus("Could not clear queue.");
+        }
+      })
+    );
+  }
+
+  return rows;
+}
+
+/**
+ * What the local library occupies, measured rather than estimated.
+ *
+ * Two numbers that are not the same number. The measured total is the sum of Aviary's own stored
+ * collections; the browser's usage figure counts index overhead, uncompacted tombstones and every
+ * other store on this origin, and the Storage Standard calls it approximate. Printing one as the
+ * other would be a filesystem claim this cannot make.
+ */

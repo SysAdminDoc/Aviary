@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import {
   getSelectorHealthForRoute,
   type SelectorHealth
@@ -325,8 +326,3 @@ function snapshotDetails(snapshot: SelectorHealthSnapshot): Record<string, unkno
   };
 }
 
-function errorDetails(error: unknown): Record<string, unknown> {
-  return error instanceof Error
-    ? { name: error.name, message: error.message }
-    : { message: String(error) };
-}

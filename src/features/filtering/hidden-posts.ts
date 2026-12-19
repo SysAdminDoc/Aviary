@@ -1,4 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
+import { normalizeHandle } from "../../platform/handles.ts";
 import { mergeKeyed, mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type { PersistErrorSink } from "../media/history.ts";
 
@@ -370,14 +371,6 @@ function snippet(value: string): string {
 
 function collapseWhitespace(value: string): string {
   return value.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
-}
-
-function normalizeHandle(value: string | null): string | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const cleaned = value.replace(/^@/, "").trim().toLowerCase();
-  return /^[a-z0-9_]{1,15}$/.test(cleaned) ? cleaned : null;
 }
 
 function normalizeTweetId(value: string | null): string | null {

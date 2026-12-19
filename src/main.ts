@@ -28,6 +28,7 @@ import { AuditLog } from "./features/core/audit-log.ts";
 import { i18nFeature } from "./features/core/i18n-feature.ts";
 import { mobileTouchFeature } from "./features/core/mobile-touch.ts";
 import { xDomAdapterFeature } from "./features/core/x-dom-adapter.ts";
+import { errorDetails } from "./platform/errors.ts";
 import { pauseOffscreenVideoFeature } from "./features/performance/pause-offscreen-video.ts";
 import { videoPlaybackFeature } from "./features/performance/video-playback.ts";
 import { forceFollowingFeature } from "./features/layout/force-following.ts";
@@ -695,14 +696,3 @@ function networkShieldActive(settings: { privacy: { blockAds: boolean; networkSh
   return settings.privacy.blockAds && settings.privacy.networkShield;
 }
 
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message
-    };
-  }
-  return {
-    message: String(error)
-  };
-}

@@ -1,4 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { collectArticles } from "../../platform/article-dom.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { Aria2History } from "../integrations/aria2.ts";
@@ -536,7 +538,7 @@ function scanArticles(
   if (!ctx.settings.media.buttons) {
     return;
   }
-  const articles = collectArticles(root);
+  const articles = collectArticles(root, { includeClosest: true });
   for (const article of articles) {
     if (!force && article.getAttribute(PROCESSED_ATTR) === "1") {
       if (
@@ -573,26 +575,6 @@ function needsMutationReconcile(node: Element): boolean {
     );
   }
   return node.matches(MEDIA_MUTATION_SELECTOR) || node.querySelector(MEDIA_MUTATION_SELECTOR) !== null;
-}
-
-function collectArticles(root: ParentNode | Element): Element[] {
-  const found = new Set<Element>();
-  if (root instanceof Element) {
-    const article = root.matches('article[data-testid="tweet"]')
-      ? root
-      : root.closest('article[data-testid="tweet"]');
-    if (article) {
-      found.add(article);
-    }
-  }
-  if ("querySelectorAll" in root) {
-    for (const article of Array.from(
-      root.querySelectorAll('article[data-testid="tweet"]')
-    )) {
-      found.add(article);
-    }
-  }
-  return [...found];
 }
 
 function decorateArticle(tweet: ExtractedTweet, ctx: FeatureContext): void {
@@ -1885,13 +1867,6 @@ function successLabel(media: ExtractedMedia): string {
   if (media.kind === "audio") return "Audio saved";
   if (media.kind === "subtitle") return "Captions saved";
   return "Saved";
-}
-
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return { name: error.name, message: error.message };
-  }
-  return { message: String(error) };
 }
 
 function ensureMediaStyle(): void {

@@ -1,4 +1,5 @@
 import type { AviarySettings } from "../platform/settings.ts";
+import { errorDetails } from "../platform/errors.ts";
 import type { Diagnostics } from "../platform/diagnostics.ts";
 import type { DiagnosticsStore } from "../platform/diagnostics-store.ts";
 import type { PageBridge } from "../platform/page-bridge.ts";
@@ -355,14 +356,3 @@ function performanceNow(): number {
   return typeof clock?.now === "function" ? clock.now() : Date.now();
 }
 
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message
-    };
-  }
-  return {
-    message: String(error)
-  };
-}

@@ -13,6 +13,7 @@ import {
   type StructuralKey
 } from "./predicates.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { collectArticles } from "../../platform/article-dom.ts";
 import { compileRules, type CompiledRule, type RuleParseError } from "./rules.ts";
 
 const STYLE_ID = "av-filter-engine";
@@ -237,19 +238,6 @@ function scanRoot(root: ParentNode | Element, ctx: FeatureContext): void {
   for (const article of articles) {
     processArticle(article, compiled, describe);
   }
-}
-
-function collectArticles(root: ParentNode | Element): Element[] {
-  const results: Element[] = [];
-  if (root instanceof Element && root.matches(ARTICLE_SELECTOR)) {
-    results.push(root);
-  }
-  if ("querySelectorAll" in root) {
-    for (const article of Array.from(root.querySelectorAll(ARTICLE_SELECTOR))) {
-      results.push(article);
-    }
-  }
-  return results;
 }
 
 function processArticle(

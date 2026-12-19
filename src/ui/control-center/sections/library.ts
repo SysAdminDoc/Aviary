@@ -1,0 +1,1017 @@
+import { DEFAULT_SETTINGS, isCopyLinkHost } from "../../../platform/settings.ts";
+import { isHandlelessMirroredBookmark } from "../../../features/library/bookmarks.ts";
+import type { PanelContext } from "../panel-context.ts";
+
+export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
+  const rows: HTMLElement[] = [];
+  const maintenanceRows: HTMLElement[] = [...libraryStorageRows(ctx), ...libraryCaptureSizeRows(ctx)];
+
+  if (ctx.options.getUnderTheHoodStatus && ctx.options.importUnderTheHood) {
+    const status = ctx.options.getUnderTheHoodStatus();
+    const intro = ctx.el("div", "av-row av-row-stack av-under-the-hood");
+    const copy = ctx.el("span", "av-row-copy");
+    copy.append(
+      ctx.el("span", "av-row-label", ctx.t("X Under the Hood")),
+      ctx.el(
+        "span",
+        "av-row-description",
+        ctx.t("Read X's own monthly visibility summary locally. It reports aggregate labels, not production ranking weights or a complete post audit.")
+      )
+    );
+    const file = document.createElement("input");
+    file.type = "file";
+    file.className = "av-text-input";
+    file.accept = ".json,application/json";
+    file.setAttribute("aria-label", ctx.t("Import X Under the Hood JSON"));
+    file.addEventListener("change", () => {
+      const selected = file.files?.[0];
+      if (!selected) return;
+      ctx.setStatus("Reading Under the Hood report…");
+      void selected
+        .text()
+        .then(async (payload) => {
+          const result = await ctx.options.importUnderTheHood!(payload);
+          if (!result.report) {
+            if (result.errors[0]) {
+              ctx.setStatusCopy("Import failed: {errors}", { errors: result.errors[0] });
+            } else {
+              ctx.setStatus("Under the Hood report could not be read.");
+            }
+            return;
+          }
+          ctx.render();
+          const warning = result.warnings.length > 0 ? ` ${result.warnings[0]}` : "";
+          ctx.setStatusCopy("Under the Hood report saved locally ({period}).{warning}", {
+            period: result.report.period.startDate.slice(0, 7),
+            warning
+          });
+        })
+        .catch((error: unknown) => {
+          ctx.options.onError("Under the Hood import failed", error);
+          ctx.setStatus("Under the Hood report could not be read.");
+        });
+    });
+    intro.append(copy, file);
+    maintenanceRows.push(intro);
+
+    if (status.latest) {
+      maintenanceRows.push(
+        ctx.dataRow(
+          "Latest Under the Hood report",
+          `${status.latest.period} · ${status.latest.postCount} eligible posts · ${status.latest.postLabelCount} labeled posts · ${status.latest.accountLabelDayCount} account label-days`
+        )
+      );
+      const labels = [
+        ...status.latest.postLabels.map((label) => `post: ${label}`),
+        ...status.latest.accountLabels.map((label) => `account: ${label}`)
+      ];
+      maintenanceRows.push(
+        ctx.dataRow(
+          "Labels in latest report",
+          labels.length > 0 ? labels.join(" · ") : ctx.t("No visibility labels were reported for this month.")
+        )
+      );
+    } else {
+      maintenanceRows.push(ctx.readonlyRow("Under the Hood reports", "No X report imported yet."));
+    }
+
+    if (status.comparison && status.previous && status.latest) {
+      const comparison = status.comparison;
+      const signed = (value: number): string => (value > 0 ? `+${value}` : String(value));
+      const labelChanges = [
+        ...comparison.addedPostLabels.map((label) => `new post: ${label}`),
+        ...comparison.removedPostLabels.map((label) => `removed post: ${label}`),
+        ...comparison.addedAccountLabels.map((label) => `new account: ${label}`),
+        ...comparison.removedAccountLabels.map((label) => `removed account: ${label}`)
+      ];
+      maintenanceRows.push(
+        ctx.dataRow(
+          "Month-over-month",
+          `${comparison.earlier} → ${comparison.later} · posts ${signed(comparison.postCountDelta)} · labeled posts ${signed(comparison.postLabelCountDelta)} · account label-days ${signed(comparison.accountLabelDayCountDelta)}${labelChanges.length > 0 ? ` · ${labelChanges.join(" · ")}` : ""}`
+        )
+      );
+    } else if (status.reportCount > 0) {
+      maintenanceRows.push(ctx.readonlyRow("Month-over-month", "Import another month to compare reports."));
+    }
+
+    if (ctx.options.exportUnderTheHood) {
+      maintenanceRows.push(
+        ctx.actionRow(
+          "Export saved Under the Hood reports",
+          "Downloads the normalized reports as local JSON. This is user data from X; Aviary does not add ranking weights or infer a score.",
+          async () => {
+            try {
+              const result = await ctx.options.exportUnderTheHood!();
+              ctx.setStatusCopy("Under the Hood reports exported: {filename} ({reports} reports, {bytes}).", {
+                filename: result.filename,
+                reports: result.reports,
+                bytes: ctx.formatBytes(result.bytes)
+              });
+            } catch (error) {
+              ctx.options.onError("Under the Hood export failed", error);
+              ctx.setStatus("Could not export Under the Hood reports.");
+            }
+          }
+        )
+      );
+    }
+  }
+
+  if (ctx.options.offlineSearch) {
+    const row = ctx.el("div", "av-row av-row-stack");
+    row.dataset.avLabel = "Search all local collections";
+    const copy = ctx.el("span", "av-row-copy");
+    copy.append(
+      ctx.el("span", "av-row-label", ctx.t("Search all local collections")),
+      ctx.el(
+        "span",
+        "av-row-description",
+        ctx.t("Search posts, likes, bookmarks, notes, and captures.")
+      )
+    );
+    const input = document.createElement("input");
+    input.type = "search";
+    input.className = "av-text-input";
+    input.value = ctx.state.libraryQuery;
+    input.placeholder = ctx.t("Search local library");
+    input.setAttribute("aria-label", ctx.t("Search all local collections"));
+    input.spellcheck = false;
+    const semanticToggle = document.createElement("input");
+    semanticToggle.type = "checkbox";
+    semanticToggle.checked = ctx.state.unifiedSemantic;
+    semanticToggle.setAttribute("aria-label", ctx.t("Semantic ranking"));
+    const semanticCopy = ctx.el("span", "av-row-description", ctx.t("Semantic ranking"));
+    const semanticRow = ctx.el("label", "av-inline-controls");
+    semanticRow.append(semanticToggle, semanticCopy);
+    const results = ctx.el("div", "av-search-results");
+    results.setAttribute("role", "list");
+    results.setAttribute("aria-live", "polite");
+    let searchSequence = 0;
+    const libraryTools = ctx.el("div", "av-inline-controls av-library-media-actions");
+    libraryTools.append(semanticRow);
+
+    const mediaCount = ctx.el("span", "av-row-description av-library-media-count");
+    const updateMediaCount = (): void => {
+      const count = ctx.options.getCapturedMediaCount?.(ctx.state.libraryQuery.trim()) ?? 0;
+      mediaCount.textContent = ctx.formatCopy(ctx.t("{count} media"), { count });
+    };
+    let mediaReviewPanel: HTMLElement | undefined;
+    if (ctx.options.runCapturedMediaBatch) {
+      const download = ctx.el(
+        "button",
+        "av-button av-button-secondary av-library-media-download",
+        ctx.t("Download media")
+      ) as HTMLButtonElement;
+      download.type = "button";
+
+      /**
+       * The review step.
+       *
+       * This action used to queue the whole local result set the moment it was clicked, which on a
+       * library of any size is a decision nobody got to make. It now opens a list built from
+       * stored records alone -- no request, no queue write -- and only what is ticked when the
+       * person confirms reaches the durable queue. Cancel writes nothing at all.
+       */
+      const review = ctx.el("div", "av-media-review");
+      mediaReviewPanel = review;
+      review.hidden = true;
+      const selection = new Set<string>();
+      let filterKind: "all" | "photo" | "video" | "thumbnail" | "audio" | "subtitle" = "all";
+
+      const closeReview = (): void => {
+        review.hidden = true;
+        review.replaceChildren();
+        selection.clear();
+        download.disabled = false;
+      };
+
+      const runSelection = (): void => {
+        const chosen = [...selection];
+        const query = ctx.state.libraryQuery.trim();
+        review.hidden = true;
+        review.replaceChildren();
+        ctx.setStatusCopy("Downloading {count} selected files.", { count: chosen.length });
+        void ctx.options
+          .runCapturedMediaBatch!(query, filterKind, chosen)
+          .then((result) => {
+            updateMediaCount();
+            ctx.setStatus(
+              result.cancelled
+                ? `Batch cancelled: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.duplicate} dup / ${result.failed} failed (of ${result.total}).`
+                : `Batch finished: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.duplicate} dup / ${result.failed} failed (of ${result.total}).`
+            );
+          })
+          .catch((error: unknown) => {
+            ctx.options.onError("Captured media download failed", error);
+            ctx.setStatus("Captured media download failed.");
+          })
+          .finally(() => {
+            selection.clear();
+            download.disabled = false;
+          });
+      };
+
+      const openReview = (): void => {
+        try {
+          const preview = ctx.options.previewCapturedMediaBatch?.(ctx.state.libraryQuery.trim(), filterKind);
+          review.replaceChildren();
+          if (!preview) {
+            closeReview();
+            return;
+          }
+
+        selection.clear();
+        for (const item of preview.items) selection.add(item.id);
+
+        const summary = ctx.el("p", "av-row-description av-media-review-summary");
+        const confirm = ctx.el(
+          "button",
+          "av-button av-button-primary av-media-review-confirm",
+          ctx.t("Download selected")
+        ) as HTMLButtonElement;
+        confirm.type = "button";
+
+        const refreshSummary = (): void => {
+          summary.textContent = ctx.formatCopy(
+            ctx.t("{selected} of {total} files selected. {unavailable} cannot be downloaded."),
+            {
+              selected: selection.size,
+              total: preview.items.length,
+              unavailable: preview.unavailable.length
+            }
+          );
+          confirm.disabled = selection.size === 0;
+        };
+
+        const kindSelect = document.createElement("select");
+        kindSelect.className = "av-select av-media-review-kind";
+        kindSelect.setAttribute("aria-label", ctx.t("Media kind"));
+        const kindChoices: Array<[string, string]> = [
+          ["all", ctx.t("Every kind")],
+          ...preview.kinds.map((kind): [string, string] => [kind, kind])
+        ];
+        for (const [value, label] of kindChoices) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = label;
+          if (value === filterKind) option.selected = true;
+          kindSelect.append(option);
+        }
+        kindSelect.addEventListener("change", () => {
+          filterKind = kindSelect.value as typeof filterKind;
+          openReview();
+        });
+
+        const selectAll = document.createElement("input");
+        selectAll.type = "checkbox";
+        selectAll.checked = true;
+        selectAll.className = "av-media-review-all";
+        const selectAllLabel = ctx.el("label", "av-chip av-media-review-all-label");
+        selectAllLabel.append(selectAll, ctx.el("span", "", ctx.t("Select all")));
+
+        const list = ctx.el("ul", "av-media-review-list");
+        const boxes: HTMLInputElement[] = [];
+        for (const item of preview.items) {
+          const row = ctx.el("li", "av-media-review-item");
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.checked = true;
+          box.value = item.id;
+          box.setAttribute("aria-label", item.filename);
+          box.addEventListener("change", () => {
+            if (box.checked) selection.add(item.id);
+            else selection.delete(item.id);
+            selectAll.checked = selection.size === preview.items.length;
+            refreshSummary();
+          });
+          boxes.push(box);
+          const label = ctx.el("label", "av-media-review-label");
+          const size = item.width && item.height ? ` · ${item.width}x${item.height}` : "";
+          label.append(box, ctx.el("span", "", `${item.filename} · ${item.kind} · ${item.qualityLabel}${size}`));
+          row.append(label);
+          list.append(row);
+        }
+
+        selectAll.addEventListener("change", () => {
+          selection.clear();
+          for (const box of boxes) {
+            box.checked = selectAll.checked;
+            if (selectAll.checked) selection.add(box.value);
+          }
+          refreshSummary();
+        });
+
+        const skipped = ctx.el("ul", "av-media-review-skipped");
+        for (const item of preview.unavailable) {
+          skipped.append(
+            ctx.el("li", "av-media-review-item", `${item.kind} · ${item.reason ?? ctx.t("Not available.")}`)
+          );
+        }
+
+        const cancel = ctx.el(
+          "button",
+          "av-button av-button-secondary av-media-review-cancel",
+          ctx.t("Cancel")
+        ) as HTMLButtonElement;
+        cancel.type = "button";
+        cancel.addEventListener("click", closeReview);
+        confirm.addEventListener("click", runSelection);
+
+        const actions = ctx.el("div", "av-inline-controls");
+        actions.append(confirm, cancel);
+
+        if (preview.overLimit) {
+          review.append(
+            ctx.el(
+              "p",
+              "av-row-description",
+              ctx.formatCopy(ctx.t("This search holds more than {limit} downloadable files. Narrow it first."), {
+                limit: preview.limit
+              })
+            )
+          );
+        }
+        review.append(kindSelect, selectAllLabel, summary, list);
+        if (preview.unavailable.length > 0) review.append(skipped);
+        review.append(actions);
+        refreshSummary();
+        review.hidden = false;
+        confirm.focus();
+        } catch (error: unknown) {
+          closeReview();
+          ctx.options.onError("Captured media preview failed", error);
+        }
+      };
+
+      download.addEventListener("click", () => {
+        download.disabled = true;
+        filterKind = "all";
+        openReview();
+      });
+      libraryTools.append(download, mediaCount);
+    }
+
+    const renderUnified = async (): Promise<void> => {
+      const sequence = ++searchSequence;
+      const query = input.value.trim();
+      ctx.state.libraryQuery = input.value;
+      updateMediaCount();
+      results.replaceChildren();
+      if (query.length === 0) {
+        results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
+        return;
+      }
+      let matches: ReturnType<NonNullable<typeof ctx.options.offlineSearch>>;
+      try {
+        matches = ctx.state.unifiedSemantic && ctx.options.offlineSemanticSearch
+          ? await ctx.options.offlineSemanticSearch(query)
+          : ctx.options.offlineSearch!(query);
+      } catch (error) {
+        // The semantic path reaches a provider, so this rejects in the ordinary course of things.
+        // The results area has already been cleared, so without this the reader was left looking
+        // at an empty pane with no message anywhere.
+        ctx.options.onError("Library search failed", error);
+        ctx.setStatus("Library search failed. Check the embedding endpoint and key in Connections.");
+        return;
+      }
+      if (sequence !== searchSequence) return;
+      if (matches.length === 0) {
+        results.append(ctx.el("div", "av-row-description", ctx.t("No local collections match this search.")));
+        return;
+      }
+      for (const hit of matches.slice(0, 30)) {
+        const item = ctx.el("div", "av-search-hit");
+        item.setAttribute("role", "listitem");
+        const account = hit.document.account ? `@${hit.document.account}` : "local";
+        const signal = hit.mode === "hybrid"
+          ? ctx.t("Text + semantic match")
+          : hit.mode === "semantic"
+            ? ctx.t("Semantic match")
+            : ctx.t("Text match");
+        item.append(
+          ctx.el("span", "av-row-label", `${hit.document.collection} · ${account} · ${signal}`),
+          ctx.el("span", "av-row-description", hit.snippet || ctx.t("(no text)"))
+        );
+        results.append(item);
+      }
+    };
+
+    input.addEventListener("input", () => void renderUnified());
+    semanticToggle.addEventListener("change", () => {
+      ctx.state.unifiedSemantic = semanticToggle.checked;
+      void renderUnified();
+    });
+    updateMediaCount();
+    results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
+    row.append(copy, input, libraryTools, results);
+    rows.push(row);
+    if (mediaReviewPanel) rows.push(mediaReviewPanel);
+  }
+
+  if (ctx.options.openProfileMediaGallery) {
+    rows.push(
+      ctx.actionRow(
+        "Open profile media gallery",
+        "Browse captured photos and videos in a local masonry view with ownership labels and duplicate grouping.",
+        async () => {
+          try {
+            const result = ctx.options.openProfileMediaGallery!();
+            ctx.setStatusCopy("Opened profile media gallery ({count} items, {duplicates} duplicates).", {
+              count: result.count,
+              duplicates: result.duplicates
+            });
+          } catch (error) {
+            ctx.options.onError("Could not open profile media gallery", error);
+            ctx.setStatus("Could not open profile media gallery.");
+          }
+        }
+      )
+    );
+  }
+
+  if (ctx.options.getBookmarkStatus && ctx.options.searchBookmarks && ctx.options.updateBookmark && ctx.options.removeBookmark) {
+    const status = ctx.options.getBookmarkStatus();
+    rows.push(
+      ctx.dataRow(
+        "Local bookmarks",
+        ctx.localizedCopy("{saved} saved · {mirrored} mirrored · {due} due · {tags} tags · {folders} folders", {
+          saved: status.total,
+          mirrored: status.mirrored ?? 0,
+          due: status.due,
+          tags: status.tags.length,
+          folders: status.folders.length
+        })
+      )
+    );
+
+    const bookmarkRow = ctx.el("div", "av-row av-row-stack");
+    const bookmarkCopy = ctx.el("span", "av-row-copy");
+    bookmarkCopy.append(
+      ctx.el("span", "av-row-label", ctx.t("Find local bookmarks")),
+      ctx.el(
+        "span",
+        "av-row-description",
+        ctx.t("Search saved posts by text, handle, tags, folder, or ID. Captured bookmarks only include posts X sent while you scrolled past them.")
+      )
+    );
+    const bookmarkInput = document.createElement("input");
+    bookmarkInput.type = "search";
+    bookmarkInput.className = "av-text-input";
+    bookmarkInput.value = ctx.state.bookmarkQuery;
+    bookmarkInput.placeholder = ctx.t("Search local bookmarks");
+    bookmarkInput.setAttribute("aria-label", ctx.t("Find local bookmarks"));
+    bookmarkInput.spellcheck = false;
+
+    const reviewBar = ctx.el("div", "av-inline-controls");
+    const reviewLabel = ctx.el("label", "av-inline-toggle");
+    const reviewToggle = document.createElement("input");
+    reviewToggle.type = "checkbox";
+    reviewToggle.checked = ctx.state.bookmarkReviewHandleless;
+    reviewToggle.setAttribute("aria-label", ctx.t("Review mirrored bookmarks with no handle"));
+    reviewLabel.append(reviewToggle, ctx.el("span", "", ctx.t("Review mirrored bookmarks with no handle")));
+
+    const selectedReviewIds = new Set<string>();
+    const removeSelected = ctx.el(
+      "button",
+      "av-button av-button-secondary",
+      ctx.t("Remove selected")
+    ) as HTMLButtonElement;
+    removeSelected.type = "button";
+    removeSelected.hidden = !ctx.state.bookmarkReviewHandleless;
+    removeSelected.disabled = true;
+    reviewBar.append(reviewLabel, removeSelected);
+
+    const bookmarkResults = ctx.el("div", "av-search-results");
+    bookmarkResults.setAttribute("role", "list");
+    bookmarkResults.setAttribute("aria-live", "polite");
+
+    const syncRemoveSelected = (): void => {
+      removeSelected.hidden = !ctx.state.bookmarkReviewHandleless;
+      removeSelected.disabled = selectedReviewIds.size === 0;
+    };
+
+    const renderBookmarks = (): void => {
+      bookmarkResults.replaceChildren();
+      selectedReviewIds.clear();
+      syncRemoveSelected();
+      const rawMatches = ctx.options.searchBookmarks!(ctx.state.bookmarkQuery);
+      const matches = (
+        ctx.state.bookmarkReviewHandleless
+          ? rawMatches.filter(isHandlelessMirroredBookmark)
+          : rawMatches
+      ).slice(0, 30);
+      if (matches.length === 0) {
+        // An empty library and an unmatched search are different problems and need different
+        // guidance: one tells you how to start, the other only that this query found nothing.
+        const copy = ctx.state.bookmarkReviewHandleless
+          ? ctx.t("No mirrored bookmarks with missing handles need review.")
+          : status.total === 0
+            ? ctx.t("Nothing saved yet. Use Save locally on any post to keep a copy here.")
+            : ctx.t("No local bookmarks match this search.");
+        bookmarkResults.append(ctx.el("div", "av-row-description", copy));
+        return;
+      }
+      for (const entry of matches) {
+        const item = ctx.el("div", "av-search-hit av-bookmark-hit");
+        item.setAttribute("role", "listitem");
+        if (ctx.state.bookmarkReviewHandleless) {
+          const selectLabel = ctx.el("label", "av-inline-toggle");
+          const selectBox = document.createElement("input");
+          selectBox.type = "checkbox";
+          selectBox.value = entry.id;
+          selectBox.setAttribute(
+            "aria-label",
+            `${ctx.t("Select bookmark")} ${entry.tweetId ?? entry.id}`
+          );
+          selectBox.addEventListener("change", () => {
+            if (selectBox.checked) selectedReviewIds.add(entry.id);
+            else selectedReviewIds.delete(entry.id);
+            syncRemoveSelected();
+          });
+          selectLabel.append(
+            selectBox,
+            ctx.el("span", "av-row-label", `@${entry.handle ?? "anon"} · ${entry.tweetId ?? entry.id}`)
+          );
+          item.append(selectLabel);
+        } else {
+          const head = ctx.el("span", "av-row-label", `@${entry.handle ?? "anon"} · ${entry.tweetId ?? entry.id}`);
+          item.append(head);
+        }
+        const body = ctx.el(
+          "span",
+          "av-row-description",
+          entry.text.slice(0, 180) || entry.url || ctx.t("(no text)")
+        );
+        item.append(body);
+
+        const editor = ctx.el("div", "av-bookmark-editor");
+        const tags = ctx.bookmarkField("Bookmark tags", entry.tags.join(", "), "Tags, comma-separated");
+        const folder = ctx.bookmarkField("Bookmark folder", entry.folder ?? "", "Folder");
+        const reminder = ctx.bookmarkField(
+          "Bookmark reminder",
+          ctx.toDatetimeLocal(entry.remindAt),
+          "Reminder"
+        );
+        reminder.type = "datetime-local";
+        const notes = document.createElement("textarea");
+        notes.className = "av-textarea av-bookmark-notes";
+        notes.rows = 2;
+        notes.value = entry.notes;
+        notes.placeholder = ctx.t("Notes");
+        notes.setAttribute("aria-label", ctx.t("Bookmark notes"));
+        editor.append(tags, folder, reminder, notes);
+
+        const controls = ctx.el("div", "av-inline-controls");
+        const saveButton = ctx.el("button", "av-button av-button-secondary", ctx.t("Save")) as HTMLButtonElement;
+        saveButton.type = "button";
+        saveButton.addEventListener("click", () => {
+          saveButton.disabled = true;
+          void ctx.options
+            .updateBookmark!(entry.id, {
+              tags: ctx.splitBookmarkTags(tags.value),
+              folder: folder.value.trim() || null,
+              remindAt: ctx.fromDatetimeLocal(reminder.value),
+              notes: notes.value
+            })
+            .then(() => {
+              ctx.setStatus("Bookmark updated.");
+              ctx.render();
+            })
+            .catch((error: unknown) => {
+              ctx.options.onError("Bookmark update failed", error);
+              ctx.setStatus("Could not update bookmark.");
+              saveButton.disabled = false;
+            });
+        });
+        const remove = ctx.el("button", "av-button av-button-secondary", ctx.t("Remove")) as HTMLButtonElement;
+        remove.type = "button";
+        remove.addEventListener("click", () => {
+          remove.disabled = true;
+          void ctx.options
+            .removeBookmark!(entry.id)
+            .then((removed) => {
+              ctx.setStatus(removed ? "Bookmark removed." : "Bookmark was already removed.");
+              ctx.render();
+            })
+            .catch((error: unknown) => {
+              ctx.options.onError("Bookmark removal failed", error);
+              ctx.setStatus("Could not remove bookmark.");
+              remove.disabled = false;
+            });
+        });
+        controls.append(saveButton, remove);
+        item.append(editor, controls);
+        bookmarkResults.append(item);
+      }
+    };
+
+    bookmarkInput.addEventListener("input", () => {
+      ctx.state.bookmarkQuery = bookmarkInput.value;
+      renderBookmarks();
+    });
+    reviewToggle.addEventListener("change", () => {
+      ctx.state.bookmarkReviewHandleless = reviewToggle.checked;
+      renderBookmarks();
+    });
+    removeSelected.addEventListener("click", () => {
+      const ids = [...selectedReviewIds];
+      if (ids.length === 0) return;
+      removeSelected.disabled = true;
+      const run = ctx.options.removeBookmarks
+        ? ctx.options.removeBookmarks(ids)
+        : Promise.all(ids.map((id) => ctx.options.removeBookmark!(id))).then(
+            (outcomes) => outcomes.filter(Boolean).length
+          );
+      void run
+        .then((removedCount) => {
+          ctx.setStatusCopy("Removed {count} selected bookmarks.", { count: removedCount });
+          ctx.render();
+        })
+        .catch((error: unknown) => {
+          ctx.options.onError("Bookmark batch removal failed", error);
+          ctx.setStatus("Could not remove selected bookmarks.");
+          syncRemoveSelected();
+        });
+    });
+    renderBookmarks();
+    bookmarkRow.append(bookmarkCopy, bookmarkInput, reviewBar, bookmarkResults);
+    rows.push(bookmarkRow);
+
+    if (ctx.options.exportBookmarks) {
+      rows.push(
+        ctx.actionRow(
+          "Export local bookmarks",
+          "Download JSON and CSV for every bookmark in this profile. The mirror only holds what X has sent to the page while you scrolled past it.",
+          async () => {
+            try {
+              const result = await ctx.options.exportBookmarks!();
+              ctx.setStatusCopy("Bookmarks exported: {records} records in {files} files.", {
+                records: result.records,
+                files: result.files
+              });
+            } catch (error) {
+              ctx.options.onError("Bookmark export failed", error);
+              ctx.setStatus("Could not export bookmarks.");
+            }
+          }
+        )
+      );
+    }
+
+    if (ctx.options.exportBookmarksForManagers) {
+      rows.push(
+        ctx.actionRow(
+          "Export for bookmark managers",
+          "Download a browser bookmark file that Karakeep, Linkwarden, linkding and every browser import, plus the CSV Raindrop.io imports.",
+          async () => {
+            try {
+              const result = await ctx.options.exportBookmarksForManagers!();
+              ctx.setStatusCopy("Bookmarks exported: {records} records in {files} files.", {
+                records: result.records,
+                files: result.files
+              });
+            } catch (error) {
+              ctx.options.onError("Bookmark manager export failed", error);
+              ctx.setStatus("Could not export bookmarks.");
+            }
+          }
+        )
+      );
+    }
+
+    if (ctx.options.clearBookmarks) {
+      rows.push(
+        ctx.confirmActionRow("Clear local bookmarks", "Remove every saved local bookmark.", async () => {
+          try {
+            await ctx.options.clearBookmarks!();
+            ctx.setStatus("Bookmarks cleared.");
+            ctx.render();
+          } catch (error) {
+            ctx.options.onError("Could not clear bookmarks", error);
+            ctx.setStatus("Could not clear bookmarks.");
+          }
+        })
+      );
+    }
+  }
+
+  rows.push(
+    ctx.toggleRow(
+      "Show the AI button on posts",
+      "Adds a button to every post that builds a Translate, Summarize, Explain or Fact-check prompt. Without an AI provider configured it copies the prompt to your clipboard; nothing is sent anywhere.",
+      ctx.options.settings.ai.commandMenu,
+      async (checked) => {
+        ctx.options.settings.ai.commandMenu = checked;
+        await ctx.save(checked ? "AI button on." : "AI button off.");
+      }
+    )
+  );
+
+  rows.push(
+    ctx.toggleRow(
+      "Unshorten t.co links",
+      "Replace short `t.co` redirects with the destination from aria-labels and titles.",
+      ctx.options.settings.links.expandTco,
+      async (checked) => {
+        ctx.options.settings.links.expandTco = checked;
+        await ctx.save(checked ? "Unshorten on." : "Unshorten off.");
+      }
+    )
+  );
+
+  rows.push(
+    ctx.toggleRow(
+      "Clean tracking from links",
+      "Strips share tokens and campaign parameters (utm_*, fbclid, and X's own t/s) from links in the timeline, so what you copy is the plain address.",
+      ctx.options.settings.links.cleanShareButtons,
+      async (checked) => {
+        ctx.options.settings.links.cleanShareButtons = checked;
+        await ctx.save(checked ? "Link cleaning on." : "Link cleaning off.");
+      }
+    )
+  );
+
+  rows.push(
+    ctx.selectRow(
+      "Copy post links as",
+      ctx.options.settings.links.copyLinkHost,
+      [
+        ["", "X (x.com)"],
+        ["fxtwitter.com", "fxtwitter.com"],
+        ["vxtwitter.com", "vxtwitter.com"],
+        ["fixupx.com", "fixupx.com"],
+        ["xcancel.com", "xcancel.com"]
+      ],
+      async (value) => {
+        ctx.options.settings.links.copyLinkHost = isCopyLinkHost(value)
+          ? value
+          : DEFAULT_SETTINGS.links.copyLinkHost;
+        await ctx.save(
+          ctx.options.settings.links.copyLinkHost === ""
+            ? "Copy link control off."
+            : "Copy link control on."
+        );
+      },
+      "Adds a Copy link control to each post that writes that post's address on the chosen host. Nothing X rendered is rewritten and no navigation is redirected. Only what you copy changes. Leave it on X to remove the control.",
+      false
+    )
+  );
+
+  if (ctx.options.getUserColors && ctx.options.setUserColor) {
+    const colors = ctx.options.getUserColors();
+    const validColors = new Set(["", "amber", "rose", "violet", "sky", "green", "slate"]);
+    const serializedColors = Object.entries(colors)
+      .map(([handle, color]) => `${handle}: ${color}`)
+      .sort();
+    const colorRow = ctx.textareaRow(
+      "Account colours",
+      "Format: handle: colour. One per line. Colours are amber, rose, violet, sky, green, or slate. An empty line removes the tag.",
+      serializedColors,
+      async (lines) => {
+        const before = { ...colors };
+        const restore = async (): Promise<void> => {
+          const current = ctx.options.getUserColors?.() ?? {};
+          for (const handle of Object.keys(current)) {
+            if (!(handle in before)) await ctx.options.setUserColor!(handle, "");
+          }
+          for (const [handle, color] of Object.entries(before)) {
+            await ctx.options.setUserColor!(handle, color);
+          }
+        };
+        const seen = new Set<string>();
+        try {
+          for (const line of lines) {
+            const match = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/.exec(line.trim());
+            if (!match) continue;
+            const [, handle, color] = match;
+            if (!handle) continue;
+            const normalizedColor = (color ?? "").toLowerCase();
+            if (!validColors.has(normalizedColor)) continue;
+            seen.add(handle.toLowerCase());
+            await ctx.options.setUserColor!(handle, normalizedColor);
+          }
+          // A handle dropped from the textarea loses its tag.
+          for (const handle of Object.keys(colors)) {
+            if (!seen.has(handle)) {
+              await ctx.options.setUserColor!(handle, "");
+            }
+          }
+        } catch (error) {
+          await restore();
+          throw error;
+        }
+        await ctx.save("Account colours saved.");
+        return restore;
+      }
+    );
+    const colorTextarea = colorRow.querySelector<HTMLTextAreaElement>("textarea");
+    if (colorTextarea) {
+      colorTextarea.addEventListener("input", () => {
+        const bad = colorTextarea.value
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0)
+          .some((line) => {
+            const m = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/.exec(line);
+            return !m || !validColors.has((m[2] ?? "").toLowerCase());
+          });
+        colorTextarea.setCustomValidity(bad ? ctx.t("Enter a valid value.") : "");
+        ctx.syncFieldValidity(colorTextarea);
+      });
+    }
+    rows.push(colorRow);
+  }
+
+  if (ctx.options.getUserNotes && ctx.options.setUserNote) {
+    const notes = ctx.options.getUserNotes();
+    if (Object.keys(notes).length === 0) {
+      rows.push(
+        ctx.readonlyRow(
+          "No account notes yet",
+          "Add one below as handle: note. Notes appear beside that account's posts."
+        )
+      );
+    }
+    const serialized = Object.entries(notes)
+      .map(([handle, note]) => `${handle}: ${note}`)
+      .sort();
+    rows.push(
+      ctx.textareaRow(
+        "Account notes",
+        "Format: handle: note. One per line. Empty notes remove the entry.",
+        serialized,
+        async (lines) => {
+          const before = { ...notes };
+          const restore = async (): Promise<void> => {
+            const current = ctx.options.getUserNotes?.() ?? {};
+            for (const handle of Object.keys(current)) {
+              if (!(handle in before)) await ctx.options.setUserNote!(handle, "");
+            }
+            for (const [handle, note] of Object.entries(before)) {
+              await ctx.options.setUserNote!(handle, note);
+            }
+          };
+          const seen = new Set<string>();
+          try {
+            for (const line of lines) {
+              const match = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(.*)$/.exec(line);
+              if (!match) continue;
+              const [, handle, note] = match;
+              if (handle) {
+                seen.add(handle.toLowerCase());
+                await ctx.options.setUserNote!(handle, note ?? "");
+              }
+            }
+            // Remove notes the user wiped from the textarea.
+            for (const handle of Object.keys(notes)) {
+              if (!seen.has(handle)) {
+                await ctx.options.setUserNote!(handle, "");
+              }
+            }
+          } catch (error) {
+            await restore();
+            throw error;
+          }
+          await ctx.save(`${seen.size} account note${seen.size === 1 ? "" : "s"} saved.`);
+          return restore;
+        }
+      )
+    );
+  }
+
+  if (ctx.options.clearUserNotes) {
+    rows.push(
+      ctx.confirmActionRow("Clear all account notes", "Drop every persisted note.", async () => {
+        try {
+          await ctx.options.clearUserNotes!();
+          await ctx.save("Account notes cleared.");
+        } catch (error) {
+          ctx.options.onError("Could not clear account notes", error);
+          ctx.setStatus("Could not clear notes.");
+        }
+      })
+    );
+  }
+
+  rows.push(
+    ctx.textareaRow(
+      "Composer snippets",
+      "One snippet per line. Reusable replies / templates insert from the composer toolbar.",
+      ctx.options.settings.composer.snippets,
+      async (lines) => {
+        ctx.options.settings.composer.snippets = lines
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0)
+          .slice(0, 100);
+        await ctx.save(`${ctx.options.settings.composer.snippets.length} snippet${ctx.options.settings.composer.snippets.length === 1 ? "" : "s"} saved.`);
+      }
+    )
+  );
+
+  rows.push(...maintenanceRows);
+  return rows;
+}
+
+function libraryStorageRows(ctx: PanelContext): HTMLElement[] {
+  const breakdown = ctx.libraryStorage();
+  if (breakdown === undefined) {
+    return [ctx.readonlyRow("Library storage", "Measuring…")];
+  }
+  if (breakdown === null) {
+    return [
+      ctx.readonlyRow(
+        "Library storage",
+        "This browser store cannot be weighed from here, so Aviary does not report a size for it."
+      )
+    ];
+  }
+
+  // One template per sentence, interpolated. Concatenating translated fragments in English word
+  // order produced something ungrammatical in every locale that does not share it, and the
+  // singular/plural pick was an English two-form rule applied to eight languages.
+  const rows: HTMLElement[] = [
+    ctx.dataRow(
+      "Library storage",
+      ctx.formatCopy(ctx.t("{bytes} across {count} collections"), {
+        bytes: ctx.formatBytes(breakdown.totalBytes),
+        count: breakdown.collections.length
+      })
+    )
+  ];
+
+  // One row, with the store names as data in its value. A store key is an identifier, not copy,
+  // and passing one as a row label puts it in the translation manifest and then demands eight
+  // translations of `aviary.library.bookmarks.v1`.
+  if (breakdown.collections.length > 0) {
+    rows.push(
+      ctx.dataRow(
+        "Largest collections",
+        breakdown.collections
+          .slice(0, 8)
+          .map((entry) => `${entry.key} ${ctx.formatBytes(entry.bytes)}`)
+          .join(" · ")
+      )
+    );
+  }
+
+  rows.push(
+    breakdown.usageDetails
+      ? ctx.dataRow(
+          "Browser storage report",
+          Object.entries(breakdown.usageDetails)
+            .map(([name, bytes]) => `${name}: ${ctx.formatBytes(bytes)}`)
+            .join(" · ")
+        )
+      : ctx.readonlyRow(
+          "Browser storage report",
+          "This browser does not break its storage report down by type, so only Aviary's own measurement is shown."
+        )
+  );
+  return rows;
+}
+
+/** The soft cap and the two capture-size controls, which change the next capture and nothing else. */
+function libraryCaptureSizeRows(ctx: PanelContext): HTMLElement[] {
+  const settings = ctx.options.settings.export;
+  const megabytes = Math.round(settings.storageCapBytes / 1_000_000);
+  return [
+    ctx.integerInputRow(
+      "Storage cap warning",
+      "Warn before a capture takes the local library past this many megabytes. 0 turns the warning off. Aviary never deletes anything to stay under it; removal is chosen in the cleanup preview.",
+      megabytes,
+      async (value) => {
+        settings.storageCapBytes = value <= 0 ? 0 : value * 1_000_000;
+        await ctx.save(value <= 0 ? "Storage cap warning off." : "Storage cap warning saved.");
+      },
+      { min: 0, max: 1_000_000 }
+    ),
+    ctx.selectRow(
+      "Downscale captured images",
+      String(settings.captureImageScale),
+      [
+        ["1", "Keep the original"],
+        ["0.75", "Three quarters"],
+        ["0.5", "Half"],
+        ["0.25", "Quarter"]
+      ],
+      async (value) => {
+        settings.captureImageScale = Number(value);
+        await ctx.save(
+          settings.captureImageScale === 1
+            ? "Captured images keep their original size."
+            : "Captured images will be downscaled."
+        );
+      },
+      "Applies to captures from here on. Nothing already stored changes, and each reduced record says it was reduced."
+    ),
+    ctx.toggleRow(
+      "Video poster frames only",
+      "Store the still X serves for a video instead of the video itself. The record says the video was left out, so a later export cannot present the still as the whole post.",
+      settings.capturePosterFramesOnly,
+      async (checked) => {
+        settings.capturePosterFramesOnly = checked;
+        await ctx.save(checked ? "Videos will be captured as poster frames." : "Videos will be captured in full.");
+      }
+    )
+  ];
+}

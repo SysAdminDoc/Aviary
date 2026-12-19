@@ -13,7 +13,7 @@ import {
   mediaMetadataIdentity,
   mergeMediaMetadata,
   type CapturedMediaMetadata
-} from "../features/media/media-metadata.ts";
+} from "./media-metadata.ts";
 import type { Diagnostics } from "./diagnostics.ts";
 
 /**

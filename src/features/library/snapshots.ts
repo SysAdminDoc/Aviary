@@ -1,4 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
+import { normalizeHandle } from "../../platform/handles.ts";
 import { mergeKeyed, mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 
 export const SNAPSHOTS_KEY = "aviary.snapshots.v1";
@@ -109,7 +110,7 @@ export class SnapshotStore {
     const stored: SnapshotEntry = {
       ...entry,
       capturedAt: new Date().toISOString(),
-      accounts: Array.from(new Set(entry.accounts.map(normalizeHandle).filter((value): value is string => value !== null))).sort()
+      accounts: Array.from(new Set(entry.accounts.map((handle) => normalizeHandle(handle)).filter((value): value is string => value !== null))).sort()
     };
     this.#state.entries.push(stored);
     while (this.#state.entries.length > this.#limit) {
@@ -277,7 +278,3 @@ function isSnapshotEntry(value: unknown): value is SnapshotEntry {
   );
 }
 
-function normalizeHandle(value: string): string | null {
-  const cleaned = value.replace(/^@/, "").trim().toLowerCase();
-  return /^[a-z0-9_]{1,15}$/.test(cleaned) ? cleaned : null;
-}

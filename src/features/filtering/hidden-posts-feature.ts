@@ -1,7 +1,8 @@
 import type { FilterSurface } from "../../platform/settings.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
-import { postStatusId } from "../../platform/x-dom-adapter.ts";
+import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import {
   derivePostKey,
   handleFromHref,
@@ -233,19 +234,6 @@ function scan(root: ParentNode | Element, ctx: FeatureContext): void {
   }
 }
 
-function collectArticles(root: ParentNode | Element): Element[] {
-  const found: Element[] = [];
-  if (root instanceof Element && root.matches(ARTICLE_SELECTOR)) {
-    found.push(root);
-  }
-  if ("querySelectorAll" in root) {
-    for (const article of Array.from(root.querySelectorAll(ARTICLE_SELECTOR))) {
-      found.push(article);
-    }
-  }
-  return found;
-}
-
 function processArticle(article: Element, ctx: FeatureContext): void {
   if (!store) {
     return;
@@ -329,18 +317,6 @@ function readIdentity(article: Element): {
     handle: readHandle(article),
     text: readText(article)
   };
-}
-
-function readTweetId(article: Element): string | null {
-  const own = postStatusId(article);
-  if (own) return own;
-  for (const link of Array.from(article.querySelectorAll('a[href*="/status/"]'))) {
-    const match = /\/status\/(\d{1,25})/.exec(link.getAttribute("href") ?? "");
-    if (match?.[1]) {
-      return match[1];
-    }
-  }
-  return null;
 }
 
 function readHandle(article: Element): string | null {
@@ -737,13 +713,6 @@ function ensureStyle(): void {
   style.id = STYLE_ID;
   style.textContent = HIDDEN_CSS;
   (document.head ?? document.documentElement).append(style);
-}
-
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return { name: error.name, message: error.message };
-  }
-  return { message: String(error) };
 }
 
 const HIDDEN_CSS = `

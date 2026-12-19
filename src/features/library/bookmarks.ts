@@ -1,4 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
+import { normalizeHandle } from "../../platform/handles.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import { escapeXmlText, safeExternalHref } from "../export/text-safety.ts";
 
@@ -426,11 +427,6 @@ function dedupeCaptured(inputs: readonly CapturedBookmarkInput[]): CapturedBookm
 function normalizeId(value: string | null | undefined): string | null {
   const cleaned = typeof value === "string" ? value.trim() : "";
   return cleaned.length > 0 ? cleaned.slice(0, 64) : null;
-}
-
-function normalizeHandle(value: string | null | undefined): string | null {
-  const cleaned = typeof value === "string" ? value.replace(/^@/, "").trim().toLowerCase() : "";
-  return /^[a-z0-9_]{1,15}$/.test(cleaned) ? cleaned : null;
 }
 
 function normalizeText(value: string | undefined): string {

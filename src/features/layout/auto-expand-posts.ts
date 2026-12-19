@@ -1,4 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { collectArticles } from "../../platform/article-dom.ts";
+import { errorDetails } from "../../platform/errors.ts";
 
 const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
 const CONTROL_SELECTOR = 'button, a[role="link"], [role="button"]';
@@ -128,7 +130,7 @@ function flushScan(): void {
 }
 
 function expandIn(root: ParentNode): void {
-  for (const article of collectArticles(root)) {
+  for (const article of collectArticles(root, { includeClosest: true })) {
     for (const control of Array.from(article.querySelectorAll<Element>(CONTROL_SELECTOR))) {
       if (expandedControls.has(control) || !isOwnPostExpansion(article, control)) continue;
       expandedControls.add(control);
@@ -140,20 +142,6 @@ function expandIn(root: ParentNode): void {
       }
     }
   }
-}
-
-function collectArticles(root: ParentNode): Element[] {
-  const articles = new Set<Element>();
-  if (root instanceof Element) {
-    const article = root.matches(ARTICLE_SELECTOR) ? root : root.closest(ARTICLE_SELECTOR);
-    if (article) articles.add(article);
-  }
-  if ("querySelectorAll" in root) {
-    for (const article of Array.from(root.querySelectorAll(ARTICLE_SELECTOR))) {
-      articles.add(article);
-    }
-  }
-  return [...articles];
 }
 
 function isOwnPostExpansion(article: Element, control: Element): boolean {
@@ -203,7 +191,3 @@ function now(): number {
   return globalThis.performance?.now?.() ?? Date.now();
 }
 
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) return { name: error.name, message: error.message };
-  return { message: String(error) };
-}

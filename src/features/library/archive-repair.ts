@@ -1,3 +1,4 @@
+import { normalizeHandle as normalizePlatformHandle } from "../../platform/handles.ts";
 import type {
   ExportExpandedUrl,
   ExportParticipant,
@@ -241,16 +242,22 @@ function toExportLinks(links: readonly ResolvedShortLink[]): ExportExpandedUrl[]
 function normalizeHandle(value: string | null | undefined): string | null {
   const candidate = typeof value === "string" ? value.trim() : "";
   if (!candidate) return null;
-  let handle = candidate.replace(/^@/, "");
+  let handle = candidate;
+  let fromUrl = false;
   try {
     const url = new URL(candidate);
     if (/^(?:www\.)?(?:x|twitter)\.com$/i.test(url.hostname)) {
       handle = url.pathname.split("/").filter(Boolean)[0] ?? "";
+      fromUrl = true;
     }
   } catch {
     // A plain handle is the normal archive shape.
   }
-  return /^[A-Za-z0-9_]{1,50}$/.test(handle) ? handle : null;
+  return normalizePlatformHandle(handle, {
+    lowercase: false,
+    maxLength: 50,
+    stripLeadingAt: !fromUrl
+  });
 }
 
 function firstString(record: Record<string, unknown>, ...keys: string[]): string | null {

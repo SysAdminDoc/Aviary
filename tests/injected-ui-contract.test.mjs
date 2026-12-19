@@ -770,7 +770,7 @@ test("the navigation launcher owns a legible surface in both color modes", async
 
 async function launcherCss() {
   const { readFile } = await import("node:fs/promises");
-  const source = await readFile(path.join(root, "src/ui/control-center.ts"), "utf8");
+  const source = await readFile(path.join(root, "src/ui/control-center/styles.ts"), "utf8");
   const start = source.indexOf(".av-launcher {");
   const end = source.indexOf("}", start) + 1;
   // `position: fixed` would take it out of flow and give it a zero box in this harness.
@@ -779,8 +779,8 @@ async function launcherCss() {
 
 async function navigationLauncherCss() {
   const { readFile } = await import("node:fs/promises");
-  const source = await readFile(path.join(root, "src/ui/control-center.ts"), "utf8");
-  const marker = "const NAV_LAUNCHER_CSS = `";
+  const source = await readFile(path.join(root, "src/ui/control-center/styles.ts"), "utf8");
+  const marker = "export const NAV_LAUNCHER_CSS = `";
   const start = source.indexOf(marker);
   const end = source.indexOf("`;", start + marker.length);
   assert.ok(start >= 0 && end > start, "navigation launcher CSS template missing");

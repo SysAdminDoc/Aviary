@@ -1,4 +1,5 @@
 import { quotedPost } from "../media/extract.ts";
+import { normalizeHandle } from "../../platform/handles.ts";
 import { checkRegexBudget } from "./regex-budget.ts";
 import {
   ENGAGEMENT_METRICS,
@@ -496,11 +497,6 @@ function readHandle(article: Element): string | null {
     }
   }
   return null;
-}
-
-function normalizeHandle(value: string): string | null {
-  const cleaned = value.replace(/^@/, "").trim().toLowerCase();
-  return /^[a-z0-9_]{1,15}$/.test(cleaned) ? cleaned : null;
 }
 
 /**

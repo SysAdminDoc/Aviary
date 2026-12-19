@@ -1,4 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
+import { normalizeHandle as normalizePlatformHandle } from "../../platform/handles.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type { ExportRecord } from "../export/types.ts";
 
@@ -388,9 +389,7 @@ function isMediaKind(value: unknown): value is CatchUpMedia["kind"] {
 }
 
 function normalizeHandle(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const handle = value.replace(/^@/, "").trim().slice(0, 15);
-  return /^[A-Za-z0-9_]{1,15}$/.test(handle) ? handle : null;
+  return normalizePlatformHandle(value, { lowercase: false, truncate: true });
 }
 
 function cleanText(value: unknown, limit: number): string | null {

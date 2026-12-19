@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { tweetIdFromHref } from "../media/urls.ts";
@@ -199,13 +200,6 @@ function ensureStyle(): void {
   style.id = STYLE_ID;
   style.textContent = COPY_LINK_CSS;
   (document.head ?? document.documentElement).append(style);
-}
-
-function errorDetails(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return { name: error.name, message: error.message };
-  }
-  return { message: String(error) };
 }
 
 /** Matches the hide control's resting weight so two per-post affordances do not compete. */

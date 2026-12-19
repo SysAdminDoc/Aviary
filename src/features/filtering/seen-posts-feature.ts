@@ -3,7 +3,7 @@ import type { FilterSurface } from "../../platform/settings.ts";
 import { collectExportRecords } from "../export/collector.ts";
 import { CatchUpStore, type CatchUpCategory, type CatchUpMetrics } from "./catch-up.ts";
 import { SeenPostStore } from "./seen-posts.ts";
-import { postStatusId } from "../../platform/x-dom-adapter.ts";
+import { readTweetId } from "../../platform/article-dom.ts";
 
 const STYLE_ID = "av-seen-posts";
 const MARKER = "data-av-seen";
@@ -390,18 +390,6 @@ function collect(root: ParentNode | Element): Element[] {
     }
   }
   return found;
-}
-
-function readTweetId(article: Element): string | null {
-  const own = postStatusId(article);
-  if (own) return own;
-  for (const link of Array.from(article.querySelectorAll('a[href*="/status/"]'))) {
-    const match = /\/status\/(\d{1,25})/.exec(link.getAttribute("href") ?? "");
-    if (match?.[1]) {
-      return match[1];
-    }
-  }
-  return null;
 }
 
 /** A scroll marks dozens of posts; coalesce the writes rather than persisting per post. */
