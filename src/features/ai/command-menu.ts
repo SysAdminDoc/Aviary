@@ -191,9 +191,10 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
   const menu = document.createElement("div");
   menu.className = "av-ai-menu";
   menu.setAttribute("data-av-ui", "1");
+  const menuLocale = ctx.settings?.i18n?.locale;
   menu.dir =
-    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
-      ? localeDirection(ctx.settings.i18n.locale)
+    menuLocale && menuLocale !== "auto"
+      ? localeDirection(menuLocale)
       : document.documentElement.dir === "rtl"
         ? "rtl"
         : "ltr";
@@ -376,9 +377,10 @@ function showAiRequestReview(
   const dialog = document.createElement("section");
   dialog.className = "av-ai-review";
   dialog.setAttribute("data-av-ui", "1");
+  const dialogLocale = ctx.settings?.i18n?.locale;
   dialog.dir =
-    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
-      ? localeDirection(ctx.settings.i18n.locale)
+    dialogLocale && dialogLocale !== "auto"
+      ? localeDirection(dialogLocale)
       : document.documentElement.dir === "rtl"
         ? "rtl"
         : "ltr";

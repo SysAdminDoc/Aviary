@@ -103,7 +103,7 @@ function prefersReducedMotion(ctx: FeatureContext): boolean {
 }
 
 function resolveToastDirection(ctx?: FeatureContext): "ltr" | "rtl" {
-  const locale = ctx?.settings.i18n.locale;
+  const locale = ctx?.settings?.i18n?.locale;
   if (locale && locale !== "auto") return localeDirection(locale);
   return document.documentElement.dir === "rtl" ? "rtl" : "ltr";
 }

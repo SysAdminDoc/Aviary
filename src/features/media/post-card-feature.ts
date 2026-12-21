@@ -158,9 +158,10 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   menu.setAttribute("popover", "auto");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", ft(ctx, "Post image card actions"));
+  const locale = ctx.settings?.i18n?.locale;
   menu.dir =
-    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
-      ? localeDirection(ctx.settings.i18n.locale)
+    locale && locale !== "auto"
+      ? localeDirection(locale)
       : document.documentElement.dir === "rtl"
         ? "rtl"
         : "ltr";

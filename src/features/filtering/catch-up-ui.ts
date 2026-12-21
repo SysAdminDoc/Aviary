@@ -65,9 +65,10 @@ export function openCatchUpDigest(
   dialog.id = DIALOG_ID;
   dialog.className = "av-catch-up-dialog";
   dialog.setAttribute("data-av-ui", "1");
+  const locale = ctx.settings?.i18n?.locale;
   dialog.dir =
-    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
-      ? localeDirection(ctx.settings.i18n.locale)
+    locale && locale !== "auto"
+      ? localeDirection(locale)
       : document.documentElement.dir === "rtl"
         ? "rtl"
         : "ltr";
@@ -330,7 +331,7 @@ function recordRow(ctx: FeatureContext, record: CatchUpRecord): HTMLElement {
   row.dataset.avCategory = record.category;
   const meta = element("div", "", "av-catch-up-meta");
   const author = element("span", record.handle ? `@${record.handle}` : ft(ctx, "Unknown account"), "av-catch-up-author-name");
-  const time = element("time", formatTime(record.seenAt, ctx.settings.i18n.locale), "av-catch-up-time");
+  const time = element("time", formatTime(record.seenAt, ctx.settings?.i18n?.locale), "av-catch-up-time");
   time.dateTime = record.capturedAt;
   meta.append(author, time);
   const body = element("p", record.text || ft(ctx, "(no text)"), "av-catch-up-text");

@@ -329,9 +329,10 @@ export function openProfileMediaGallery(
   dialog.id = DIALOG_ID;
   dialog.className = "av-gallery-dialog";
   dialog.setAttribute("data-av-ui", "1");
+  const locale = ctx.settings?.i18n?.locale;
   dialog.dir =
-    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
-      ? localeDirection(ctx.settings.i18n.locale)
+    locale && locale !== "auto"
+      ? localeDirection(locale)
       : document.documentElement.dir === "rtl"
         ? "rtl"
         : "ltr";

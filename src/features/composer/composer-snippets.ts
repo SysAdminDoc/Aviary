@@ -159,9 +159,10 @@ function openPalette(trigger: HTMLElement, ctx: FeatureContext): void {
   const snippets = ctx.settings.composer.snippets;
   const popover = document.createElement("div");
   popover.setAttribute("data-av-ui", "1");
+  const locale = ctx.settings?.i18n?.locale;
   popover.dir =
-    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
-      ? localeDirection(ctx.settings.i18n.locale)
+    locale && locale !== "auto"
+      ? localeDirection(locale)
       : document.documentElement.dir === "rtl"
         ? "rtl"
         : "ltr";

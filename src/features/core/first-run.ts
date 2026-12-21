@@ -65,9 +65,10 @@ function mountNotice(ctx: FeatureContext): void {
   const reduceMotion = prefersReducedMotion(ctx);
   const host = document.createElement("div");
   host.id = HOST_ID;
+  const locale = ctx.settings?.i18n?.locale;
   host.dir =
-    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
-      ? localeDirection(ctx.settings.i18n.locale)
+    locale && locale !== "auto"
+      ? localeDirection(locale)
       : document.documentElement.dir || "ltr";
   host.style.position = "fixed";
   host.style.zIndex = "2147483000";
