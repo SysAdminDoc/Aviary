@@ -1,8 +1,8 @@
 # Aviary ROADMAP
 
-Version: `1.54.0`
+Version: `1.54.1`
 
-Date: 2026-09-23
+Date: 2026-12-21
 
 Actionable incomplete work only. `Roadmap_Blocked.md` remains the source for tasks that require a fresh authenticated X capture, distribution identity, or another external environment.
 
@@ -150,3 +150,30 @@ scheme from F336.
   Touches: `package.json`, `package-lock.json`, `.node-version`, `tests/smoke/userscript-manager-lifecycle.smoke.mjs` (URL, version and pinned hash), visual baselines if the newer Chromium renders differently.
   Acceptance: Exact pins updated and `npm audit` clean. The manager lane installs a hash-pinned Violentmonkey 2.50.0. `npm run verify:release` passes on the new set, with any baseline change reviewed rather than blindly updated.
   Complexity: S/M
+
+## Audit Follow-Ups (2026-12-21)
+
+- [ ] P1: Replace userscript single-key storage-lock roster with per-contender keys
+  Why: `GM_getValue` + `GM_setValue` on a single shared lock key has no atomic compare-and-swap across tabs in userscript managers, so simultaneous contenders can overwrite each other's roster entry under heavy contention.
+  Where: `src/platform/storage-lock.ts`
+
+- [ ] P2: Guard concurrent first-boot legacy IndexedDB migration across tabs
+  Why: Simultaneous initial extension startups on two X tabs can race `putMany` during legacy-host IndexedDB migration before the migration marker commits.
+  Where: `src/platform/durable-storage.ts`, `src/entrypoints/extension-background.ts`
+
+- [ ] P2: Resolve `adLoggerRuleIdForTab(0)` vs `(1)` DNR rule ID collision
+  Why: `adLoggerRuleIdForTab` maps both tab ID `0` and `1` to the same session rule ID (currently pinned by `tests/dnr-ad-protection.test.mjs:61`), which should be revisited with its contract test if Chrome ever assigns tab ID `0`.
+  Where: `src/extension/ad-rule.ts`, `tests/dnr-ad-protection.test.mjs`
+
+- [ ] P2: Extend Account Cleanup archive-pass keep-rule readers and bound `archiveOutcomes`
+  Why: Status-page keep-rules (`keepPinned`, `minLikes`, `minReposts`), an upper bound above 5,000 `archiveOutcomes` entries, and cold-load waiting for `profilePostCountBefore` need live signed-in rebuilt-X status markup to verify safely.
+  Where: `src/features/account-cleanup/dom.ts`, `src/features/account-cleanup/runner.ts`, `src/features/account-cleanup/state.ts`
+
+- [ ] P3: Localize remaining dynamic English status templates in Control Center and Static Archive
+  Why: Several dynamic status/progress sentences interpolated with runtime counts still render in English across non-English locales.
+  Where: `src/ui/control-center/sections/reading.ts`, `src/ui/control-center/sections/presets.ts`, `src/ui/control-center/sections/media.ts`, `src/ui/control-center/sections/advanced.ts`, `src/ui/control-center/sections/library.ts`, `src/features/export/static-archive.ts`
+
+- [ ] P3: External live-environment verification (unaudited this session)
+  Why: This session verified all changes against unit tests, source contracts, Playwright visual/reflow/a11y harnesses, and clean-worktree builds/preflight, but did not run against a live signed-in `x.com` rebuilt client, a live `yt-dlp` binary, live external endpoints (Aria2, Bluesky, Mastodon, Anthropic/OpenAI), or manual NVDA/VoiceOver screen-reader passes.
+  Where: `src/platform/x-dom-adapter.ts`, `tools/yt-dlp-helper.mjs`, `src/features/integrations/`, `src/ui/control-center.ts`
+

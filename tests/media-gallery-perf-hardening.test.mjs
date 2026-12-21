@@ -189,7 +189,7 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       globalName: "MediaHardening",
       platform: "browser",
       target: "es2022",
-      define: { __AVIARY_VERSION__: JSON.stringify("1.54.0") }
+      define: { __AVIARY_VERSION__: JSON.stringify("1.54.1") }
     });
     bundleCode = built.outputFiles[0].text;
   } finally {
