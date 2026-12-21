@@ -160,22 +160,33 @@ function htmlArtifact(records: ExportRecord[]): ExportArtifact {
   const html = `<!doctype html>
 <html lang="en" dir="ltr"><head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Aviary export</title>
 <style>
-body { font: 14px/1.5 system-ui, sans-serif; background: #0a0a0a; color: #e7e9ea; padding: 24px; }
-article { border: 1px solid #2f3336; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-header { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
-.handle { color: #71767b; }
-time { margin-left: auto; color: #71767b; font-size: 12px; }
-ul { padding-left: 18px; }
-a { color: #1d9bf0; }
+:root { --bg: #0a0a0a; --surface: #12161b; --border: #2f3336; --text: #e7e9ea; --muted: #9aa4ad; --accent: #4dc7ff; color-scheme: dark; }
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f4f7f9; --surface: #ffffff; --border: #9eb0ba; --text: #0f1419; --muted: #4b5a66; --accent: #006c72; color-scheme: light; }
+}
+body { font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 24px; margin: 0; }
+main { max-width: 48rem; margin: 0 auto; }
+article { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 16px; margin-bottom: 16px; }
+header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+.handle { color: var(--muted); }
+time { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
+ul { padding-inline-start: 18px; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (forced-colors: active) {
+  :root { --bg: Canvas; --surface: Canvas; --border: CanvasText; --text: CanvasText; --muted: CanvasText; --accent: LinkText; }
+  a:focus-visible { outline: 2px solid Highlight; }
+}
 </style>
-</head><body>
+</head><body><main>
 <h1>Aviary export</h1>
 <p>${records.length} records, generated ${new Date().toISOString()}.</p>
 <p>Media status is explicit: captured bytes use package-relative links; remote references are not fetched until a link is activated.</p>
 ${rows}
-</body></html>`;
+</main></body></html>`;
 
   return {
     filename: "tweets.html",

@@ -365,11 +365,14 @@ export function openProfileMediaGallery(
     revokeBucket(gridBlobUrls);
   };
   let tornDown = false;
+  const inertedSiblings: Element[] = [];
   const cleanupDialog = (restoreOpener: boolean): void => {
     if (tornDown) return;
     tornDown = true;
     revokeAllBlobs();
     activeGalleryTeardown = undefined;
+    for (const sibling of inertedSiblings) sibling.removeAttribute("inert");
+    inertedSiblings.length = 0;
     try {
       if (dialog.open && typeof dialog.close === "function") dialog.close();
     } catch {
@@ -535,12 +538,6 @@ export function openProfileMediaGallery(
   });
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) {
-      closeDialog();
-    }
-  });
-  dialog.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && typeof dialog.showModal !== "function") {
-      event.preventDefault();
       closeDialog();
     }
   });
@@ -774,6 +771,11 @@ export function openProfileMediaGallery(
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
     dialog.setAttribute("open", "");
+    for (const sibling of Array.from(document.body?.children ?? [])) {
+      if (sibling === dialog || sibling.hasAttribute("inert")) continue;
+      sibling.setAttribute("inert", "");
+      inertedSiblings.push(sibling);
+    }
   }
   closeBtn.focus({ preventScroll: true });
 

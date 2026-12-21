@@ -77,11 +77,26 @@ export const controlCenterLauncherFeature: FeatureModule = {
       }
       button[data-av-selector-health="degraded"]::after {
         content: "";
+        display: inline-block;
+        vertical-align: middle;
         width: 7px;
         height: 7px;
         margin-inline-start: 8px;
         border-radius: 50%;
         background: #f4212e;
+      }
+      @media (forced-colors: active) {
+        button {
+          background: ButtonFace;
+          color: ButtonText;
+          border: 1px solid ButtonBorder;
+        }
+        button:focus-visible {
+          outline: 2px solid Highlight;
+        }
+        button[data-av-selector-health="degraded"]::after {
+          background: CanvasText;
+        }
       }
     `;
     const button = document.createElement("button");

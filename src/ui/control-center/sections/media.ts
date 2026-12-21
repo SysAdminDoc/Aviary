@@ -219,12 +219,12 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
       ctx.dataRow(
         "Last duplicate match",
         status.lastHistoryMatch === "exact"
-          ? "Exact downloaded bytes"
+          ? ctx.t("Exact downloaded bytes")
           : status.lastHistoryMatch === "identity"
-            ? "Same X media asset"
+            ? ctx.t("Same X media asset")
             : status.lastHistoryMatch === "perceptual"
-              ? "Visually similar image"
-              : "No duplicate match recorded"
+              ? ctx.t("Visually similar image")
+              : ctx.t("No duplicate match recorded")
       )
     );
   }
@@ -283,27 +283,39 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   }
 
   if (ctx.options.getCapturedMediaCount && ctx.options.runCapturedMediaBatch) {
-    const followOns: Array<["audio" | "subtitle", string, string]> = [
-      [
-        "audio",
-        ctx.t("Download captured audio"),
-        ctx.t("Download audio tracks already present in local captures. No metadata discovery request is made.")
-      ],
-      [
-        "subtitle",
-        ctx.t("Download captured captions"),
-        ctx.t("Download caption tracks already present in local captures. No metadata discovery request is made.")
-      ]
-    ];
-    for (const [kind, label, description] of followOns) {
-      const count = ctx.options.getCapturedMediaCount("", kind);
-      if (count === 0) continue;
+    const audioCount = ctx.options.getCapturedMediaCount("", "audio");
+    if (audioCount > 0) {
       rows.push(
         ctx.actionRow(
-          label,
-          { source: `${description} {count} available.`, values: { count } },
+          "Download captured audio",
+          {
+            source: "Download audio tracks already present in local captures. No metadata discovery request is made. {count} available.",
+            values: { count: audioCount }
+          },
           async () => {
-            const result = await ctx.options.runCapturedMediaBatch!("", kind);
+            const result = await ctx.options.runCapturedMediaBatch!("", "audio");
+            ctx.render();
+            ctx.setStatusCopy("Captured media finished: {downloaded} saved / {duplicate} dup / {failed} failed.", {
+              downloaded: result.downloaded,
+              duplicate: result.duplicate,
+              failed: result.failed
+            });
+          },
+          "That batch could not run. Grant download access on the Aviary permissions page, then try again."
+        )
+      );
+    }
+    const subtitleCount = ctx.options.getCapturedMediaCount("", "subtitle");
+    if (subtitleCount > 0) {
+      rows.push(
+        ctx.actionRow(
+          "Download captured captions",
+          {
+            source: "Download caption tracks already present in local captures. No metadata discovery request is made. {count} available.",
+            values: { count: subtitleCount }
+          },
+          async () => {
+            const result = await ctx.options.runCapturedMediaBatch!("", "subtitle");
             ctx.render();
             ctx.setStatusCopy("Captured media finished: {downloaded} saved / {duplicate} dup / {failed} failed.", {
               downloaded: result.downloaded,

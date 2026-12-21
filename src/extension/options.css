@@ -236,7 +236,7 @@ h3 {
   font-variant-numeric: tabular-nums;
 }
 
-.health-metric:first-of-type strong {
+#granted-count {
   color: var(--av-accent);
 }
 
@@ -604,7 +604,7 @@ button.ghost:hover:not(:disabled),
     --av-surface-raised: Canvas;
     --av-border: ButtonText;
     --av-text: CanvasText;
-    --av-muted: GrayText;
+    --av-muted: CanvasText;
     --av-accent: Highlight;
     --av-ok: Highlight;
     --av-danger: Mark;

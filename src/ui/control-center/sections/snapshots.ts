@@ -302,11 +302,11 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     input.setAttribute("aria-labelledby", archiveSearchLabel.id);
     input.className = "av-text-input";
     const results = ctx.el("div", "av-search-results");
-    results.setAttribute("role", "list");
     results.setAttribute("aria-live", "polite");
     const runSearch = (): void => {
       const query = input.value.trim();
       results.replaceChildren();
+      results.removeAttribute("role");
       if (query.length === 0) {
         results.append(
           ctx.el("div", "av-row-description", ctx.t("Type to search the records captured by export runs."))
@@ -324,6 +324,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
         );
         return;
       }
+      results.setAttribute("role", "list");
       for (const hit of hits.slice(0, 10)) {
         const item = ctx.el("div", "av-search-hit");
         item.setAttribute("role", "listitem");

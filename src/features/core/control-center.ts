@@ -717,6 +717,7 @@ export const controlCenterFeature: FeatureModule = {
         };
       },
       openCatchUp() {
+        controlCenter?.close();
         return openCatchUpDigest(ctx, getCatchUpStore()?.list() ?? []);
       },
       getSavedDiagnostics() {
@@ -1082,6 +1083,7 @@ export const controlCenterFeature: FeatureModule = {
       stopAccountCleanup,
       getCleanupArchiveIds: (handle) => collectArchiveCleanupIds(getCheckpointStore(), handle),
       openProfileMediaGallery(handle) {
+        controlCenter?.close();
         const route = typeof location !== "undefined" ? parseProfileMediaRoute(location.pathname) : null;
         const resolvedHandle = handle ?? route?.handle ?? null;
         const kind =

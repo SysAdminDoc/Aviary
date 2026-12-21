@@ -144,7 +144,6 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     const semanticRow = ctx.el("label", "av-inline-controls");
     semanticRow.append(semanticToggle, semanticCopy);
     const results = ctx.el("div", "av-search-results");
-    results.setAttribute("role", "list");
     results.setAttribute("aria-live", "polite");
     let searchSequence = 0;
     const libraryTools = ctx.el("div", "av-inline-controls av-library-media-actions");
@@ -178,11 +177,17 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       const selection = new Set<string>();
       let filterKind: "all" | "photo" | "video" | "thumbnail" | "audio" | "subtitle" = "all";
 
-      const closeReview = (): void => {
+      const closeReview = (restoreFocus = false): void => {
+        const root = review.getRootNode();
+        const activeEl = root instanceof ShadowRoot || root instanceof Document ? root.activeElement : null;
+        const hadFocus = activeEl !== null && review.contains(activeEl);
         review.hidden = true;
         review.replaceChildren();
         selection.clear();
         download.disabled = false;
+        if ((restoreFocus || hadFocus) && download.isConnected) {
+          download.focus({ preventScroll: true });
+        }
       };
 
       const runSelection = (): void => {
@@ -264,7 +269,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
         const selectAll = document.createElement("input");
         selectAll.type = "checkbox";
-        selectAll.checked = true;
+        selectAll.checked = preview.items.length > 0;
+        selectAll.indeterminate = false;
         selectAll.className = "av-media-review-all";
         const selectAllLabel = ctx.el("label", "av-chip av-media-review-all-label");
         selectAllLabel.append(selectAll, ctx.el("span", "", ctx.t("Select all")));
@@ -281,7 +287,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           box.addEventListener("change", () => {
             if (box.checked) selection.add(item.id);
             else selection.delete(item.id);
-            selectAll.checked = selection.size === preview.items.length;
+            selectAll.checked = preview.items.length > 0 && selection.size === preview.items.length;
+            selectAll.indeterminate = selection.size > 0 && selection.size < preview.items.length;
             refreshSummary();
           });
           boxes.push(box);
@@ -293,6 +300,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         }
 
         selectAll.addEventListener("change", () => {
+          selectAll.indeterminate = false;
           selection.clear();
           for (const box of boxes) {
             box.checked = selectAll.checked;
@@ -314,7 +322,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           ctx.t("Cancel")
         ) as HTMLButtonElement;
         cancel.type = "button";
-        cancel.addEventListener("click", closeReview);
+        cancel.addEventListener("click", () => closeReview(true));
         confirm.addEventListener("click", runSelection);
 
         const actions = ctx.el("div", "av-inline-controls");
@@ -336,7 +344,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         review.append(actions);
         refreshSummary();
         review.hidden = false;
-        confirm.focus();
+        (confirm.disabled ? cancel : confirm).focus({ preventScroll: true });
         } catch (error: unknown) {
           closeReview();
           ctx.options.onError("Captured media preview failed", error);
@@ -357,6 +365,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       ctx.state.libraryQuery = input.value;
       updateMediaCount();
       results.replaceChildren();
+      results.removeAttribute("role");
       if (query.length === 0) {
         results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
         return;
@@ -379,6 +388,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         results.append(ctx.el("div", "av-row-description", ctx.t("No local collections match this search.")));
         return;
       }
+      results.setAttribute("role", "list");
       for (const hit of matches.slice(0, 30)) {
         const item = ctx.el("div", "av-search-hit");
         item.setAttribute("role", "listitem");
@@ -402,7 +412,11 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       void renderUnified();
     });
     updateMediaCount();
-    results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
+    if (ctx.state.libraryQuery.trim().length > 0) {
+      void renderUnified();
+    } else {
+      results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
+    }
     row.append(copy, input, libraryTools, results);
     rows.push(row);
     if (mediaReviewPanel) rows.push(mediaReviewPanel);
@@ -482,7 +496,6 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     reviewBar.append(reviewLabel, removeSelected);
 
     const bookmarkResults = ctx.el("div", "av-search-results");
-    bookmarkResults.setAttribute("role", "list");
     bookmarkResults.setAttribute("aria-live", "polite");
 
     const syncRemoveSelected = (): void => {
@@ -492,6 +505,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
     const renderBookmarks = (): void => {
       bookmarkResults.replaceChildren();
+      bookmarkResults.removeAttribute("role");
       selectedReviewIds.clear();
       syncRemoveSelected();
       const rawMatches = ctx.options.searchBookmarks!(ctx.state.bookmarkQuery);
@@ -511,6 +525,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         bookmarkResults.append(ctx.el("div", "av-row-description", copy));
         return;
       }
+      bookmarkResults.setAttribute("role", "list");
       for (const entry of matches) {
         const item = ctx.el("div", "av-search-hit av-bookmark-hit");
         item.setAttribute("role", "listitem");

@@ -604,6 +604,7 @@ const SECTION_GROUP_BREAKS: Record<string, Array<{ before: string; title: string
 
 export interface ControlCenterHandle {
   destroy(): void;
+  close(): void;
   refresh(): void;
   openSelectorHealth(): void;
 }
@@ -1417,8 +1418,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       secretInputRow(label, description, value, onChange, draftHooks, mode),
     integerInputRow: (label, description, value, onChange, bounds, mode, actionLabel) =>
       integerInputRow(label, description, value, onChange, bounds, draftHooks, mode, actionLabel),
-    textareaRow: (label, description, lines, onChange, actionLabel, mode) =>
-      textareaRow(label, description, lines, onChange, actionLabel, draftHooks, mode),
+    textareaRow: (label, description, lines, onChange, actionLabel, mode, preserveLines) =>
+      textareaRow(label, description, lines, onChange, actionLabel, draftHooks, mode, preserveLines),
     surfaceRow: (label, description, selected, onChange, exclude) =>
       surfaceRow(label, description, selected, onChange, draftHooks, exclude),
     bookmarkField,
@@ -2130,6 +2131,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       destroyLauncherMount();
       host.remove();
     },
+    close() {
+      if (open) setOpen(false);
+    },
     refresh() {
       reconcileLauncherMount();
       syncSelectorHealthIndicator();
@@ -2159,7 +2163,7 @@ function controlCenterColorMode(settings: AviarySettings): "dark" | "light" {
   return detectPageColorMode(settings);
 }
 
-const FOCUSABLE_SELECTOR = "button, input, select, textarea, a[href], [tabindex]:not([tabindex='-1'])";
+const FOCUSABLE_SELECTOR = "button, input, select, textarea, a[href], summary, [tabindex]:not([tabindex='-1'])";
 const COVERAGE_ROW_CLASS = "av-locale-coverage";
 
 function replaceSettings(target: AviarySettings, source: AviarySettings): void {
@@ -2685,6 +2689,7 @@ function integerInputRow(
 
   const input = document.createElement("input");
   input.type = "number";
+  input.required = true;
   input.min = String(bounds.min ?? 0);
   if (bounds.max !== undefined) {
     input.max = String(bounds.max);
@@ -2866,7 +2871,8 @@ function textareaRow(
   onChange: (lines: string[]) => DraftCommit,
   actionLabel = "Save list",
   drafts?: DraftHooks,
-  mode: RowCommitMode = "page"
+  mode: RowCommitMode = "page",
+  preserveLines = false
 ): HTMLElement {
   const row = el("div", "av-row av-row-stack");
   row.dataset.avLabel = label;
@@ -2883,10 +2889,12 @@ function textareaRow(
   const initialValue = lines.join("\n");
   const errorNode = attachFieldValidation(row, textarea);
   const commit = (): DraftCommit => {
-    const next = textarea.value
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line, index, array) => line.length > 0 && array.indexOf(line) === index);
+    const rawLines = textarea.value.split(/\r?\n/);
+    const next = preserveLines
+      ? rawLines
+      : rawLines
+          .map((line) => line.trim())
+          .filter((line, index, array) => line.length > 0 && array.indexOf(line) === index);
     return onChange(next);
   };
   if (mode === "page" && drafts) {

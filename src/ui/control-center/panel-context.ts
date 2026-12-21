@@ -119,7 +119,8 @@ export interface PanelContext {
     lines: string[],
     onChange: (lines: string[]) => DraftCommit,
     actionLabel?: string,
-    mode?: RowCommitMode
+    mode?: RowCommitMode,
+    preserveLines?: boolean
   ) => HTMLElement;
   readonly surfaceRow: (
     label: string,

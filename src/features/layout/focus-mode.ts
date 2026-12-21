@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 
 const HOST_ID = "av-focus-mode";
@@ -129,7 +130,10 @@ function showPanel(ctx: FeatureContext): void {
 
   const host = document.createElement("div");
   host.id = HOST_ID;
-  host.dir = document.documentElement.dir || "ltr";
+  host.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir || "ltr";
   const shadow = host.attachShadow({ mode: "open" });
 
   const style = document.createElement("style");

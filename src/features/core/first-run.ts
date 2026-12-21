@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "./feature-i18n.ts";
 
 export const FIRST_RUN_KEY = "aviary.firstRun.v1";
@@ -64,7 +65,10 @@ function mountNotice(ctx: FeatureContext): void {
   const reduceMotion = prefersReducedMotion(ctx);
   const host = document.createElement("div");
   host.id = HOST_ID;
-  host.dir = document.documentElement.dir || "ltr";
+  host.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir || "ltr";
   host.style.position = "fixed";
   host.style.zIndex = "2147483000";
   host.style.insetInlineStart = "16px";
@@ -112,6 +116,11 @@ function mountNotice(ctx: FeatureContext): void {
       cursor: pointer;
     }
     button:focus-visible { outline: 2px solid var(--av-accent, #1d9bf0); outline-offset: 2px; }
+    @media (forced-colors: active) {
+      .card { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+      button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonBorder; }
+      button:focus-visible { outline: 2px solid Highlight; }
+    }
   `;
 
   const card = document.createElement("div");

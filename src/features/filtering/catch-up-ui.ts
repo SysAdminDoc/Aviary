@@ -4,6 +4,7 @@ import {
   type CatchUpRecord,
   type CatchUpSort
 } from "./catch-up.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import type { FeatureContext } from "../registry.ts";
 
@@ -63,7 +64,13 @@ export function openCatchUpDigest(
   const dialog = document.createElement("dialog");
   dialog.id = DIALOG_ID;
   dialog.className = "av-catch-up-dialog";
-  dialog.dir = document.documentElement.dir || "ltr";
+  dialog.setAttribute("data-av-ui", "1");
+  dialog.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir === "rtl"
+        ? "rtl"
+        : "ltr";
   dialog.setAttribute("aria-labelledby", "av-catch-up-title");
   const state = readState();
 
@@ -323,7 +330,7 @@ function recordRow(ctx: FeatureContext, record: CatchUpRecord): HTMLElement {
   row.dataset.avCategory = record.category;
   const meta = element("div", "", "av-catch-up-meta");
   const author = element("span", record.handle ? `@${record.handle}` : ft(ctx, "Unknown account"), "av-catch-up-author-name");
-  const time = element("time", formatTime(record.seenAt), "av-catch-up-time");
+  const time = element("time", formatTime(record.seenAt, ctx.settings.i18n.locale), "av-catch-up-time");
   time.dateTime = record.capturedAt;
   meta.append(author, time);
   const body = element("p", record.text || ft(ctx, "(no text)"), "av-catch-up-text");
@@ -462,9 +469,10 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, cl
   return node;
 }
 
-function formatTime(value: number): string {
+function formatTime(value: number, locale?: string): string {
   try {
-    return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(value);
+    const resolvedLocale = locale && locale !== "auto" ? locale : undefined;
+    return new Intl.DateTimeFormat(resolvedLocale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(value);
   } catch {
     return new Date(value).toISOString();
   }
@@ -526,21 +534,22 @@ function ensureStyle(): void {
   flex-direction: column;
 }
 .av-catch-up-dialog::backdrop { background: rgba(3, 7, 12, .72); }
-.av-catch-up-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 18px 24px 14px; border-bottom: 1px solid rgba(148, 163, 184, .16); }
+.av-catch-up-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 18px 24px 14px; border-bottom: 1px solid var(--av-border, rgba(148, 163, 184, .16)); }
 .av-catch-up-heading h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
 .av-catch-up-heading p { margin: 5px 0 0; color: var(--av-muted, #9aa6b2); }
 .av-catch-up-close, .av-catch-up-filter, .av-catch-up-select { border: 1px solid var(--av-border, rgba(148, 163, 184, .3)); border-radius: 8px; background: var(--av-surface-raised, #18212b); color: inherit; }
+.av-catch-up-close:focus-visible, .av-catch-up-filter:focus-visible, .av-catch-up-select:focus-visible, .av-catch-up-link:focus-visible, .av-catch-up-media-preview:focus-visible, .av-catch-up-check input:focus-visible { outline: 2px solid var(--av-accent, #54d5c5); outline-offset: 2px; }
 .av-catch-up-close { padding: 8px 12px; cursor: pointer; }
 .av-catch-up-controls { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; padding: 12px 24px 8px; }
 .av-catch-up-field { display: grid; gap: 5px; color: var(--av-muted, #9aa6b2); font-size: 13px; }
 .av-catch-up-select { min-width: 138px; padding: 8px 10px; font-size: 13px; }
 .av-catch-up-check { display: flex; align-items: center; gap: 7px; min-height: 34px; color: var(--av-text, #cbd5df); }
-.av-catch-up-filters { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 24px 12px; border-bottom: 1px solid rgba(148, 163, 184, .16); }
+.av-catch-up-filters { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 24px 12px; border-bottom: 1px solid var(--av-border, rgba(148, 163, 184, .16)); }
 .av-catch-up-filter { padding: 7px 10px; cursor: pointer; font-size: 13px; }
 .av-catch-up-filter.is-active { border-color: var(--av-accent, #54d5c5); color: var(--av-accent, #8ef1e4); background: color-mix(in srgb, var(--av-accent, #54d5c5) 12%, transparent); }
 .av-catch-up-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .av-catch-up-content { max-width: 860px; margin: 0 auto; padding: 16px 24px 30px; }
-.av-catch-up-record { position: relative; padding: 16px 0; border-bottom: 1px solid rgba(148, 163, 184, .13); }
+.av-catch-up-record { position: relative; padding: 16px 0; border-bottom: 1px solid var(--av-border, rgba(148, 163, 184, .13)); }
 .av-catch-up-record:last-of-type { border-bottom: 0; }
 .av-catch-up-meta { display: flex; align-items: baseline; gap: 10px; }
 .av-catch-up-author-name { font-weight: 650; color: var(--av-text, #e8edf1); }
@@ -567,6 +576,26 @@ function ensureStyle(): void {
   .av-catch-up-dialog { width: 100vw; height: 100vh; border: 0; border-radius: 0; }
   .av-catch-up-header, .av-catch-up-controls, .av-catch-up-filters { padding-inline: 18px; }
   .av-catch-up-content { padding-inline: 18px; }
+}
+@media (forced-colors: active) {
+  .av-catch-up-dialog, .av-catch-up-header, .av-catch-up-filters, .av-catch-up-record, .av-catch-up-links {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+  .av-catch-up-close, .av-catch-up-filter, .av-catch-up-select, .av-catch-up-media-preview {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-catch-up-filter.is-active {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .av-catch-up-link, .av-catch-up-link-row a { color: LinkText; }
+  .av-catch-up-heading p, .av-catch-up-field, .av-catch-up-time, .av-catch-up-empty, .av-catch-up-end, .av-catch-up-reason { color: CanvasText; }
+  .av-catch-up-close:focus-visible, .av-catch-up-filter:focus-visible, .av-catch-up-select:focus-visible, .av-catch-up-link:focus-visible, .av-catch-up-media-preview:focus-visible { outline: 2px solid Highlight; }
 }
 `;
   (document.head ?? document.documentElement).append(style);

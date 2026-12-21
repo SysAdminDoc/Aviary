@@ -4,6 +4,7 @@ import { buildAiDisclosure } from "../integrations/usage.ts";
 import { isLocalOnly } from "../integrations/network-policy.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { postActionBar } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-ai-command-menu";
@@ -189,6 +190,13 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
   closeOpenMenu();
   const menu = document.createElement("div");
   menu.className = "av-ai-menu";
+  menu.setAttribute("data-av-ui", "1");
+  menu.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir === "rtl"
+        ? "rtl"
+        : "ltr";
   menu.setAttribute("popover", "auto");
   menu.setAttribute("role", "menu");
   menu.id = trigger.getAttribute("aria-controls") ?? `av-ai-menu-${++menuSequence}`;
@@ -367,6 +375,13 @@ function showAiRequestReview(
 ): Promise<boolean> {
   const dialog = document.createElement("section");
   dialog.className = "av-ai-review";
+  dialog.setAttribute("data-av-ui", "1");
+  dialog.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir === "rtl"
+        ? "rtl"
+        : "ltr";
   dialog.setAttribute("popover", "auto");
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-modal", "true");
@@ -495,8 +510,12 @@ function showAiRequestReview(
 function positionMenu(menu: HTMLElement, trigger: HTMLElement): void {
   const rect = trigger.getBoundingClientRect();
   menu.style.position = "fixed";
-  menu.style.left = `${Math.max(12, rect.left)}px`;
   menu.style.maxWidth = "260px";
+
+  const viewportWidth = globalThis.innerWidth || 0;
+  const menuWidth = menu.getBoundingClientRect().width || 260;
+  const maxLeft = viewportWidth > 0 ? Math.max(12, viewportWidth - menuWidth - 12) : rect.left;
+  menu.style.left = `${Math.max(12, Math.min(rect.left, maxLeft))}px`;
 
   // Flip above the trigger when the menu would run past the fold. Clamping the top alone left
   // the lower half of the list unreachable on a post near the bottom of the viewport.

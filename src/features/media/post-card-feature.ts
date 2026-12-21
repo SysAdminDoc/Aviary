@@ -173,7 +173,10 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   copyBtn.textContent = ft(ctx, "Copy image card");
   copyBtn.disabled = !canCopyPngToClipboard();
   if (copyBtn.disabled) {
-    copyBtn.title = ft(ctx, "Could not copy the post card. Download PNG instead.");
+    copyBtn.setAttribute(
+      "aria-label",
+      `${ft(ctx, "Copy image card")} (${ft(ctx, "Could not copy the post card. Download PNG instead.")})`
+    );
   }
   copyBtn.addEventListener("click", (event) => {
     event.preventDefault();
@@ -223,29 +226,6 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   });
 
   menu.append(copyBtn, downloadBtn);
-  menu.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" || event.key === "Tab") {
-      event.preventDefault();
-      closeOpenMenu(true);
-      return;
-    }
-    const enabled = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
-    if (enabled.length === 0) return;
-    const currentIndex = enabled.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      enabled[(currentIndex + 1 + enabled.length) % enabled.length]?.focus({ preventScroll: true });
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      enabled[(currentIndex - 1 + enabled.length) % enabled.length]?.focus({ preventScroll: true });
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      enabled[0]?.focus({ preventScroll: true });
-    } else if (event.key === "End") {
-      event.preventDefault();
-      enabled[enabled.length - 1]?.focus({ preventScroll: true });
-    }
-  });
   menu.addEventListener("toggle", (event) => {
     if ((event as Event & { newState?: string }).newState === "closed" && openMenuNode === menu) {
       // Only restore focus when focus was still inside the menu (e.g. Escape); clicking an outside

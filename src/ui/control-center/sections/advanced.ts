@@ -1257,7 +1257,8 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
           }
         },
         "Import",
-        "action"
+        "action",
+        true
       )
     );
   }

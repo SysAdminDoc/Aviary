@@ -534,7 +534,7 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
       const replace = ctx.button("Replace keypair", "av-button av-button-secondary");
       actionButtons.push(replace);
       replace.addEventListener("click", () => {
-        void run(replace, ctx.t("Creating a new signing identity…"), async () => {
+        void run(replace, "Creating a new signing identity…", async () => {
           try {
             await ctx.options.replaceWaczSigningKey!();
             refresh();
@@ -595,7 +595,7 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
       const exportKey = ctx.button("Export keypair", "av-button av-button-secondary");
       actionButtons.push(exportKey);
       exportKey.addEventListener("click", () => {
-        void run(exportKey, ctx.t("Preparing signing keypair…"), async () => {
+        void run(exportKey, "Preparing signing keypair…", async () => {
           try {
             const result = await ctx.options.exportWaczSigningKey!();
             refresh();

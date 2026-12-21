@@ -12,8 +12,13 @@ export {
   type LocaleEntry
 } from "./i18n-locales.ts";
 
-export function translateText(_locale: string, english: string): string {
-  return english;
+interface RuntimeI18nBridge {
+  __aviaryTranslateText?: (locale: string, english: string) => string;
+}
+
+export function translateText(locale: string, english: string): string {
+  const bridge = (globalThis as unknown as RuntimeI18nBridge).__aviaryTranslateText;
+  return typeof bridge === "function" ? bridge(locale, english) : english;
 }
 
 export function hasTranslation(_locale: string, english: string): boolean {

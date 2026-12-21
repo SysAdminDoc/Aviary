@@ -128,6 +128,21 @@ export const NAV_LAUNCHER_CSS = `
 :host([data-av-motion="reduce"]) .av-nav-launcher-pill {
   transition: none;
 }
+
+@media (forced-colors: active) {
+  .av-nav-launcher-pill {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+  .av-nav-launcher:focus-visible .av-nav-launcher-pill {
+    outline: 2px solid Highlight;
+  }
+  :host([data-av-selector-health="degraded"]) .av-nav-launcher-pill::after {
+    background: CanvasText;
+  }
+}
 `;
 
 export const CONTROL_CENTER_CSS = `
@@ -548,8 +563,8 @@ textarea:focus-visible {
   content: "";
   width: 6px;
   height: 6px;
-  border-inline-end: 1.5px solid currentColor;
-  border-block-end: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg) translate(-1px, -1px);
   transition: transform 140ms ease;
 }
@@ -1004,7 +1019,8 @@ textarea:focus-visible {
   align-items: center;
   min-height: 68px;
   gap: 16px;
-  padding: 10px 8px 10px 16px;
+  padding-block: 10px;
+  padding-inline: 16px 8px;
   overflow: hidden;
   border-radius: 0;
 }

@@ -367,7 +367,7 @@ function actionWorkspace(ctx: PanelContext, input: {
         "span",
         "av-cleanup-guidance av-cleanup-unreachable",
         `${ctx.localizedCopy(
-          "Profile still shows {count} posts unreachable from the timeline. Import your X archive in Snapshots to finish older posts by ID.",
+          "Profile still shows {count} posts unreachable from the timeline. Import your archive in the X archive section to finish older posts by ID.",
           { count: input.run.unreachablePostCount }
         )}${beforeAfter}`
       )
@@ -407,11 +407,18 @@ function actionWorkspace(ctx: PanelContext, input: {
   }
 
   const controls = ctx.el("div", "av-cleanup-buttons");
+  const activeButtons: HTMLButtonElement[] = [];
+  const disableActiveControls = (): void => {
+    for (const btn of activeButtons) btn.disabled = true;
+  };
   if (input.runStatus === "running") {
     const pause = ctx.button("Pause", "av-button av-button-secondary");
     pause.type = "button";
     pause.disabled = !ctx.options.pauseAccountCleanup;
+    activeButtons.push(pause);
     pause.addEventListener("click", () => {
+      disableActiveControls();
+      setPendingButton(pause, ctx.t("Pausing deletion…"));
       void runCommand(ctx, "Pausing deletion…", () => invoke(ctx.options.pauseAccountCleanup));
     });
     controls.append(pause);
@@ -420,7 +427,10 @@ function actionWorkspace(ctx: PanelContext, input: {
     const resume = ctx.button("Resume", "av-button av-button-secondary");
     resume.type = "button";
     resume.disabled = !ctx.options.resumeAccountCleanup;
+    activeButtons.push(resume);
     resume.addEventListener("click", () => {
+      disableActiveControls();
+      setPendingButton(resume, ctx.t("Resuming deletion…"));
       void runCommand(ctx, "Resuming deletion…", () => invoke(ctx.options.resumeAccountCleanup));
     });
     controls.append(resume);
@@ -429,7 +439,10 @@ function actionWorkspace(ctx: PanelContext, input: {
     const stop = ctx.button("Stop", "av-button av-button-secondary");
     stop.type = "button";
     stop.disabled = !ctx.options.stopAccountCleanup;
+    activeButtons.push(stop);
     stop.addEventListener("click", () => {
+      disableActiveControls();
+      setPendingButton(stop, ctx.t("Stopping deletion…"));
       void runCommand(ctx, "Stopping deletion…", () => invoke(ctx.options.stopAccountCleanup));
     });
     controls.append(stop);
@@ -440,25 +453,30 @@ function actionWorkspace(ctx: PanelContext, input: {
     return workspace;
   }
 
+  const validateCleanupNumbers = (): boolean => {
+    const sectionRoot = workspace.closest(".av-section");
+    const numberInputs = sectionRoot
+      ? Array.from(sectionRoot.querySelectorAll<HTMLInputElement>("input.av-cleanup-number"))
+      : [];
+    const firstInvalid = numberInputs.find((field) => !field.checkValidity());
+    if (!firstInvalid) return true;
+    const advanced = firstInvalid.closest<HTMLDetailsElement>("details.av-cleanup-advanced");
+    if (advanced) advanced.open = true;
+    firstInvalid.dispatchEvent(new Event("input", { bubbles: true }));
+    firstInvalid.focus({ preventScroll: true });
+    firstInvalid.reportValidity();
+    return false;
+  };
+
+  let archiveRun: HTMLButtonElement | undefined;
   const run = ctx.button("Run", "av-button av-button-danger av-cleanup-primary-action");
   run.type = "button";
   run.dataset.avCleanupPrimary = "1";
   run.disabled = !input.activeHandle || !input.hasSelection || !ctx.options.startAccountCleanup;
   if (needsSelection) run.setAttribute("aria-describedby", "av-cleanup-selection-hint");
   run.addEventListener("click", () => {
-    const sectionRoot = workspace.closest(".av-section");
-    const numberInputs = sectionRoot
-      ? Array.from(sectionRoot.querySelectorAll<HTMLInputElement>("input.av-cleanup-number"))
-      : [];
-    const firstInvalid = numberInputs.find((field) => !field.checkValidity());
-    if (firstInvalid) {
-      const advanced = firstInvalid.closest<HTMLDetailsElement>("details.av-cleanup-advanced");
-      if (advanced) advanced.open = true;
-      firstInvalid.dispatchEvent(new Event("input", { bubbles: true }));
-      firstInvalid.focus({ preventScroll: true });
-      firstInvalid.reportValidity();
-      return;
-    }
+    if (!validateCleanupNumbers()) return;
+    if (archiveRun) archiveRun.disabled = true;
     setPendingButton(run, ctx.t("Starting deletion…"));
     void runCommand(ctx, "Starting deletion…", async () => {
       const result = await ctx.options.startAccountCleanup?.(startOptions(ctx));
@@ -468,10 +486,12 @@ function actionWorkspace(ctx: PanelContext, input: {
   controls.append(run);
   const archiveIds = input.activeHandle ? (ctx.options.getCleanupArchiveIds?.(input.activeHandle) ?? []) : [];
   if (archiveIds.length > 0 && ctx.options.startAccountCleanup) {
-    const archiveRun = ctx.button("Finish remaining from X archive", "av-button av-button-secondary");
+    archiveRun = ctx.button("Finish remaining from X archive", "av-button av-button-secondary");
     archiveRun.type = "button";
     archiveRun.addEventListener("click", () => {
-      setPendingButton(archiveRun, ctx.t("Starting deletion…"));
+      if (!validateCleanupNumbers()) return;
+      run.disabled = true;
+      setPendingButton(archiveRun!, ctx.t("Starting deletion…"));
       void runCommand(ctx, "Starting deletion…", async () => {
         const result = await ctx.options.startAccountCleanup?.({
           ...startOptions(ctx),

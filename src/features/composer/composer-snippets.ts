@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 
@@ -157,6 +158,13 @@ function openPalette(trigger: HTMLElement, ctx: FeatureContext): void {
 
   const snippets = ctx.settings.composer.snippets;
   const popover = document.createElement("div");
+  popover.setAttribute("data-av-ui", "1");
+  popover.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir === "rtl"
+        ? "rtl"
+        : "ltr";
   popover.setAttribute(PALETTE_ATTR, "popover");
   popover.setAttribute("popover", "auto");
   popover.className = "av-snippet-popover";
@@ -177,14 +185,15 @@ function openPalette(trigger: HTMLElement, ctx: FeatureContext): void {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "av-snippet-option";
-      option.textContent = snippet.length > 80 ? `${snippet.slice(0, 77)}…` : snippet;
+      const chars = [...snippet];
+      option.textContent = chars.length > 80 ? `${chars.slice(0, 77).join("")}…` : snippet;
       option.setAttribute("role", "menuitem");
       option.tabIndex = -1;
       option.setAttribute("aria-label", snippet);
       option.addEventListener("click", (event) => {
         event.stopPropagation();
         event.preventDefault();
-        if (insertSnippet(snippet)) {
+        if (insertSnippet(snippet, trigger)) {
           ctx.diagnostics.info("Snippet inserted", { length: snippet.length });
           void ctx.auditLog.record("snippet.insert", { length: snippet.length });
         } else {
@@ -273,8 +282,18 @@ function openPalette(trigger: HTMLElement, ctx: FeatureContext): void {
   focusMenuItem(0);
 }
 
-function insertSnippet(snippet: string): boolean {
-  const composer = document.querySelector<HTMLElement>('[data-testid="tweetTextarea_0"]');
+function findComposerForTrigger(trigger: HTMLElement): HTMLElement | null {
+  let cursor: HTMLElement | null = trigger.parentElement;
+  while (cursor && cursor !== document.body && cursor !== document.documentElement) {
+    const owned = cursor.querySelector<HTMLElement>('[data-testid^="tweetTextarea_"]');
+    if (owned) return owned;
+    cursor = cursor.parentElement;
+  }
+  return document.querySelector<HTMLElement>('[data-testid="tweetTextarea_0"]');
+}
+
+function insertSnippet(snippet: string, trigger: HTMLElement): boolean {
+  const composer = findComposerForTrigger(trigger);
   if (!composer) return false;
   composer.focus();
   // execCommand("insertText") is deprecated but is the only mechanism Draft.js (used by the X
@@ -290,9 +309,12 @@ function insertSnippet(snippet: string): boolean {
 function positionPopover(popover: HTMLElement, trigger: HTMLElement): void {
   const rect = trigger.getBoundingClientRect();
   popover.style.position = "fixed";
-  popover.style.left = `${Math.max(12, rect.left)}px`;
-  popover.style.bottom = `${Math.max(12, window.innerHeight - rect.top + 8)}px`;
   popover.style.maxWidth = "320px";
+  const viewportWidth = globalThis.innerWidth || 0;
+  const popoverWidth = popover.getBoundingClientRect().width || 320;
+  const maxLeft = viewportWidth > 0 ? Math.max(12, viewportWidth - popoverWidth - 12) : rect.left;
+  popover.style.left = `${Math.max(12, Math.min(rect.left, maxLeft))}px`;
+  popover.style.bottom = `${Math.max(12, window.innerHeight - rect.top + 8)}px`;
 }
 
 function ensureComposerStyle(): void {
@@ -320,6 +342,11 @@ const COMPOSER_CSS = `
   letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
+}
+
+.av-snippet-trigger:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline-offset: 2px;
 }
 
 .av-snippet-popover {
@@ -374,5 +401,19 @@ const COMPOSER_CSS = `
   padding: 6px 8px;
   color: var(--av-muted, rgb(132, 139, 145));
   font-size: 12px;
+}
+
+@media (forced-colors: active) {
+  .av-snippet-trigger,
+  .av-snippet-popover,
+  .av-snippet-option {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-snippet-trigger:focus-visible,
+  .av-snippet-option:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 `;

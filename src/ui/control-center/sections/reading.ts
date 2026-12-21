@@ -198,7 +198,9 @@ export function buildAppearanceRows(ctx: PanelContext): HTMLElement[] {
               : `${label} saved.`
           );
         },
-        "Apply"
+        "Apply",
+        "page",
+        true
       )
     );
   }

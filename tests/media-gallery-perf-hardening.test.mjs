@@ -278,10 +278,13 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       trigger.click();
       const menuClosedAfterToggleClick = document.querySelector(".av-card-menu") === null;
 
-      // Reopen, press Escape -> closes and restores focus to trigger
+      // Reopen, hide popover while focus is inside menu -> closes and restores focus to trigger
       trigger.click();
       const menu2 = document.querySelector(".av-card-menu");
-      menu2.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      if (typeof menu2.hidePopover === "function") {
+        menu2.hidePopover();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
       const focusBackAfterEscape = document.activeElement === trigger;
       postCardFeature.destroy(ctx);
 

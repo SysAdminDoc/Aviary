@@ -1,4 +1,4 @@
-import { translateText } from "../../platform/i18n.ts";
+import { ft } from "../core/feature-i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { readTweetId } from "../../platform/article-dom.ts";
 import {
@@ -276,13 +276,13 @@ function buildSeparator(
   separator.className = "av-reading-separator";
   separator.setAttribute(SEPARATOR_ATTR, "1");
   separator.setAttribute("role", "separator");
-  separator.setAttribute("aria-label", translateText(ctx.settings.i18n.locale, "New since you last looked"));
+  separator.setAttribute("aria-label", ft(ctx, "New since you last looked"));
   const label = document.createElement("span");
-  label.textContent = translateText(ctx.settings.i18n.locale, "New since you last looked");
+  label.textContent = ft(ctx, "New since you last looked");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "av-reading-mark-button";
-  button.textContent = translateText(ctx.settings.i18n.locale, "Mark above as read");
+  button.textContent = ft(ctx, "Mark above as read");
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();

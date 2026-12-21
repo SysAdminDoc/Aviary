@@ -1,4 +1,5 @@
 import type { FeatureContext } from "../registry.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 
 const TOAST_HOST_ID = "av-feature-toast";
 const DEFAULT_TIMEOUT_MS = 4000;
@@ -29,11 +30,12 @@ export function showFeatureToast(
   if (typeof document === "undefined") {
     return;
   }
-  const shadow = ensureHost();
+  const shadow = ensureHost(options.ctx);
   const host = document.getElementById(TOAST_HOST_ID);
   if (host && options.ctx) {
     // The page-level reduced-motion class cannot cross into this shadow tree.
     host.dataset.avMotion = prefersReducedMotion(options.ctx) ? "reduce" : "full";
+    host.dir = resolveToastDirection(options.ctx);
   }
 
   const card = shadow.querySelector(".av-ftoast");
@@ -100,17 +102,23 @@ function prefersReducedMotion(ctx: FeatureContext): boolean {
   return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-function ensureHost(): ShadowRoot {
+function resolveToastDirection(ctx?: FeatureContext): "ltr" | "rtl" {
+  const locale = ctx?.settings.i18n.locale;
+  if (locale && locale !== "auto") return localeDirection(locale);
+  return document.documentElement.dir === "rtl" ? "rtl" : "ltr";
+}
+
+function ensureHost(ctx?: FeatureContext): ShadowRoot {
   const existing = document.getElementById(TOAST_HOST_ID);
   if (existing?.shadowRoot) {
-    existing.dir = document.documentElement.dir || "ltr";
+    existing.dir = resolveToastDirection(ctx);
     return existing.shadowRoot;
   }
 
   const host = document.createElement("div");
   host.id = TOAST_HOST_ID;
   host.dataset.avOwned = "true";
-  host.dir = document.documentElement.dir || "ltr";
+  host.dir = resolveToastDirection(ctx);
   document.documentElement.append(host);
 
   const shadow = host.attachShadow({ mode: "open" });
@@ -187,5 +195,14 @@ const TOAST_CSS = `
 :host([data-av-motion="reduce"]) .av-ftoast {
   transition: none;
   transform: none;
+}
+
+@media (forced-colors: active) {
+  .av-ftoast {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    border-inline-start: 3px solid Highlight;
+  }
 }
 `;
