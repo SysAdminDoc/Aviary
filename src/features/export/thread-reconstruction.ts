@@ -197,6 +197,15 @@ function mergeNode(existing: ThreadNode, incoming: ExportRecord): ThreadNode {
   }
   if (incoming.text.trim().length > existing.record.text.trim().length) merged.text = incoming.text;
   if (incoming.media.length > existing.record.media.length) merged.media = incoming.media;
+  // Fail-closed privacy precedence: once any copy is marked "protected", never downgrade it to
+  // "public" or "unknown"; prefer "public" over "unknown" when neither is protected.
+  if (existing.record.audience === "protected" || incoming.audience === "protected") {
+    merged.audience = "protected";
+  } else if (existing.record.audience === "public" || incoming.audience === "public") {
+    merged.audience = "public";
+  } else if (incoming.audience) {
+    merged.audience = incoming.audience;
+  }
   const incomingParticipants = incoming.participants;
   if (incomingParticipants && incomingParticipants.length > (existing.record.participants?.length ?? 0)) {
     merged.participants = incomingParticipants;

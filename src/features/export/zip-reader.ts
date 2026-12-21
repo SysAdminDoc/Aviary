@@ -178,8 +178,14 @@ export async function readZipSource(
     if (fileStart < 0 || fileStart + entry.compressedSize > source.size) continue;
     const compressed = await readSourceBlob(source, fileStart, entry.compressedSize);
     if (entry.method === METHOD_STORE) {
+      if (totalUncompressed + entry.compressedSize > ZIP_LIMITS.maxTotalUncompressedBytes) {
+        throw new ZipLimitError("ZIP expands beyond the 100 MiB archive limit.");
+      }
       const data = await blobToBytes(compressed, entry.filename);
       totalUncompressed += data.length;
+      if (totalUncompressed > ZIP_LIMITS.maxTotalUncompressedBytes) {
+        throw new ZipLimitError("ZIP expands beyond the 100 MiB archive limit.");
+      }
       results.push(finish({ ...entry, raw: data }, data));
       continue;
     }

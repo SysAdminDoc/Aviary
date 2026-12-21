@@ -1,6 +1,7 @@
 import type { ExportArtifact, ExportRecord } from "./types.ts";
 import { describeMediaCapture, serializeExportRecords } from "./assets.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
+import { safeExternalHref, safeRelativePath } from "./text-safety.ts";
 
 const ENCODER = new TextEncoder();
 
@@ -35,7 +36,8 @@ export function renderForExternalTarget(
 function toPlainMarkdown(records: readonly ExportRecord[]): string {
   const lines = records.map((record) => {
     const handle = record.handle ? `@${record.handle}` : "(unknown)";
-    const permalink = record.permalink ? ` · [link](${markdownUrl(record.permalink)})` : "";
+    const safePermalink = record.permalink ? safeExternalHref(record.permalink) : "";
+    const permalink = safePermalink ? ` · [link](${markdownUrl(safePermalink)})` : "";
     const body = record.text.split("\n").map((line) => `> ${line}`).join("\n");
     const media = record.media.map((entry) => {
       const capture = describeMediaCapture(entry, record.capturedAt);
@@ -61,7 +63,7 @@ function toObsidianArtifact(records: readonly ExportRecord[]): ExportArtifact {
       `display_name: ${yamlScalar(record.displayName ?? "")}`,
       `captured_at: ${yamlScalar(record.capturedAt)}`,
       `surface: ${yamlScalar(record.surface)}`,
-      `permalink: ${yamlScalar(record.permalink ?? "")}`,
+      `permalink: ${yamlScalar(record.permalink ? safeExternalHref(record.permalink) : "")}`,
       `tags: [${tags.join(", ")}]`,
       "---"
     ].join("\n");
@@ -70,7 +72,9 @@ function toObsidianArtifact(records: readonly ExportRecord[]): ExportArtifact {
         ? ""
         : `\n\n${record.media.map((media) => {
             const capture = describeMediaCapture(media, record.capturedAt);
-            const target = capture.packagePath ?? capture.sourceUrl;
+            const target = capture.packagePath
+              ? safeRelativePath(capture.packagePath)
+              : safeExternalHref(capture.sourceUrl);
             const label = `${media.kind} · ${capture.status}`;
             return `- ${target ? `[${label}](${markdownUrl(target)})` : label} · captured ${capture.capturedAt ?? "unknown"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
           }).join("\n")}`;
@@ -126,11 +130,12 @@ function toNotionArtifact(records: readonly ExportRecord[]): ExportArtifact {
   const lines = ["# Aviary export"];
   for (const record of records) {
     const handle = record.handle ?? "anon";
+    const safePermalink = record.permalink ? safeExternalHref(record.permalink) : "";
     lines.push("");
-    lines.push(`## ${record.displayName ?? handle} · @${handle}`);
+    lines.push(`## ${markdownText(record.displayName ?? handle)} · @${markdownText(handle)}`);
     lines.push("");
     lines.push(`*Captured:* ${record.capturedAt}  `);
-    if (record.permalink) lines.push(`*Permalink:* ${record.permalink}  `);
+    if (safePermalink) lines.push(`*Permalink:* ${safePermalink}  `);
     lines.push("");
     lines.push(record.text);
     if (record.media.length > 0) {

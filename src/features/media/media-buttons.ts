@@ -112,6 +112,7 @@ let queue: DownloadQueue | undefined;
 let appliedPreferOriginalImages: boolean | undefined;
 let appliedCopyMediaLinks: boolean | undefined;
 let appliedMetadataVersion: number | undefined;
+let appliedIntegrations: FeatureContext["settings"]["integrations"] | undefined;
 const mediaMetadataCache = new MediaMetadataCache();
 let subscribedBridge: PageBridge | undefined;
 /** The grant page is opened once per session, never once per failed button. */
@@ -158,6 +159,7 @@ export const mediaButtonsFeature: FeatureModule = {
       aria2History,
       onWarn: (message, details) => ctx.diagnostics.warn(message, details)
     });
+    appliedIntegrations = ctx.settings.integrations;
     queue = new DownloadQueue(ctx.storage, (error) => {
       ctx.diagnostics.error("Media queue failed to save", errorDetails(error));
     });
@@ -180,6 +182,17 @@ export const mediaButtonsFeature: FeatureModule = {
   },
 
   apply(ctx, root, addedNodes) {
+    // Control Center replaces `ctx.settings.integrations` on Save/Preset/Import/Reset. Refresh
+    // the downloader whenever that reference changes so disabling or editing Aria2 takes effect
+    // immediately without leaking URLs or secrets to the previous endpoint.
+    if (appliedIntegrations !== ctx.settings.integrations) {
+      downloader = createDownloader({
+        integrations: ctx.settings.integrations,
+        ...(aria2History ? { aria2History } : {}),
+        onWarn: (message, details) => ctx.diagnostics.warn(message, details)
+      });
+      appliedIntegrations = ctx.settings.integrations;
+    }
     applyToggleClass(ctx);
     if (!ctx.settings.media.buttons) {
       unsubscribeFromMediaMetadata();
@@ -264,6 +277,7 @@ export const mediaButtonsFeature: FeatureModule = {
     appliedPreferOriginalImages = undefined;
     appliedCopyMediaLinks = undefined;
     appliedMetadataVersion = undefined;
+    appliedIntegrations = undefined;
     mediaMetadataCache.clear();
     // Same reason as copy-post-link: the toast host is on <html> with a live timer.
     removeFeatureToast();
@@ -291,6 +305,10 @@ export function getMediaQueue(): DownloadQueue | undefined {
 
 export function getMediaHistory(): MediaHistory | undefined {
   return history;
+}
+
+export function getAria2History(): Aria2History | undefined {
+  return aria2History;
 }
 
 /** Rebuilds visible controls so their completed-history marker matches the current index. */

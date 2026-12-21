@@ -39,6 +39,8 @@ export async function withNetworkTimeout<T>(
     }, deadline);
   });
   const request = Promise.resolve().then(() => operation(controller.signal));
+  // Suppress unhandled rejection if the aborted request rejects after `timeout` already won the race.
+  void request.catch(() => undefined);
 
   try {
     return await Promise.race([request, timeout]);

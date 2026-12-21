@@ -17,7 +17,7 @@ import {
   type DownloaderResult
 } from "./downloader.ts";
 import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
-import { getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
+import { getAria2History, getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
 import { isSaveableVariantUrl } from "./video-extract.ts";
 import type { DownloadJob } from "./queue.ts";
 import type { FeatureContext } from "../registry.ts";
@@ -150,8 +150,10 @@ export async function runMediaBatch(
 ): Promise<BatchResult> {
   const queue = getMediaQueue();
   const history = getMediaHistory();
+  const aria2History = getAria2History();
   const downloader: Downloader = createDownloader({
     integrations: ctx.settings.integrations,
+    ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
   });
   const concurrency = Math.max(1, Math.min(ctx.settings.jobs.concurrentDownloads, 6));
@@ -352,8 +354,10 @@ export async function runCapturedMediaBatch(
 ): Promise<BatchResult> {
   const queue = getMediaQueue();
   const history = getMediaHistory();
+  const aria2History = getAria2History();
   const downloader = createDownloader({
     integrations: ctx.settings.integrations,
+    ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
   });
   const tasks = capturedMediaTasks(
@@ -783,8 +787,10 @@ async function runPersistedJobs(
     return { ...progress, jobIds, cancelled: false };
   }
   const control = beginBatch(jobs.length, progress);
+  const aria2History = getAria2History();
   const downloader = createDownloader({
     integrations: ctx.settings.integrations,
+    ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
   });
   const history = getMediaHistory();

@@ -104,7 +104,10 @@ export class ExtensionStorageFenceAuthority implements StorageFenceMutationAutho
     await this.#serialize(fence.name, async () => {
       const current = await this.read(fence.name);
       if (!matchesFence(current, fence)) return;
-      await this.#storage!.remove(fenceRecordKey(fence.name));
+      // Keep the record with `expiresAt: 0` rather than removing it so the next acquirer
+      // counts monotonically upward from `current.generation` and can never regress below a
+      // higher fence generation already persisted in IndexedDB.
+      await this.write({ ...current, expiresAt: 0 });
     });
   }
 

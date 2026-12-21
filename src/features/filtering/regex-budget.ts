@@ -106,7 +106,6 @@ function atomEnd(source: string, index: number): number {
   if (char === "[") {
     let cursor = index + 1;
     if (source[cursor] === "^") cursor += 1;
-    if (source[cursor] === "]") cursor += 1;
     while (cursor < source.length && source[cursor] !== "]") {
       cursor += source[cursor] === "\\" ? 2 : 1;
     }
@@ -227,8 +226,8 @@ function bodyLengthRange(body: string): { min: number; max: number } {
         atomMax = 0;
       }
 
-      low += atomMin * floor;
-      high += atomMax * ceiling;
+      low += atomMin === 0 || floor === 0 ? 0 : atomMin * floor;
+      high += atomMax === 0 || ceiling === 0 ? 0 : atomMax * ceiling;
       index = after > index ? after : index + 1;
     }
     min = Math.min(min, low);
@@ -334,7 +333,7 @@ const ALTERNATION_BUDGET = 8;
  * can account for the quantifiers on the groups around it, which are written after it in the source
  * and so are invisible to a single left-to-right pass.
  */
-function repeatedGroupRisk(pattern: string): "nested" | "alternation" | null {
+function repeatedGroupRisk(pattern: string): "nested" | "alternation" | "chained" | null {
   const spans = scanGroups(pattern);
 
   for (const span of spans) {
@@ -366,7 +365,60 @@ function repeatedGroupRisk(pattern: string): "nested" | "alternation" | null {
       return "alternation";
     }
   }
-  return null;
+  return hasChainedVariableQuantifiers(pattern) ? "chained" : null;
+}
+
+/**
+ * Maximum adjacent variable-length quantified atoms (e.g. `\w+\w+\w+\w+`) allowed without a
+ * fixed non-empty separator between them. Four or more back-to-back variable spans create high-
+ * degree polynomial backtracking O(n^(k-1)) even without parentheses.
+ */
+const CHAINED_VARIABLE_QUANTIFIER_BUDGET = 3;
+
+function hasChainedVariableQuantifiers(pattern: string): boolean {
+  for (const branch of splitAlternatives(pattern)) {
+    let index = 0;
+    let run = 0;
+    while (index < branch.length) {
+      const char = branch[index];
+      const end = atomEnd(branch, index);
+      const after = quantifierEnd(branch, end);
+      const floor = repetitionFloor(branch, end);
+      const ceiling = Math.max(1, repetitionCeiling(branch, end));
+      const nextIndex = after > index ? after : index + 1;
+
+      if (char === "^" || char === "$" || (char === "\\" && (branch[index + 1] === "b" || branch[index + 1] === "B"))) {
+        index = nextIndex;
+        continue;
+      }
+      if (char === "(" && /^\(\?<?[=!]/.test(branch.slice(index))) {
+        index = nextIndex;
+        continue;
+      }
+
+      let atomMin = 1;
+      let atomMax = 1;
+      if (char === "(") {
+        const inner = branch.slice(index + 1, end - 1).replace(/^\?(?::|<[A-Za-z_$][\w$]*>)/, "");
+        if (hasChainedVariableQuantifiers(inner)) return true;
+        const range = bodyLengthRange(inner);
+        atomMin = range.min;
+        atomMax = range.max;
+      }
+
+      const spanMin = atomMin === 0 || floor === 0 ? 0 : atomMin * floor;
+      const spanMax = atomMax === 0 || ceiling === 0 ? 0 : atomMax * ceiling;
+      if (spanMax - spanMin >= 5) {
+        run += 1;
+        if (run > CHAINED_VARIABLE_QUANTIFIER_BUDGET) return true;
+      } else if (spanMin > 0) {
+        // A mandatory non-empty fixed-width atom breaks the adjacent variable-length run.
+        run = 0;
+      }
+      index = nextIndex;
+    }
+  }
+  return false;
 }
 
 /**
@@ -451,6 +503,12 @@ export function checkRegexBudget(pattern: string): RegexBudgetVerdict {
       reason:
         "a repeated group whose branches can match the same text can backtrack badly enough to " +
         "freeze the page"
+    };
+  }
+  if (risk === "chained") {
+    return {
+      reason:
+        "too many adjacent variable-length quantifiers can backtrack badly enough to freeze the page"
     };
   }
 

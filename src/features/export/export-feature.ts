@@ -223,7 +223,16 @@ export async function rebuildCapturedThreads(ctx: FeatureContext): Promise<Captu
       const key = `tweet:${record.tweetId}`;
       const previous = byKey.get(key);
       if (!previous || record.media.length > previous.media.length || record.text.length > previous.text.length) {
-        byKey.set(key, record);
+        const chosen = record;
+        const audience =
+          previous?.audience === "protected" || chosen.audience === "protected"
+            ? "protected"
+            : previous?.audience === "public" || chosen.audience === "public"
+              ? "public"
+              : chosen.audience;
+        byKey.set(key, audience ? { ...chosen, audience } : chosen);
+      } else if (record.audience === "protected" && previous.audience !== "protected") {
+        byKey.set(key, { ...previous, audience: "protected" });
       }
     }
   }
@@ -366,9 +375,13 @@ export async function buildExportZip(
   // One time for the whole package. The manifest and the static site declaring different moments
   // for the same export is the kind of small disagreement that makes an archive hard to trust.
   const generatedAt = new Date();
-  const prepared = prepareExportPackage(reconstructExportOrder(records));
+  const ordered = reconstructExportOrder(records);
   const audience = normalizeAudienceSelection(options.audience ?? DEFAULT_EXPORT_AUDIENCE);
-  const shareRecords = filterShareRecords(prepared.records, audience);
+  // When every requested format is share-oriented, filter before packaging assets and manifest so
+  // excluded protected/unknown posts never leak media bytes or source URLs into the share ZIP.
+  const shareOnly = formats.length > 0 && formats.every(isShareOrientedFormat);
+  const prepared = prepareExportPackage(shareOnly ? filterShareRecords(ordered, audience) : ordered);
+  const shareRecords = shareOnly ? prepared.records : filterShareRecords(prepared.records, audience);
   const packageFiles: ExportPackageFile[] = [];
 
   for (const format of formats) {

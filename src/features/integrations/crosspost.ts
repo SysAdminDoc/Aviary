@@ -339,11 +339,45 @@ async function uploadMastodonMedia(
   return uploaded.id;
 }
 
+function assertSafeAttachmentUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("Media attachment URL is invalid");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Media attachment URL must use HTTPS");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host === "0.0.0.0" ||
+    host === "[::1]" ||
+    host === "::1" ||
+    /^127\./.test(host) ||
+    /^10\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(host) ||
+    /^(?:www\.|pro\.|api\.)?(?:x|twitter)\.com$/i.test(host)
+  ) {
+    throw new Error("Media attachment URL host is not allowed");
+  }
+  return parsed.href;
+}
+
 async function fetchAttachment(
   attachment: CrosspostAttachment
 ): Promise<{ blob: Blob; contentType: string }> {
+  const safeUrl = assertSafeAttachmentUrl(attachment.url);
   return withNetworkTimeout(async (signal) => {
-    const response = await fetch(attachment.url, { signal });
+    const response = await fetch(safeUrl, {
+      signal,
+      credentials: "omit",
+      redirect: "error"
+    });
     if (!response.ok) {
       throw new Error(`Media attachment HTTP ${response.status}`);
     }

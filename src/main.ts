@@ -371,30 +371,45 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   const registry = new FeatureRegistry();
   let panelModule: ExtensionPanelModule | undefined;
   let panelLoading: Promise<ExtensionPanelModule> | undefined;
+  let panelRegistration: Promise<ExtensionPanelModule> | undefined;
+  let panelOpenPromise: Promise<void> | undefined;
   let panelFeaturesRegistered = false;
   let panelStarted = false;
   let registryInitialized = false;
+  let appDestroyed = false;
 
   const loadPanelFeatures = async (ctx: FeatureContext): Promise<ExtensionPanelModule> => {
     if (!EXTENSION_LAZY) {
       throw new Error("Aviary panel loading is only needed by the extension build");
     }
-    panelLoading ??= importExtensionPanel().catch((error) => {
-      panelLoading = undefined;
+    if (panelFeaturesRegistered && panelModule) {
+      return panelModule;
+    }
+    panelRegistration ??= (async () => {
+      panelLoading ??= importExtensionPanel().catch((error) => {
+        panelLoading = undefined;
+        throw error;
+      });
+      const loaded = await panelLoading;
+      if (appDestroyed) return loaded;
+      panelModule = loaded;
+      if (!panelFeaturesRegistered) {
+        for (const feature of loaded.optionalFeatureModules) {
+          if (appDestroyed) break;
+          if (registry.ids().includes(feature.id)) continue;
+          registry.register(feature);
+          if (registryInitialized) {
+            await registry.initFeature(ctx, feature.id);
+          }
+        }
+        panelFeaturesRegistered = true;
+      }
+      return loaded;
+    })().catch((error) => {
+      panelRegistration = undefined;
       throw error;
     });
-    panelModule = await panelLoading;
-    if (!panelFeaturesRegistered) {
-      for (const feature of panelModule.optionalFeatureModules) {
-        if (registry.ids().includes(feature.id)) continue;
-        registry.register(feature);
-        if (registryInitialized) {
-          await registry.initFeature(ctx, feature.id);
-        }
-      }
-      panelFeaturesRegistered = true;
-    }
-    return panelModule;
+    return panelRegistration;
   };
 
   const openControlCenter = async (
@@ -402,13 +417,22 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
     options: { focusSelectorHealth?: boolean } = {}
   ): Promise<void> => {
     const panel = await loadPanelFeatures(ctx);
+    if (appDestroyed) return;
     if (!panelStarted) {
-      await registry.suspend(ctx, [controlCenterLauncherFeature.id]);
-      document.getElementById("av-control-center")?.remove();
-      await panel.startControlCenter(ctx);
-      panelStarted = true;
+      panelOpenPromise ??= (async () => {
+        await registry.suspend(ctx, [controlCenterLauncherFeature.id]);
+        if (appDestroyed) return;
+        document.getElementById("av-control-center")?.remove();
+        await panel.startControlCenter(ctx);
+        panelStarted = true;
+      })().finally(() => {
+        panelOpenPromise = undefined;
+      });
+      await panelOpenPromise;
     }
-    panel.openControlCenter(options);
+    if (!appDestroyed) {
+      panel.openControlCenter(options);
+    }
   };
 
   const policy = createTrustedHtmlPolicy();
@@ -485,6 +509,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   // Custom CSS is last so a user's scoped declarations win over Aviary's authored styles.
   registry.register(customCssFeature);
 
+  let saveTail: Promise<void> = Promise.resolve();
   const context: FeatureContext = {
     route: readRoute(),
     settings,
@@ -498,38 +523,44 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
     auditLog,
     pageBridge,
     registry,
-    async saveSettings() {
-      // Normalized here so persistence has one choke point with one guarantee. Panel handlers
-      // wrote whatever was in memory while import/preset/locale wrote normalized values.
-      //
-      // When the stored payload came from a newer Aviary, this build's shape is merged onto it
-      // rather than replacing it: `fromFuture` used to be a diagnostics line and nothing else, so
-      // downgrading and toggling any single setting silently deleted every key the newer schema
-      // had added.
-      const normalized = normalizeSettings(cloneSettings(settings));
-      const patch = diffKnownSettings(lastSavedSettings, normalized);
-      await mutateStored<unknown>(storage, SETTINGS_KEY, undefined, (current) => {
-        if (current === undefined) {
-          // A missing key can mean another tab explicitly cleared settings. Rebuild from defaults
-          // and apply only this tab's changed leaves, so a stale snapshot cannot resurrect the
-          // cleared values or unrelated settings that were edited elsewhere.
-          return normalizeSettings(applyKnownSettingsPatch(cloneSettings(DEFAULT_SETTINGS), patch));
-        }
-        const envelope = readSettingsEnvelope(current);
-        if (envelope.fromFuture && envelope.future) {
-          return applyKnownSettingsPatch(envelope.future, patch);
-        }
-        return normalizeSettings(
-          applyKnownSettingsPatch(envelope.settings, patch)
-        );
+    saveSettings() {
+      // Serialize concurrent saves so each call diffs against the previous save's updated
+      // `lastSavedSettings` snapshot instead of producing an empty delta on rapid A->B->A toggles.
+      const run = saveTail.then(async () => {
+        // Normalized here so persistence has one choke point with one guarantee. Panel handlers
+        // wrote whatever was in memory while import/preset/locale wrote normalized values.
+        //
+        // When the stored payload came from a newer Aviary, this build's shape is merged onto it
+        // rather than replacing it: `fromFuture` used to be a diagnostics line and nothing else, so
+        // downgrading and toggling any single setting silently deleted every key the newer schema
+        // had added.
+        const normalized = normalizeSettings(cloneSettings(settings));
+        const patch = diffKnownSettings(lastSavedSettings, normalized);
+        await mutateStored<unknown>(storage, SETTINGS_KEY, undefined, (current) => {
+          if (current === undefined) {
+            // A missing key can mean another tab explicitly cleared settings. Rebuild from defaults
+            // and apply only this tab's changed leaves, so a stale snapshot cannot resurrect the
+            // cleared values or unrelated settings that were edited elsewhere.
+            return normalizeSettings(applyKnownSettingsPatch(cloneSettings(DEFAULT_SETTINGS), patch));
+          }
+          const envelope = readSettingsEnvelope(current);
+          if (envelope.fromFuture && envelope.future) {
+            return applyKnownSettingsPatch(envelope.future, patch);
+          }
+          return normalizeSettings(
+            applyKnownSettingsPatch(envelope.settings, patch)
+          );
+        });
+        // Keep the caller's live object untouched. Controls may still be showing a value that the
+        // normalizer rejected, and existing callers rely on seeing what they entered until they
+        // explicitly change it again. The normalized snapshot is only the baseline for the next
+        // delta, so a later save cannot replay an unrelated tab's merged values.
+        lastSavedSettings = cloneSettings(normalized);
+        await reconcileExtensionAdRule(options.source, networkShieldActive(settings), diagnostics);
+        diagnostics.info("Settings saved", { key: SETTINGS_KEY });
       });
-      // Keep the caller's live object untouched. Controls may still be showing a value that the
-      // normalizer rejected, and existing callers rely on seeing what they entered until they
-      // explicitly change it again. The normalized snapshot is only the baseline for the next
-      // delta, so a later save cannot replay an unrelated tab's merged values.
-      lastSavedSettings = cloneSettings(normalized);
-      await reconcileExtensionAdRule(options.source, networkShieldActive(settings), diagnostics);
-      diagnostics.info("Settings saved", { key: SETTINGS_KEY });
+      saveTail = run.then(() => undefined, () => undefined);
+      return run;
     },
     requestApply() {
       reconcileRateLimit();
@@ -605,6 +636,8 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
       context,
       registry,
       async destroy() {
+        if (appDestroyed) return;
+        appDestroyed = true;
         for (const stop of stops.reverse()) {
           stop();
         }

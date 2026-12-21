@@ -12,16 +12,18 @@ export interface FilenameFields {
 
 const FORBIDDEN = /[<>:"/\\|?*\u0000-\u001f]/g;
 const COLLAPSING_WHITESPACE = /\s+/g;
+const WINDOWS_RESERVED = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
 
 export function renderFilename(template: string, fields: FilenameFields): string {
   const datePart = formatDate(fields.date);
   const postDatePart = formatPostDate(fields.postDate);
-  const safeHandle = sanitizeSegment(fields.handle ?? "unknown");
+  const safeHandle = sanitizeSegment(fields.handle ?? "unknown") || "unknown";
   const safeText = sanitizeSegment(fields.text).slice(0, 60);
-  const tweetId = sanitizeSegment(fields.tweetId ?? "0");
-  const mediaId = sanitizeSegment(fields.mediaId ?? tweetId);
+  const tweetId = sanitizeSegment(fields.tweetId ?? "0") || "0";
+  const mediaId = sanitizeSegment(fields.mediaId ?? tweetId) || tweetId;
   const indexLabel = String(fields.index + 1).padStart(2, "0");
   const totalLabel = String(Math.max(fields.total, 1)).padStart(2, "0");
+  const safeExt = sanitizeSegment(fields.ext).replace(/^\.+|\.+$/g, "").toLowerCase() || "bin";
 
   const substitutions: Record<string, string> = {
     handle: safeHandle,
@@ -33,10 +35,10 @@ export function renderFilename(template: string, fields: FilenameFields): string
     date: datePart,
     postDate: postDatePart,
     text: safeText,
-    ext: fields.ext.toLowerCase()
+    ext: safeExt
   };
 
-  let name = template
+  const rendered = template
     .replace(/\{(\w+)\}/g, (match, key: string) => {
       const value = substitutions[key];
       return value === undefined ? match : value;
@@ -44,12 +46,19 @@ export function renderFilename(template: string, fields: FilenameFields): string
     .replace(/[\\/]+/g, "/")
     .trim();
 
+  const segments = rendered
+    .split("/")
+    .map((segment) => sanitizePathSegment(segment))
+    .filter((segment) => segment.length > 0);
+
+  let name = segments.join("/");
+
   if (name.length === 0) {
     name = `${safeHandle}_${tweetId}_${indexLabel}`;
   }
 
-  if (!name.toLowerCase().endsWith(`.${fields.ext.toLowerCase()}`)) {
-    name = `${name}.${fields.ext.toLowerCase()}`;
+  if (!name.toLowerCase().endsWith(`.${safeExt}`)) {
+    name = `${name}.${safeExt}`;
   }
 
   return name;
@@ -57,6 +66,12 @@ export function renderFilename(template: string, fields: FilenameFields): string
 
 function sanitizeSegment(value: string): string {
   return value.replace(FORBIDDEN, "").replace(COLLAPSING_WHITESPACE, " ").trim();
+}
+
+function sanitizePathSegment(value: string): string {
+  const cleaned = sanitizeSegment(value).replace(/^[.\s]+|[.\s]+$/g, "");
+  if (cleaned.length === 0 || cleaned === "." || cleaned === "..") return "";
+  return WINDOWS_RESERVED.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
 function formatPostDate(value: Date | string | null | undefined): string {
