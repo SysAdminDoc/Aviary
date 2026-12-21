@@ -117,6 +117,9 @@ export function findAccountCleanupTargets(
   );
   const windowObject = documentObject.defaultView ?? window;
 
+  const pathname = (documentObject.location?.pathname ?? "").toLocaleLowerCase();
+  const onRepliesTab = /\/with_replies\/?$/.test(pathname);
+
   for (const [index, article] of articles.entries()) {
     if (!article.isConnected) continue;
     const status = getPrimaryAccountCleanupStatus(article);
@@ -124,6 +127,14 @@ export function findAccountCleanupTargets(
     if (
       category === "replies" &&
       !isAccountCleanupReplyArticle(article, articles[index - 1] ?? null, handle, windowObject)
+    ) {
+      continue;
+    }
+    // If X redirected a `posts`-only pass onto `/<handle>/with_replies`, never delete replies.
+    if (
+      category === "posts" &&
+      onRepliesTab &&
+      isAccountCleanupReplyArticle(article, articles[index - 1] ?? null, handle, windowObject)
     ) {
       continue;
     }
@@ -277,16 +288,64 @@ export function visibleAccountCleanupStatusIds(documentObject: Document = docume
   return ids;
 }
 
+export type AccountCleanupBlockReason = "challenge_detected" | "rate_limited" | "account_locked";
+
+const CHALLENGE_PATH_RE = /\/i\/flow\/(?:login|signup|challenge|consent_flow|verify)/i;
+const LOCKED_PATH_RE = /^\/account\/(?:access|suspended|locked)(?:\/|$)/i;
+const ACCOUNT_LOCKED_RE =
+  /your account (?:is|has been) (?:locked|suspended)|account suspended|temporarily restricted|unusual (?:login )?activity|confirm (?:it's|that you are) you|authenticate your account/i;
+const RATE_LIMIT_WALL_RE =
+  /rate limit exceeded|too many requests|try again (?:later|in a few minutes)|something went wrong\.?\s*try reloading/i;
+
+/**
+ * Classifies X's login/captcha challenges, account locks, and rate-limit error walls so cleanup
+ * stops with a distinct blocked reason instead of misreporting an empty timeline. Never inspects
+ * text inside tweet articles so user posts cannot spoof a blocking wall.
+ */
+export function classifyAccountCleanupBlock(
+  documentObject: Document = document,
+  locationObject: Pick<Location, "pathname"> = location
+): AccountCleanupBlockReason | null {
+  const pathname = String(locationObject?.pathname ?? "");
+  if (CHALLENGE_PATH_RE.test(pathname)) return "challenge_detected";
+  if (LOCKED_PATH_RE.test(pathname)) return "account_locked";
+  if (!documentObject || typeof documentObject.querySelector !== "function") return null;
+
+  if (
+    documentObject.querySelector('[data-testid="captcha"]') ||
+    documentObject.querySelector('iframe[src*="captcha" i]') ||
+    documentObject.querySelector('iframe[src*="challenge" i]') ||
+    documentObject.querySelector('iframe[src*="arkose" i]') ||
+    documentObject.querySelector('iframe[src*="turnstile" i]')
+  ) {
+    return "challenge_detected";
+  }
+
+  // Explicit error/toast surfaces outside any post article can report rate limits or locks even
+  // while previously rendered tweets remain in the DOM.
+  for (const selector of ['[data-testid="error-detail"]', '[data-testid="toast"]']) {
+    const surface = documentObject.querySelector(selector);
+    if (!surface || surface.closest('article[data-testid="tweet"]')) continue;
+    const text = surface.textContent ?? "";
+    if (ACCOUNT_LOCKED_RE.test(text)) return "account_locked";
+    if (RATE_LIMIT_WALL_RE.test(text)) return "rate_limited";
+  }
+
+  const primary = documentObject.querySelector('[data-testid="primaryColumn"]');
+  if (primary && !primary.querySelector('article[data-testid="tweet"]')) {
+    const text = primary.textContent ?? "";
+    if (ACCOUNT_LOCKED_RE.test(text)) return "account_locked";
+    if (RATE_LIMIT_WALL_RE.test(text)) return "rate_limited";
+  }
+
+  return null;
+}
+
 export function isAccountCleanupChallengePresent(
   documentObject: Document = document,
   locationObject: Pick<Location, "pathname"> = location
 ): boolean {
-  if (/\/i\/flow\/(login|signup)/.test(locationObject.pathname)) return true;
-  return Boolean(
-    documentObject.querySelector('[data-testid="captcha"]') ||
-    documentObject.querySelector('iframe[src*="captcha" i]') ||
-    documentObject.querySelector('iframe[src*="challenge" i]')
-  );
+  return classifyAccountCleanupBlock(documentObject, locationObject) === "challenge_detected";
 }
 
 export async function scrollAccountCleanupForMore(options: {

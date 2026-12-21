@@ -245,6 +245,10 @@ function commandFailureMessage(reason: string | undefined | null): AccountCleanu
       return cleanupCopy("This tab is already running a deletion.");
     case "challenge_detected":
       return cleanupCopy("X displayed a login or anti-abuse challenge. Complete it, then resume.");
+    case "rate_limited":
+      return cleanupCopy("X rate-limited or blocked this page from loading. Wait a few minutes, then resume.");
+    case "account_locked":
+      return cleanupCopy("X locked or restricted this account surface. Resolve the notice on X, then resume.");
     case "login_required":
       return cleanupCopy("Sign in to X before running.");
     case "no_categories":

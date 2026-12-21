@@ -25,6 +25,8 @@ export interface AccountCleanupCategoryDefinition {
   readonly description: string;
   readonly route: (handle: string) => string;
   readonly acceptedRoutes: (handle: string) => readonly string[];
+  /** Client-side routes X may redirect to after navigating to this category's route. */
+  readonly redirectRoutes?: (handle: string) => readonly string[];
 }
 
 export const ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS: Record<
@@ -41,7 +43,7 @@ export const ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS: Record<
     label: "Likes",
     description: "Remove likes from X History.",
     route: () => "/i/history/likes",
-    acceptedRoutes: (handle) => ["/i/history/likes", `/${handle}/likes`]
+    acceptedRoutes: (handle) => ["/i/history/likes", `/${handle}/likes`, "/likes"]
   },
   reposts: {
     label: "Reposts",
@@ -53,13 +55,15 @@ export const ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS: Record<
     label: "Replies",
     description: "Delete replies written by you without touching parent posts.",
     route: (handle) => `/${handle}/with_replies`,
-    acceptedRoutes: (handle) => [`/${handle}/with_replies`]
+    acceptedRoutes: (handle) => [`/${handle}/with_replies`],
+    redirectRoutes: (handle) => [`/${handle}`]
   },
   posts: {
     label: "Posts",
     description: "Delete posts and quote posts written by you.",
     route: (handle) => `/${handle}`,
-    acceptedRoutes: (handle) => [`/${handle}`]
+    acceptedRoutes: (handle) => [`/${handle}`],
+    redirectRoutes: (handle) => [`/${handle}/with_replies`]
   }
 };
 
@@ -190,6 +194,8 @@ export interface AccountCleanupRun {
   profilePostCountAfter: number | null;
   /** Remaining posts on the profile that the timeline pass could not reach. */
   unreachablePostCount: number | null;
+  /** Category we just navigated to, so client-side X redirects do not loop reloads. */
+  navigatedCategory?: AccountCleanupCategory | null;
   /** Remaining status IDs queued from an imported X archive for one-by-one status-page deletion. */
   archiveIds: string[];
   /** Cursor into `archiveIds`. */
@@ -198,8 +204,10 @@ export interface AccountCleanupRun {
   archiveNavigatedId: string | null;
   /** Consecutive failures in the archive pass, persisted across per-status reloads so the circuit breaker trips. */
   archiveConsecutiveFailures?: number;
-  /** Per-id outcome recorded during an archive-driven status-page pass. */
+  /** Per-id outcome recorded during an archive-driven status-page pass (bounded to 5,000 entries). */
   archiveOutcomes: Record<string, AccountCleanupArchiveOutcome>;
+  /** Total archive-pass deletions, kept accurate even when archiveOutcomes evicts entries past 5,000. */
+  archiveDeletedCount?: number;
   /** Status IDs deleted across timeline and archive passes (preserved across verification reloads). */
   deletedIds: string[];
 }
@@ -339,12 +347,18 @@ export function accountCleanupRouteFor(category: AccountCleanupCategory, handle:
 export function accountCleanupRouteMatches(
   category: AccountCleanupCategory,
   handle: string,
-  pathname: string
+  pathname: string,
+  options: { allowRedirect?: boolean } = {}
 ): boolean {
   const normalized = normalizePath(pathname).toLocaleLowerCase();
-  return ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS[category].acceptedRoutes(handle).some(
-    (route) => normalizePath(route).toLocaleLowerCase() === normalized
-  );
+  const definition = ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS[category];
+  if (definition.acceptedRoutes(handle).some((route) => normalizePath(route).toLocaleLowerCase() === normalized)) {
+    return true;
+  }
+  if (options.allowRedirect && definition.redirectRoutes) {
+    return definition.redirectRoutes(handle).some((route) => normalizePath(route).toLocaleLowerCase() === normalized);
+  }
+  return false;
 }
 
 export function accountCleanupStatusRouteFor(handle: string, statusId: string): string {
@@ -459,6 +473,7 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
   );
   const status = isAccountCleanupStatus(source.status) ? source.status : "paused";
   const archiveIds = normalizeArchiveIds(source.archiveIds);
+  const rawArchiveDeletedCount = countRawArchiveDeletions(source.archiveOutcomes);
   const archiveOutcomes = normalizeArchiveOutcomes(source.archiveOutcomes);
   const deletedIds = normalizeArchiveIds(source.deletedIds).slice(-10_000);
   const profilePostCountBefore = optionalCount(source.profilePostCountBefore);
@@ -507,6 +522,7 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
     profilePostCountBefore,
     profilePostCountAfter,
     unreachablePostCount,
+    navigatedCategory: isAccountCleanupCategory(source.navigatedCategory) ? source.navigatedCategory : null,
     archiveIds,
     archiveIndex: clampInteger(source.archiveIndex, 0, archiveIds.length, 0),
     archiveNavigatedId: typeof source.archiveNavigatedId === "string" && /^\d{1,25}$/.test(source.archiveNavigatedId)
@@ -519,6 +535,9 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
       0
     ),
     archiveOutcomes,
+    archiveDeletedCount: typeof source.archiveDeletedCount === "number" && Number.isFinite(source.archiveDeletedCount)
+      ? clampInteger(source.archiveDeletedCount, 0, 10_000_000, rawArchiveDeletedCount)
+      : rawArchiveDeletedCount,
     deletedIds
   };
 }
@@ -565,11 +584,13 @@ export function createAccountCleanupRun(input: {
     profilePostCountBefore: null,
     profilePostCountAfter: null,
     unreachablePostCount: null,
+    navigatedCategory: null,
     archiveIds,
     archiveIndex: 0,
     archiveNavigatedId: null,
     archiveConsecutiveFailures: 0,
     archiveOutcomes: {},
+    archiveDeletedCount: 0,
     deletedIds: []
   };
 }
@@ -615,6 +636,7 @@ export function clearAccountCleanupTransientState(run: AccountCleanupRun): void 
   run.categoryVerificationPasses = 0;
   run.likeRateWindowStartedAt = null;
   run.likeRateWindowActions = 0;
+  run.navigatedCategory = null;
   run.archiveNavigatedId = null;
   run.leaseUntil = 0;
 }
@@ -671,6 +693,8 @@ function normalizeArchiveIds(value: unknown): string[] {
   return out;
 }
 
+const ARCHIVE_OUTCOMES_LIMIT = 5_000;
+
 const ARCHIVE_OUTCOMES = new Set<AccountCleanupArchiveOutcome>([
   "deleted",
   "already_gone",
@@ -679,12 +703,62 @@ const ARCHIVE_OUTCOMES = new Set<AccountCleanupArchiveOutcome>([
   "skipped"
 ]);
 
+export function recordAccountCleanupArchiveOutcome(
+  run: AccountCleanupRun,
+  statusId: string,
+  outcome: AccountCleanupArchiveOutcome
+): void {
+  const existingDeletedCount =
+    typeof run.archiveDeletedCount === "number" && Number.isFinite(run.archiveDeletedCount)
+      ? run.archiveDeletedCount
+      : countRawArchiveDeletions(run.archiveOutcomes);
+  const previous = run.archiveOutcomes[statusId];
+  run.archiveOutcomes[statusId] = outcome;
+  let nextDeletedCount = existingDeletedCount;
+  if (outcome === "deleted" && previous !== "deleted") {
+    nextDeletedCount += 1;
+  } else if (outcome !== "deleted" && previous === "deleted") {
+    nextDeletedCount = Math.max(0, nextDeletedCount - 1);
+  }
+  run.archiveDeletedCount = nextDeletedCount;
+
+  const keys = Object.keys(run.archiveOutcomes);
+  if (keys.length > ARCHIVE_OUTCOMES_LIMIT) {
+    // Evict by ascending numeric ID while never dropping the just-recorded `statusId` (ECMAScript
+    // enumerates pre-2010 array-index IDs < 2^32 - 1 ahead of 18-digit snowflakes).
+    const excess = keys.length - ARCHIVE_OUTCOMES_LIMIT;
+    const evictable = keys.filter((key) => key !== statusId).sort(compareNumericStatusId);
+    for (let i = 0; i < excess && i < evictable.length; i += 1) {
+      delete run.archiveOutcomes[evictable[i]!];
+    }
+  }
+}
+
+function countRawArchiveDeletions(value: unknown): number {
+  if (!value || typeof value !== "object") return 0;
+  let count = 0;
+  for (const [id, outcome] of Object.entries(value as Record<string, unknown>)) {
+    if (/^\d{1,25}$/.test(id) && outcome === "deleted") {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function compareNumericStatusId(left: string, right: string): number {
+  const a = left.replace(/^0+/, "") || "0";
+  const b = right.replace(/^0+/, "") || "0";
+  if (a.length !== b.length) return a.length - b.length;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function normalizeArchiveOutcomes(
   value: unknown
 ): Record<string, AccountCleanupArchiveOutcome> {
   if (!value || typeof value !== "object") return {};
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([id, outcome]) => /^\d{1,25}$/.test(id) && ARCHIVE_OUTCOMES.has(outcome as AccountCleanupArchiveOutcome))
-    .slice(-5_000);
+    .sort(([left], [right]) => compareNumericStatusId(left, right))
+    .slice(-ARCHIVE_OUTCOMES_LIMIT);
   return Object.fromEntries(entries) as Record<string, AccountCleanupArchiveOutcome>;
 }

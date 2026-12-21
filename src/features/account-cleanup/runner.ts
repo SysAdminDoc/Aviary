@@ -16,6 +16,7 @@ import {
   normalizeAccountCleanupRun,
   readAccountCleanupTabToken,
   readActiveAccountHandle,
+  recordAccountCleanupArchiveOutcome,
   sameAccountCleanupHandle,
   writeAccountCleanupTabToken,
   type AccountCleanupCategory,
@@ -28,6 +29,7 @@ import {
 } from "./state.ts";
 import {
   accountCleanupSleep,
+  classifyAccountCleanupBlock,
   extractAccountCleanupRecord,
   findAccountCleanupTargets,
   findStatusPageDeleteTarget,
@@ -60,6 +62,7 @@ export interface AccountCleanupRunnerDependencies {
   performTarget: typeof performAccountCleanupTarget;
   scrollForMore: typeof scrollAccountCleanupForMore;
   isChallengePresent: typeof isAccountCleanupChallengePresent;
+  classifyBlock: typeof classifyAccountCleanupBlock;
   sleep: typeof accountCleanupSleep;
   waitForValue: typeof waitForAccountCleanupValue;
   getActiveHandle: typeof readActiveAccountHandle;
@@ -290,6 +293,7 @@ export class AccountCleanupRunner {
       performTarget: performAccountCleanupTarget,
       scrollForMore: scrollAccountCleanupForMore,
       isChallengePresent: isAccountCleanupChallengePresent,
+      classifyBlock: classifyAccountCleanupBlock,
       sleep: accountCleanupSleep,
       waitForValue: waitForAccountCleanupValue,
       getActiveHandle: readActiveAccountHandle,
@@ -428,10 +432,23 @@ export class AccountCleanupRunner {
 
   async #runLoop(initialRun: AccountCleanupRun, signal: AbortSignal): Promise<void> {
     let run = initialRun;
+    const initialWall = this.#detectBlockWall();
+    if (initialWall) {
+      await this.#blockRun(initialWall);
+      return;
+    }
     const activeHandle = await this.#dependencies.waitForValue(
-      () => this.#dependencies.getActiveHandle(this.#document),
+      () => {
+        if (this.#detectBlockWall()) return "__block_wall__";
+        return this.#dependencies.getActiveHandle(this.#document);
+      },
       { timeoutMs: 12_000, intervalMs: 250, signal }
     );
+    const wallAfterHandleWait = this.#detectBlockWall();
+    if (wallAfterHandleWait || activeHandle === "__block_wall__") {
+      await this.#blockRun(wallAfterHandleWait ?? "challenge_detected");
+      return;
+    }
     if (!activeHandle) {
       await this.#blockRun("login_required");
       return;
@@ -443,9 +460,19 @@ export class AccountCleanupRunner {
 
     while (run.stepIndex < run.plan.length) {
       throwIfAborted(signal);
+      const loopWall = this.#detectBlockWall();
+      if (loopWall) {
+        await this.#blockRun(loopWall);
+        return;
+      }
       const category = run.plan[run.stepIndex];
       if (!category) break;
-      if (!accountCleanupRouteMatches(category, run.account, this.#location.pathname)) {
+      if (
+        !accountCleanupRouteMatches(category, run.account, this.#location.pathname, {
+          allowRedirect: run.navigatedCategory === category
+        })
+      ) {
+        run.navigatedCategory = category;
         run.phase = "navigating";
         run.reason = category;
         await this.#save(run);
@@ -461,6 +488,7 @@ export class AccountCleanupRunner {
         return;
       }
 
+      run.navigatedCategory = null;
       run.phase = "scanning";
       run.reason = category;
       if (
@@ -508,7 +536,8 @@ export class AccountCleanupRunner {
       run.profilePostCountAfter !== null
     ) {
       const keptTotal = (run.stats.posts.kept ?? 0) + (run.stats.replies.kept ?? 0);
-      const archiveDeleted = Object.values(run.archiveOutcomes).filter((v) => v === "deleted").length;
+      const archiveDeleted = run.archiveDeletedCount
+        ?? Object.values(run.archiveOutcomes).filter((v) => v === "deleted").length;
       run.unreachablePostCount = Math.max(0, run.profilePostCountAfter - keptTotal - archiveDeleted);
     }
 
@@ -551,8 +580,9 @@ export class AccountCleanupRunner {
 
     while (run.archiveIndex < run.archiveIds.length) {
       throwIfAborted(signal);
-      if (this.#dependencies.isChallengePresent(this.#document, this.#location)) {
-        await this.#blockRun("challenge_detected");
+      const blockWall = this.#detectBlockWall();
+      if (blockWall) {
+        await this.#blockRun(blockWall);
         return "blocked";
       }
       const activeHandle = this.#dependencies.getActiveHandle(this.#document);
@@ -598,7 +628,7 @@ export class AccountCleanupRunner {
         // non-authored post that canonicalizes to another handle), do not reload in a loop.
         if (run.archiveNavigatedId === statusId) {
           run.archiveNavigatedId = null;
-          run.archiveOutcomes[statusId] = "skipped";
+          recordAccountCleanupArchiveOutcome(run, statusId, "skipped");
           run.stats.posts.skipped += 1;
           run.archiveIndex += 1;
           run.phase = "archive_scanning";
@@ -652,7 +682,7 @@ export class AccountCleanupRunner {
 
       let actedSuccessfully = false;
       if (probe?.kind === "missing") {
-        run.archiveOutcomes[statusId] = "already_gone";
+        recordAccountCleanupArchiveOutcome(run, statusId, "already_gone");
         deletedSet.add(statusId);
         skipSet.add(statusId);
         run.archiveConsecutiveFailures = 0;
@@ -664,9 +694,14 @@ export class AccountCleanupRunner {
           cleanupCopy("Archived post {id} is already gone.", { id: statusId })
         );
       } else if (!probe) {
+        const wallAfterProbe = this.#detectBlockWall();
+        if (wallAfterProbe) {
+          await this.#blockRun(wallAfterProbe);
+          return "blocked";
+        }
         // Fail closed: a wait timeout (slow load, 429, or selector drift) is a failure to inspect,
         // never proof that the post was deleted.
-        run.archiveOutcomes[statusId] = "failed";
+        recordAccountCleanupArchiveOutcome(run, statusId, "failed");
         run.stats.posts.failed += 1;
         run.archiveConsecutiveFailures = (run.archiveConsecutiveFailures ?? 0) + 1;
         run.archiveIndex += 1;
@@ -692,7 +727,7 @@ export class AccountCleanupRunner {
           this.#clock()
         );
         if (keepReason) {
-          run.archiveOutcomes[statusId] = "kept";
+          recordAccountCleanupArchiveOutcome(run, statusId, "kept");
           run.stats.posts.kept += 1;
           run.archiveConsecutiveFailures = 0;
           run.archiveIndex += 1;
@@ -729,7 +764,7 @@ export class AccountCleanupRunner {
             throwIfAborted(signal);
           }
           if (backupFailed) {
-            run.archiveOutcomes[statusId] = "skipped";
+            recordAccountCleanupArchiveOutcome(run, statusId, "skipped");
             run.stats.posts.skipped += 1;
             run.archiveIndex += 1;
             await this.#save(run);
@@ -748,8 +783,10 @@ export class AccountCleanupRunner {
               if (!refreshed) break;
               target = refreshed;
             }
+            let outcomeLabel: "deleted" | "skipped" | "failed";
             if (outcome.status === "success") {
-              run.archiveOutcomes[statusId] = "deleted";
+              outcomeLabel = "deleted";
+              recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
               deletedSet.add(statusId);
               skipSet.add(statusId);
               run.deletedIds = [...deletedSet].slice(-10_000);
@@ -758,11 +795,13 @@ export class AccountCleanupRunner {
               run.archiveConsecutiveFailures = 0;
               actedSuccessfully = true;
             } else if (outcome.status === "skipped") {
-              run.archiveOutcomes[statusId] = "skipped";
+              outcomeLabel = "skipped";
+              recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
               run.stats.posts.skipped += 1;
               run.archiveConsecutiveFailures = 0;
             } else {
-              run.archiveOutcomes[statusId] = "failed";
+              outcomeLabel = "failed";
+              recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
               run.stats.posts.failed += 1;
               run.archiveConsecutiveFailures = (run.archiveConsecutiveFailures ?? 0) + 1;
             }
@@ -774,7 +813,7 @@ export class AccountCleanupRunner {
               cleanupCopy("Archived post {current} of {total}: {outcome}.", {
                 current: run.archiveIndex,
                 total: run.archiveIds.length,
-                outcome: run.archiveOutcomes[statusId] ?? "failed"
+                outcome: outcomeLabel
               })
             );
             if (run.archiveConsecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
@@ -828,8 +867,9 @@ export class AccountCleanupRunner {
       scrollsSinceAction < ACCOUNT_CLEANUP_TIMING.maxScrollsWithoutAction
     ) {
       throwIfAborted(signal);
-      if (this.#dependencies.isChallengePresent(this.#document, this.#location)) {
-        await this.#blockRun("challenge_detected");
+      const blockWall = this.#detectBlockWall();
+      if (blockWall) {
+        await this.#blockRun(blockWall);
         return "blocked";
       }
       const activeHandle = this.#dependencies.getActiveHandle(this.#document);
@@ -954,8 +994,9 @@ export class AccountCleanupRunner {
       // The pacing wait is seconds long, so the account and challenge checks at the top of the
       // loop are stale by now. Look again right before acting; a change sends the loop back to
       // those checks, which block or wait as appropriate.
-      if (this.#dependencies.isChallengePresent(this.#document, this.#location)) {
-        await this.#blockRun("challenge_detected");
+      const blockWallBeforeAction = this.#detectBlockWall();
+      if (blockWallBeforeAction) {
+        await this.#blockRun(blockWallBeforeAction);
         return "blocked";
       }
       const handleBeforeAction = this.#dependencies.getActiveHandle(this.#document);
@@ -1079,11 +1120,17 @@ export class AccountCleanupRunner {
         ACCOUNT_CLEANUP_TIMING.failureBackoffMaxMs
       ), signal);
     }
+    const wallBeforeEmpty = this.#detectBlockWall();
+    if (wallBeforeEmpty) {
+      await this.#blockRun(wallBeforeEmpty);
+      return "blocked";
+    }
     if (
       run.settings.mode === "cleanup" &&
       run.categoryVerificationPasses < ACCOUNT_CLEANUP_TIMING.requiredEmptyVerificationPasses
     ) {
       run.categoryVerificationPasses += 1;
+      run.navigatedCategory = category;
       run.processed[category] = [];
       run.pageRecoveryAttempts = 0;
       run.phase = "verification_reload";
@@ -1102,6 +1149,7 @@ export class AccountCleanupRunner {
 
     run.phase = "category_complete";
     run.reason = category;
+    run.navigatedCategory = null;
     run.pageRecoveryAttempts = 0;
     run.categoryVerificationPasses = 0;
     await this.#save(run);
@@ -1238,6 +1286,13 @@ export class AccountCleanupRunner {
     }
   }
 
+  #detectBlockWall(): string | null {
+    if (this.#dependencies.isChallengePresent(this.#document, this.#location)) {
+      return "challenge_detected";
+    }
+    return this.#dependencies.classifyBlock(this.#document, this.#location);
+  }
+
   async #blockRun(reason: string): Promise<void> {
     const run = await this.#store.load();
     if (!run || !this.#ownerId) return;
@@ -1318,6 +1373,10 @@ function blockMessage(reason: string): AccountCleanupCopy {
       return cleanupCopy("The signed-in account changed. No further actions were taken.");
     case "challenge_detected":
       return cleanupCopy("X displayed a login or anti-abuse challenge. Complete it, then resume.");
+    case "rate_limited":
+      return cleanupCopy("X rate-limited or blocked this page from loading. Wait a few minutes, then resume.");
+    case "account_locked":
+      return cleanupCopy("X locked or restricted this account surface. Resolve the notice on X, then resume.");
     case "login_required":
       return cleanupCopy("Sign in to X, then resume.");
     case "repeated_action_failures":

@@ -389,7 +389,7 @@ function actionWorkspace(ctx: PanelContext, input: {
     const summaryText = ctx.localizedCopy(
       "Archive pass: {deleted} deleted · {gone} already gone · {kept} kept · {skipped} skipped · {failed} failed.",
       {
-        deleted: counts.deleted,
+        deleted: Math.max(counts.deleted, input.run?.archiveDeletedCount ?? 0),
         gone: counts.already_gone,
         kept: counts.kept,
         skipped: counts.skipped,
