@@ -98,9 +98,24 @@ export function segmentsForTarget(
   return blocks.flatMap((block) => chunkToLimit(block, TARGET_LIMITS[target]));
 }
 
+export interface CrosspostOptions {
+  /** Override poll interval (ms) for Bluesky video job status checks. */
+  videoPollIntervalMs?: number;
+  /** Override maximum poll attempts for Bluesky video processing. */
+  videoMaxPolls?: number;
+  /** Override maximum total wait budget (ms) for Bluesky video processing. */
+  videoMaxWaitMs?: number;
+}
+
+const BLUESKY_VIDEO_SERVICE = "https://video.bsky.app";
+const BLUESKY_VIDEO_POLL_INTERVAL_MS = 1_500;
+const BLUESKY_VIDEO_MAX_POLLS = 30;
+const BLUESKY_VIDEO_MAX_WAIT_MS = 60_000;
+
 export async function crosspost(
   integrations: IntegrationSettings,
-  request: CrosspostRequest
+  request: CrosspostRequest,
+  options: CrosspostOptions = {}
 ): Promise<CrosspostResult> {
   assertOutboundAllowed("The crosspost");
   if (request.text.trim().length === 0) {
@@ -111,7 +126,7 @@ export async function crosspost(
     return { ok: false, target: request.target, error: "Empty post body" };
   }
   if (request.target === "bluesky") {
-    return postToBluesky(integrations.bluesky, segments, request.attachment);
+    return postToBluesky(integrations.bluesky, segments, request.attachment, options);
   }
   return postToMastodon(integrations.mastodon, segments, request.attachment);
 }
@@ -119,7 +134,8 @@ export async function crosspost(
 async function postToBluesky(
   config: IntegrationSettings["bluesky"],
   segments: readonly string[],
-  attachment?: CrosspostAttachment
+  attachment?: CrosspostAttachment,
+  options: CrosspostOptions = {}
 ): Promise<CrosspostResult> {
   if (!config.enabled) return { ok: false, target: "bluesky", error: "Bluesky integration disabled" };
   if (!config.service || !config.handle || !config.appPassword) {
@@ -140,8 +156,8 @@ async function postToBluesky(
     if (!session || typeof session.accessJwt !== "string" || typeof session.did !== "string") {
       return { ok: false, target: "bluesky", error: "Bluesky session response was malformed" };
     }
-    const uploadedBlob = attachment
-      ? await uploadBlueskyImage(config.service, session.accessJwt, attachment)
+    const uploadedEmbed = attachment
+      ? await uploadBlueskyAttachment(config.service, session, attachment, options)
       : null;
     let rootRef: { uri: string; cid: string } | null = null;
     let parentRef: { uri: string; cid: string } | null = null;
@@ -157,11 +173,8 @@ async function postToBluesky(
           parent: parentRef
         };
       }
-      if (uploadedBlob && !rootRef) {
-        record.embed = {
-          $type: "app.bsky.embed.images",
-          images: [{ alt: "", image: uploadedBlob }]
-        };
+      if (uploadedEmbed && !rootRef) {
+        record.embed = uploadedEmbed;
       }
       const response = await callBluesky(
         config.service,
@@ -283,15 +296,41 @@ async function postToMastodon(
   }
 }
 
-async function uploadBlueskyImage(
+async function uploadBlueskyAttachment(
+  service: string,
+  session: Record<string, unknown>,
+  attachment: CrosspostAttachment,
+  options: CrosspostOptions
+): Promise<Record<string, unknown>> {
+  const accessJwt = session.accessJwt as string;
+  const did = session.did as string;
+  const media = await fetchAttachment(attachment);
+  if (media.contentType.startsWith("image/")) {
+    const blob = await uploadBlueskyImageBlob(service, accessJwt, media);
+    return {
+      $type: "app.bsky.embed.images",
+      images: [{ alt: "", image: blob }]
+    };
+  }
+  if (media.contentType === "video/mp4") {
+    const videoBlob = await uploadBlueskyVideoBlob(service, did, accessJwt, session.didDoc, attachment, media.blob, options);
+    return {
+      $type: "app.bsky.embed.video",
+      video: videoBlob,
+      alt: ""
+    };
+  }
+  if (media.contentType.startsWith("video/")) {
+    throw new Error(`Bluesky video crosspost attachments must be MP4 videos (received ${media.contentType})`);
+  }
+  throw new Error("Bluesky crosspost attachments must be images or MP4 videos");
+}
+
+async function uploadBlueskyImageBlob(
   service: string,
   accessJwt: string,
-  attachment: CrosspostAttachment
+  media: { blob: Blob; contentType: string }
 ): Promise<Record<string, unknown>> {
-  const media = await fetchAttachment(attachment);
-  if (!media.contentType.startsWith("image/")) {
-    throw new Error("Bluesky crosspost attachments must be images");
-  }
   const uploaded = await withNetworkTimeout(async (signal) => {
     const response = await fetch(`${service}/xrpc/com.atproto.repo.uploadBlob`, {
       method: "POST",
@@ -311,6 +350,177 @@ async function uploadBlueskyImage(
     throw new Error("Bluesky media response was malformed");
   }
   return uploaded.blob;
+}
+
+async function uploadBlueskyVideoBlob(
+  service: string,
+  did: string,
+  accessJwt: string,
+  didDoc: unknown,
+  attachment: CrosspostAttachment,
+  blob: Blob,
+  options: CrosspostOptions
+): Promise<Record<string, unknown>> {
+  const pdsAud = deriveBlueskyPdsAudience(service, didDoc);
+  const serviceToken = await requestBlueskyServiceAuth(service, accessJwt, pdsAud);
+  const uploadName = safeMp4Filename(attachment.filename);
+  const uploadUrl =
+    `${BLUESKY_VIDEO_SERVICE}/xrpc/app.bsky.video.uploadVideo` +
+    `?did=${encodeURIComponent(did)}&name=${encodeURIComponent(uploadName)}`;
+
+  const initial = await withNetworkTimeout(async (signal) => {
+    const response = await fetch(uploadUrl, {
+      method: "POST",
+      credentials: "omit",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${serviceToken}`,
+        "content-type": "video/mp4"
+      },
+      body: blob,
+      signal
+    });
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    // Bluesky returns HTTP 409 with the existing jobStatus/blob when the same video was already uploaded.
+    if (!response.ok && response.status !== 409) {
+      throw new Error(`Bluesky video upload HTTP ${response.status}`);
+    }
+    return { status: response.status, payload };
+  }, NETWORK_TIMEOUTS.mediaTransfer);
+
+  const initialStatus = unwrapBlueskyJobStatus(initial.payload);
+  if (initialStatus.state === "JOB_STATE_COMPLETED" && isRecord(initialStatus.blob)) {
+    return initialStatus.blob;
+  }
+  if (initialStatus.state === "JOB_STATE_FAILED") {
+    throw new Error(initialStatus.error ?? initialStatus.message ?? "Bluesky video processing failed");
+  }
+  const jobId = initialStatus.jobId;
+  if (!jobId) {
+    if (initial.status === 409) {
+      throw new Error(initialStatus.error ?? initialStatus.message ?? "Bluesky video upload HTTP 409");
+    }
+    throw new Error("Bluesky video upload response missing jobId");
+  }
+
+  const maxPolls = Math.max(1, Math.min(60, Math.trunc(options.videoMaxPolls ?? BLUESKY_VIDEO_MAX_POLLS)));
+  const pollIntervalMs = Math.max(5, Math.min(10_000, Math.trunc(options.videoPollIntervalMs ?? BLUESKY_VIDEO_POLL_INTERVAL_MS)));
+  const maxWaitMs = Math.max(50, Math.min(BLUESKY_VIDEO_MAX_WAIT_MS, Math.trunc(options.videoMaxWaitMs ?? BLUESKY_VIDEO_MAX_WAIT_MS)));
+  const deadline = Date.now() + maxWaitMs;
+
+  for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+    if (attempt > 0) {
+      const remainingBeforeSleep = deadline - Date.now();
+      if (remainingBeforeSleep <= pollIntervalMs) break;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, pollIntervalMs);
+      });
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+
+    const statusPayload = await withNetworkTimeout(async (signal) => {
+      const response = await fetch(
+        `${BLUESKY_VIDEO_SERVICE}/xrpc/app.bsky.video.getJobStatus?jobId=${encodeURIComponent(jobId)}`,
+        {
+          method: "GET",
+          credentials: "omit",
+          redirect: "error",
+          headers: { authorization: `Bearer ${serviceToken}` },
+          signal
+        }
+      );
+      if (!response.ok) {
+        throw new Error(`Bluesky video job status HTTP ${response.status}`);
+      }
+      return (await response.json()) as unknown;
+    }, Math.min(NETWORK_TIMEOUTS.crosspost, remainingMs));
+
+    const status = unwrapBlueskyJobStatus(statusPayload);
+    if (status.state === "JOB_STATE_COMPLETED") {
+      if (!isRecord(status.blob)) {
+        throw new Error("Bluesky video completed without a media blob");
+      }
+      return status.blob;
+    }
+    if (status.state === "JOB_STATE_FAILED") {
+      throw new Error(status.error ?? status.message ?? "Bluesky video processing failed");
+    }
+  }
+  throw new Error("Bluesky video processing timed out");
+}
+
+function deriveBlueskyPdsAudience(service: string, didDoc: unknown): string {
+  let endpoint = service;
+  if (isRecord(didDoc) && Array.isArray(didDoc.service)) {
+    for (const item of didDoc.service) {
+      if (!isRecord(item)) continue;
+      if (item.id === "#atproto_pds" || item.type === "AtprotoPersonalDataServer") {
+        if (typeof item.serviceEndpoint === "string" && isSafeCredentialedUrl(item.serviceEndpoint)) {
+          endpoint = item.serviceEndpoint;
+          break;
+        }
+      }
+    }
+  }
+  const host = new URL(endpoint).hostname.toLowerCase();
+  return `did:web:${host}`;
+}
+
+async function requestBlueskyServiceAuth(
+  service: string,
+  accessJwt: string,
+  aud: string
+): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000) + 1_800;
+  const url =
+    `${service}/xrpc/com.atproto.server.getServiceAuth` +
+    `?aud=${encodeURIComponent(aud)}&lxm=com.atproto.repo.uploadBlob&exp=${exp}`;
+  const payload = await withNetworkTimeout(async (signal) => {
+    const response = await fetch(url, {
+      method: "GET",
+      credentials: "omit",
+      redirect: "error",
+      headers: { authorization: `Bearer ${accessJwt}` },
+      signal
+    });
+    if (!response.ok) {
+      throw new Error(`Bluesky service auth HTTP ${response.status}`);
+    }
+    return (await response.json()) as { token?: unknown };
+  }, NETWORK_TIMEOUTS.crosspost);
+  if (typeof payload?.token !== "string" || payload.token.length === 0) {
+    throw new Error("Bluesky service auth response missing token");
+  }
+  return payload.token;
+}
+
+function unwrapBlueskyJobStatus(payload: unknown): {
+  jobId: string | null;
+  state: string | null;
+  blob: unknown;
+  error: string | null;
+  message: string | null;
+} {
+  const outer = isRecord(payload) ? payload : {};
+  const inner = isRecord(outer.jobStatus) ? outer.jobStatus : outer;
+  return {
+    jobId: typeof inner.jobId === "string" && inner.jobId.length > 0 ? inner.jobId : null,
+    state: typeof inner.state === "string" ? inner.state : null,
+    blob: inner.blob,
+    error: typeof inner.error === "string" && inner.error.length > 0 ? inner.error : null,
+    message: typeof inner.message === "string" && inner.message.length > 0 ? inner.message : null
+  };
+}
+
+function safeMp4Filename(value: string): string {
+  const base = safeFilename(value);
+  return base.toLowerCase().endsWith(".mp4") ? base : `${base}.mp4`;
 }
 
 async function uploadMastodonMedia(
@@ -413,7 +623,9 @@ async function fetchAttachment(
     if (!contentType || (!contentType.startsWith("image/") && !contentType.startsWith("video/"))) {
       throw new Error("Media attachment must return an image or video content type");
     }
-    const maxBytes = ATTACHMENT_LIMITS[attachment.kind ?? "photo"];
+    const maxBytes = contentType.startsWith("video/")
+      ? ATTACHMENT_LIMITS.video
+      : ATTACHMENT_LIMITS.photo;
     const declaredLength = Number.parseInt(response.headers.get("content-length") ?? "", 10);
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
       throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MiB limit`);
