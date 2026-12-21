@@ -1,5 +1,6 @@
 import type { RouteSurface } from "../../platform/route.ts";
 import type { StorageGateway } from "../../platform/storage.ts";
+import { mutateStored, withStorageLock } from "../../platform/storage-lock.ts";
 import type { AdMarkerCounts } from "../privacy/ad-protection.ts";
 
 export const AD_OBSERVATIONS_KEY = "aviary.adObservations.v1";
@@ -79,7 +80,15 @@ export class AdObservationStore {
     // Purge expired, malformed, or unexpected fields immediately. This is both retention
     // enforcement and a privacy boundary if an older or corrupted writer added content fields.
     if (JSON.stringify(stored) !== JSON.stringify(normalized)) {
-      await this.#storage.set(AD_OBSERVATIONS_KEY, normalized);
+      await mutateStored<unknown>(
+        this.#storage,
+        AD_OBSERVATIONS_KEY,
+        normalized,
+        (current) => ({
+          version: 1,
+          observations: normalizeObservations(current, this.#now(), this.#limit)
+        } satisfies StoredAdObservations)
+      );
     }
   }
 
@@ -132,15 +141,37 @@ export class AdObservationStore {
 
   async clear(): Promise<void> {
     this.#observations = [];
-    await this.#storage.remove(AD_OBSERVATIONS_KEY);
+    await withStorageLock(AD_OBSERVATIONS_KEY, async (fence) => {
+      await this.#storage.remove(AD_OBSERVATIONS_KEY, fence);
+    });
   }
 
   async #persist(): Promise<void> {
-    const payload: StoredAdObservations = {
-      version: 1,
-      observations: this.observations()
-    };
-    await this.#storage.set(AD_OBSERVATIONS_KEY, payload);
+    const local = this.observations();
+    const now = this.#now();
+    const limit = this.#limit;
+    const saved = await mutateStored<unknown>(
+      this.#storage,
+      AD_OBSERVATIONS_KEY,
+      { version: 1, observations: [] },
+      (current) => {
+        const existing = normalizeObservations(current, now, limit);
+        const byKey = new Map<string, AdObservation>();
+        for (const item of [...existing, ...local]) {
+          byKey.set(
+            `${item.at}|${item.route}|${item.counts.native}|${item.counts.trend}|${item.counts.housePromo}|${item.counts.video}`,
+            item
+          );
+        }
+        const merged = trimObservations(
+          [...byKey.values()].sort((a, b) => a.at.localeCompare(b.at)),
+          now,
+          limit
+        );
+        return { version: 1, observations: merged } satisfies StoredAdObservations;
+      }
+    );
+    this.#observations = normalizeObservations(saved, now, limit);
   }
 }
 

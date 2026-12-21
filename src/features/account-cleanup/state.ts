@@ -606,6 +606,7 @@ export function clearAccountCleanupTransientState(run: AccountCleanupRun): void 
   run.categoryVerificationPasses = 0;
   run.likeRateWindowStartedAt = null;
   run.likeRateWindowActions = 0;
+  run.archiveNavigatedId = null;
   run.leaseUntil = 0;
 }
 

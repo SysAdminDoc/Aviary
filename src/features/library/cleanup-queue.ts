@@ -1,5 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
-import { mergeKeyed, mutateStored, replaceStored } from "../../platform/storage-lock.ts";
+import { mergeKeyed, mutateStored } from "../../platform/storage-lock.ts";
 import type { CleanupCandidate } from "./cleanup-preview.ts";
 
 export const CLEANUP_QUEUE_KEY = "aviary.cleanupQueue.v1";
@@ -135,18 +135,25 @@ export class CleanupQueue {
   }
 
   async clear(): Promise<void> {
-    // Loaded first: clearing before the stored state has been read would drop
-    // `destructiveExecuted` back to false rather than preserving what was on disk.
+    // Loaded first, then mutated under lock so concurrent tabs compute a strictly higher
+    // generation watermark from storage and never lose `destructiveExecuted`.
     await this.load();
+    const updated = await mutateStored<CleanupQueueState>(
+      this.#storage,
+      CLEANUP_QUEUE_KEY,
+      { items: [], destructiveExecuted: false, generation: 0 },
+      (stored) => ({
+        items: [],
+        destructiveExecuted: Boolean(stored?.destructiveExecuted) || this.#state.destructiveExecuted,
+        generation: Math.max(stored?.generation ?? 0, this.#state.generation ?? 0) + 1
+      })
+    );
     this.#state = {
       items: [],
-      destructiveExecuted: this.#state.destructiveExecuted,
-      generation: (this.#state.generation ?? 0) + 1
+      destructiveExecuted: updated.destructiveExecuted,
+      generation: updated.generation ?? 0
     };
     this.#loaded = true;
-    // Replaced, not merged, for the same reason as the snapshot store: clearing means clearing.
-    // The watermark is what stops another tab's next write putting the items back.
-    await replaceStored(this.#storage, CLEANUP_QUEUE_KEY, this.#state);
   }
 
   /**

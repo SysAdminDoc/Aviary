@@ -159,7 +159,12 @@ export class AccountCleanupStore {
       current.phase = "resuming";
       current.reason = null;
       current.finishedAt = null;
-      if (resetActions) current.actionsThisSession = 0;
+      if (resetActions) {
+        current.actionsThisSession = 0;
+        // Manual resume may start from a different route than the pending archive status page;
+        // clear the redirect-loop guard so the next pass navigates cleanly instead of skipping.
+        current.archiveNavigatedId = null;
+      }
       current.updatedAt = now;
       current.leaseUntil = now + ACCOUNT_CLEANUP_TIMING.leaseMs;
       result = { ok: true, run: current };
@@ -214,6 +219,7 @@ export class AccountCleanupStore {
       current.status = "paused";
       current.phase = "paused";
       current.reason = reason;
+      current.archiveNavigatedId = null;
       current.leaseUntil = 0;
       current.updatedAt = this.#clock();
       result = { ok: true, run: current };
@@ -263,6 +269,7 @@ export class AccountCleanupRunner {
   #abortController: AbortController | null = null;
   #renewTimer: ReturnType<typeof setInterval> | null = null;
   #runningPromise: Promise<void> | null = null;
+  #launching = false;
   #ownerId: string | null = null;
   #runId: string | null = null;
 
@@ -300,7 +307,7 @@ export class AccountCleanupRunner {
   }
 
   get isRunning(): boolean {
-    return this.#runningPromise !== null;
+    return this.#launching || this.#runningPromise !== null;
   }
 
   async load(): Promise<AccountCleanupRun | null> {
@@ -313,34 +320,44 @@ export class AccountCleanupRunner {
     options: AccountCleanupStartOptions
   ): Promise<AccountCleanupCommandResult> {
     if (this.isRunning) return { ok: false, reason: "already_running" };
-    const ownerId = createAccountCleanupToken();
-    const result = await this.#store.start(account, ownerId, mode, options);
-    if (!result.ok || !result.run) return commandResult(false, result.reason);
-    this.#ownerId = ownerId;
-    this.#runId = result.run.id;
-    writeAccountCleanupTabToken(ownerId, this.#sessionStorage);
-    this.#launch(result.run);
-    return { ok: true };
+    this.#launching = true;
+    try {
+      const ownerId = createAccountCleanupToken();
+      const result = await this.#store.start(account, ownerId, mode, options);
+      if (!result.ok || !result.run) return commandResult(false, result.reason);
+      this.#ownerId = ownerId;
+      this.#runId = result.run.id;
+      writeAccountCleanupTabToken(ownerId, this.#sessionStorage);
+      this.#launch(result.run);
+      return { ok: true };
+    } finally {
+      this.#launching = false;
+    }
   }
 
   async resume(options: { automatic?: boolean } = {}): Promise<AccountCleanupCommandResult> {
     if (this.isRunning) return { ok: false, reason: "already_running" };
-    const current = await this.#store.load();
-    if (!current || !["running", "paused", "blocked"].includes(current.status)) {
-      return { ok: false, reason: "nothing_to_resume" };
+    this.#launching = true;
+    try {
+      const current = await this.#store.load();
+      if (!current || !["running", "paused", "blocked"].includes(current.status)) {
+        return { ok: false, reason: "nothing_to_resume" };
+      }
+      const tabToken = readAccountCleanupTabToken(this.#sessionStorage);
+      if (options.automatic && tabToken !== current.ownerId) {
+        return { ok: false, reason: "owned_by_another_tab" };
+      }
+      const ownerId = tabToken === current.ownerId ? current.ownerId : createAccountCleanupToken();
+      const result = await this.#store.claim(ownerId, !options.automatic);
+      if (!result.ok || !result.run) return commandResult(false, result.reason);
+      this.#ownerId = ownerId;
+      this.#runId = result.run.id;
+      writeAccountCleanupTabToken(ownerId, this.#sessionStorage);
+      this.#launch(result.run);
+      return { ok: true };
+    } finally {
+      this.#launching = false;
     }
-    const tabToken = readAccountCleanupTabToken(this.#sessionStorage);
-    if (options.automatic && tabToken !== current.ownerId) {
-      return { ok: false, reason: "owned_by_another_tab" };
-    }
-    const ownerId = tabToken === current.ownerId ? current.ownerId : createAccountCleanupToken();
-    const result = await this.#store.claim(ownerId, !options.automatic);
-    if (!result.ok || !result.run) return commandResult(false, result.reason);
-    this.#ownerId = ownerId;
-    this.#runId = result.run.id;
-    writeAccountCleanupTabToken(ownerId, this.#sessionStorage);
-    this.#launch(result.run);
-    return { ok: true };
   }
 
   async pause(): Promise<AccountCleanupCommandResult> {
@@ -386,10 +403,11 @@ export class AccountCleanupRunner {
   }
 
   #launch(run: AccountCleanupRun): void {
-    this.#abortController = new AbortController();
+    const controller = new AbortController();
+    this.#abortController = controller;
     this.#startRenewal();
-    const signal = this.#abortController.signal;
-    this.#runningPromise = this.#runLoop(run, signal)
+    const signal = controller.signal;
+    const promise = this.#runLoop(run, signal)
       .catch(async (error: unknown) => {
         if (isAbortError(error) || signal.aborted) return;
         if (error instanceof AccountCleanupLockLostError) {
@@ -399,10 +417,13 @@ export class AccountCleanupRunner {
         await this.#blockRun("unexpected_error");
       })
       .finally(() => {
-        this.#runningPromise = null;
-        this.#abortController = null;
-        this.#stopRenewal();
+        if (this.#runningPromise === promise) this.#runningPromise = null;
+        if (this.#abortController === controller) {
+          this.#abortController = null;
+          this.#stopRenewal();
+        }
       });
+    this.#runningPromise = promise;
   }
 
   async #runLoop(initialRun: AccountCleanupRun, signal: AbortSignal): Promise<void> {
@@ -429,7 +450,7 @@ export class AccountCleanupRunner {
         run.reason = category;
         await this.#save(run);
         throwIfAborted(signal);
-        const nextUrl = new URL(accountCleanupRouteFor(category, run.account), "https://x.com").href;
+        const nextUrl = new URL(accountCleanupRouteFor(category, run.account), this.#navigationOrigin()).href;
         this.#emit(
           "navigation",
           run,
@@ -517,12 +538,16 @@ export class AccountCleanupRunner {
     signal: AbortSignal
   ): Promise<"complete" | "paused" | "blocked" | "navigating"> {
     const pacing = ACCOUNT_CLEANUP_PACING[run.settings.pacing];
-    const alreadyDone = new Set([
+    // Keep genuinely deleted IDs separate from timeline `processed` IDs (which include kept and
+    // skipped posts) so a subsequent archive pass never treats kept/skipped posts as permanently deleted.
+    const deletedSet = new Set(run.deletedIds);
+    const skipSet = new Set([
       ...run.deletedIds,
       ...run.processed.posts,
       ...run.processed.replies
     ]);
     let handleMissingSince: number | null = null;
+    let consecutiveFailures = 0;
 
     while (run.archiveIndex < run.archiveIds.length) {
       throwIfAborted(signal);
@@ -548,7 +573,7 @@ export class AccountCleanupRunner {
 
       const statusId = run.archiveIds[run.archiveIndex];
       if (!statusId) break;
-      if (alreadyDone.has(statusId) || statusId in run.archiveOutcomes) {
+      if (skipSet.has(statusId) || statusId in run.archiveOutcomes) {
         run.archiveIndex += 1;
         await this.#save(run);
         continue;
@@ -595,7 +620,7 @@ export class AccountCleanupRunner {
         run.reason = statusId;
         await this.#save(run);
         throwIfAborted(signal);
-        const nextUrl = new URL(accountCleanupStatusRouteFor(run.account, statusId), "https://x.com").href;
+        const nextUrl = new URL(accountCleanupStatusRouteFor(run.account, statusId), this.#navigationOrigin()).href;
         this.#emit(
           "navigation",
           run,
@@ -628,7 +653,9 @@ export class AccountCleanupRunner {
       let actedSuccessfully = false;
       if (probe?.kind === "missing") {
         run.archiveOutcomes[statusId] = "already_gone";
-        alreadyDone.add(statusId);
+        deletedSet.add(statusId);
+        skipSet.add(statusId);
+        consecutiveFailures = 0;
         run.archiveIndex += 1;
         await this.#save(run);
         this.#emit(
@@ -641,6 +668,7 @@ export class AccountCleanupRunner {
         // never proof that the post was deleted.
         run.archiveOutcomes[statusId] = "failed";
         run.stats.posts.failed += 1;
+        consecutiveFailures += 1;
         run.archiveIndex += 1;
         await this.#save(run);
         this.#emit(
@@ -652,6 +680,10 @@ export class AccountCleanupRunner {
             outcome: "failed"
           })
         );
+        if (consecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
+          await this.#blockRun("repeated_action_failures");
+          return "blocked";
+        }
       } else {
         let target = probe.target;
         const keepReason = this.#dependencies.evaluateKeepRules(
@@ -662,12 +694,27 @@ export class AccountCleanupRunner {
         if (keepReason) {
           run.archiveOutcomes[statusId] = "kept";
           run.stats.posts.kept += 1;
+          consecutiveFailures = 0;
           run.archiveIndex += 1;
           await this.#save(run);
           this.#emit(
             "action",
             run,
             cleanupCopy("Kept archived post {id} under your keep rules.", { id: statusId })
+          );
+        } else if (run.settings.mode === "preview") {
+          run.stats.posts.previewed += 1;
+          run.actionsThisSession += 1;
+          consecutiveFailures = 0;
+          run.archiveIndex += 1;
+          await this.#save(run);
+          this.#emit(
+            "action",
+            run,
+            cleanupCopy("{category}: {count} found.", {
+              category: "posts",
+              count: run.stats.posts.previewed
+            })
           );
         } else {
           let backupFailed = false;
@@ -703,17 +750,21 @@ export class AccountCleanupRunner {
             }
             if (outcome.status === "success") {
               run.archiveOutcomes[statusId] = "deleted";
-              alreadyDone.add(statusId);
-              run.deletedIds = [...alreadyDone].slice(-10_000);
+              deletedSet.add(statusId);
+              skipSet.add(statusId);
+              run.deletedIds = [...deletedSet].slice(-10_000);
               run.stats.posts.completed += 1;
               run.actionsThisSession += 1;
+              consecutiveFailures = 0;
               actedSuccessfully = true;
             } else if (outcome.status === "skipped") {
               run.archiveOutcomes[statusId] = "skipped";
               run.stats.posts.skipped += 1;
+              consecutiveFailures = 0;
             } else {
               run.archiveOutcomes[statusId] = "failed";
               run.stats.posts.failed += 1;
+              consecutiveFailures += 1;
             }
             run.archiveIndex += 1;
             await this.#save(run);
@@ -726,6 +777,10 @@ export class AccountCleanupRunner {
                 outcome: run.archiveOutcomes[statusId] ?? "failed"
               })
             );
+            if (consecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
+              await this.#blockRun("repeated_action_failures");
+              return "blocked";
+            }
           }
         }
       }
@@ -1041,7 +1096,7 @@ export class AccountCleanupRunner {
         cleanupCopy("Reloading {category} from the top to verify that nothing was missed.", { category })
       );
       this.#stopRenewal();
-      this.#location.assign(new URL(accountCleanupRouteFor(category, run.account), "https://x.com").href);
+      this.#location.assign(new URL(accountCleanupRouteFor(category, run.account), this.#navigationOrigin()).href);
       return "navigating";
     }
 
@@ -1107,7 +1162,7 @@ export class AccountCleanupRunner {
     throwIfAborted(signal);
     this.#emit("navigation", run, cleanupCopy("Reloading Likes for the next X rate window."));
     this.#stopRenewal();
-    this.#location.assign(new URL(this.#location.pathname, "https://x.com").href);
+    this.#location.assign(new URL(this.#location.pathname, this.#navigationOrigin()).href);
     return true;
   }
 
@@ -1149,8 +1204,19 @@ export class AccountCleanupRunner {
       cleanupCopy("Reloading {category} now. Deletion continues automatically.", { category })
     );
     this.#stopRenewal();
-    this.#location.assign(new URL(this.#location.pathname, "https://x.com").href);
+    this.#location.assign(new URL(this.#location.pathname, this.#navigationOrigin()).href);
     return true;
+  }
+
+  #navigationOrigin(): string {
+    const candidate = (this.#location as Partial<Location>).origin;
+    if (
+      typeof candidate === "string" &&
+      /^https:\/\/(?:www\.|pro\.)?(?:x|twitter)\.com$/i.test(candidate)
+    ) {
+      return candidate;
+    }
+    return "https://x.com";
   }
 
   async #performTarget(

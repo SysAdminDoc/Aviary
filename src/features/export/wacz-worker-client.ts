@@ -182,8 +182,12 @@ async function callWaczWorker(
       fail(new Error("WACZ worker message could not be cloned"));
     };
     options.signal?.addEventListener("abort", abort, { once: true });
-    const transfer = request.prepared ? preparedTransferables(request.prepared) : undefined;
-    worker.postMessage({ id, ...request }, transfer ?? []);
+    try {
+      const transfer = request.prepared ? preparedTransferables(request.prepared) : undefined;
+      worker.postMessage({ id, ...request }, transfer ?? []);
+    } catch (error) {
+      fail(error);
+    }
   });
 }
 

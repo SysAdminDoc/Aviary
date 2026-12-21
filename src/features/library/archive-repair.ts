@@ -202,7 +202,9 @@ function collectKnownAccountIdentities(root: unknown): Array<{ id: string; handl
     visited.add(value);
     inspected += 1;
     if (Array.isArray(value)) {
-      pending.push(...value);
+      for (let index = value.length - 1; index >= 0; index -= 1) {
+        pending.push(value[index]);
+      }
       continue;
     }
     const record = value as Record<string, unknown>;
@@ -226,7 +228,10 @@ function collectKnownAccountIdentities(root: unknown): Array<{ id: string; handl
       (legacy ? firstString(legacy, "screen_name", "screenName", "username", "handle") : null)
     );
     if (id && /^\d+$/.test(id) && handle) found.set(id, handle);
-    pending.push(...Object.values(record));
+    const values = Object.values(record);
+    for (let index = values.length - 1; index >= 0; index -= 1) {
+      pending.push(values[index]);
+    }
   }
   return [...found].map(([id, handle]) => ({ id, handle }));
 }
@@ -239,6 +244,23 @@ function toExportLinks(links: readonly ResolvedShortLink[]): ExportExpandedUrl[]
   return [...found.values()];
 }
 
+const RESERVED_URL_HANDLES = new Set([
+  "intent",
+  "i",
+  "home",
+  "explore",
+  "notifications",
+  "messages",
+  "search",
+  "settings",
+  "compose",
+  "hashtag",
+  "login",
+  "logout",
+  "tos",
+  "privacy"
+]);
+
 function normalizeHandle(value: string | null | undefined): string | null {
   const candidate = typeof value === "string" ? value.trim() : "";
   if (!candidate) return null;
@@ -249,6 +271,7 @@ function normalizeHandle(value: string | null | undefined): string | null {
     if (/^(?:www\.)?(?:x|twitter)\.com$/i.test(url.hostname)) {
       handle = url.pathname.split("/").filter(Boolean)[0] ?? "";
       fromUrl = true;
+      if (RESERVED_URL_HANDLES.has(handle.toLowerCase())) return null;
     }
   } catch {
     // A plain handle is the normal archive shape.

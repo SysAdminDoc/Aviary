@@ -775,11 +775,20 @@ function makePatchedFetch(
         const rewritten = rewritePlaylistToBestVariant(text);
         if (rewritten) {
           emit("playlist", { url, variantsBefore: rewritten.variantsBefore, at: now() });
-          return new Response(rewritten.playlist, {
+          const rewrittenHeaders = new Headers(response.headers);
+          rewrittenHeaders.delete("content-length");
+          rewrittenHeaders.delete("content-encoding");
+          const synthetic = new Response(rewritten.playlist, {
             status: response.status,
             statusText: response.statusText,
-            headers: response.headers
+            headers: rewrittenHeaders
           });
+          try {
+            Object.defineProperty(synthetic, "url", { value: response.url || url });
+          } catch {
+            // Best-effort URL preservation for HLS loaders resolving relative variant URIs.
+          }
+          return synthetic;
         }
       } catch {
         // a playlist we cannot rewrite is served exactly as it arrived

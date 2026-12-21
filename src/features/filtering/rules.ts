@@ -378,23 +378,28 @@ function parseWindow(amount: string, unit: string, from: string): RuleWindow {
   return { amount: value, unit: unit.toLowerCase() === "d" ? "d" : "h", startedAt };
 }
 
+const RULE_WINDOW_HEADER_RE = /^(\s*(?:\[[^\]]*\]\s*)?(?:(?:hide|dim)\s+)?)(for\s+\d+\s*[hd]\s+from\s+)(\S+)(\s*:)/i;
+
 /**
  * The same rule, its window restarted at `now`. Returns the line unchanged when it has no window,
  * so a caller can renew a whole set without deciding which lines carry one.
  */
 export function renewRuleLine(source: string, now = Date.now()): string {
   return source.replace(
-    /(for\s+\d+\s*[hd]\s+from\s+)(\S+)(\s*:)/i,
-    (_match, head: string, _instant: string, tail: string) =>
-      `${head}${new Date(now).toISOString()}${tail}`
+    RULE_WINDOW_HEADER_RE,
+    (_match, prefix: string, head: string, _instant: string, tail: string) =>
+      `${prefix}${head}${new Date(now).toISOString()}${tail}`
   );
 }
 
 /** Writes the header a panel control produces, for a rule the user is giving a window to. */
 export function withRuleWindow(source: string, amount: number, unit: "h" | "d", now = Date.now()): string {
-  const stripped = renewRuleLine(source, now);
-  if (stripped !== source) {
-    return stripped.replace(/for\s+\d+\s*[hd]\s+from/i, `for ${amount}${unit} from`);
+  if (RULE_WINDOW_HEADER_RE.test(source)) {
+    return source.replace(
+      RULE_WINDOW_HEADER_RE,
+      (_match, prefix: string, _head: string, _instant: string, tail: string) =>
+        `${prefix}for ${amount}${unit} from ${new Date(now).toISOString()}${tail}`
+    );
   }
   const titled = /^(\[[^\]]*\]\s*)?/.exec(source);
   const head = titled?.[1] ?? "";
@@ -409,17 +414,62 @@ export function withRuleWindow(source: string, amount: number, unit: "h" | "d", 
 }
 
 /**
- * Splits on a single connective. Mixing `and` with `or` is rejected rather than guessed at:
- * without parentheses there is no precedence a reader and the engine would agree on.
+ * Splits on a single connective outside quoted strings and `/.../` regex literals. Mixing `and`
+ * with `or` is rejected rather than guessed at: without parentheses there is no precedence a
+ * reader and the engine would agree on.
  */
 function splitOnConnective(body: string): { clauses: string[]; combinator: "and" | "or" } {
-  const tokens = body.split(/\s+(and|or)\s+/i);
   const clauses: string[] = [];
   const connectives: string[] = [];
-  tokens.forEach((token, index) => {
-    if (index % 2 === 0) clauses.push(token);
-    else connectives.push(token.toLowerCase());
-  });
+  let quote: '"' | "'" | null = null;
+  let inRegex = false;
+  let inRegexClass = false;
+  let start = 0;
+
+  for (let index = 0; index < body.length; index += 1) {
+    const ch = body[index]!;
+    if (quote) {
+      if (ch === "\\") {
+        index += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (inRegex) {
+      if (ch === "\\") {
+        index += 1;
+      } else if (inRegexClass) {
+        if (ch === "]") inRegexClass = false;
+      } else if (ch === "[") {
+        inRegexClass = true;
+      } else if (ch === "/") {
+        inRegex = false;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "/" && (index === 0 || /\s/.test(body[index - 1]!))) {
+      inRegex = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      const rest = body.slice(index);
+      const match = /^\s+(and|or)(?=\s+)/i.exec(rest);
+      if (match) {
+        clauses.push(body.slice(start, index));
+        connectives.push(match[1]!.toLowerCase());
+        const after = /^\s+(and|or)\s+/i.exec(rest)!;
+        start = index + after[0].length;
+        index = start - 1;
+      }
+    }
+  }
+  clauses.push(body.slice(start));
+
   const unique = new Set(connectives);
   if (unique.size > 1) {
     throw new Error("mixing 'and' with 'or' needs two separate rules");

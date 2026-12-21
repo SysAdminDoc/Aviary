@@ -204,19 +204,28 @@ async function updateSnapshot(ctx: FeatureContext): Promise<void> {
       .filter((item) => item.relevance !== "inapplicable" && !item.healthy)
       .map((item) => item.feature)
   )];
-  if (!adObservations) {
-    adObservations = new AdObservationStore(ctx.storage);
-    await adObservations.load();
+  let obs = adObservations;
+  if (!obs) {
+    obs = new AdObservationStore(ctx.storage);
+    adObservations = obs;
+    await obs.load();
+  }
+  if (adObservations !== obs) {
+    // Feature was destroyed or reset while loading ad observations; abort stale update cleanly.
+    return;
   }
   let adObservationSnapshot: AdObservationSnapshot;
   try {
-    adObservationSnapshot = await adObservations.observe(
+    adObservationSnapshot = await obs.observe(
       ctx.route.surface,
       observeAdMarkers(document)
     );
   } catch (error) {
-    adObservationSnapshot = adObservations.snapshot();
+    adObservationSnapshot = obs.snapshot();
     ctx.diagnostics.error("Ad observations failed to save", errorDetails(error));
+  }
+  if (adObservations !== obs) {
+    return;
   }
   if (adObservationSnapshot.degradedReason) {
     affectedFeatures.push("Ad protection");

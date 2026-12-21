@@ -421,19 +421,20 @@ export class DurableStorageGateway implements StorageGateway {
     const scopedKey = this.#scope(key);
     try {
       await this.#backend.put(scopedKey, value, effectiveFence, operation);
-      try {
-        await this.#legacy.remove(key, effectiveFence);
-      } catch (error) {
-        if (effectiveFence && isStorageFenceError(error)) throw error;
-        reportStorageError(scopedKey, error, "write");
-        await this.#markPending(key, "put", value, effectiveFence, operation);
-      }
-      await this.refreshEstimate();
     } catch (error) {
       if (effectiveFence && isStorageFenceError(error)) throw error;
       this.#fallback(error);
       await this.#markPending(key, "put", value, effectiveFence, operation);
+      return;
     }
+    try {
+      await this.#legacy.remove(key, effectiveFence);
+    } catch (error) {
+      if (effectiveFence && isStorageFenceError(error)) throw error;
+      reportStorageError(scopedKey, error, "write");
+      await this.#markPending(key, "put", value, effectiveFence, operation);
+    }
+    await this.refreshEstimate();
   }
 
   async remove(key: string, fence?: StorageLockFence): Promise<void> {
@@ -456,19 +457,20 @@ export class DurableStorageGateway implements StorageGateway {
     const scopedKey = this.#scope(key);
     try {
       await this.#backend.remove(scopedKey, effectiveFence, operation);
-      try {
-        await this.#legacy.remove(key, effectiveFence);
-      } catch (error) {
-        if (effectiveFence && isStorageFenceError(error)) throw error;
-        reportStorageError(scopedKey, error, "write");
-        await this.#markPending(key, "remove", undefined, effectiveFence, operation);
-      }
-      await this.refreshEstimate();
     } catch (error) {
       if (effectiveFence && isStorageFenceError(error)) throw error;
       this.#fallback(error);
       await this.#markPending(key, "remove", undefined, effectiveFence, operation);
+      return;
     }
+    try {
+      await this.#legacy.remove(key, effectiveFence);
+    } catch (error) {
+      if (effectiveFence && isStorageFenceError(error)) throw error;
+      reportStorageError(scopedKey, error, "write");
+      await this.#markPending(key, "remove", undefined, effectiveFence, operation);
+    }
+    await this.refreshEstimate();
   }
 
   async #ensureInitialized(): Promise<void> {

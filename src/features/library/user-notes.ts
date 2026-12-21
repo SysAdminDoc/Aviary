@@ -1,6 +1,6 @@
 import type { StorageGateway } from "../../platform/storage.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
-import { replaceStored } from "../../platform/storage-lock.ts";
+import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
 
@@ -83,19 +83,35 @@ export async function setUserNote(handle: string, note: string): Promise<void> {
   if (!normalized || !activeStorage) {
     return;
   }
-  if (!cache) {
-    cache = await load(activeStorage);
-  }
-  if (note.trim().length === 0) {
-    delete cache.notes[normalized];
-  } else {
-    cache.notes[normalized] = note.trim().slice(0, 280);
-  }
-  cache.updatedAt = new Date().toISOString();
+  const trimmed = note.trim().slice(0, 280);
+  const now = new Date().toISOString();
   try {
-    await replaceStored(activeStorage, USER_NOTES_KEY, cache);
+    const merged = await mutateStored<UserNotesStore>(
+      activeStorage,
+      USER_NOTES_KEY,
+      { notes: {}, colors: {}, updatedAt: null },
+      (stored) => {
+        const next: UserNotesStore = {
+          notes: { ...(stored?.notes ?? {}) },
+          colors: { ...(stored?.colors ?? {}) },
+          updatedAt: now
+        };
+        if (trimmed.length === 0) {
+          delete next.notes[normalized];
+        } else {
+          next.notes[normalized] = trimmed;
+        }
+        return next;
+      }
+    );
+    cache = merged;
   } catch {
-    // best effort
+    if (!cache) {
+      cache = { notes: {}, colors: {}, updatedAt: now };
+    }
+    if (trimmed.length === 0) delete cache.notes[normalized];
+    else cache.notes[normalized] = trimmed;
+    cache.updatedAt = now;
   }
 }
 
@@ -108,21 +124,37 @@ export async function setUserColor(handle: string, color: UserColor | ""): Promi
   if (!normalized || !activeStorage) {
     return;
   }
-  if (!cache) {
-    cache = await load(activeStorage);
-  }
-  if (color === "") {
-    delete cache.colors[normalized];
-  } else if (isUserColor(color)) {
-    cache.colors[normalized] = color;
-  } else {
+  if (color !== "" && !isUserColor(color)) {
     return;
   }
-  cache.updatedAt = new Date().toISOString();
+  const now = new Date().toISOString();
   try {
-    await replaceStored(activeStorage, USER_NOTES_KEY, cache);
+    const merged = await mutateStored<UserNotesStore>(
+      activeStorage,
+      USER_NOTES_KEY,
+      { notes: {}, colors: {}, updatedAt: null },
+      (stored) => {
+        const next: UserNotesStore = {
+          notes: { ...(stored?.notes ?? {}) },
+          colors: { ...(stored?.colors ?? {}) },
+          updatedAt: now
+        };
+        if (color === "") {
+          delete next.colors[normalized];
+        } else {
+          next.colors[normalized] = color;
+        }
+        return next;
+      }
+    );
+    cache = merged;
   } catch {
-    // best effort
+    if (!cache) {
+      cache = { notes: {}, colors: {}, updatedAt: now };
+    }
+    if (color === "") delete cache.colors[normalized];
+    else cache.colors[normalized] = color;
+    cache.updatedAt = now;
   }
 }
 

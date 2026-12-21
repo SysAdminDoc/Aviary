@@ -261,11 +261,13 @@ export class ReadingMarkerStore {
 
   async clear(surface?: ReadingMarkerSurface): Promise<void> {
     if (surface === undefined) {
-      this.#markers.clear();
       this.#pending.clear();
       this.#dirty = false;
       this.#loaded = true;
       await this.#tail;
+      this.#markers.clear();
+      this.#pending.clear();
+      this.#dirty = false;
       await replaceStored(this.#storage, READING_MARKERS_KEY, {
         version: READING_MARKERS_VERSION,
         markers: {}
@@ -273,10 +275,12 @@ export class ReadingMarkerStore {
       return;
     }
     if (!isReadingMarkerSurface(surface)) return;
-    this.#markers.delete(surface);
     this.#pending.delete(surface);
     this.#dirty = this.#pending.size > 0;
     await this.#tail;
+    this.#markers.delete(surface);
+    this.#pending.delete(surface);
+    this.#dirty = this.#pending.size > 0;
     const merged = await mutateStored<unknown>(this.#storage, READING_MARKERS_KEY, {
       version: READING_MARKERS_VERSION,
       markers: {}

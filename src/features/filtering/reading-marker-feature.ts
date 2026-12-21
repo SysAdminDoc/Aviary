@@ -286,11 +286,16 @@ function buildSeparator(
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    // The line is before the first old post. The topmost new id is the boundary that marks the
-    // whole group above it as read, so the separator disappears in one explicit action.
-    const target = newEntries[0];
-    if (!activeSurface || !target || !store) return;
-    if (store.set(activeSurface, target.id, Date.now())) {
+    // Pick the maximum snowflake ID across all new entries so non-chronological ("For You") or
+    // pinned-post timelines mark the entire visible group above the line as read in one click.
+    let newestId: string | null = null;
+    for (const entry of newEntries) {
+      if (newestId === null || compareTweetIds(entry.id, newestId) > 0) {
+        newestId = entry.id;
+      }
+    }
+    if (!activeSurface || !newestId || !store) return;
+    if (store.set(activeSurface, newestId, Date.now())) {
       store.flush();
       void store.settled();
       renderSeparator(ctx, true);

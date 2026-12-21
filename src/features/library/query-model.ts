@@ -261,14 +261,19 @@ export class OfflineQueryIndex {
 
   add(document: OfflineQueryDocument): void {
     const normalized = normalizeDocument(document);
-    const tokenSequence = tokenizeSearchText(searchableText(normalized));
+    // Two distinct documents (e.g., archive rows falling back to `sourceFile`) can share an id.
+    // Disambiguate internally so each document keeps its own token/length/phrase maps.
+    const uniqueDoc = this.#tokens.has(normalized.id)
+      ? { ...normalized, id: `${normalized.id}#${this.#documents.length}` }
+      : normalized;
+    const tokenSequence = tokenizeSearchText(searchableText(uniqueDoc));
     const frequencies = termFrequencies(tokenSequence);
-    this.#documents.push(normalized);
-    this.#tokens.set(normalized.id, frequencies);
-    this.#documentLengths.set(normalized.id, tokenSequence.length);
+    this.#documents.push(uniqueDoc);
+    this.#tokens.set(uniqueDoc.id, frequencies);
+    this.#documentLengths.set(uniqueDoc.id, tokenSequence.length);
     this.#phraseSequences.set(
-      normalized.id,
-      phraseSearchFields(normalized).map((field) => tokenizeSearchText(field))
+      uniqueDoc.id,
+      phraseSearchFields(uniqueDoc).map((field) => tokenizeSearchText(field))
     );
     this.#totalDocumentLength += tokenSequence.length;
     for (const term of frequencies.keys()) {

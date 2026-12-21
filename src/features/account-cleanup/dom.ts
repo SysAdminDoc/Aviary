@@ -549,13 +549,22 @@ export function shouldKeepAccountCleanupTarget(
   return null;
 }
 
+function queryOwnCleanupElement<T extends Element>(article: Element, selector: string): T | null {
+  for (const candidate of Array.from(article.querySelectorAll<T>(selector))) {
+    const quote = candidate.closest('[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
+    if (quote && article.contains(quote)) continue;
+    return candidate;
+  }
+  return null;
+}
+
 export function extractAccountCleanupRecord(
   target: Pick<AccountCleanupTarget, "article" | "author" | "id">
 ): AccountCleanupCapturedRecord {
   const article = target.article;
   const hasDom = Boolean(article && typeof article.querySelector === "function");
   const text = hasDom
-    ? (article.querySelector('[data-testid="tweetText"]')?.textContent?.trim() ?? "")
+    ? (queryOwnCleanupElement(article, '[data-testid="tweetText"]')?.textContent?.trim() ?? "")
     : "";
   const createdAtMs = hasDom
     ? readTargetCreatedAtMs(article, target.id)
@@ -572,10 +581,14 @@ export function extractAccountCleanupRecord(
   const mediaUrls = new Set<string>();
   if (hasDom && typeof article.querySelectorAll === "function") {
     for (const img of Array.from(article.querySelectorAll<HTMLImageElement>('[data-testid="tweetPhoto"] img'))) {
+      const quote = img.closest('[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
+      if (quote && article.contains(quote)) continue;
       const src = img.src || img.getAttribute("src") || "";
       if (/^https?:\/\//i.test(src)) mediaUrls.add(src);
     }
     for (const video of Array.from(article.querySelectorAll<HTMLVideoElement>("video"))) {
+      const quote = video.closest('[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
+      if (quote && article.contains(quote)) continue;
       const src = video.currentSrc || video.src || video.poster || "";
       if (/^https?:\/\//i.test(src)) mediaUrls.add(src);
     }
@@ -598,7 +611,8 @@ function parseSnowflakeMs(tweetId: string): number | null {
 }
 
 function readTargetCreatedAtMs(article: Element, tweetId: string): number | null {
-  const timeEl = article.querySelector(POST_TIME_SELECTOR) ?? article.querySelector("time[datetime]");
+  const timeEl = queryOwnCleanupElement(article, POST_TIME_SELECTOR)
+    ?? queryOwnCleanupElement(article, "time[datetime]");
   const dt = timeEl?.getAttribute("datetime")?.trim();
   if (dt) {
     const parsed = Date.parse(dt);
@@ -645,7 +659,7 @@ function parseCompactMetric(raw: string): number | null {
 }
 
 const PROFILE_POST_COUNT_RE =
-  /^\s*(?:([\d.,\s\u00A0]+(?:\s*(?:[KMBkmb万萬千]|mil|Tsd\.?|Mio\.?))?)\s*(?:posts?|tweets?|publicaciones?|publicações?|beitr(?:ag|äge)|件のポスト|件のツイート|게시물|منشورات?|منشور|פוסטים?)|(?:게시물)\s*([\d.,\s\u00A0]+(?:\s*[만천KMBkmb])?)\s*개?)\s*$/i;
+  /^\s*(?:([\d.,\s\u00A0]+(?:\s*(?:[KMBkmb万萬千]|mil|Tsd\.?|Mio\.?))?)\s*(?:posts?|tweets?|publicaciones?|publicações?|publications?|beitr(?:ag|äge)|件のポスト|件のツイート|条?帖子|則?貼文|게시물|منشورات?|منشور|פוסטים?)|(?:게시물)\s*([\d.,\s\u00A0]+(?:\s*[만천KMBkmb])?)\s*개?)\s*$/i;
 
 const STATUS_MISSING_RE =
   /this (?:post|page) (?:doesn't|does not) exist|this post was deleted|post is unavailable|hmm\.\.\.this page doesn't exist/i;

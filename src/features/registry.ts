@@ -317,7 +317,9 @@ export class FeatureRegistry {
   }
 
   async destroyAll(ctx: FeatureContext): Promise<void> {
+    await this.#applyChain.catch(() => undefined);
     for (const id of this.ids().filter((id) => this.#active.has(id)).reverse()) {
+      this.#active.delete(id);
       const feature = this.#features.get(id);
       try {
         if (feature) {
@@ -326,7 +328,6 @@ export class FeatureRegistry {
       } catch (error) {
         ctx.diagnostics.error(`Feature failed to destroy: ${id}`, errorDetails(error));
       }
-      this.#active.delete(id);
     }
     // Suspended features were already destroyed on the way in; the record of them goes with the
     // rest of the teardown so a later boot does not inherit a half-finished search.

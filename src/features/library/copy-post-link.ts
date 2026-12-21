@@ -144,6 +144,8 @@ function decorate(article: Element, ctx: FeatureContext): void {
   article.prepend(button);
 }
 
+const copyButtonResetTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+
 async function copy(article: Element, button: HTMLButtonElement, ctx: FeatureContext): Promise<void> {
   // Read at click time, not at decoration time: the setting can change while the timeline stands.
   const identity = readPostIdentity(article);
@@ -152,7 +154,13 @@ async function copy(article: Element, button: HTMLButtonElement, ctx: FeatureCon
     showFeatureToast(ft(ctx, "This post has no link Aviary can copy."), { ctx, tone: "error" });
     return;
   }
-  const original = button.textContent;
+  const idleLabel = button.dataset.avCopyIdleLabel ?? button.textContent ?? ft(ctx, "Copy link");
+  button.dataset.avCopyIdleLabel = idleLabel;
+  const priorTimer = copyButtonResetTimers.get(button);
+  if (priorTimer !== undefined) {
+    globalThis.clearTimeout(priorTimer);
+    copyButtonResetTimers.delete(button);
+  }
   try {
     await writeClipboard(link);
     button.textContent = ft(ctx, "Copied");
@@ -162,11 +170,13 @@ async function copy(article: Element, button: HTMLButtonElement, ctx: FeatureCon
     ctx.diagnostics.error("Post link could not be copied", errorDetails(error));
     showFeatureToast(ft(ctx, "The clipboard refused this copy."), { ctx, tone: "error" });
   }
-  globalThis.setTimeout(() => {
+  const timer = globalThis.setTimeout(() => {
+    copyButtonResetTimers.delete(button);
     if (button.isConnected) {
-      button.textContent = original;
+      button.textContent = idleLabel;
     }
   }, 1200);
+  copyButtonResetTimers.set(button, timer);
 }
 
 async function writeClipboard(text: string): Promise<void> {

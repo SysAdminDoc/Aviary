@@ -273,7 +273,14 @@ export function dedupeByCanonicalId(records: readonly ExportRecord[]): ExportRec
     }
     const existingRank = existing.archiveVintage ? archiveVintageRank(existing.archiveVintage) : 0;
     const incomingRank = record.archiveVintage ? archiveVintageRank(record.archiveVintage) : 0;
-    if (incomingRank > existingRank) byId.set(record.tweetId, record);
+    const existingIsLikeStub = existing.surface?.endsWith(".likes") === true;
+    const incomingIsLikeStub = record.surface?.endsWith(".likes") === true;
+    if (
+      incomingRank > existingRank ||
+      (incomingRank === existingRank && existingIsLikeStub && !incomingIsLikeStub)
+    ) {
+      byId.set(record.tweetId, record);
+    }
   }
   return [...byId.values(), ...unmatched];
 }
@@ -284,11 +291,11 @@ function classifyArchiveFile(name: string): ArchiveCollectionName | null {
   if (GRAILBIRD_TWEETS.test(name)) return "authored-posts";
   if (/(?:^|\/)js\/user_details\.js$/.test(name)) return "profile";
   if (/(?:^|\/)tweets(?:-part\d+)?\.js$/.test(name) || /(?:^|\/)tweet\.js$/.test(name)) return "authored-posts";
-  if (/(?:^|\/)(?:like|likes|liked-tweets)\.js$/.test(name)) return "likes";
-  if (/(?:^|\/)(?:direct-messages|direct_messages|dm|dms)\.js$/.test(name)) return "direct-messages";
+  if (/(?:^|\/)(?:like|likes|liked-tweets)(?:-part\d+)?\.js$/.test(name)) return "likes";
+  if (/(?:^|\/)(?:direct-messages|direct_messages|dm|dms)(?:-group)?(?:-part\d+)?\.js$/.test(name)) return "direct-messages";
   if (/(?:^|\/)media(?:\/[^/]+\.(?:js|json)|\.js)$/i.test(name)) return "media";
-  if (/(?:^|\/)followers?\.js$/.test(name)) return "followers";
-  if (/(?:^|\/)following\.js$/.test(name)) return "following";
+  if (/(?:^|\/)followers?(?:-part\d+)?\.js$/.test(name)) return "followers";
+  if (/(?:^|\/)following(?:-part\d+)?\.js$/.test(name)) return "following";
   if (/(?:^|\/)lists?\.js$/.test(name)) return "lists";
   if (/(?:^|\/)profile\.js$/.test(name)) return "profile";
   if (/(?:^|\/)account\.js$/.test(name)) return "account";
@@ -402,10 +409,11 @@ function mapAccountRefs(parsed: unknown, sourceFile: string): ArchiveAccountRef[
   for (const entry of arrayEntries(parsed)) {
     const account = unwrapRecord(entry, ["account", "user", "follower", "following"]);
     const id = stringField(account, "accountId", "account_id", "id", "id_str");
-    const handle = stringField(account, "userLink", "screen_name", "username", "handle")
-      ?.replace(/^https?:\/\/(?:x|twitter)\.com\//i, "")
-      .replace(/^@/, "")
-      .split(/[/?#]/)[0] ?? null;
+    const rawHandle = stringField(account, "screen_name", "username", "handle")
+      ?? extractHandleFromUserLink(stringField(account, "userLink"));
+    const handle = rawHandle
+      ? rawHandle.replace(/^@/, "").split(/[/?#]/)[0] || null
+      : null;
     const displayName = stringField(account, "displayName", "name", "full_name");
     if (!id && !handle && !displayName) continue;
     out.push({ id, handle, displayName, sourceFile });
@@ -534,7 +542,7 @@ function mapTweets(parsed: unknown, surface: string): ExportRecord[] {
     if (!isRecord(tweet)) continue;
     const id = stringField(tweet, "id_str", "id");
     const text = stringField(tweet, "full_text", "text") ?? "";
-    const createdAt = stringField(tweet, "created_at") ?? now;
+    const createdAt = stringField(tweet, "created_at");
     const record: ExportRecord = {
       tweetId: id,
       handle: stringFromAuthor(tweet) ?? null,
@@ -562,8 +570,10 @@ function mapTweets(parsed: unknown, surface: string): ExportRecord[] {
     if (authorId) record.authorId = authorId;
     // Normalized so every consumer sees one format. X's archive writes "Tue Jan 16 12:00:00 +0000
     // 2026", which is not a valid HTML datetime and mixed formats in the exported columns.
-    const authoredAt = new Date(createdAt);
-    if (!Number.isNaN(authoredAt.getTime())) record.createdAt = authoredAt.toISOString();
+    if (createdAt) {
+      const authoredAt = new Date(createdAt);
+      if (!Number.isNaN(authoredAt.getTime())) record.createdAt = authoredAt.toISOString();
+    }
     const participants = mentionParticipants(tweet);
     if (participants.length > 0) record.participants = participants;
     out.push(record);
@@ -636,6 +646,31 @@ function mentionParticipants(tweet: Record<string, unknown>): NonNullable<Export
     );
   }
   return [...participants.values()];
+}
+
+const RESERVED_USER_LINK_SEGMENTS = new Set([
+  "intent",
+  "i",
+  "home",
+  "explore",
+  "notifications",
+  "messages",
+  "search",
+  "settings",
+  "compose",
+  "hashtag",
+  "login",
+  "logout"
+]);
+
+function extractHandleFromUserLink(value: string | null): string | null {
+  if (!value) return null;
+  const segment = value
+    .replace(/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\//i, "")
+    .replace(/^@/, "")
+    .split(/[/?#]/)[0];
+  if (!segment || RESERVED_USER_LINK_SEGMENTS.has(segment.toLowerCase())) return null;
+  return segment;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

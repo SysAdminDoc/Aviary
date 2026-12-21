@@ -68,7 +68,9 @@ export function collectKnownShortLinks(root: unknown): KnownShortLink[] {
     visited.add(value);
     inspected += 1;
     if (Array.isArray(value)) {
-      pending.push(...value);
+      for (let index = value.length - 1; index >= 0; index -= 1) {
+        pending.push(value[index]);
+      }
       continue;
     }
 
@@ -86,7 +88,10 @@ export function collectKnownShortLinks(root: unknown): KnownShortLink[] {
     if (shortUrl && key && destination && isExpandedHttpUrl(destination)) {
       found.set(key, { shortUrl, destination });
     }
-    pending.push(...Object.values(record));
+    const values = Object.values(record);
+    for (let index = values.length - 1; index >= 0; index -= 1) {
+      pending.push(values[index]);
+    }
   }
 
   return [...found.values()];

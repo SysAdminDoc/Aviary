@@ -109,6 +109,7 @@ export class SnapshotStore {
     await this.load();
     const stored: SnapshotEntry = {
       ...entry,
+      handle: normalizeHandle(entry.handle) ?? entry.handle.trim().toLowerCase(),
       capturedAt: new Date().toISOString(),
       accounts: Array.from(new Set(entry.accounts.map((handle) => normalizeHandle(handle)).filter((value): value is string => value !== null))).sort()
     };
@@ -121,9 +122,10 @@ export class SnapshotStore {
   }
 
   list(kind?: SnapshotKind, handle?: string): SnapshotEntry[] {
+    const normalizedTarget = handle ? (normalizeHandle(handle) ?? handle.trim().toLowerCase()) : undefined;
     const scoped = this.#state.entries.filter((entry) => {
       if (kind && entry.kind !== kind) return false;
-      if (handle && entry.handle !== handle.toLowerCase()) return false;
+      if (normalizedTarget && entry.handle.toLowerCase() !== normalizedTarget) return false;
       return true;
     });
     return [...scoped];

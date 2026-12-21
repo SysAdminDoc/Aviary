@@ -13,13 +13,14 @@ import {
   type StructuralKey
 } from "./predicates.ts";
 import { ft } from "../core/feature-i18n.ts";
-import { collectArticles } from "../../platform/article-dom.ts";
+import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { compileRules, type CompiledRule, type RuleParseError } from "./rules.ts";
 
 const STYLE_ID = "av-filter-engine";
 const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
 const CELL_SELECTOR = '[data-testid="cellInnerDiv"]';
 const PROCESSED_ATTR = "data-av-filter-processed";
+const TWEET_ID_ATTR = "data-av-filter-tweet-id";
 const RESULT_ATTR = "data-av-filter-result";
 const CELL_RESULT_ATTR = "data-av-filter-cell-hidden";
 /** Written on a post the allowlist exempts, so the structural rules can step over it. */
@@ -245,7 +246,11 @@ function processArticle(
   filters: CompiledFilters,
   describe: ((cause: FilterCause, action: FilterDecision) => string) | null
 ): void {
-  if (article.getAttribute(PROCESSED_ATTR) === String(filters.generation)) {
+  const currentTweetId = readTweetId(article) ?? "";
+  if (
+    article.getAttribute(PROCESSED_ATTR) === String(filters.generation) &&
+    article.getAttribute(TWEET_ID_ATTR) === currentTweetId
+  ) {
     return;
   }
 
@@ -254,6 +259,7 @@ function processArticle(
   // second implementation of the filter, and the two would eventually disagree.
   const verdict = judge(signal, filters);
   article.setAttribute(PROCESSED_ATTR, String(filters.generation));
+  article.setAttribute(TWEET_ID_ATTR, currentTweetId);
   if (verdict.action !== "show") {
     article.setAttribute(RESULT_ATTR, verdict.action);
   } else if (isExempt(signal, filters)) {
@@ -335,10 +341,11 @@ function clearDecorations(): void {
   );
   for (const node of Array.from(
     document.querySelectorAll(
-      `[${PROCESSED_ATTR}], [${RESULT_ATTR}], [${CELL_RESULT_ATTR}], [${REASON_ATTR}]`
+      `[${PROCESSED_ATTR}], [${TWEET_ID_ATTR}], [${RESULT_ATTR}], [${CELL_RESULT_ATTR}], [${REASON_ATTR}]`
     )
   )) {
     node.removeAttribute(PROCESSED_ATTR);
+    node.removeAttribute(TWEET_ID_ATTR);
     node.removeAttribute(RESULT_ATTR);
     node.removeAttribute(CELL_RESULT_ATTR);
     node.removeAttribute(REASON_ATTR);
