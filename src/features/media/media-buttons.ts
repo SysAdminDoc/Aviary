@@ -120,6 +120,7 @@ let permissionSurfaceOpened = false;
 let pendingContextTarget: PendingContextTarget | undefined;
 let contextMenuListener: ((event: MouseEvent) => void) | undefined;
 let extensionMessageListener: ExtensionMessageListener | undefined;
+let lifecycleGeneration = 0;
 const buttonResetTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
 export const mediaButtonsFeature: FeatureModule = {
@@ -266,6 +267,7 @@ export const mediaButtonsFeature: FeatureModule = {
   },
 
   async destroy(ctx) {
+    lifecycleGeneration += 1;
     uninstallContextDownload();
     downloadWatcher.stop();
     clearDecorations();
@@ -876,7 +878,7 @@ function helperRequest(
   ctx: FeatureContext
 ) {
   const identity = mediaIdentity(tweet, asset.media);
-  const baseFilename = renderFilename(ctx.settings.media.filenameTemplate, {
+  const rendered = renderFilename(ctx.settings.media.filenameTemplate, {
     handle: identity.handle,
     tweetId: identity.tweetId,
     index: asset.index,
@@ -886,7 +888,16 @@ function helperRequest(
     ext: "mp4",
     text: identity.text,
     mediaId: asset.candidate.variant.url.match(/\/([A-Za-z0-9_-]{6,})\.(?:m3u8|mpd)(?:[?#]|$)/i)?.[1] ?? null
-  }).replace(/\.mp4$/i, ".%(ext)s");
+  });
+  // Escape literal `%` so untrusted post text cannot inject yt-dlp output-template fields, and
+  // strip leading dashes per segment so `-o` values cannot look like CLI options.
+  const safeBase = rendered
+    .replace(/\.mp4$/i, "")
+    .split("/")
+    .map((segment) => segment.replace(/^-+/, "") || "item")
+    .join("/")
+    .replace(/%/g, "%%");
+  const baseFilename = `${safeBase}.%(ext)s`;
   return {
     manifestUrl: asset.candidate.manifestUrl,
     filename: baseFilename,
@@ -899,9 +910,11 @@ async function sendYtDlp(
   button: HTMLButtonElement,
   ctx: FeatureContext
 ): Promise<void> {
+  const generation = lifecycleGeneration;
   setHelperFeedback(button, ft(ctx, "Sending…"), true, "running");
   try {
     const result = await handoffToYtDlp(ctx.settings.integrations.ytDlp, request);
+    if (generation !== lifecycleGeneration) return;
     if (result.state === "refused") {
       setHelperFeedback(button, ft(ctx, "Refused"), false, "refused");
       showFeatureToast(result.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { tone: "error", ctx });
@@ -912,10 +925,16 @@ async function sendYtDlp(
       showFeatureToast(result.error ?? ft(ctx, "The local yt-dlp helper failed."), { tone: "error", ctx });
       return;
     }
-    const terminal = await waitForYtDlp(ctx.settings.integrations.ytDlp, result.jobId);
+    const terminal = await waitForYtDlp(ctx.settings.integrations.ytDlp, result.jobId, generation);
+    if (generation !== lifecycleGeneration) return;
     if (terminal.state === "completed") {
       setHelperFeedback(button, ft(ctx, "Saved"), false, "completed");
       showFeatureToast(ft(ctx, "Adaptive video saved by yt-dlp."), { tone: "info", ctx });
+    } else if (terminal.state === "running") {
+      // 120s poll window elapsed while yt-dlp is still actively remuxing; report Started rather
+      // than a false Failed error.
+      setHelperFeedback(button, ft(ctx, "Started"), false, "running");
+      ctx.diagnostics.info("yt-dlp job is still running", { jobId: result.jobId });
     } else if (terminal.state === "missing") {
       setHelperFeedback(button, ft(ctx, "Missing"), false, "missing");
       showFeatureToast(ft(ctx, "The yt-dlp job is no longer available. Copy the command to retry."), { tone: "error", ctx });
@@ -927,6 +946,7 @@ async function sendYtDlp(
       showFeatureToast(terminal.error ?? ft(ctx, "The local yt-dlp helper failed."), { tone: "error", ctx });
     }
   } catch (error) {
+    if (generation !== lifecycleGeneration) return;
     setHelperFeedback(button, ft(ctx, "Failed"), false, "failed");
     ctx.diagnostics.warn("yt-dlp handoff failed", errorDetails(error));
     showFeatureToast(ft(ctx, "The local yt-dlp helper could not be reached."), { tone: "error", ctx });
@@ -935,14 +955,17 @@ async function sendYtDlp(
 
 async function waitForYtDlp(
   settings: FeatureContext["settings"]["integrations"]["ytDlp"],
-  jobId: string
+  jobId: string,
+  generation: number
 ): Promise<{ state: YtDlpJobState; error?: string }> {
   const deadline = Date.now() + 120_000;
   let current = await readYtDlpJob(settings, jobId);
   while (current.state === "running" && Date.now() < deadline) {
+    if (generation !== lifecycleGeneration) break;
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 500);
     });
+    if (generation !== lifecycleGeneration) break;
     current = await readYtDlpJob(settings, jobId);
   }
   return current;
@@ -1698,6 +1721,10 @@ function updateOriginalRetryState(
     return;
   }
   delete button.dataset.retryOriginal;
+  const defaultIdleLabel = ft(ctx, buttonLabel(media));
+  button.dataset.idleLabel = defaultIdleLabel;
+  const label = button.querySelector<HTMLElement>(".av-media-button-label, .av-media-action-label");
+  if (label && !button.dataset.state) label.textContent = defaultIdleLabel;
 }
 
 function downloadReceipt(

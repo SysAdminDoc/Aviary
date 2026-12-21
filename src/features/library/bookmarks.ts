@@ -554,7 +554,12 @@ export function buildBookmarkManagerArtifacts(
   const folders = new Map<string, typeof usable>();
   for (const item of usable) {
     const folder = item.entry.folder ?? "";
-    folders.set(folder, [...(folders.get(folder) ?? []), item]);
+    let bucket = folders.get(folder);
+    if (!bucket) {
+      bucket = [];
+      folders.set(folder, bucket);
+    }
+    bucket.push(item);
   }
   for (const [folder, items] of [...folders].sort(([left], [right]) => left.localeCompare(right))) {
     const indent = folder ? "        " : "    ";

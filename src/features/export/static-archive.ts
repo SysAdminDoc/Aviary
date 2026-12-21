@@ -141,15 +141,27 @@ export function buildStaticArchive(
     date: generatedAt
   });
 
+  const repliesByParent = new Map<string, ExportRecord[]>();
+  for (const record of ordered) {
+    if (!record.parentId) continue;
+    let bucket = repliesByParent.get(record.parentId);
+    if (!bucket) {
+      bucket = [];
+      repliesByParent.set(record.parentId, bucket);
+    }
+    bucket.push(record);
+  }
+
   const written = new Set<string>();
   for (const record of ordered) {
     const filename = slugs.get(record.tweetId!)!;
     // A duplicate id shares one page; writing it twice would put two entries under one ZIP name.
     if (written.has(filename)) continue;
     written.add(filename);
+    const replies = repliesByParent.get(record.tweetId!) ?? [];
     entries.push({
       filename,
-      data: ENCODER.encode(postPage(record, ordered, slugs, mediaPaths, title, locale, copy)),
+      data: ENCODER.encode(postPage(record, replies, slugs, mediaPaths, title, locale, copy)),
       date: generatedAt
     });
   }
@@ -269,7 +281,7 @@ function indexPage(
 
 function postPage(
   record: ExportRecord,
-  all: readonly ExportRecord[],
+  replies: readonly ExportRecord[],
   slugs: ReadonlyMap<string, string>,
   mediaPaths: ReadonlyMap<ExportMedia, string>,
   title: string,
@@ -280,7 +292,6 @@ function postPage(
   const original = safeExternalHref(record.permalink ?? "");
   const media = record.media.map((entry) => mediaBlock(entry, mediaPaths, copy)).join("\n");
   const parent = record.parentId ? slugs.get(record.parentId) : undefined;
-  const replies = all.filter((other) => other.parentId === record.tweetId);
 
   const threadLinks: string[] = [];
   if (record.parentId) {

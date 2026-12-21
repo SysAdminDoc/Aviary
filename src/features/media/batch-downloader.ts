@@ -396,6 +396,7 @@ async function runTasks(
   let jobIds: string[] = [];
   let cursor = 0;
   let needsDownloadPermission = false;
+  let permissionSurfaceRequested = false;
   const workers: Promise<void>[] = [];
 
   try {
@@ -481,12 +482,12 @@ async function runTasks(
         // feature ever drew from it. A batch is the one place the pacing matters: it is the
         // only path that fires hundreds of requests at X's media hosts back to back.
         await ctx.limiter.waitForToken();
-        if (control.cancelled) {
+        if (control.cancelled || needsDownloadPermission) {
           if (reservationToken && history) await history.release(reservationToken);
           return;
         }
         await waitForBatch(control);
-        if (control.cancelled) {
+        if (control.cancelled || needsDownloadPermission) {
           if (reservationToken && history) await history.release(reservationToken);
           return;
         }
@@ -501,6 +502,9 @@ async function runTasks(
             mediaId: task.target.mediaId,
             includePerceptual: ctx.settings.media.perceptualDedup
           });
+          if (control.cancelled || needsDownloadPermission) {
+            return;
+          }
           const reservation = await history.reserve(
             fingerprint,
             ctx.settings.media.perceptualDedup
@@ -518,7 +522,7 @@ async function runTasks(
             continue;
           }
         }
-        if (control.cancelled) {
+        if (control.cancelled || needsDownloadPermission) {
           if (reservationToken && history) await history.release(reservationToken);
           return;
         }
@@ -533,7 +537,7 @@ async function runTasks(
           fingerprint = { identityHash: mediaIdentityHash(task.kind, task.target.url, task.target.mediaId) };
           historyMatch = null;
           reservationToken = null;
-          if (control.cancelled) {
+          if (control.cancelled || needsDownloadPermission) {
             return;
           }
           if (ctx.settings.media.downloadHistory && history) {
@@ -546,7 +550,7 @@ async function runTasks(
               mediaId: task.target.mediaId,
               includePerceptual: ctx.settings.media.perceptualDedup
             });
-            if (control.cancelled) {
+            if (control.cancelled || needsDownloadPermission) {
               return;
             }
             const reservation = await history.reserve(
@@ -555,7 +559,7 @@ async function runTasks(
             );
             historyMatch = reservation.match;
             reservationToken = reservation.token;
-            if (control.cancelled) {
+            if (control.cancelled || needsDownloadPermission) {
               if (reservationToken) await history.release(reservationToken);
               return;
             }
@@ -693,7 +697,10 @@ async function runTasks(
           progress.failed += 1;
           if (error instanceof DownloadPermissionError) {
             needsDownloadPermission = true;
-            void requestDownloadPermissionSurface();
+            if (!permissionSurfaceRequested) {
+              permissionSurfaceRequested = true;
+              void requestDownloadPermissionSurface();
+            }
           }
           ctx.diagnostics.error("Batch media download failed", {
             filename,
@@ -709,6 +716,13 @@ async function runTasks(
       workers.push(next());
     }
     await Promise.all(workers);
+    if (control.cancelled) {
+      for (const task of prepared) {
+        if (task.job && task.job.status === "queued") {
+          queue?.cancel(task.job.id);
+        }
+      }
+    }
     await queue?.flush();
 
     return {

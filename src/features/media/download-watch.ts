@@ -106,6 +106,7 @@ export class DownloadWatcher {
       const oldest = this.#settled.keys().next().value;
       if (oldest !== undefined) {
         this.#settled.delete(oldest);
+        this.#quality.delete(oldest);
       }
     }
     this.#settled.set(id, state);

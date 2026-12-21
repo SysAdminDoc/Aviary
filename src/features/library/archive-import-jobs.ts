@@ -86,6 +86,7 @@ export class ArchiveImportJobStore {
   readonly #storage: StorageGateway;
   #state: ArchiveImportState = EMPTY;
   #loaded = false;
+  #chunkCache: { key: string; bytes: Uint8Array } | null = null;
 
   constructor(storage: StorageGateway) {
     this.#storage = storage;
@@ -291,20 +292,23 @@ export class ArchiveImportJobStore {
       const absolute = offset + written;
       const chunkIndex = Math.floor(absolute / manifest.chunkBytes);
       const chunkOffset = absolute % manifest.chunkBytes;
-      const encoded = await this.#storage.get<string>(
-        archiveSourceChunkKey(jobId, chunkIndex),
-        ""
-      );
-      if (!encoded) throw new Error("The durable archive source is unavailable or corrupted.");
+      const chunkKey = archiveSourceChunkKey(jobId, chunkIndex);
       let chunk: Uint8Array;
-      try {
-        chunk = decodeBase64(encoded);
-      } catch {
-        throw new Error("The durable archive source is unavailable or corrupted.");
-      }
-      const expected = Math.min(manifest.chunkBytes, manifest.sourceBytes - chunkIndex * manifest.chunkBytes);
-      if (chunk.byteLength !== expected) {
-        throw new Error("The durable archive source is unavailable or corrupted.");
+      if (this.#chunkCache?.key === chunkKey) {
+        chunk = this.#chunkCache.bytes;
+      } else {
+        const encoded = await this.#storage.get<string>(chunkKey, "");
+        if (!encoded) throw new Error("The durable archive source is unavailable or corrupted.");
+        try {
+          chunk = decodeBase64(encoded);
+        } catch {
+          throw new Error("The durable archive source is unavailable or corrupted.");
+        }
+        const expected = Math.min(manifest.chunkBytes, manifest.sourceBytes - chunkIndex * manifest.chunkBytes);
+        if (chunk.byteLength !== expected) {
+          throw new Error("The durable archive source is unavailable or corrupted.");
+        }
+        this.#chunkCache = { key: chunkKey, bytes: chunk };
       }
       const copy = Math.min(chunk.byteLength - chunkOffset, length - written);
       output.set(chunk.subarray(chunkOffset, chunkOffset + copy), written);
@@ -368,6 +372,9 @@ export class ArchiveImportJobStore {
    * delete a shipped feature. Eviction below is what bounds the space instead.
    */
   async #releaseSource(jobId: string, knownChunkCount = 0): Promise<void> {
+    if (this.#chunkCache?.key.startsWith(`aviary.archive.import.source.${jobId}.`)) {
+      this.#chunkCache = null;
+    }
     try {
       const manifestValue = await this.#storage.get<unknown>(archiveSourceKey(jobId), null);
       const manifest = normalizeManifest(manifestValue);

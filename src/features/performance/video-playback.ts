@@ -6,7 +6,7 @@ const VIDEO_SELECTOR = "video";
 
 let visibilityBound = false;
 /** Videos that were playing when the tab went to the background. */
-const pausedByBlur = new WeakSet<HTMLVideoElement>();
+let pausedByBlur = new WeakSet<HTMLVideoElement>();
 
 /**
  * Two small video annoyances, kept deliberately separate from the offscreen-pause feature.
@@ -108,6 +108,7 @@ function bindVisibility(): void {
 }
 
 function unbindVisibility(): void {
+  pausedByBlur = new WeakSet<HTMLVideoElement>();
   if (!visibilityBound) {
     return;
   }

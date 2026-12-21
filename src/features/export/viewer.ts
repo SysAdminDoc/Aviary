@@ -240,10 +240,25 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     statusSelect.setAttribute("aria-label", labels.status);
     sortSelect.setAttribute("aria-label", labels.sort);
     threadInput.setAttribute("aria-label", labels.thread);
+    viewport.setAttribute("aria-label", labels.title + " · " + labels.records);
     populateSelect(localeSelect, LOCALES.map((code) => [code, LABELS[code].name]), state.locale);
     populateSelect(statusSelect, [["all", labels.all], ["captured-bytes", labels.captured], ["remote-reference", labels.remote], ["missing", labels.missing]], state.status);
     populateSelect(sortSelect, [["newest", labels.newest], ["oldest", labels.oldest], ["handle", labels.handle]], state.sort);
+    lastRenderRangeKey = "";
     render();
+  }
+  let cachedFilterKey = "";
+  let cachedGroups = [];
+  let cachedTotalRecords = 0;
+  let lastRenderRangeKey = "";
+  function getFilteredGroups() {
+    const key = state.query + "\\0" + state.status + "\\0" + state.sort + "\\0" + String(state.thread);
+    if (key === cachedFilterKey) return { groups: cachedGroups, totalRecords: cachedTotalRecords };
+    cachedFilterKey = key;
+    cachedGroups = filteredRecords();
+    cachedTotalRecords = cachedGroups.reduce((sum, group) => sum + group.filter((entry) => !entry.__aviaryGap).length, 0);
+    lastRenderRangeKey = "";
+    return { groups: cachedGroups, totalRecords: cachedTotalRecords };
   }
   function filteredRecords() {
     const query = state.query.trim().toLocaleLowerCase();
@@ -268,22 +283,21 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     const used = new Set();
     const result = [];
     THREADS.forEach((thread) => {
+      const items = thread.items || [];
+      const hasAnyMatchingPost = items.some((candidate) => candidate.kind === "post" && byKey.has(candidate.key));
+      if (!hasAnyMatchingPost) return;
       const group = [];
-      let hasPost = false;
-      (thread.items || []).forEach((item) => {
+      items.forEach((item) => {
         if (item.kind === "gap") {
-          if (hasPost || (thread.items || []).some((candidate) => candidate.kind === "post" && byKey.has(candidate.key))) {
-            group.push({ __aviaryGap: true, missingId: item.missingId, parentId: item.parentId, depth: item.depth });
-          }
+          group.push({ __aviaryGap: true, missingId: item.missingId, parentId: item.parentId, depth: item.depth });
           return;
         }
         const record = byKey.get(item.key);
         if (!record) return;
-        hasPost = true;
         used.add(item.key);
         group.push({ ...record, __threadDepth: item.depth, __differentAuthor: item.differentAuthor });
       });
-      if (hasPost) result.push(group);
+      result.push(group);
     });
     const leftovers = new Map();
     records.forEach((record) => {
@@ -315,7 +329,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
           ? capture.packagePath
           : "";
       if (capture.status === "captured-bytes" && safePackagePath) {
-        if (/^image\\//i.test(entry.type || "")) {
+        if (entry.kind === "photo" || entry.kind === "thumbnail" || /^image\\//i.test(entry.type || "")) {
           const image = document.createElement("img");
           image.src = safePackagePath;
           image.loading = "lazy";
@@ -447,20 +461,25 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     card.append(body);
   }
   function render() {
-    const groups = filteredRecords();
+    const { groups, totalRecords } = getFilteredGroups();
     const labels = currentLabels();
-    const totalRecords = groups.reduce((sum, group) => sum + group.filter((entry) => !entry.__aviaryGap).length, 0);
     summary.textContent = totalRecords + " " + labels.records + " · " + groups.length + " " + labels.shown + (state.status === "all" ? "" : " · " + statusLabel(state.status));
     empty.hidden = groups.length !== 0;
     empty.textContent = labels.noResults;
     if (groups.length === 0) {
-      clear(list);
-      topSpacer.style.height = "0px";
-      bottomSpacer.style.height = "0px";
+      if (lastRenderRangeKey !== "empty") {
+        lastRenderRangeKey = "empty";
+        clear(list);
+        topSpacer.style.height = "0px";
+        bottomSpacer.style.height = "0px";
+      }
       return;
     }
     const start = Math.max(0, Math.floor(viewport.scrollTop / rowHeight) - overscan);
     const end = Math.min(groups.length, Math.ceil((viewport.scrollTop + viewport.clientHeight) / rowHeight) + overscan);
+    const rangeKey = cachedFilterKey + "\\0" + state.locale + "\\0" + start + ":" + end;
+    if (rangeKey === lastRenderRangeKey) return;
+    lastRenderRangeKey = rangeKey;
     topSpacer.style.height = start * rowHeight + "px";
     bottomSpacer.style.height = Math.max(0, (groups.length - end) * rowHeight) + "px";
     clear(list);
@@ -519,8 +538,14 @@ h2 { font-size: 1rem; margin: 0; }
 .status-remote-reference { border-inline-start: 3px solid #f0b44d; }
 .status-missing { border-inline-start: 3px solid #f15c6d; }
 a { color: var(--accent); }
+a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-color-scheme: light) {
-  :root { --bg: #edf3f6; --surface: #fafcfd; --raised: #e5edf1; --border: #c2cfd6; --text: #0f181f; --muted: #4e5e69; --accent: #00656a; --gap-bg: #fcf4e3; --gap-border: #9a6d1f; --gap-text: #7a4b00; --gap-muted: #5e4414; --conversation: #6a2ca0; color-scheme: light; }
+  :root { --bg: #edf3f6; --surface: #fafcfd; --raised: #e5edf1; --border: #7c8f9a; --text: #0f181f; --muted: #4e5e69; --accent: #00656a; --gap-bg: #fcf4e3; --gap-border: #9a6d1f; --gap-text: #7a4b00; --gap-muted: #5e4414; --conversation: #6a2ca0; color-scheme: light; }
+}
+@media (forced-colors: active) {
+  :root { --bg: Canvas; --surface: Canvas; --raised: Canvas; --border: CanvasText; --text: CanvasText; --muted: CanvasText; --accent: LinkText; --gap-bg: Canvas; --gap-border: CanvasText; --gap-text: CanvasText; --gap-muted: CanvasText; --conversation: CanvasText; }
+  select, input { background: Field; color: FieldText; border: 1px solid ButtonBorder; }
+  a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid Highlight; }
 }
 @media (max-width: 620px) {
   main { padding: 12px; }

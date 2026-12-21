@@ -1,7 +1,9 @@
 import type { FeatureContext } from "../registry.ts";
 import type { ExportMedia, ExportRecord } from "../export/types.ts";
 import { safeExternalHref } from "../export/text-safety.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { isSaveableVariantUrl } from "./video-extract.ts";
 
 const DIALOG_ID = "av-profile-gallery-dialog";
 const STYLE_ID = "av-profile-gallery-style";
@@ -21,7 +23,15 @@ const RESERVED_PROFILE_SEGMENTS = new Set([
   "login",
   "logout",
   "tos",
-  "privacy"
+  "privacy",
+  "bookmarks",
+  "communities",
+  "premium",
+  "jobs",
+  "lists",
+  "spaces",
+  "signup",
+  "verified-choose"
 ]);
 
 export type ProfileMediaRouteTab = "media" | "photos" | "videos" | "profile";
@@ -171,9 +181,12 @@ export function buildProfileMediaGallery(
         ownership === "own"
           ? recHandle
           : normalizeHandle(media.attribution?.handle);
-      const key = mediaDedupeKey(media);
+      const rawKey = mediaDedupeKey(media);
+      const seqId = ++seq;
+      // Never collapse distinct media items that simply lack a URL into one deduplicated tile.
+      const key = rawKey.startsWith("empty:") ? `${rawKey}:${seqId}` : rawKey;
       rawItems.push({
-        id: `${record.tweetId ?? "local"}-${++seq}`,
+        id: `${record.tweetId ?? "local"}-${seqId}`,
         dedupeKey: key,
         tweetId: record.tweetId,
         handle: recHandle,
@@ -287,7 +300,7 @@ function resolveDetailMedia(
       };
     }
     const videoUrl = safeExternalHref(media.url) || safeExternalHref(media.sourceUrl ?? "") || null;
-    if (videoUrl) {
+    if (videoUrl && isSaveableVariantUrl(videoUrl, media.type || "")) {
       return { asVideo: true, src: videoUrl, poster };
     }
   }
@@ -311,10 +324,17 @@ export function openProfileMediaGallery(
   closeProfileMediaGallery();
   ensureGalleryStyle();
 
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const dialog = document.createElement("dialog");
   dialog.id = DIALOG_ID;
   dialog.className = "av-gallery-dialog";
-  dialog.dir = document.documentElement.dir || "ltr";
+  dialog.setAttribute("data-av-ui", "1");
+  dialog.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir === "rtl"
+        ? "rtl"
+        : "ltr";
   dialog.setAttribute("aria-labelledby", "av-gallery-title");
 
   const state: Required<Pick<ProfileGalleryBuildOptions, "kind" | "ownership" | "hideDuplicates">> & {
@@ -344,14 +364,37 @@ export function openProfileMediaGallery(
     revokeBucket(detailBlobUrls);
     revokeBucket(gridBlobUrls);
   };
-  activeGalleryTeardown = () => {
+  let tornDown = false;
+  const cleanupDialog = (restoreOpener: boolean): void => {
+    if (tornDown) return;
+    tornDown = true;
     revokeAllBlobs();
+    activeGalleryTeardown = undefined;
     try {
-      if (dialog.open) dialog.close();
+      if (dialog.open && typeof dialog.close === "function") dialog.close();
     } catch {
       // Ignore close errors during teardown.
     }
+    dialog.removeAttribute("open");
     dialog.remove();
+    document.getElementById(STYLE_ID)?.remove();
+    if (restoreOpener && opener?.isConnected) {
+      opener.focus({ preventScroll: true });
+    }
+  };
+  const closeDialog = (): void => {
+    if (dialog.open && typeof dialog.close === "function") {
+      try {
+        dialog.close();
+        return;
+      } catch {
+        // Fall through to manual cleanup if native close fails.
+      }
+    }
+    cleanupDialog(true);
+  };
+  activeGalleryTeardown = () => {
+    cleanupDialog(false);
   };
 
   const header = document.createElement("header");
@@ -369,7 +412,7 @@ export function openProfileMediaGallery(
   closeBtn.type = "button";
   closeBtn.className = "av-gallery-btn";
   closeBtn.textContent = ft(ctx, "Close");
-  closeBtn.addEventListener("click", () => dialog.close());
+  closeBtn.addEventListener("click", () => closeDialog());
   header.append(titleWrap, closeBtn);
 
   const toolbar = document.createElement("div");
@@ -488,9 +531,18 @@ export function openProfileMediaGallery(
 
   dialog.append(header, toolbar, body);
   dialog.addEventListener("close", () => {
-    revokeAllBlobs();
-    activeGalleryTeardown = undefined;
-    dialog.remove();
+    cleanupDialog(true);
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) {
+      closeDialog();
+    }
+  });
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && typeof dialog.showModal !== "function") {
+      event.preventDefault();
+      closeDialog();
+    }
   });
 
   let currentResult = initialBuild;
@@ -537,6 +589,7 @@ export function openProfileMediaGallery(
       state.selectedIndex = null;
       renderDetail(items);
       const tile = grid.querySelectorAll<HTMLButtonElement>(".av-gallery-tile-btn")[index];
+      tile?.scrollIntoView?.({ block: "nearest" });
       tile?.focus({ preventScroll: true });
     });
     const pos = document.createElement("span");
@@ -547,6 +600,13 @@ export function openProfileMediaGallery(
     const stage = document.createElement("div");
     stage.className = "av-gallery-stage";
     const resolved = resolveDetailMedia(item.media, detailBlobUrls);
+    const kindLabel = ft(ctx, item.kind === "video" ? "Video" : "Photo");
+    const makePlaceholder = (): HTMLSpanElement => {
+      const fallback = document.createElement("span");
+      fallback.className = "av-gallery-placeholder";
+      fallback.textContent = kindLabel;
+      return fallback;
+    };
     if (resolved.asVideo && resolved.src) {
       const video = document.createElement("video");
       video.controls = true;
@@ -558,8 +618,13 @@ export function openProfileMediaGallery(
     } else if (resolved.src) {
       const img = document.createElement("img");
       img.src = resolved.src;
-      img.alt = item.altText || `${ownershipLabel(ctx, item)} ${item.kind}`;
+      img.alt = item.altText || `${ownershipLabel(ctx, item)} ${kindLabel}`;
+      img.addEventListener("error", () => {
+        if (img.isConnected) img.replaceWith(makePlaceholder());
+      }, { once: true });
       stage.append(img);
+    } else {
+      stage.append(makePlaceholder());
     }
 
     const meta = document.createElement("div");
@@ -637,28 +702,36 @@ export function openProfileMediaGallery(
       btn.type = "button";
       btn.className = "av-gallery-tile-btn";
       const ownerText = ownershipLabel(ctx, item);
+      const kindLabel = ft(ctx, item.kind === "video" ? "Video" : "Photo");
       const dupSuffix = item.duplicateCount > 1 ? `, ${item.duplicateCount} ${ft(ctx, "Duplicates")}` : "";
       const altSuffix = item.altText ? `, ALT: ${item.altText}` : "";
-      btn.setAttribute("aria-label", `${ownerText}, ${item.kind}${dupSuffix}${altSuffix}`);
+      btn.setAttribute("aria-label", `${ownerText}, ${kindLabel}${dupSuffix}${altSuffix}`);
       btn.addEventListener("click", () => {
         state.selectedIndex = index;
         renderDetail(currentResult.items);
+        body.scrollTop = 0;
       });
 
       const thumb = document.createElement("div");
       thumb.className = "av-gallery-thumb";
       const src = resolveTileImageSrc(item.media, gridBlobUrls);
+      const makeTilePlaceholder = (): HTMLSpanElement => {
+        const fallback = document.createElement("span");
+        fallback.className = "av-gallery-placeholder";
+        fallback.textContent = kindLabel;
+        return fallback;
+      };
       if (src) {
         const img = document.createElement("img");
         img.src = src;
         img.alt = "";
         img.loading = "lazy";
+        img.addEventListener("error", () => {
+          if (img.isConnected) img.replaceWith(makeTilePlaceholder());
+        }, { once: true });
         thumb.append(img);
       } else {
-        const fallback = document.createElement("span");
-        fallback.className = "av-gallery-placeholder";
-        fallback.textContent = item.kind.toUpperCase();
-        thumb.append(fallback);
+        thumb.append(makeTilePlaceholder());
       }
 
       const badges = document.createElement("div");
@@ -698,6 +771,8 @@ export function openProfileMediaGallery(
   if (typeof dialog.showModal === "function") {
     dialog.showModal();
   } else {
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
     dialog.setAttribute("open", "");
   }
   closeBtn.focus({ preventScroll: true });
@@ -851,6 +926,31 @@ function ensureGalleryStyle(): void {
     .av-gallery-alt { color: var(--av-muted, #8b949e); }
     .av-gallery-link { color: var(--av-accent, #4dd3d0); }
     .av-gallery-empty { list-style: none; padding: 24px 0; color: var(--av-muted, #8b949e); }
+    @media (forced-colors: active) {
+      .av-gallery-dialog, .av-gallery-header, .av-gallery-toolbar, .av-gallery-detail, .av-gallery-tile-btn, .av-gallery-badge {
+        background: Canvas;
+        color: CanvasText;
+        border: 1px solid CanvasText;
+      }
+      .av-gallery-select, .av-gallery-btn {
+        background: ButtonFace;
+        color: ButtonText;
+        border: 1px solid ButtonBorder;
+      }
+      .av-gallery-btn:disabled {
+        color: GrayText;
+        opacity: 1;
+      }
+      .av-gallery-subtitle, .av-gallery-pos, .av-gallery-alt, .av-gallery-empty, .av-gallery-placeholder {
+        color: CanvasText;
+      }
+      .av-gallery-link {
+        color: LinkText;
+      }
+      .av-gallery-select:focus-visible, .av-gallery-btn:focus-visible, .av-gallery-tile-btn:focus-visible, .av-gallery-link:focus-visible {
+        outline: 2px solid Highlight;
+      }
+    }
   `;
   (document.head ?? document.documentElement).append(style);
 }

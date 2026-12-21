@@ -59,14 +59,41 @@ function findQuoteContainer(node: Element, article: Element): Element | null {
       return cursor;
     }
     if (
+      cursor.tagName.toLowerCase() !== "a" &&
       cursor.getAttribute("role") === "link" &&
-      cursor.querySelector('[data-testid="tweetText"], [data-testid="tweetPhoto"], [data-testid="videoPlayer"], a[href*="/status/"]')
+      (cursor.querySelector('[data-testid="User-Name"], [data-testid="tweetText"]') !== null ||
+        Array.from(cursor.querySelectorAll('a[href*="/status/"]')).some(
+          (link) => !/\/(?:photo|video)\/\d+/.test(link.getAttribute("href") ?? "")
+        ))
     ) {
       return cursor;
     }
     cursor = cursor.parentElement;
   }
   return null;
+}
+
+function readInlineDisplayRaw(node: Element): string {
+  let out = "";
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType === 3) {
+      out += child.textContent ?? "";
+    } else if (child.nodeType === 1) {
+      const el = child as Element;
+      const tag = el.tagName.toLowerCase();
+      if (tag === "img") {
+        const alt = el.getAttribute("alt")?.trim() ?? "";
+        if (alt) out += alt;
+      } else if (tag !== "time") {
+        out += readInlineDisplayRaw(el);
+      }
+    }
+  }
+  return out;
+}
+
+function readInlineDisplayText(node: Element): string {
+  return readInlineDisplayRaw(node).replace(/\s+/g, " ").trim();
 }
 
 function extractQuoteHandle(quote: Element): string | null {
@@ -120,14 +147,48 @@ export function extractPostCardFromArticle(
   let displayName = "";
   let handle = parsed.handle ?? "";
   if (userNameNode) {
-    const pieces = Array.from(userNameNode.querySelectorAll("span, div[dir=\"auto\"]"))
-      .filter((el) => el.children.length === 0)
+    const isMetaTimestamp = (el: Element): boolean =>
+      el.closest('time, a[href*="/status/"]') !== null;
+    const pieces = Array.from(userNameNode.querySelectorAll('span, div[dir="auto"]'))
+      .filter((el) => el.children.length === 0 && !isMetaTimestamp(el))
       .map((s) => s.textContent?.trim() ?? "")
       .filter(Boolean);
     const foundHandle = pieces.find((s) => /^@[A-Za-z0-9_]{1,30}$/.test(s));
     if (foundHandle && !handle) handle = foundHandle.slice(1);
-    const foundName = pieces.find((s) => !s.startsWith("@") && s !== "·" && !/^\d+[smhd]$/.test(s));
-    if (foundName) displayName = foundName;
+
+    // Prefer the first non-status author link so display names containing inline emoji <img>
+    // elements are preserved instead of skipped as non-leaf spans.
+    const authorLinks = Array.from(userNameNode.querySelectorAll<HTMLAnchorElement>('a[href^="/"]'))
+      .filter((a) => !isMetaTimestamp(a) && !/\/status\/\d+/.test(a.getAttribute("href") ?? ""));
+    for (const link of authorLinks) {
+      const candidate = readInlineDisplayText(link);
+      if (candidate && !candidate.startsWith("@") && candidate !== "·") {
+        displayName = candidate;
+        break;
+      }
+    }
+    if (!displayName) {
+      const foundName = pieces.find((s) => !s.startsWith("@") && s !== "·" && !/^\d+[smhd]$/.test(s));
+      if (foundName) {
+        displayName = foundName;
+      } else {
+        // Fallback for emoji-only or mixed inline-img display names outside an <a> wrapper.
+        const richNodes = Array.from(userNameNode.querySelectorAll('span, div[dir="auto"]'))
+          .filter((el) => !isMetaTimestamp(el) && el.querySelector("img") !== null);
+        for (const el of richNodes) {
+          const candidate = readInlineDisplayText(el);
+          if (
+            candidate &&
+            !candidate.startsWith("@") &&
+            candidate !== "·" &&
+            !(foundHandle && candidate.includes(foundHandle))
+          ) {
+            displayName = candidate;
+            break;
+          }
+        }
+      }
+    }
   }
   if (!displayName) displayName = handle ? `@${handle}` : "Unknown author";
 
@@ -284,6 +345,17 @@ function fitTextWithEllipsis(
   return out ? `${out}…` : "…";
 }
 
+function appendTruncationEllipsis(
+  ctx: CanvasRenderingContext2D,
+  line: string,
+  maxWidth: number
+): string {
+  const trimmed = line.replace(/…+$/, "").trimEnd();
+  if (!trimmed) return "…";
+  if (ctx.measureText(`${trimmed}…`).width <= maxWidth) return `${trimmed}…`;
+  return fitTextWithEllipsis(ctx, trimmed, maxWidth);
+}
+
 const RTL_CHAR_RE = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
 
 function drawRoundedRect(
@@ -329,13 +401,21 @@ export function renderPostCardCanvas(
 
   mctx.font = `400 18px ${fontStack}`;
   const bodyText = input.text.trim() || "(no post text)";
-  const bodyLines = wrapLines(mctx, bodyText, innerWidth).slice(0, 28);
+  const allBodyLines = wrapLines(mctx, bodyText, innerWidth);
+  const bodyLines = allBodyLines.slice(0, 28);
+  if (allBodyLines.length > 28 && bodyLines.length > 0) {
+    bodyLines[bodyLines.length - 1] = appendTruncationEllipsis(mctx, bodyLines[bodyLines.length - 1]!, innerWidth);
+  }
 
   mctx.font = `400 13px ${fontStack}`;
   const mediaBlocks = input.media.slice(0, 6).map((item) => {
     const header = formatOwnershipBadge(item);
     const altLabel = item.altText ? `ALT: ${item.altText}` : "ALT: No alt text provided";
-    const altLines = wrapLines(mctx, altLabel, innerWidth - 28).slice(0, 6);
+    const allAltLines = wrapLines(mctx, altLabel, innerWidth - 28);
+    const altLines = allAltLines.slice(0, 6);
+    if (allAltLines.length > 6 && altLines.length > 0) {
+      altLines[altLines.length - 1] = appendTruncationEllipsis(mctx, altLines[altLines.length - 1]!, innerWidth - 28);
+    }
     const blockHeight = 16 + 18 + 6 + altLines.length * 18 + 14;
     return { header, altLines, blockHeight };
   });

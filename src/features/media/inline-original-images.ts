@@ -4,10 +4,11 @@ import { normalizeImageUrl } from "./urls.ts";
 const PROCESSED_ATTR = "data-av-orig-image";
 const ORIGINAL_SRC = "avOriginalSrc";
 const ORIGINAL_SRCSET = "avOriginalSrcset";
+const UPGRADED_SRC = "avUpgradedSrc";
 
 const IMAGE_SELECTOR = 'img[src*="pbs.twimg.com/media"]';
 const MARKER_SELECTOR =
-  `img[${PROCESSED_ATTR}], img[data-av-original-src], img[data-av-original-srcset]`;
+  `img[${PROCESSED_ATTR}], img[data-av-original-src], img[data-av-original-srcset], img[data-av-upgraded-src]`;
 
 /**
  * Serves timeline photos at `name=orig` instead of the size X picked for the slot.
@@ -37,6 +38,7 @@ export function upgradeImage(img: HTMLImageElement): boolean {
   // upgraded URL fails, so the failure mode is "no change", never "no picture".
   img.addEventListener("error", onUpgradeError, { once: true });
   img.removeAttribute("srcset");
+  img.dataset[UPGRADED_SRC] = normalized.url;
   img.setAttribute("src", normalized.url);
   return true;
 }
@@ -46,25 +48,46 @@ function onUpgradeError(event: Event): void {
   if (img.dataset[ORIGINAL_SRC] === undefined) {
     return;
   }
+  const current = img.getAttribute("src");
+  const upgraded = img.dataset[UPGRADED_SRC];
+  if (upgraded !== undefined && current !== upgraded) {
+    // X recycled this <img> to a different photo before the error event fired; do not clobber it.
+    clearUpgradeMetadata(img);
+    return;
+  }
   restoreImage(img);
   // Left marked as processed: retrying would fail again on every mutation batch.
   img.setAttribute(PROCESSED_ATTR, "1");
 }
 
+function clearUpgradeMetadata(img: HTMLImageElement): void {
+  img.removeEventListener("error", onUpgradeError);
+  delete img.dataset[ORIGINAL_SRC];
+  delete img.dataset[ORIGINAL_SRCSET];
+  delete img.dataset[UPGRADED_SRC];
+  img.removeAttribute(PROCESSED_ATTR);
+}
+
 export function restoreImage(img: HTMLImageElement): void {
   img.removeEventListener("error", onUpgradeError);
+  const current = img.getAttribute("src");
+  const upgraded = img.dataset[UPGRADED_SRC];
+  const stillHoldingUpgrade = upgraded === undefined || current === upgraded;
   const original = img.dataset[ORIGINAL_SRC];
   if (original !== undefined) {
-    img.setAttribute("src", original);
+    if (stillHoldingUpgrade) {
+      img.setAttribute("src", original);
+    }
     delete img.dataset[ORIGINAL_SRC];
   }
   const srcset = img.dataset[ORIGINAL_SRCSET];
   if (srcset !== undefined) {
-    if (srcset.length > 0) {
+    if (srcset.length > 0 && stillHoldingUpgrade) {
       img.setAttribute("srcset", srcset);
     }
     delete img.dataset[ORIGINAL_SRCSET];
   }
+  delete img.dataset[UPGRADED_SRC];
   img.removeAttribute(PROCESSED_ATTR);
 }
 
@@ -124,7 +147,16 @@ function scan(root: ParentNode | Element): void {
 
   for (const img of images) {
     if (img.getAttribute(PROCESSED_ATTR) === "1") {
-      continue;
+      const current = img.getAttribute("src");
+      const upgraded = img.dataset[UPGRADED_SRC];
+      const original = img.dataset[ORIGINAL_SRC];
+      if (upgraded && current !== upgraded && current !== original) {
+        // React recycled this <img> to a different pbs.twimg.com/media URL. Clear stale metadata
+        // and upgrade the new URL cleanly.
+        clearUpgradeMetadata(img);
+      } else {
+        continue;
+      }
     }
     // Marked before the upgrade is attempted: an image whose URL is already `name=orig` needs no
     // rewrite, and re-testing it on every mutation batch is pure work.

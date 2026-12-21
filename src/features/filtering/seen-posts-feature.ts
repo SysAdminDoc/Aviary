@@ -24,6 +24,7 @@ let visibilityRefreshRaf: number | undefined;
 let visibilityRefreshScheduled = false;
 const visibility = new Map<Element, { id: string; visible: boolean }>();
 const dwellTimers = new Map<Element, ReturnType<typeof setTimeout>>();
+let catchUpCaptured = new WeakMap<Element, string>();
 
 interface SeenPostsTestSeams {
   createObserver?: (callback: IntersectionObserverCallback, options?: IntersectionObserverInit) => IntersectionObserver;
@@ -187,16 +188,21 @@ function scan(ctx: FeatureContext, root: ParentNode | Element): void {
 
     const seenAt = store!.seenAt(id);
     if (seenAt !== null && catchUpStore && !isDirectStatusPost(ctx, article, id)) {
-      const record = collectExportRecords(article, ctx.route.surface)[0];
-      if (record) {
-        catchUpStore.upsertExportRecord(
-          record,
-          seenAt,
-          classifyArticle(article, article.getAttribute("data-av-filter-reason")),
-          article.getAttribute("data-av-filter-reason"),
-          readMetrics(article)
-        );
-        captured = true;
+      const filterReason = article.getAttribute("data-av-filter-reason");
+      const signature = `${id}|${seenAt}|${filterReason ?? ""}`;
+      if (catchUpCaptured.get(article) !== signature) {
+        const record = collectExportRecords(article, ctx.route.surface)[0];
+        if (record) {
+          catchUpStore.upsertExportRecord(
+            record,
+            seenAt,
+            classifyArticle(article, filterReason),
+            filterReason,
+            readMetrics(article)
+          );
+          catchUpCaptured.set(article, signature);
+          captured = true;
+        }
       }
     }
   }
@@ -363,15 +369,17 @@ function qualify(ctx: FeatureContext, article: Element, id: string): { marked: b
   let captured = false;
   const seenAt = store.seenAt(id);
   if (seenAt !== null && catchUpStore) {
+    const filterReason = article.getAttribute("data-av-filter-reason");
     const record = collectExportRecords(article, ctx.route.surface)[0];
     if (record) {
       catchUpStore.upsertExportRecord(
         record,
         seenAt,
-        classifyArticle(article, article.getAttribute("data-av-filter-reason")),
-        article.getAttribute("data-av-filter-reason"),
+        classifyArticle(article, filterReason),
+        filterReason,
         readMetrics(article)
       );
+      catchUpCaptured.set(article, `${id}|${seenAt}|${filterReason ?? ""}`);
       captured = true;
     }
   }
@@ -455,6 +463,7 @@ function teardown(): void {
   for (const timer of dwellTimers.values()) clearTimer(timer);
   dwellTimers.clear();
   visibility.clear();
+  catchUpCaptured = new WeakMap<Element, string>();
   document.getElementById(STYLE_ID)?.remove();
   for (const article of Array.from(document.querySelectorAll(`[${MARKER}]`))) {
     article.removeAttribute(MARKER);

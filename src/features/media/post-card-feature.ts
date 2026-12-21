@@ -1,6 +1,7 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { postActionBar } from "../../platform/x-dom-adapter.ts";
 import { detectPageColorMode } from "../../platform/theme-palettes.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import {
@@ -16,6 +17,8 @@ const BUTTON_ATTR = "data-av-card-trigger";
 
 let openMenuNode: HTMLElement | undefined;
 let openMenuTrigger: HTMLButtonElement | undefined;
+let openMenuDismissCleanup: (() => void) | undefined;
+let suppressNextClickTrigger: HTMLButtonElement | undefined;
 let lifecycleGeneration = 0;
 
 export const postCardFeature: FeatureModule = {
@@ -56,6 +59,8 @@ export const postCardFeature: FeatureModule = {
 };
 
 function closeOpenMenu(restoreFocus = false): void {
+  openMenuDismissCleanup?.();
+  openMenuDismissCleanup = undefined;
   const trigger = openMenuTrigger;
   openMenuTrigger = undefined;
   if (trigger) {
@@ -77,6 +82,7 @@ function closeOpenMenu(restoreFocus = false): void {
 }
 
 function clearDecorations(clearToast: boolean): void {
+  suppressNextClickTrigger = undefined;
   closeOpenMenu(false);
   if (clearToast) {
     removeFeatureToast();
@@ -105,14 +111,34 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
     const trigger = document.createElement("button");
     trigger.type = "button";
     trigger.className = "av-card-trigger";
+    trigger.setAttribute("data-av-ui", "1");
     trigger.setAttribute(BUTTON_ATTR, "1");
     trigger.textContent = ft(ctx, "Card");
     trigger.setAttribute("aria-label", ft(ctx, "Post image card actions"));
     trigger.setAttribute("aria-haspopup", "menu");
     trigger.setAttribute("aria-expanded", "false");
+    trigger.addEventListener("pointerdown", () => {
+      // In Popover API browsers, pointerdown on the trigger light-dismisses the open menu before
+      // click fires. Remember that this trigger owned the open menu so click toggles closed instead
+      // of immediately reopening it.
+      if (openMenuTrigger === trigger && openMenuNode?.isConnected) {
+        suppressNextClickTrigger = trigger;
+      } else if (suppressNextClickTrigger === trigger) {
+        suppressNextClickTrigger = undefined;
+      }
+    });
     trigger.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
+      if (suppressNextClickTrigger === trigger) {
+        suppressNextClickTrigger = undefined;
+        if (openMenuTrigger === trigger && openMenuNode?.isConnected) {
+          closeOpenMenu(true);
+        } else if (trigger.isConnected) {
+          trigger.focus({ preventScroll: true });
+        }
+        return;
+      }
       if (openMenuTrigger === trigger && openMenuNode?.isConnected) {
         closeOpenMenu(true);
         return;
@@ -128,9 +154,16 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   const generation = lifecycleGeneration;
   const menu = document.createElement("div");
   menu.className = "av-card-menu";
+  menu.setAttribute("data-av-ui", "1");
   menu.setAttribute("popover", "auto");
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", ft(ctx, "Post image card actions"));
+  menu.dir =
+    ctx.settings.i18n.locale && ctx.settings.i18n.locale !== "auto"
+      ? localeDirection(ctx.settings.i18n.locale)
+      : document.documentElement.dir === "rtl"
+        ? "rtl"
+        : "ltr";
 
   const theme = detectPageColorMode(ctx.settings);
   const copyBtn = document.createElement("button");
@@ -139,6 +172,9 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   copyBtn.setAttribute("role", "menuitem");
   copyBtn.textContent = ft(ctx, "Copy image card");
   copyBtn.disabled = !canCopyPngToClipboard();
+  if (copyBtn.disabled) {
+    copyBtn.title = ft(ctx, "Could not copy the post card. Download PNG instead.");
+  }
   copyBtn.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -187,9 +223,35 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   });
 
   menu.append(copyBtn, downloadBtn);
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      closeOpenMenu(true);
+      return;
+    }
+    const enabled = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'));
+    if (enabled.length === 0) return;
+    const currentIndex = enabled.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      enabled[(currentIndex + 1 + enabled.length) % enabled.length]?.focus({ preventScroll: true });
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      enabled[(currentIndex - 1 + enabled.length) % enabled.length]?.focus({ preventScroll: true });
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      enabled[0]?.focus({ preventScroll: true });
+    } else if (event.key === "End") {
+      event.preventDefault();
+      enabled[enabled.length - 1]?.focus({ preventScroll: true });
+    }
+  });
   menu.addEventListener("toggle", (event) => {
     if ((event as Event & { newState?: string }).newState === "closed" && openMenuNode === menu) {
-      closeOpenMenu(true);
+      // Only restore focus when focus was still inside the menu (e.g. Escape); clicking an outside
+      // control must not yank focus back to the Card button.
+      const focusInsideMenu = menu.contains(document.activeElement);
+      closeOpenMenu(focusInsideMenu);
     }
   });
 
@@ -197,10 +259,27 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   openMenuTrigger = trigger;
   trigger.setAttribute("aria-expanded", "true");
   (document.body ?? document.documentElement).append(menu);
-  try {
-    (menu as HTMLElement & { showPopover?: () => void }).showPopover?.();
-  } catch {
+  const showPopover = (menu as HTMLElement & { showPopover?: () => void }).showPopover;
+  let popoverShown = false;
+  if (typeof showPopover === "function") {
+    try {
+      showPopover.call(menu);
+      popoverShown = true;
+    } catch {
+      popoverShown = false;
+    }
+  }
+  if (!popoverShown) {
     menu.classList.add("av-popover-unavailable");
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (menu.contains(target) || trigger.contains(target))) return;
+      closeOpenMenu(false);
+    };
+    document.addEventListener("pointerdown", onOutsidePointerDown, true);
+    openMenuDismissCleanup = () => {
+      document.removeEventListener("pointerdown", onOutsidePointerDown, true);
+    };
   }
   const rect = trigger.getBoundingClientRect();
   const menuRect = menu.getBoundingClientRect();
@@ -261,6 +340,9 @@ function ensureStyle(): void {
       flex-direction: column;
       gap: 4px;
     }
+    .av-card-menu.av-popover-unavailable {
+      z-index: 2147483001;
+    }
     .av-card-menu:not(:popover-open):not(.av-popover-unavailable) {
       display: none;
     }
@@ -282,6 +364,25 @@ function ensureStyle(): void {
     .av-card-menu-item:disabled {
       opacity: 0.45;
       cursor: not-allowed;
+    }
+    @media (forced-colors: active) {
+      .av-card-trigger, .av-card-menu {
+        background: Canvas;
+        color: CanvasText;
+        border: 1px solid ButtonBorder;
+      }
+      .av-card-menu-item {
+        background: ButtonFace;
+        color: ButtonText;
+        border: 1px solid ButtonBorder;
+      }
+      .av-card-menu-item:disabled {
+        color: GrayText;
+        opacity: 1;
+      }
+      .av-card-trigger:focus-visible, .av-card-menu-item:focus-visible {
+        outline: 2px solid Highlight;
+      }
     }
   `;
   (document.head ?? document.documentElement).append(style);
