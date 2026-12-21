@@ -14,13 +14,14 @@ import {
   createDownloader,
   DownloadPermissionError,
   fingerprintMediaDownload,
+  queryExtensionDownload,
   requestDownloadPermissionSurface,
   type Downloader
 } from "./downloader.ts";
 import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
 import { extractTweet, mediaIdentity, type ExtractedMedia, type ExtractedTweet } from "./extract.ts";
 import { MediaMetadataCache, type CapturedMediaMetadata } from "./media-metadata.ts";
-import { sharedDownloadWatcher } from "./download-watch.ts";
+import { DOWNLOAD_BUTTON_TIMEOUT_MS, sharedDownloadWatcher } from "./download-watch.ts";
 import {
   compareVariantQuality,
   isSaveableVariantUrl,
@@ -927,7 +928,10 @@ async function sendYtDlp(
     }
     if (result.state === "failed" || !result.jobId) {
       setHelperFeedback(button, ft(ctx, "Failed"), false, "failed");
-      showFeatureToast(result.error ?? ft(ctx, "The local yt-dlp helper failed."), { tone: "error", ctx });
+      if (isLoopbackNetworkError(result.error)) {
+        ctx.diagnostics.warn("yt-dlp handoff failed", { reason: "loopback-network" });
+      }
+      showFeatureToast(ytDlpFailureToast(ctx, result.error), { tone: "error", ctx });
       return;
     }
     const terminal = await waitForYtDlp(ctx.settings.integrations.ytDlp, result.jobId, generation);
@@ -948,14 +952,42 @@ async function sendYtDlp(
       showFeatureToast(terminal.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { tone: "error", ctx });
     } else {
       setHelperFeedback(button, ft(ctx, "Failed"), false, "failed");
-      showFeatureToast(terminal.error ?? ft(ctx, "The local yt-dlp helper failed."), { tone: "error", ctx });
+      if (isLoopbackNetworkError(terminal.error)) {
+        ctx.diagnostics.warn("yt-dlp handoff failed", { reason: "loopback-network" });
+      }
+      showFeatureToast(ytDlpFailureToast(ctx, terminal.error), { tone: "error", ctx });
     }
   } catch (error) {
     if (generation !== lifecycleGeneration) return;
     setHelperFeedback(button, ft(ctx, "Failed"), false, "failed");
     ctx.diagnostics.warn("yt-dlp handoff failed", errorDetails(error));
-    showFeatureToast(ft(ctx, "The local yt-dlp helper could not be reached."), { tone: "error", ctx });
+    showFeatureToast(
+      ytDlpFailureToast(
+        ctx,
+        error instanceof Error ? error.message : undefined,
+        ft(ctx, "The local yt-dlp helper could not be reached.")
+      ),
+      { tone: "error", ctx }
+    );
   }
+}
+
+function isLoopbackNetworkError(message: string | undefined): boolean {
+  return typeof message === "string" && message.includes("loopback-network");
+}
+
+function ytDlpFailureToast(
+  ctx: FeatureContext,
+  errorText: string | undefined,
+  fallback = ft(ctx, "The local yt-dlp helper failed.")
+): string {
+  if (isLoopbackNetworkError(errorText)) {
+    return ft(
+      ctx,
+      "Local network access (loopback-network) blocked the yt-dlp helper. Allow Local Network Access or grant helper host access in Aviary Options."
+    );
+  }
+  return errorText ?? fallback;
 }
 
 async function waitForYtDlp(
@@ -1340,7 +1372,7 @@ async function handlePostDownload(
       completed.add(key);
     } catch (error) {
       firstError ??= error;
-      if (error instanceof DownloadPermissionError) {
+      if (error instanceof DownloadPermissionError || isStalledDownloadError(error)) {
         break;
       }
     }
@@ -1564,7 +1596,16 @@ async function performMediaDownload(
       queue.trackDownload(job.id, downloadId);
       onStarted?.();
       const terminalResult = downloadWatcher.terminal(downloadId);
-      const terminal = await downloadWatcher.wait(downloadId);
+      const terminal = await downloadWatcher.wait(downloadId, DOWNLOAD_BUTTON_TIMEOUT_MS, {
+        probe: async (id) => {
+          const queried = await queryExtensionDownload(id);
+          if (!queried) return undefined;
+          return {
+            state: queried.state,
+            ...(queried.quality ? { quality: queried.quality } : {})
+          };
+        }
+      });
       if (terminal === "interrupted") {
         await failInterruptedSave();
         throw new Error("The browser interrupted this transfer before it finished.");
@@ -1639,7 +1680,16 @@ function showDownloadError(
       permissionSurfaceOpened = true;
       void requestDownloadPermissionSurface();
     }
+  } else if (isStalledDownloadError(error)) {
+    button.setAttribute(
+      "aria-label",
+      ft(ctx, "The browser blocked or stalled this download. Try again or check browser download settings.")
+    );
   }
+}
+
+function isStalledDownloadError(error: unknown): boolean {
+  return error instanceof Error && /(blocked|stalled|in time|interrupted)/i.test(error.message);
 }
 
 interface ButtonFeedback {

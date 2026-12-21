@@ -18,6 +18,7 @@ import { ACTIVE_PROFILE_KEY, DEFAULT_PROFILE_ID, createProfileStorageGateway } f
 import { SETTINGS_KEY } from "../platform/settings.ts";
 import { createExtensionDurableStorageBackend } from "../extension/durable-storage-api.ts";
 import { localeDirection, supportedLocales } from "../platform/i18n-runtime.ts";
+import { queryLoopbackNetworkPermission } from "../platform/loopback-permission.ts";
 
 export const MEDIA_ORIGINS = ["https://pbs.twimg.com/*", "https://video.twimg.com/*"];
 /** Loopback access for the optional yt-dlp helper, which exempts the background worker's call. */
@@ -100,13 +101,18 @@ async function readWorkerDiagnostics(): Promise<ReturnType<typeof parseBackgroun
 }
 
 async function buildDiagnosticsReport(): Promise<string> {
-  const [page, background] = await Promise.all([readPersistedDiagnostics(), readWorkerDiagnostics()]);
+  const [page, background, loopbackNetwork] = await Promise.all([
+    readPersistedDiagnostics(),
+    readWorkerDiagnostics(),
+    queryLoopbackNetworkPermission()
+  ]);
   return JSON.stringify(
     {
       generator: "Aviary",
       generatedAt: new Date().toISOString(),
       version: globalThis.chrome?.runtime?.getManifest?.()?.version ?? "unknown",
       surface: "extension-options",
+      loopbackNetwork,
       events: page,
       background
     },
@@ -191,6 +197,7 @@ function start(): void {
   for (const card of CARDS) {
     wireCard(card);
   }
+  void refreshLoopbackPermission();
   // After wiring, so the state labels a card writes are re-rendered in the chosen locale.
   void readLocale().then((code) => {
     locale = code;
@@ -198,7 +205,39 @@ function start(): void {
     for (const card of CARDS) {
       void refresh(card);
     }
+    void refreshLoopbackPermission();
   });
+}
+
+async function refreshLoopbackPermission(): Promise<void> {
+  const state = await queryLoopbackNetworkPermission();
+  const container = document.querySelector<HTMLElement>("#helper-card .card-copy");
+  if (!container) return;
+  let note = document.getElementById("loopback-network-state") as HTMLParagraphElement | null;
+  if (!note) {
+    note = document.createElement("p");
+    note.id = "loopback-network-state";
+    note.className = "loopback-note";
+    note.setAttribute("role", "status");
+    note.setAttribute("aria-live", "polite");
+    note.setAttribute("aria-atomic", "true");
+    container.append(note);
+  }
+  note.dataset.loopbackState = state;
+  if (state === "denied") {
+    note.hidden = false;
+    note.textContent = translate(
+      "Local network access (loopback-network) is denied. Allow Local Network Access in site settings or grant helper host access above."
+    );
+  } else if (state === "prompt") {
+    note.hidden = false;
+    note.textContent = translate(
+      "Local network access (loopback-network) will prompt on x.com. Grant helper host access above so Aviary reaches local helpers without a prompt."
+    );
+  } else {
+    note.hidden = true;
+    note.textContent = "";
+  }
 }
 
 function wireDiagnostics(): void {

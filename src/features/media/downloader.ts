@@ -74,6 +74,10 @@ export interface MediaFingerprintRequest {
 
 /** A duplicate check must stay much shorter than the download it precedes. */
 export const MEDIA_FINGERPRINT_TIMEOUT_MS = 1_500;
+/** Bounds a userscript `GM_download` whose callbacks are silently dropped by a browser blocker. */
+const GM_DOWNLOAD_TIMEOUT_MS = 30_000;
+/** Bounds an extension `AVIARY_DOWNLOAD` handoff when the worker stalls or the browser blocks it. */
+const EXTENSION_HANDOFF_TIMEOUT_MS = 15_000;
 
 /** Code shared with the background worker so both sides agree on the failure. */
 export const DOWNLOAD_PERMISSION_CODE = "downloads-permission-missing";
@@ -93,7 +97,17 @@ export async function captureMediaBytes(
   }
   const maxBytes = Math.max(1, Math.trunc(options.maxBytes ?? 50 * 1024 * 1024));
   const captured = await withNetworkTimeout(async (signal) => {
-    const response = await fetch(sourceUrl, { signal });
+    let response: Response;
+    try {
+      response = await fetch(sourceUrl, { signal });
+    } catch (primaryError) {
+      if (signal.aborted) {
+        throw primaryError;
+      }
+      // Firefox First-Party Isolation (FPI) can drop an uncached cross-origin fetch; retry once
+      // from the partitioned browser cache without credentials before failing.
+      response = await fetch(sourceUrl, { signal, cache: "force-cache", credentials: "omit" });
+    }
     if (!response.ok) {
       throw new Error(`Media request failed with HTTP ${response.status}.`);
     }
@@ -402,6 +416,10 @@ export interface DownloaderOptions {
    * misconfiguration actually matters, and the only place it was invisible.
    */
   onWarn?: (message: string, details?: Record<string, unknown>) => void;
+  /** Optional override for `GM_download` stall timeout (ms). */
+  gmTimeoutMs?: number;
+  /** Optional override for extension download handoff timeout (ms). */
+  handoffTimeoutMs?: number;
 }
 
 export type Downloader = (request: DownloadRequest) => Promise<DownloaderResult>;
@@ -497,12 +515,15 @@ export function createDownloader(options: DownloaderOptions = {}): Downloader {
       }
     }
 
-    const gmResult = await tryGmDownload(request);
-    if (gmResult) {
+    const gmResult = await tryGmDownload(request, options.gmTimeoutMs);
+    if (gmResult?.status === "ok") {
       return { ok: true, via: "gm", ...(gmResult.quality ? { quality: gmResult.quality } : {}) };
     }
+    if (gmResult?.status === "stalled") {
+      throw new Error("The browser blocked or stalled this download before it started.");
+    }
 
-    const extResult = await tryExtensionDownload(request);
+    const extResult = await tryExtensionDownload(request, options.handoffTimeoutMs);
     if (extResult.status === "ok") {
       return {
         ok: true,
@@ -569,8 +590,9 @@ async function estimateBytes(url: string): Promise<number | null> {
 }
 
 async function tryGmDownload(
-  request: DownloadRequest
-): Promise<{ quality?: DownloadQualityReceipt } | undefined> {
+  request: DownloadRequest,
+  timeoutMs = GM_DOWNLOAD_TIMEOUT_MS
+): Promise<{ status: "ok"; quality?: DownloadQualityReceipt } | { status: "stalled" } | undefined> {
   const globals = globalThis as GlobalWithDownload;
   if (typeof globals.GM_download !== "function") {
     return undefined;
@@ -588,43 +610,85 @@ async function tryGmDownload(
       all.findIndex((entry) => entry.url === candidate.url) === index
     )
     .slice(0, 4);
+  const boundedTimeoutMs = Math.max(10, Math.trunc(timeoutMs));
   for (let index = 0; index < candidates.length; index += 1) {
     const candidate = candidates[index]!;
-    const saved = await new Promise<boolean>((resolve) => {
+    const outcome = await new Promise<"ok" | "error" | "timeout">((resolve) => {
+      let settled = false;
+      let handle: unknown;
+      const finish = (result: "ok" | "error" | "timeout") => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        // Lock the timeout outcome before aborting so a synchronous `onerror` inside `abort()`
+        // cannot overwrite the stall signal with a generic error.
+        finish("timeout");
+        if (handle && typeof (handle as { abort?: unknown }).abort === "function") {
+          try {
+            (handle as { abort: () => void }).abort();
+          } catch {
+            // Best-effort abort of a stalled manager download.
+          }
+        }
+      }, boundedTimeoutMs);
       try {
-        globals.GM_download?.({
+        handle = globals.GM_download?.({
           url: candidate.url,
           name: request.filename,
-          onload: () => resolve(true),
-          onerror: () => resolve(false),
-          ontimeout: () => resolve(false)
+          onload: () => finish("ok"),
+          onerror: () => finish("error"),
+          ontimeout: () => finish("timeout")
         });
       } catch {
-        resolve(false);
+        finish("error");
       }
     });
-    if (saved) {
-      return candidate.quality ? { quality: candidate.quality } : {};
+    if (outcome === "ok") {
+      return candidate.quality ? { status: "ok", quality: candidate.quality } : { status: "ok" };
+    }
+    if (outcome === "timeout") {
+      // Stop immediately rather than multiplying the stall timeout across fallback URLs.
+      return { status: "stalled" };
     }
   }
   return undefined;
 }
 
-async function tryExtensionDownload(request: DownloadRequest): Promise<ExtensionAttempt> {
+async function tryExtensionDownload(
+  request: DownloadRequest,
+  timeoutMs = EXTENSION_HANDOFF_TIMEOUT_MS
+): Promise<ExtensionAttempt> {
   const runtime = globalThis.chrome?.runtime;
   if (!runtime?.sendMessage) {
     return { status: "unavailable" };
   }
 
+  const boundedTimeoutMs = Math.max(10, Math.trunc(timeoutMs));
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = (await runtime.sendMessage({
-      type: "AVIARY_DOWNLOAD",
-      url: request.url,
-      ...(request.fallbackUrls ? { fallbackUrls: request.fallbackUrls } : {}),
-      ...(request.quality ? { quality: request.quality } : {}),
-      ...(request.fallbackQualities ? { fallbackQualities: request.fallbackQualities } : {}),
-      filename: request.filename
-    })) as { ok?: boolean; id?: number; pending?: boolean; code?: string; error?: string } | undefined;
+    const raced = await Promise.race([
+      runtime.sendMessage({
+        type: "AVIARY_DOWNLOAD",
+        url: request.url,
+        ...(request.fallbackUrls ? { fallbackUrls: request.fallbackUrls } : {}),
+        ...(request.quality ? { quality: request.quality } : {}),
+        ...(request.fallbackQualities ? { fallbackQualities: request.fallbackQualities } : {}),
+        filename: request.filename
+      }) as Promise<{ ok?: boolean; id?: number; pending?: boolean; code?: string; error?: string } | undefined>,
+      new Promise<"__timeout__">((resolve) => {
+        timer = setTimeout(() => resolve("__timeout__"), boundedTimeoutMs);
+      })
+    ]);
+    if (raced === "__timeout__") {
+      return {
+        status: "failed",
+        error: "The browser did not respond to the download request in time."
+      };
+    }
+    const response = raced;
     if (response?.ok === true) {
       return {
         status: "ok",
@@ -642,6 +706,10 @@ async function tryExtensionDownload(request: DownloadRequest): Promise<Extension
     return { status: "failed", error: response.error ?? "download failed" };
   } catch {
     return { status: "unavailable" };
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
   }
 }
 

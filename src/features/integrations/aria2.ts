@@ -2,6 +2,7 @@ import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/
 import type { StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
+import { describeLoopbackFailure } from "../../platform/loopback-permission.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
 
 export const ARIA2_HISTORY_KEY = "aviary.aria2.history.v1";
@@ -81,7 +82,10 @@ export async function addUriToAria2(
     if (typeof payload?.result === "string") ariaResult.gid = payload.result;
     return ariaResult;
   } catch (error) {
-    return { ok: false, error: String((error as Error)?.message ?? error) };
+    return {
+      ok: false,
+      error: await describeLoopbackFailure(config.endpoint, String((error as Error)?.message ?? error))
+    };
   }
 }
 
@@ -241,7 +245,10 @@ export async function pingAria2Version(config: Aria2Config): Promise<Aria2Result
       ? { ok: true, gid: payload.result.version }
       : { ok: false, error: "Aria2 did not report a version" };
   } catch (error) {
-    return { ok: false, error: String((error as Error)?.message ?? error) };
+    return {
+      ok: false,
+      error: await describeLoopbackFailure(config.endpoint, String((error as Error)?.message ?? error))
+    };
   }
 }
 

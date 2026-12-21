@@ -10,6 +10,7 @@
 
 import { assertOutboundAllowed } from "../integrations/network-policy.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
+import { describeLoopbackFailure } from "../../platform/loopback-permission.ts";
 
 export const YTDLP_PROXY_MESSAGE = "AVIARY_YTDLP_PROXY";
 export const YTDLP_DEFAULT_ENDPOINT = "http://127.0.0.1:8787";
@@ -102,25 +103,34 @@ function isJobBody(body: string): boolean {
 }
 
 export async function performYtDlpCall(call: YtDlpHttpCall): Promise<YtDlpHttpResult> {
-  return withNetworkTimeout(async (signal) => {
-    const response = await fetch(call.url, {
-      method: call.method,
-      redirect: "error",
-      headers: {
-        authorization: `Bearer ${call.secret}`,
-        ...(call.body === undefined ? {} : { "content-type": "application/json" })
-      },
-      ...(call.body === undefined ? {} : { body: call.body }),
-      signal
-    });
-    let payload: unknown = null;
-    try {
-      payload = await response.json();
-    } catch {
-      payload = null;
+  try {
+    return await withNetworkTimeout(async (signal) => {
+      const response = await fetch(call.url, {
+        method: call.method,
+        redirect: "error",
+        headers: {
+          authorization: `Bearer ${call.secret}`,
+          ...(call.body === undefined ? {} : { "content-type": "application/json" })
+        },
+        ...(call.body === undefined ? {} : { body: call.body }),
+        signal
+      });
+      let payload: unknown = null;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+      return { status: response.status, payload };
+    }, NETWORK_TIMEOUTS.aria2);
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const enriched = await describeLoopbackFailure(call.url, raw);
+    if (enriched !== raw) {
+      throw new Error(enriched);
     }
-    return { status: response.status, payload };
-  }, NETWORK_TIMEOUTS.aria2);
+    throw error;
+  }
 }
 
 /**

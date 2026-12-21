@@ -1,6 +1,7 @@
 import {
   isDownloadStateMessage,
   type DownloadQualityReceipt,
+  type DownloadQueryState,
   type DownloadTerminalState
 } from "../../extension/download-state.ts";
 
@@ -20,6 +21,20 @@ export type DownloadWatchOutcome = DownloadTerminalState | "pending";
 
 /** Long enough for a large video on a slow connection; short enough not to be forever. */
 export const DOWNLOAD_TERMINAL_TIMEOUT_MS = 300_000;
+/** How long an on-post download button stays busy before releasing while background tracking continues. */
+export const DOWNLOAD_BUTTON_TIMEOUT_MS = 45_000;
+/** Periodic query interval to detect silently blocked or vanished browser downloads. */
+const DOWNLOAD_STALL_PROBE_INTERVAL_MS = 15_000;
+
+export type DownloadProbeResult =
+  | DownloadQueryState
+  | { state: DownloadQueryState; quality?: DownloadQualityReceipt };
+
+export interface DownloadWaitOptions {
+  /** Queries the background download record when no terminal message arrives promptly. */
+  probe?: (id: number) => Promise<DownloadProbeResult | undefined>;
+  probeIntervalMs?: number;
+}
 
 /** Bounded: terminal results stay replayable without allowing an abandoned page to grow forever. */
 const MAX_BUFFERED = 64;
@@ -112,14 +127,53 @@ export class DownloadWatcher {
     this.#settled.set(id, state);
   }
 
-  wait(id: number, timeoutMs = DOWNLOAD_TERMINAL_TIMEOUT_MS): Promise<DownloadWatchOutcome> {
+  wait(
+    id: number,
+    timeoutMs = DOWNLOAD_TERMINAL_TIMEOUT_MS,
+    options?: DownloadWaitOptions
+  ): Promise<DownloadWatchOutcome> {
     const terminal = this.terminal(id);
     return new Promise<DownloadWatchOutcome>((resolve) => {
-      const timer = setTimeout(() => resolve("pending"), timeoutMs);
-      void terminal.then((outcome) => {
+      let finished = false;
+      let probeTimer: ReturnType<typeof setInterval> | undefined;
+      let probing = false;
+      const done = (outcome: DownloadWatchOutcome) => {
+        if (finished) return;
+        finished = true;
         clearTimeout(timer);
+        if (probeTimer !== undefined) {
+          clearInterval(probeTimer);
+          probeTimer = undefined;
+        }
         resolve(outcome);
-      });
+      };
+      const timer = setTimeout(() => done("pending"), timeoutMs);
+      if (options?.probe) {
+        const probe = options.probe;
+        const intervalMs = Math.max(25, Math.trunc(options.probeIntervalMs ?? DOWNLOAD_STALL_PROBE_INTERVAL_MS));
+        probeTimer = setInterval(() => {
+          if (finished || probing) return;
+          probing = true;
+          void probe(id)
+            .then((result) => {
+              if (finished || !result) return;
+              const state = typeof result === "string" ? result : result.state;
+              const quality = typeof result === "string" ? undefined : result.quality;
+              if (state === "complete") {
+                this.settle(id, "complete", quality);
+              } else if (state === "interrupted" || state === "missing") {
+                this.settle(id, "interrupted", quality);
+              }
+            })
+            .catch(() => {
+              // Transient probe errors must not abort an active transfer.
+            })
+            .finally(() => {
+              probing = false;
+            });
+        }, intervalMs);
+      }
+      void terminal.then((outcome) => done(outcome));
     });
   }
 
