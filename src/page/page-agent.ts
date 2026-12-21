@@ -388,6 +388,7 @@ export interface PageAgentTarget {
   addEventListener(type: string, listener: (event: unknown) => void): void;
   removeEventListener(type: string, listener: (event: unknown) => void): void;
   location?: { origin?: string };
+  $R?: unknown;
 }
 
 const INITIAL_CONFIG: PageAgentConfig = {
@@ -431,6 +432,9 @@ interface AgentState {
   patchedSendBeacon?: (url: string, data?: unknown) => boolean;
   patchedXhrOpen?: (...args: unknown[]) => void;
   patchedXhrSend?: (...args: unknown[]) => void;
+  ssrCleanup?: () => string;
+  earlySsrPayloads: Array<{ url: string; status: number; body: string; oversizeBytes?: number }>;
+  earlySsrBytes: number;
 }
 
 /**
@@ -559,6 +563,9 @@ export function installPageAgent(target: PageAgentTarget, sink?: PageAgentSink):
         }
       }
       emit("ready");
+      if (state) {
+        flushEarlySsrPayloads(state);
+      }
       return;
     }
     // Once a private channel exists, the window is not a control surface any more.
@@ -581,7 +588,9 @@ export function installPageAgent(target: PageAgentTarget, sink?: PageAgentSink):
     originalXhrOpen: xhrProto?.open,
     originalXhrSend: xhrProto?.send,
     messageListener,
-    sink
+    sink,
+    earlySsrPayloads: [],
+    earlySsrBytes: 0
   };
 
   const ownState = state;
@@ -650,6 +659,12 @@ export function installPageAgent(target: PageAgentTarget, sink?: PageAgentSink):
     state.patchedXhrSend = xhrProto.send;
   }
 
+  // Install the SSR observer last and scan pre-existing entries only after ssrCleanup is stored,
+  // so a synchronous userscript sink calling uninstallPageAgent() tears down every patch cleanly.
+  const ssrObserver = installSsrObserver(target, ownState);
+  ownState.ssrCleanup = ssrObserver.cleanup;
+  ssrObserver.scanInitial();
+
   return () => uninstallPageAgent();
 }
 
@@ -698,6 +713,9 @@ export function uninstallPageAgent(): void {
     return "restored";
   };
 
+  current.earlySsrPayloads = [];
+  current.earlySsrBytes = 0;
+
   const outcomes = {
     fetch: restore(
       current.target as unknown as Record<string, unknown>,
@@ -722,7 +740,15 @@ export function uninstallPageAgent(): void {
       "send",
       current.patchedXhrSend,
       current.originalXhrSend
-    )
+    ),
+    ssr: (() => {
+      if (!current.ssrCleanup) return "absent";
+      try {
+        return current.ssrCleanup();
+      } catch {
+        return "wrapped-by-another";
+      }
+    })()
   };
   lastUninstallOutcomes = outcomes;
 }
@@ -872,14 +898,19 @@ function armXhrGraphqlCapture(
   ) => void).call(xhr, "loadend", capture, { once: true });
 }
 
-function emitCapturedGraphql(url: string, status: number, body: string): void {
-  const bytes = new TextEncoder().encode(body).byteLength;
+function emitCapturedGraphql(
+  url: string,
+  status: number,
+  body: string,
+  precomputedOversizeBytes?: number
+): void {
+  const bytes = precomputedOversizeBytes ?? new TextEncoder().encode(body).byteLength;
   // A response over the cap is Aviary's own limit, not a message to distrust. It used to be sent
   // with the real (over-cap) byte count and no body, which the isolated world's validator refused
   // on the bounds check and reported as an untrusted message -- a security-shaped warning for an
   // ordinary large timeline. Say what it is instead: the payload is dropped, the size is reported
   // honestly, and `truncated` is what tells the reader this was a cap rather than a refusal.
-  const oversize = bytes > MAX_GRAPHQL_PAYLOAD_BYTES;
+  const oversize = precomputedOversizeBytes !== undefined || bytes > MAX_GRAPHQL_PAYLOAD_BYTES;
   emit("graphql", {
     url,
     operation: graphqlOperationName(url),
@@ -889,6 +920,347 @@ function emitCapturedGraphql(url: string, status: number, body: string): void {
     body: oversize ? "" : body,
     ...(oversize ? { truncated: true, originalBytes: bytes } : {})
   });
+}
+
+const SSR_PENDING_NAME_LIMIT = 512;
+const SSR_EARLY_BUFFER_LIMIT = 16;
+const SSR_OPERATION_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
+const SSR_QUERY_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
+
+function buildSsrGraphqlUrl(
+  baseOrigin: string | undefined,
+  rawKey: unknown,
+  operation: string
+): string {
+  let apiHost = "api.x.com";
+  if (baseOrigin) {
+    try {
+      const host = new URL(baseOrigin).hostname.toLowerCase();
+      if (host === "twitter.com" || host.endsWith(".twitter.com")) {
+        apiHost = "api.twitter.com";
+      }
+    } catch {
+      // Keep api.x.com default when origin is unavailable or opaque.
+    }
+  }
+  const keyPrefix = typeof rawKey === "string" ? (rawKey.split("{")[0] ?? "") : "";
+  const queryId = SSR_QUERY_ID_PATTERN.test(keyPrefix) ? keyPrefix : "ssr";
+  return `https://${apiHost}/graphql/${queryId}/${operation}`;
+}
+
+function flushEarlySsrPayloads(ownState: AgentState): void {
+  if (state !== ownState || ownState.earlySsrPayloads.length === 0) {
+    return;
+  }
+  const pending = ownState.earlySsrPayloads.splice(0);
+  ownState.earlySsrBytes = 0;
+  if (!(ownState.config.captureGraphql || ownState.config.captureMediaMetadata)) {
+    return;
+  }
+  for (const item of pending) {
+    emitCapturedGraphql(item.url, item.status, item.body, item.oversizeBytes);
+  }
+}
+
+/**
+ * Passively observes X's December 2026 TanStack Router streaming SSR payloads on `window.$R.tsr`.
+ *
+ * The rewritten web app embeds the initial page's GraphQL responses directly in HTML script chunks
+ * pushed onto `$R.tsr` (`kind: 0` Started with `name`, `kind: 1` Completed with `result.kind === 0`
+ * and JSON string `result.value`) instead of issuing a client-side `fetch` or `XHR`. Observing
+ * those messages read-only recovers initial-load video variants, bookmarks, and passive captures
+ * without mutating X's router state, and uninstalling restores every descriptor and `push` wrapper
+ * it installed.
+ */
+function installSsrObserver(
+  target: PageAgentTarget,
+  ownState: AgentState
+): { scanInitial: () => void; cleanup: () => string } {
+  const pendingNames = new Map<number, string>();
+  const observedMessages = new WeakSet<object>();
+  const wrappedPushes: Array<{
+    owner: Record<string, unknown>;
+    originalDesc: PropertyDescriptor | undefined;
+    patched: (...args: unknown[]) => unknown;
+  }> = [];
+  const wrappedTargets = new WeakSet<object>();
+  const wrappedRoots = new WeakSet<object>();
+  const tsrRestorers: Array<() => boolean> = [];
+
+  const observeMessage = (msg: unknown): void => {
+    if (state !== ownState || !isRecord(msg) || observedMessages.has(msg)) {
+      return;
+    }
+    observedMessages.add(msg);
+    const requestId = msg.requestId;
+    if (typeof requestId !== "number" || !Number.isSafeInteger(requestId)) {
+      return;
+    }
+    if (msg.kind === 0) {
+      const name = typeof msg.name === "string" ? msg.name.trim() : "";
+      if (!SSR_OPERATION_PATTERN.test(name)) {
+        return;
+      }
+      if (pendingNames.size >= SSR_PENDING_NAME_LIMIT) {
+        const oldest = pendingNames.keys().next().value;
+        if (oldest !== undefined) {
+          pendingNames.delete(oldest);
+        }
+      }
+      pendingNames.set(requestId, name);
+      return;
+    }
+    if (msg.kind !== 1) {
+      return;
+    }
+    const operation = pendingNames.get(requestId);
+    pendingNames.delete(requestId);
+    if (!operation || !isRecord(msg.result) || msg.result.kind !== 0) {
+      return;
+    }
+    const body = msg.result.value;
+    if (typeof body !== "string" || body.length === 0) {
+      return;
+    }
+    if (!(ownState.config.captureGraphql || ownState.config.captureMediaMetadata)) {
+      return;
+    }
+    const url = buildSsrGraphqlUrl(target.location?.origin, msg.key, operation);
+    // In extension builds, SSR chunks can stream at document_start before the isolated world
+    // completes `hello` and transfers its MessagePort. Buffer a small bounded set until `hello`
+    // arrives so initial-load metadata is delivered over the private port rather than dropped.
+    if (ownState.peerNonce === undefined && !ownState.sink) {
+      const byteLength = new TextEncoder().encode(body).byteLength;
+      if (ownState.earlySsrPayloads.length < SSR_EARLY_BUFFER_LIMIT) {
+        if (byteLength > MAX_GRAPHQL_PAYLOAD_BYTES) {
+          ownState.earlySsrPayloads.push({ url, status: 200, body: "", oversizeBytes: byteLength });
+        } else if (ownState.earlySsrBytes + byteLength <= MAX_GRAPHQL_PAYLOAD_BYTES) {
+          ownState.earlySsrPayloads.push({ url, status: 200, body });
+          ownState.earlySsrBytes += byteLength;
+        }
+      }
+      return;
+    }
+    emitCapturedGraphql(url, 200, body);
+  };
+
+  const attachTsr = (tsrValue: unknown, deferScan = false): void => {
+    if (!tsrValue || (typeof tsrValue !== "object" && typeof tsrValue !== "function")) {
+      return;
+    }
+    const tsrObj = tsrValue as Record<string, unknown>;
+    if (wrappedTargets.has(tsrObj)) {
+      return;
+    }
+    wrappedTargets.add(tsrObj);
+
+    const originalDesc = Object.getOwnPropertyDescriptor(tsrObj, "push");
+    if (!originalDesc || originalDesc.configurable !== false) {
+      const originalPush = tsrObj.push;
+      if (typeof originalPush === "function" && (!originalDesc || !originalDesc.get)) {
+        const patchedPush = function (this: unknown, ...items: unknown[]): unknown {
+          if (state === ownState) {
+            for (const item of items) {
+              try {
+                observeMessage(item);
+              } catch {
+                // Never interrupt X's SSR stream.
+              }
+            }
+          }
+          return (originalPush as (...args: unknown[]) => unknown).apply(this, items);
+        };
+        try {
+          Object.defineProperty(tsrObj, "push", {
+            configurable: true,
+            enumerable: originalDesc ? originalDesc.enumerable === true : false,
+            writable: originalDesc ? originalDesc.writable !== false : true,
+            value: patchedPush
+          });
+          wrappedPushes.push({
+            owner: tsrObj,
+            originalDesc,
+            patched: patchedPush
+          });
+        } catch {
+          // Frozen or read-only queue object: leave X untouched.
+        }
+      }
+    }
+
+    if (!deferScan && Array.isArray(tsrValue)) {
+      for (const item of tsrValue) {
+        try {
+          observeMessage(item);
+        } catch {
+          // Never interrupt X's SSR stream on an unexpected item shape.
+        }
+      }
+    }
+  };
+
+  const attachRoot = (rootValue: unknown, deferScan = false): void => {
+    if (!isRecord(rootValue) || wrappedRoots.has(rootValue)) {
+      return;
+    }
+    wrappedRoots.add(rootValue);
+
+    const origDesc = Object.getOwnPropertyDescriptor(rootValue, "tsr");
+    let currentTsr: unknown = rootValue.tsr;
+    attachTsr(currentTsr, deferScan);
+    if (origDesc && (origDesc.configurable === false || (!origDesc.get && !origDesc.set && origDesc.writable === false))) {
+      return;
+    }
+    const getter = (): unknown => (origDesc?.get ? origDesc.get.call(rootValue) : currentTsr);
+    const setter = (next: unknown): void => {
+      if (origDesc?.set) {
+        origDesc.set.call(rootValue, next);
+        currentTsr = origDesc.get ? origDesc.get.call(rootValue) : next;
+      } else {
+        currentTsr = next;
+      }
+      if (state === ownState) {
+        attachTsr(currentTsr);
+      }
+    };
+    try {
+      Object.defineProperty(rootValue, "tsr", {
+        configurable: true,
+        enumerable: origDesc ? origDesc.enumerable !== false : true,
+        get: getter,
+        set: setter
+      });
+      tsrRestorers.push(() => {
+        const live = Object.getOwnPropertyDescriptor(rootValue, "tsr");
+        if (!live || live.get !== getter || live.set !== setter) {
+          return false;
+        }
+        if (!origDesc && currentTsr === undefined) {
+          delete rootValue.tsr;
+        } else if (origDesc && (origDesc.get || origDesc.set)) {
+          Object.defineProperty(rootValue, "tsr", origDesc);
+        } else {
+          Object.defineProperty(rootValue, "tsr", {
+            configurable: true,
+            enumerable: origDesc ? origDesc.enumerable !== false : true,
+            writable: origDesc ? origDesc.writable !== false : true,
+            value: currentTsr
+          });
+        }
+        return true;
+      });
+    } catch {
+      // Non-extensible root object: already observed any existing tsr entries above.
+    }
+  };
+
+  const targetObj = target as unknown as Record<string, unknown>;
+  const rootDesc = Object.getOwnPropertyDescriptor(targetObj, "$R");
+  let currentRoot: unknown = targetObj.$R;
+  if (currentRoot !== undefined) {
+    attachRoot(currentRoot, true);
+  }
+  let rootAccessorInstalled = false;
+  const rootGetter = (): unknown => (rootDesc?.get ? rootDesc.get.call(targetObj) : currentRoot);
+  const rootSetter = (next: unknown): void => {
+    if (rootDesc?.set) {
+      rootDesc.set.call(targetObj, next);
+      currentRoot = rootDesc.get ? rootDesc.get.call(targetObj) : next;
+    } else {
+      currentRoot = next;
+    }
+    if (state === ownState) {
+      attachRoot(currentRoot);
+    }
+  };
+  if (
+    !rootDesc ||
+    (rootDesc.configurable !== false && (Boolean(rootDesc.get || rootDesc.set) || rootDesc.writable !== false))
+  ) {
+    try {
+      Object.defineProperty(targetObj, "$R", {
+        configurable: true,
+        enumerable: rootDesc ? rootDesc.enumerable !== false : true,
+        get: rootGetter,
+        set: rootSetter
+      });
+      rootAccessorInstalled = true;
+    } catch {
+      // Non-extensible window stand-in: best-effort only.
+    }
+  }
+
+  return {
+    scanInitial() {
+      if (state !== ownState || !isRecord(currentRoot)) {
+        return;
+      }
+      const existingTsr = currentRoot.tsr;
+      if (Array.isArray(existingTsr)) {
+        for (const item of existingTsr) {
+          if (state !== ownState) break;
+          try {
+            observeMessage(item);
+          } catch {
+            // Never interrupt X's SSR stream.
+          }
+        }
+      }
+    },
+    cleanup() {
+      pendingNames.clear();
+      let wrappedByAnother = false;
+      for (const entry of wrappedPushes) {
+        const liveDesc = Object.getOwnPropertyDescriptor(entry.owner, "push");
+        if (liveDesc && liveDesc.value === entry.patched) {
+          try {
+            if (entry.originalDesc) {
+              Object.defineProperty(entry.owner, "push", entry.originalDesc);
+            } else {
+              delete entry.owner.push;
+            }
+          } catch {
+            wrappedByAnother = true;
+          }
+        } else {
+          wrappedByAnother = true;
+        }
+      }
+      for (const restoreTsr of tsrRestorers) {
+        try {
+          if (!restoreTsr()) {
+            wrappedByAnother = true;
+          }
+        } catch {
+          wrappedByAnother = true;
+        }
+      }
+      if (rootAccessorInstalled) {
+        try {
+          const live = Object.getOwnPropertyDescriptor(targetObj, "$R");
+          if (live && live.get === rootGetter && live.set === rootSetter) {
+            if (!rootDesc && currentRoot === undefined) {
+              delete targetObj.$R;
+            } else if (rootDesc && (rootDesc.get || rootDesc.set)) {
+              Object.defineProperty(targetObj, "$R", rootDesc);
+            } else {
+              Object.defineProperty(targetObj, "$R", {
+                configurable: true,
+                enumerable: rootDesc ? rootDesc.enumerable !== false : true,
+                writable: rootDesc ? rootDesc.writable !== false : true,
+                value: currentRoot
+              });
+            }
+          } else {
+            wrappedByAnother = true;
+          }
+        } catch {
+          wrappedByAnother = true;
+        }
+      }
+      return wrappedByAnother ? "wrapped-by-another" : "restored";
+    }
+  };
 }
 
 function requestUrl(input: RequestInfo | URL, baseOrigin?: string): string {

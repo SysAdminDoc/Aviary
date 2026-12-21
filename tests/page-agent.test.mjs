@@ -770,3 +770,216 @@ test("teardown restores fetch when it is still ours", async () => {
   assert.equal(target.fetch, originalFetch, "the ordinary path must restore exactly");
   assert.equal(getLastUninstallOutcomes().fetch, "restored");
 });
+
+test("F438: page agent passively captures TanStack Router SSR ($R.tsr) video variants and bookmarks, handles repeated assignments, and restores cleanly", async () => {
+  const {
+    installPageAgent,
+    uninstallPageAgent,
+    getLastUninstallOutcomes,
+    sanitizeCapturedGraphqlPayload,
+    PAGE_CHANNEL,
+    MAX_GRAPHQL_PAYLOAD_BYTES
+  } = await importSourceModule("src/page/page-agent.ts");
+  const { extractMediaMetadata } = await importSourceModule("src/platform/media-metadata.ts");
+  const { parseCapturedBookmarks } = await importSourceModule("src/features/library/bookmark-capture.ts");
+
+  const homeVideoBody = JSON.stringify({
+    data: {
+      home: {
+        home_timeline_urt: {
+          instructions: [
+            {
+              __typename: "TimelineAddEntries",
+              entries: [
+                {
+                  content: {
+                    itemContent: {
+                      tweet_results: {
+                        result: {
+                          rest_id: "1900000000000000438",
+                          core: { user_results: { result: { core: { screen_name: "aviary_ssr" } } } },
+                          legacy: {
+                            full_text: "SSR initial video post",
+                            extended_entities: {
+                              media: [
+                                {
+                                  type: "video",
+                                  media_id_string: "9900438",
+                                  media_url_https: "https://pbs.twimg.com/ext_tw_video_thumb/9900438/pu/img/poster.jpg",
+                                  video_info: {
+                                    variants: [
+                                      { content_type: "video/mp4", bitrate: 2176000, url: "https://video.twimg.com/ext_tw_video/9900438/pu/vid/avc1/1280x720/clip.mp4" }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  });
+
+  const bookmarksBody = JSON.stringify({
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [
+            {
+              type: "TimelineAddEntries",
+              entries: [
+                {
+                  content: {
+                    itemContent: {
+                      tweet_results: {
+                        result: {
+                          rest_id: "1900000000000000439",
+                          core: { user_results: { result: { core: { screen_name: "saved_author" } } } },
+                          legacy: { full_text: "SSR initial bookmarked post" }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  });
+
+  // 1. Direct sink path: repeated $R = $R || {} idioms, video variant + bookmark recovery, oversize cap, clean teardown
+  const sinkEvents = [];
+  const target = fakeWindow(async () => new Response("", { status: 200 }));
+  const uninstall = installPageAgent(target, (env) => sinkEvents.push(env));
+  try {
+    target.$R = target.$R || {};
+    target.$R.tsr = target.$R.tsr || [];
+    // Repeat standard streaming SSR idiom: must not stack accessors or add enumerable push
+    target.$R = target.$R || {};
+    target.$R.tsr = target.$R.tsr || [];
+    assert.deepEqual(Object.keys(target.$R.tsr), [], "wrapped push must remain non-enumerable");
+
+    const len1 = target.$R.tsr.push({ kind: 0, requestId: 7, key: 'Qid123{"count":20}', name: "HomeTimeline" });
+    const len2 = target.$R.tsr.push({ kind: 1, requestId: 7, key: 'Qid123{"count":20}', result: { kind: 0, value: homeVideoBody } });
+    assert.equal(len1, 1, "push return value must stay intact");
+    assert.equal(len2, 2, "push return value must stay intact");
+    assert.equal(target.$R.tsr.length, 2, "SSR array contents must remain untouched");
+
+    target.$R.tsr.push({ kind: 0, requestId: 11, key: "QidBm", name: "Bookmarks" });
+    target.$R.tsr.push({ kind: 1, requestId: 11, key: "QidBm", result: { kind: 0, value: bookmarksBody } });
+
+    // Failed SSR result (kind: 1) and oversized SSR payload handling
+    target.$R.tsr.push({ kind: 0, requestId: 8, key: "QidFail", name: "TweetDetail" });
+    target.$R.tsr.push({ kind: 1, requestId: 8, key: "QidFail", result: { kind: 1, error: "boom" } });
+    const huge = "x".repeat(MAX_GRAPHQL_PAYLOAD_BYTES + 10);
+    target.$R.tsr.push({ kind: 0, requestId: 9, key: "QidHuge", name: "UserTweets" });
+    target.$R.tsr.push({ kind: 1, requestId: 9, key: "QidHuge", result: { kind: 0, value: huge } });
+
+    const graphqlEvents = sinkEvents.filter((e) => e.kind === "graphql");
+    assert.equal(graphqlEvents.length, 3, "only Ok completions should emit graphql events");
+
+    const cleanHome = sanitizeCapturedGraphqlPayload(graphqlEvents[0].payload, "https://x.com");
+    assert.equal(cleanHome?.url, "https://api.x.com/graphql/Qid123/HomeTimeline");
+    const media = extractMediaMetadata(cleanHome);
+    assert.equal(media.length, 1, "initial-load SSR video variant must be recovered");
+    assert.equal(media[0].tweetId, "1900000000000000438");
+    assert.equal(media[0].variants[0].url, "https://video.twimg.com/ext_tw_video/9900438/pu/vid/avc1/1280x720/clip.mp4");
+
+    const cleanBm = sanitizeCapturedGraphqlPayload(graphqlEvents[1].payload, "https://x.com");
+    assert.equal(cleanBm?.operation, "Bookmarks");
+    const bookmarks = parseCapturedBookmarks(cleanBm.body, "Bookmarks", cleanBm.at);
+    assert.equal(bookmarks.length, 1, "initial-load SSR bookmark must be recovered");
+    assert.equal(bookmarks[0].tweetId, "1900000000000000439");
+    assert.equal(bookmarks[0].handle, "saved_author");
+
+    const truncated = sanitizeCapturedGraphqlPayload(graphqlEvents[2].payload, "https://x.com");
+    assert.equal(truncated?.operation, "UserTweets");
+    assert.equal(truncated?.truncated, true);
+    assert.equal(truncated?.bytes, 0);
+  } finally {
+    uninstall();
+  }
+  assert.equal(getLastUninstallOutcomes().ssr, "restored");
+  assert.equal(Object.hasOwn(target.$R.tsr, "push"), false, "uninstall must delete inherited push wrapper instead of leaving an own property");
+  assert.equal(Object.getOwnPropertyDescriptor(target.$R, "tsr")?.get, undefined, "$R.tsr accessor must revert to a plain data property");
+  assert.equal(Object.getOwnPropertyDescriptor(target, "$R")?.get, undefined, "$R accessor must revert to a plain data property");
+
+  // After uninstall, pushing new SSR messages must remain completely inert.
+  const countBefore = sinkEvents.length;
+  target.$R.tsr.push({ kind: 0, requestId: 10, key: "AfterUninstall", name: "HomeTimeline" });
+  target.$R.tsr.push({ kind: 1, requestId: 10, key: "AfterUninstall", result: { kind: 0, value: homeVideoBody } });
+  assert.equal(sinkEvents.length, countBefore, "uninstalled SSR observer must emit nothing");
+
+  // 2. Extension pre-handshake path: pre-existing SSR chunks (including oversize) buffer safely and replay on hello
+  const extTarget = fakeWindow(async () => new Response("", { status: 200 }));
+  extTarget.location = { origin: "https://twitter.com" };
+  let listener;
+  extTarget.addEventListener = (type, fn) => {
+    if (type === "message") listener = fn;
+  };
+  extTarget.removeEventListener = () => {};
+  extTarget.$R = {
+    tsr: [
+      { kind: 0, requestId: 1, key: 'PreId{"v":1}', name: "Bookmarks" },
+      { kind: 1, requestId: 1, key: 'PreId{"v":1}', result: { kind: 0, value: bookmarksBody } },
+      { kind: 0, requestId: 2, key: "PreHuge", name: "HomeTimeline" },
+      { kind: 1, requestId: 2, key: "PreHuge", result: { kind: 0, value: "y".repeat(MAX_GRAPHQL_PAYLOAD_BYTES + 20) } }
+    ]
+  };
+  installPageAgent(extTarget);
+  try {
+    assert.equal(extTarget.posted.length, 0, "pre-handshake SSR payloads must buffer instead of posting without a peer");
+    const received = [];
+    const port = {
+      onmessage: null,
+      start() {},
+      close() {},
+      postMessage(env) {
+        received.push(env);
+      }
+    };
+    listener({
+      source: extTarget,
+      origin: "https://twitter.com",
+      ports: [port],
+      data: { channel: PAGE_CHANNEL, kind: "hello", nonce: "nonce-1234567890abcdef" }
+    });
+    const replayed = received.filter((e) => e.kind === "graphql");
+    assert.equal(replayed.length, 2, "buffered pre-handshake SSR payloads must replay on hello over the private port");
+    const validated = sanitizeCapturedGraphqlPayload(replayed[0].payload, "https://twitter.com");
+    assert.equal(validated?.url, "https://api.twitter.com/graphql/PreId/Bookmarks");
+    assert.equal(parseCapturedBookmarks(validated.body, "Bookmarks", validated.at).length, 1);
+    const validatedTrunc = sanitizeCapturedGraphqlPayload(replayed[1].payload, "https://twitter.com");
+    assert.equal(validatedTrunc?.truncated, true);
+    assert.equal(validatedTrunc?.bytes, 0);
+    assert.equal(validatedTrunc?.originalBytes, MAX_GRAPHQL_PAYLOAD_BYTES + 20);
+  } finally {
+    uninstallPageAgent();
+  }
+
+  // 3. Reentrant teardown from synchronous sink must not leak fetch/sendBeacon/XHR/SSR patches
+  const reentrantTarget = fakeWindow(async () => new Response("", { status: 200 }));
+  reentrantTarget.$R = {
+    tsr: [
+      { kind: 0, requestId: 1, key: "Sync", name: "HomeTimeline" },
+      { kind: 1, requestId: 1, key: "Sync", result: { kind: 0, value: homeVideoBody } }
+    ]
+  };
+  installPageAgent(reentrantTarget, (env) => {
+    if (env.kind === "graphql") {
+      uninstallPageAgent();
+    }
+  });
+  assert.equal(reentrantTarget.fetch, reentrantTarget.originals.fetch, "reentrant teardown must restore fetch cleanly");
+  assert.equal(Object.hasOwn(reentrantTarget.$R.tsr, "push"), false, "reentrant teardown must restore $R.tsr.push");
+});
