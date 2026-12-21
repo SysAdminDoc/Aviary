@@ -1030,6 +1030,13 @@ async function runPersistedJobs(
         void ctx.auditLog.record("media.download.failed", { filename: job.filename, batch: true, resumed: true });
       }
     }
+    if (control.cancelled) {
+      for (const job of jobs) {
+        if (job.status === "queued") {
+          queue.cancel(job.id);
+        }
+      }
+    }
     await queue.flush();
     return {
       ...progress,

@@ -316,6 +316,14 @@ export function closeProfileMediaGallery(): void {
   document.getElementById(STYLE_ID)?.remove();
 }
 
+function deepActiveElement(): HTMLElement | null {
+  let active: Element | null = document.activeElement;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active instanceof HTMLElement ? active : null;
+}
+
 export function openProfileMediaGallery(
   ctx: FeatureContext,
   records: readonly ExportRecord[],
@@ -324,7 +332,7 @@ export function openProfileMediaGallery(
   closeProfileMediaGallery();
   ensureGalleryStyle();
 
-  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const opener = deepActiveElement();
   const dialog = document.createElement("dialog");
   dialog.id = DIALOG_ID;
   dialog.className = "av-gallery-dialog";

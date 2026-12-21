@@ -41,7 +41,10 @@ function toPlainMarkdown(records: readonly ExportRecord[]): string {
     const body = record.text.split("\n").map((line) => `> ${line}`).join("\n");
     const media = record.media.map((entry) => {
       const capture = describeMediaCapture(entry, record.capturedAt);
-      return `- ${entry.kind} · ${capture.status}: ${capture.sourceUrl || "no source URL"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
+      const safeTarget = capture.packagePath
+        ? safeRelativePath(capture.packagePath)
+        : safeExternalHref(capture.sourceUrl);
+      return `- ${entry.kind} · ${capture.status}: ${safeTarget || "no source URL"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
     }).join("\n");
     return `### ${markdownText(record.displayName ?? handle)} (${markdownText(handle)})${permalink}\n\n${body}${media ? `\n\n**Media**\n${media}` : ""}`;
   });
@@ -143,7 +146,10 @@ function toNotionArtifact(records: readonly ExportRecord[]): ExportArtifact {
       lines.push("**Media**");
       for (const media of record.media) {
         const capture = describeMediaCapture(media, record.capturedAt);
-        lines.push(`- ${media.kind} · ${capture.status}: ${capture.sourceUrl || "no source URL"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`);
+        const safeTarget = capture.packagePath
+          ? safeRelativePath(capture.packagePath)
+          : safeExternalHref(capture.sourceUrl);
+        lines.push(`- ${media.kind} · ${capture.status}: ${safeTarget || "no source URL"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`);
       }
     }
   }

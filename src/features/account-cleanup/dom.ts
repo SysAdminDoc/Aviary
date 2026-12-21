@@ -515,7 +515,7 @@ export function readAccountCleanupTargetMetrics(
   }
   const likes = readMetricCount(article, '[data-testid="like"], [data-testid="unlike"]');
   const reposts = readMetricCount(article, '[data-testid="retweet"], [data-testid="unretweet"]');
-  const socialContext = article.querySelector('[data-testid="socialContext"]')?.textContent ?? "";
+  const socialContext = queryOwnCleanupElement(article, '[data-testid="socialContext"]')?.textContent ?? "";
   return {
     createdAtMs,
     likes,
@@ -551,8 +551,10 @@ export function shouldKeepAccountCleanupTarget(
 
 function queryOwnCleanupElement<T extends Element>(article: Element, selector: string): T | null {
   for (const candidate of Array.from(article.querySelectorAll<T>(selector))) {
-    const quote = candidate.closest('[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
-    if (quote && article.contains(quote)) continue;
+    const quote = candidate.closest(
+      '[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"], div[role="link"][tabindex="0"]'
+    );
+    if (quote && quote !== article && article.contains(quote)) continue;
     return candidate;
   }
   return null;
@@ -622,7 +624,7 @@ function readTargetCreatedAtMs(article: Element, tweetId: string): number | null
 }
 
 function readMetricCount(article: Element, selector: string): number | null {
-  const control = article.querySelector(selector);
+  const control = queryOwnCleanupElement(article, selector);
   if (!control) return null;
   const candidates = [control.textContent ?? "", control.getAttribute("aria-label") ?? ""];
   for (const candidate of candidates) {

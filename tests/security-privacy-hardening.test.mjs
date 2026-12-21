@@ -207,6 +207,7 @@ test("external targets reject unsafe URL schemes and escape Notion heading injec
   ];
   const md = renderForExternalTarget("clipboard-markdown", hostile).payload;
   assert.doesNotMatch(md, /\[link\]\(javascript:/i);
+  assert.doesNotMatch(md, /javascript:alert\(2\)/i, "clipboard markdown must block unsafe media URLs");
 
   const obsidian = decoder.decode(renderForExternalTarget("obsidian", hostile).artifact.data);
   assert.doesNotMatch(obsidian, /^- \[.*\]\(javascript:/m);
@@ -214,6 +215,7 @@ test("external targets reject unsafe URL schemes and escape Notion heading injec
 
   const notion = decoder.decode(renderForExternalTarget("notion", hostile).artifact.data);
   assert.doesNotMatch(notion, /\*Permalink:\* javascript:/i);
+  assert.doesNotMatch(notion, /javascript:alert\(2\)/i, "notion export must block unsafe media URLs");
   assert.doesNotMatch(notion, /^## H2$/m);
   assert.doesNotMatch(notion, /^# injected$/m);
 });
@@ -262,7 +264,15 @@ test("crosspost fetchAttachment blocks HTTP, loopback, and x.com URLs and uses o
     for (const badUrl of [
       "http://127.0.0.1:6800/secret",
       "https://x.com/i/api/graphql/sensitive",
-      "https://localhost/internal.jpg"
+      "https://mobile.x.com/i/api/sensitive",
+      "https://ton.twitter.com/private/img.jpg",
+      "https://localhost/internal.jpg",
+      "https://sub.localhost/internal.jpg",
+      "https://[::ffff:127.0.0.1]/internal.jpg",
+      "https://[fe80::1]/internal.jpg",
+      "https://[fd00::1]/internal.jpg",
+      "https://100.64.0.1/internal.jpg",
+      "https://0.0.0.1/internal.jpg"
     ]) {
       const res = await crosspost(settings, {
         text: "test",
@@ -279,6 +289,20 @@ test("crosspost fetchAttachment blocks HTTP, loopback, and x.com URLs and uses o
     assert.equal(htmlRes.ok, false, "Mastodon upload must reject non-media content-type");
     assert.equal(seenInit.credentials, "omit");
     assert.equal(seenInit.redirect, "error");
+
+    // Missing Content-Type must be rejected without falling back to filename extension
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("cdn.test")) {
+        return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ id: "1", url: "https://mastodon.social/@u/1" }), { status: 200 });
+    };
+    const missingCtRes = await crosspost(settings, {
+      text: "test",
+      target: "mastodon",
+      attachment: { url: "https://cdn.test/no-ct.jpg", filename: "no-ct.jpg", kind: "photo" }
+    });
+    assert.equal(missingCtRes.ok, false, "attachment without Content-Type header must be rejected");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -310,4 +334,10 @@ test("withNetworkTimeout does not leak unhandledRejection when aborted request r
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
+});
+
+test("checkRegexBudget rejects chained variable quantifiers inside lookarounds", async () => {
+  const { checkRegexBudget } = await importSourceModule("src/features/filtering/regex-budget.ts");
+  assert.ok(checkRegexBudget("(?=\\w+\\w+\\w+\\w+\\w+\\w+!)").reason);
+  assert.ok(checkRegexBudget("(?<=\\w+\\w+\\w+\\w+\\w+\\w+!)").reason);
 });

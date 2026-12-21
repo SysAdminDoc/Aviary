@@ -894,7 +894,10 @@ function helperRequest(
   const safeBase = rendered
     .replace(/\.mp4$/i, "")
     .split("/")
-    .map((segment) => segment.replace(/^-+/, "") || "item")
+    .map((segment) => {
+      const cleaned = segment.replace(/^-+/, "") || "item";
+      return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(cleaned) ? `_${cleaned}` : cleaned;
+    })
     .join("/")
     .replace(/%/g, "%%");
   const baseFilename = `${safeBase}.%(ext)s`;

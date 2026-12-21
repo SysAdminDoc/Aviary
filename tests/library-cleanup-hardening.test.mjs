@@ -309,3 +309,109 @@ test("Account Cleanup F350: kept posts stay out of deletedIds, manual claim clea
   assert.equal(readProfilePostCount(fakeDoc("2.5万 帖子")), 25000);
   assert.equal(readProfilePostCount(fakeDoc("456 publications")), 456);
 });
+
+test("splitOnConnective preserves unquoted apostrophes and non-regex leading slashes", async () => {
+  const { compileRules } = await importSourceModule("src/features/filtering/rules.ts");
+  const r1 = compileRules(["hide: text contains don't and handle is alice"]);
+  assert.equal(r1.errors.length, 0);
+  assert.equal(r1.rules[0].conditions.length, 2);
+  assert.equal(r1.rules[0].conditions[0].value, "don't");
+  assert.equal(r1.rules[0].conditions[1].value, "alice");
+
+  const r2 = compileRules(["hide: text contains can't or text contains won't"]);
+  assert.equal(r2.errors.length, 0);
+  assert.equal(r2.rules[0].conditions.length, 2);
+  assert.equal(r2.rules[0].combinator, "or");
+
+  const r3 = compileRules(["hide: text starts /announce and handle is bot"]);
+  assert.equal(r3.errors.length, 0);
+  assert.equal(r3.rules[0].conditions.length, 2);
+  assert.equal(r3.rules[0].conditions[0].value, "/announce");
+  assert.equal(r3.rules[0].conditions[1].value, "bot");
+});
+
+test("Account cleanup persists archiveConsecutiveFailures across reloads and ignores quote metrics", async () => {
+  const { AccountCleanupRunner, AccountCleanupStore } = await importSourceModule(
+    "src/features/account-cleanup/runner.ts"
+  );
+  const { readAccountCleanupTargetMetrics } = await importSourceModule("src/features/account-cleanup/dom.ts");
+  const map = new Map();
+  const storage = {
+    async get(k, f) { return map.has(k) ? structuredClone(map.get(k)) : f; },
+    async set(k, v) { map.set(k, structuredClone(v)); },
+    async remove(k) { map.delete(k); }
+  };
+  const store = new AccountCleanupStore(storage, () => 1_000_000);
+  const started = await store.start("alice", "owner-cb", "cleanup", {
+    categories: { bookmarks: false, likes: false, reposts: false, replies: false, posts: false },
+    pacing: "brisk",
+    maxActions: 0,
+    archiveIds: ["1", "2", "3", "4", "5", "6"]
+  });
+  assert.equal(started.ok, true);
+  started.run.archiveConsecutiveFailures = 4;
+  started.run.archiveIndex = 4;
+  await store.save(started.run, "owner-cb");
+
+  const runner = new AccountCleanupRunner({
+    storage,
+    documentObject: {},
+    windowObject: {},
+    locationObject: { pathname: "/alice/status/5", origin: "https://x.com", assign() {} },
+    ownerId: "owner-cb",
+    dependencies: {
+      getActiveHandle: () => "alice",
+      isChallengePresent: () => false,
+      findStatusTarget: () => null,
+      isStatusMissing: () => false,
+      waitForValue: async (read) => read(),
+      evaluateKeepRules: () => null,
+      performTarget: async () => ({ status: "failed" }),
+      sleep: async () => undefined
+    }
+  });
+  await runner.resume();
+  await new Promise((r) => setTimeout(r, 40));
+  const after = await store.load();
+  assert.equal(after.status, "blocked", "5th persisted archive failure across reload must trip circuit breaker");
+  assert.equal(after.reason, "repeated_action_failures");
+
+  // Quote-card like/repost/pinned markers must be ignored in readAccountCleanupTargetMetrics
+  const quoteNode = { id: "quote" };
+  const makeEl = (text, insideQuote) => ({
+    textContent: text,
+    getAttribute: () => "",
+    closest: () => (insideQuote ? quoteNode : null)
+  });
+  const fakeArticle = {
+    contains: (node) => node === quoteNode,
+    querySelector: () => null,
+    querySelectorAll: (sel) => {
+      if (sel.includes("like")) return [makeEl("999", true), makeEl("2", false)];
+      if (sel.includes("retweet")) return [makeEl("500", true), makeEl("1", false)];
+      if (sel.includes("socialContext")) return [makeEl("Pinned", true)];
+      return [];
+    }
+  };
+  const metrics = readAccountCleanupTargetMetrics({ article: fakeArticle, id: "1900000000000000300" });
+  assert.equal(metrics.likes, 2);
+  assert.equal(metrics.reposts, 1);
+  assert.equal(metrics.pinned, false);
+});
+
+test("importOfficialArchive handles 130,000 follower entries without call-stack overflow", async () => {
+  const { importOfficialArchive } = await importSourceModule("src/features/library/archive-import.ts");
+  const { buildStoreZip } = await importSourceModule("src/features/export/zip-store.ts");
+  const enc = new TextEncoder();
+  const entries = [];
+  for (let i = 0; i < 130_000; i += 1) {
+    entries.push(`{"follower":{"accountId":"${i}"}}`);
+  }
+  const zip = buildStoreZip([
+    { filename: "data/tweets.js", data: enc.encode("window.YTD.tweets.part0 = []") },
+    { filename: "data/follower.js", data: enc.encode(`window.YTD.follower.part0 = [${entries.join(",")}]`) }
+  ]);
+  const result = await importOfficialArchive(zip, "archive");
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.collections.followers.length, 130_000);
+});

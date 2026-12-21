@@ -448,11 +448,11 @@ function splitOnConnective(body: string): { clauses: string[]; combinator: "and"
       }
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if ((ch === '"' || ch === "'") && (index === 0 || /\s/.test(body[index - 1]!))) {
       quote = ch;
       continue;
     }
-    if (ch === "/" && (index === 0 || /\s/.test(body[index - 1]!))) {
+    if (ch === "/" && /\bmatches\s+$/i.test(body.slice(0, index))) {
       inRegex = true;
       continue;
     }

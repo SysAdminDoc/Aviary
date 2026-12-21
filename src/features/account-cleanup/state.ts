@@ -196,6 +196,8 @@ export interface AccountCleanupRun {
   archiveIndex: number;
   /** Status ID currently being navigated to, so an X redirect never loops reloads. */
   archiveNavigatedId: string | null;
+  /** Consecutive failures in the archive pass, persisted across per-status reloads so the circuit breaker trips. */
+  archiveConsecutiveFailures?: number;
   /** Per-id outcome recorded during an archive-driven status-page pass. */
   archiveOutcomes: Record<string, AccountCleanupArchiveOutcome>;
   /** Status IDs deleted across timeline and archive passes (preserved across verification reloads). */
@@ -510,6 +512,12 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
     archiveNavigatedId: typeof source.archiveNavigatedId === "string" && /^\d{1,25}$/.test(source.archiveNavigatedId)
       ? source.archiveNavigatedId
       : null,
+    archiveConsecutiveFailures: clampInteger(
+      source.archiveConsecutiveFailures,
+      0,
+      ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts,
+      0
+    ),
     archiveOutcomes,
     deletedIds
   };
@@ -560,6 +568,7 @@ export function createAccountCleanupRun(input: {
     archiveIds,
     archiveIndex: 0,
     archiveNavigatedId: null,
+    archiveConsecutiveFailures: 0,
     archiveOutcomes: {},
     deletedIds: []
   };

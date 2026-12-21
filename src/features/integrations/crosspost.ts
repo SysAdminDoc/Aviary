@@ -319,6 +319,9 @@ async function uploadMastodonMedia(
   attachment: CrosspostAttachment
 ): Promise<string> {
   const media = await fetchAttachment(attachment);
+  if (!media.contentType.startsWith("image/") && !media.contentType.startsWith("video/")) {
+    throw new Error(`Mastodon attachment must be an image or video (received ${media.contentType})`);
+  }
   const form = new FormData();
   form.append("file", media.blob, safeFilename(attachment.filename));
   const uploaded = await withNetworkTimeout(async (signal) => {
@@ -339,6 +342,43 @@ async function uploadMastodonMedia(
   return uploaded.id;
 }
 
+function isPrivateOrDisallowedHost(host: string): boolean {
+  const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (
+    bare === "localhost" ||
+    bare.endsWith(".localhost") ||
+    bare.endsWith(".local") ||
+    bare === "x.com" ||
+    bare.endsWith(".x.com") ||
+    bare === "twitter.com" ||
+    bare.endsWith(".twitter.com") ||
+    /^0\./.test(bare) ||
+    /^127\./.test(bare) ||
+    /^10\./.test(bare) ||
+    /^169\.254\./.test(bare) ||
+    /^192\.168\./.test(bare) ||
+    /^172\.(?:1[6-9]|2\d|3[01])\./.test(bare) ||
+    /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(bare)
+  ) {
+    return true;
+  }
+  if (bare.includes(":")) {
+    // Reject loopback, unspecified, IPv4-mapped, unique-local (fc00::/7), and link-local (fe80::/10) IPv6 literals.
+    if (
+      bare === "::" ||
+      bare === "::1" ||
+      /^(?:0+:){7}0*[01]$/.test(bare) ||
+      /^::ffff:/i.test(bare) ||
+      /^(?:0+:){5}ffff:/i.test(bare) ||
+      /^f[cd][0-9a-f]{2}:/i.test(bare) ||
+      /^fe[89ab][0-9a-f]:/i.test(bare)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function assertSafeAttachmentUrl(rawUrl: string): string {
   let parsed: URL;
   try {
@@ -350,19 +390,7 @@ function assertSafeAttachmentUrl(rawUrl: string): string {
     throw new Error("Media attachment URL must use HTTPS");
   }
   const host = parsed.hostname.toLowerCase();
-  if (
-    host === "localhost" ||
-    host.endsWith(".local") ||
-    host === "0.0.0.0" ||
-    host === "[::1]" ||
-    host === "::1" ||
-    /^127\./.test(host) ||
-    /^10\./.test(host) ||
-    /^169\.254\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^172\.(?:1[6-9]|2\d|3[01])\./.test(host) ||
-    /^(?:www\.|pro\.|api\.)?(?:x|twitter)\.com$/i.test(host)
-  ) {
+  if (isPrivateOrDisallowedHost(host)) {
     throw new Error("Media attachment URL host is not allowed");
   }
   return parsed.href;
@@ -381,7 +409,10 @@ async function fetchAttachment(
     if (!response.ok) {
       throw new Error(`Media attachment HTTP ${response.status}`);
     }
-    const contentType = normalizeContentType(response.headers.get("content-type")) ?? inferContentType(attachment);
+    const contentType = normalizeContentType(response.headers.get("content-type"));
+    if (!contentType || (!contentType.startsWith("image/") && !contentType.startsWith("video/"))) {
+      throw new Error("Media attachment must return an image or video content type");
+    }
     const maxBytes = ATTACHMENT_LIMITS[attachment.kind ?? "photo"];
     const declaredLength = Number.parseInt(response.headers.get("content-length") ?? "", 10);
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
@@ -440,16 +471,6 @@ async function readBoundedResponse(response: Response, maxBytes: number): Promis
 function normalizeContentType(value: string | null): string | null {
   const type = value?.split(";", 1)[0]?.trim().toLowerCase();
   return type && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type) ? type : null;
-}
-
-function inferContentType(attachment: CrosspostAttachment): string {
-  const filename = attachment.filename.toLowerCase();
-  if (filename.endsWith(".png")) return "image/png";
-  if (filename.endsWith(".gif")) return "image/gif";
-  if (filename.endsWith(".webp")) return "image/webp";
-  if (filename.endsWith(".mp4")) return "video/mp4";
-  if (filename.endsWith(".webm")) return "video/webm";
-  return "image/jpeg";
 }
 
 function safeFilename(value: string): string {

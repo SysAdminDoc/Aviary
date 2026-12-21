@@ -547,7 +547,7 @@ export class AccountCleanupRunner {
       ...run.processed.replies
     ]);
     let handleMissingSince: number | null = null;
-    let consecutiveFailures = 0;
+    run.archiveConsecutiveFailures ??= 0;
 
     while (run.archiveIndex < run.archiveIds.length) {
       throwIfAborted(signal);
@@ -655,7 +655,7 @@ export class AccountCleanupRunner {
         run.archiveOutcomes[statusId] = "already_gone";
         deletedSet.add(statusId);
         skipSet.add(statusId);
-        consecutiveFailures = 0;
+        run.archiveConsecutiveFailures = 0;
         run.archiveIndex += 1;
         await this.#save(run);
         this.#emit(
@@ -668,7 +668,7 @@ export class AccountCleanupRunner {
         // never proof that the post was deleted.
         run.archiveOutcomes[statusId] = "failed";
         run.stats.posts.failed += 1;
-        consecutiveFailures += 1;
+        run.archiveConsecutiveFailures = (run.archiveConsecutiveFailures ?? 0) + 1;
         run.archiveIndex += 1;
         await this.#save(run);
         this.#emit(
@@ -680,7 +680,7 @@ export class AccountCleanupRunner {
             outcome: "failed"
           })
         );
-        if (consecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
+        if (run.archiveConsecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
           await this.#blockRun("repeated_action_failures");
           return "blocked";
         }
@@ -694,7 +694,7 @@ export class AccountCleanupRunner {
         if (keepReason) {
           run.archiveOutcomes[statusId] = "kept";
           run.stats.posts.kept += 1;
-          consecutiveFailures = 0;
+          run.archiveConsecutiveFailures = 0;
           run.archiveIndex += 1;
           await this.#save(run);
           this.#emit(
@@ -705,7 +705,7 @@ export class AccountCleanupRunner {
         } else if (run.settings.mode === "preview") {
           run.stats.posts.previewed += 1;
           run.actionsThisSession += 1;
-          consecutiveFailures = 0;
+          run.archiveConsecutiveFailures = 0;
           run.archiveIndex += 1;
           await this.#save(run);
           this.#emit(
@@ -755,16 +755,16 @@ export class AccountCleanupRunner {
               run.deletedIds = [...deletedSet].slice(-10_000);
               run.stats.posts.completed += 1;
               run.actionsThisSession += 1;
-              consecutiveFailures = 0;
+              run.archiveConsecutiveFailures = 0;
               actedSuccessfully = true;
             } else if (outcome.status === "skipped") {
               run.archiveOutcomes[statusId] = "skipped";
               run.stats.posts.skipped += 1;
-              consecutiveFailures = 0;
+              run.archiveConsecutiveFailures = 0;
             } else {
               run.archiveOutcomes[statusId] = "failed";
               run.stats.posts.failed += 1;
-              consecutiveFailures += 1;
+              run.archiveConsecutiveFailures = (run.archiveConsecutiveFailures ?? 0) + 1;
             }
             run.archiveIndex += 1;
             await this.#save(run);
@@ -777,7 +777,7 @@ export class AccountCleanupRunner {
                 outcome: run.archiveOutcomes[statusId] ?? "failed"
               })
             );
-            if (consecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
+            if (run.archiveConsecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
               await this.#blockRun("repeated_action_failures");
               return "blocked";
             }

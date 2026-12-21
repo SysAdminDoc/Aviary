@@ -394,15 +394,26 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
       if (appDestroyed) return loaded;
       panelModule = loaded;
       if (!panelFeaturesRegistered) {
+        let completed = true;
         for (const feature of loaded.optionalFeatureModules) {
-          if (appDestroyed) break;
+          if (appDestroyed) {
+            completed = false;
+            break;
+          }
           if (registry.ids().includes(feature.id)) continue;
           registry.register(feature);
           if (registryInitialized) {
             await registry.initFeature(ctx, feature.id);
+            if (appDestroyed) {
+              completed = false;
+              await registry.destroyAll(ctx);
+              break;
+            }
           }
         }
-        panelFeaturesRegistered = true;
+        if (completed && !appDestroyed) {
+          panelFeaturesRegistered = true;
+        }
       }
       return loaded;
     })().catch((error) => {
@@ -424,6 +435,10 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
         if (appDestroyed) return;
         document.getElementById("av-control-center")?.remove();
         await panel.startControlCenter(ctx);
+        if (appDestroyed) {
+          await panel.stopControlCenter(ctx);
+          return;
+        }
         panelStarted = true;
       })().finally(() => {
         panelOpenPromise = undefined;

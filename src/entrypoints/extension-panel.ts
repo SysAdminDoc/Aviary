@@ -1,6 +1,6 @@
 import {
   openMountedControlCenter,
-  startControlCenter,
+  startControlCenter as startMountedControlCenter,
   stopControlCenter as stopMountedControlCenter
 } from "../features/core/control-center.ts";
 import { optionalFeatureModules } from "../features/core/optional-features.ts";
@@ -14,9 +14,18 @@ interface RuntimeI18nBridge {
 // lazy panel chunk loads, without bundling the catalog into the initial content script.
 (globalThis as unknown as RuntimeI18nBridge).__aviaryTranslateText = translateText;
 
-export { optionalFeatureModules, startControlCenter };
+export { optionalFeatureModules };
 
-export function stopControlCenter(...args: Parameters<typeof stopMountedControlCenter>): ReturnType<typeof stopMountedControlCenter> {
+export function startControlCenter(
+  ...args: Parameters<typeof startMountedControlCenter>
+): ReturnType<typeof startMountedControlCenter> {
+  (globalThis as unknown as RuntimeI18nBridge).__aviaryTranslateText = translateText;
+  return startMountedControlCenter(...args);
+}
+
+export function stopControlCenter(
+  ...args: Parameters<typeof stopMountedControlCenter>
+): ReturnType<typeof stopMountedControlCenter> {
   delete (globalThis as unknown as RuntimeI18nBridge).__aviaryTranslateText;
   return stopMountedControlCenter(...args);
 }

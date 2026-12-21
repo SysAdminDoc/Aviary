@@ -302,6 +302,12 @@ function classifyArchiveFile(name: string): ArchiveCollectionName | null {
   return null;
 }
 
+function pushAll<T>(target: T[], items: readonly T[]): void {
+  for (let i = 0; i < items.length; i += 1) {
+    target.push(items[i]!);
+  }
+}
+
 function appendCollection(
   collections: ArchiveCollections,
   collection: ArchiveCollectionName,
@@ -313,32 +319,32 @@ function appendCollection(
 ): number {
   if (collection === "authored-posts") {
     const mapped = mapTweets(parsed, surface).map((record) => ({ ...record, archiveVintage: vintage }));
-    records.push(...mapped);
+    pushAll(records, mapped);
     return mapped.length;
   }
   if (collection === "likes") {
     const mapped = mapLikes(parsed, surface).map((record) => ({ ...record, archiveVintage: vintage }));
-    records.push(...mapped);
+    pushAll(records, mapped);
     return mapped.length;
   }
   if (collection === "direct-messages") {
     const mapped = mapDirectMessages(parsed);
-    collections.directMessages.push(...mapped);
+    pushAll(collections.directMessages, mapped);
     return mapped.length;
   }
   if (collection === "media") {
     const mapped = mapMediaReferences(parsed, filename);
-    collections.media.push(...mapped);
+    pushAll(collections.media, mapped);
     return mapped.length;
   }
   if (collection === "followers" || collection === "following") {
     const mapped = mapAccountRefs(parsed, filename);
-    collections[collection].push(...mapped);
+    pushAll(collections[collection], mapped);
     return mapped.length;
   }
   if (collection === "lists") {
     const mapped = mapLists(parsed);
-    collections.lists.push(...mapped);
+    pushAll(collections.lists, mapped);
     return mapped.length;
   }
   if (collection === "profile") {

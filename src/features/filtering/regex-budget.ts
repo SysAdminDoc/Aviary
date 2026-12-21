@@ -392,6 +392,8 @@ function hasChainedVariableQuantifiers(pattern: string): boolean {
         continue;
       }
       if (char === "(" && /^\(\?<?[=!]/.test(branch.slice(index))) {
+        const inner = branch.slice(index + 1, end - 1).replace(/^\?<?[=!]/, "");
+        if (hasChainedVariableQuantifiers(inner)) return true;
         index = nextIndex;
         continue;
       }
