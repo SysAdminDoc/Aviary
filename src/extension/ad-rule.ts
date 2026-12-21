@@ -83,13 +83,14 @@ export const AD_LOGGER_RULE: DynamicNetRequestRule = {
 
 /**
  * DNR rule ids are scoped to a ruleset, so a tab id is a stable, collision-free owner for one
- * session rule. Chrome and Firefox both expose non-negative integer tab ids; tab 0 maps to rule 1
- * because DNR reserves zero. Keeping the mapping deterministic lets a service-worker restart
- * update or remove a rule without a second durable allocation table.
+ * session rule. Chrome and Firefox expose non-negative integer tab ids, while DNR reserves 0.
+ * Mapping tab 0 to `AD_LOGGER_SESSION_RULE_ID_MAX` (with tab ids bounded to `MAX - 1`) keeps the
+ * mapping bijective across every valid tab id without colliding tab 0 with tab 1 or shifting
+ * existing positive tab rule ids across upgrades.
  */
 export function adLoggerRuleIdForTab(tabId: number): number {
   const normalized = validateTabId(tabId);
-  return normalized === 0 ? 1 : normalized;
+  return normalized === 0 ? AD_LOGGER_SESSION_RULE_ID_MAX : normalized;
 }
 
 /** Creates the one rule that is allowed to exist for a particular tab. */
@@ -222,7 +223,7 @@ function isValidTabId(value: unknown): value is number {
     typeof value === "number" &&
     Number.isSafeInteger(value) &&
     value >= 0 &&
-    value <= AD_LOGGER_SESSION_RULE_ID_MAX
+    value < AD_LOGGER_SESSION_RULE_ID_MAX
   );
 }
 

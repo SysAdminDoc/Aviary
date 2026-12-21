@@ -58,7 +58,9 @@ test("session rules are tab-scoped and use one deterministic id per tab", async 
   assert.deepEqual(first.condition.tabIds, [41]);
   assert.deepEqual(second.condition.tabIds, [42]);
   assert.equal(first.condition.regexFilter, mod.AD_LOGGER_RULE.condition.regexFilter);
-  assert.equal(mod.adLoggerRuleIdForTab(0), 1, "DNR rule ids cannot be zero");
+  assert.equal(mod.adLoggerRuleIdForTab(0), mod.AD_LOGGER_SESSION_RULE_ID_MAX, "DNR rule ids cannot be zero and tab 0 must not collide with tab 1");
+  assert.notEqual(mod.adLoggerRuleIdForTab(0), mod.adLoggerRuleIdForTab(1));
+  assert.throws(() => mod.adLoggerRuleIdForTab(mod.AD_LOGGER_SESSION_RULE_ID_MAX), /tab id/);
   assert.throws(() => mod.adLoggerRuleIdForTab(-1), /tab id/);
   assert.equal(mod.isAdRuleSyncMessage({ type: mod.AD_RULE_SYNC_MESSAGE, enabled: true, tabId: 41 }), true);
   assert.equal(mod.isAdRuleSyncMessage({ type: mod.AD_RULE_SYNC_MESSAGE, enabled: true, tabId: -1 }), false);

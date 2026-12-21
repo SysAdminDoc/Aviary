@@ -176,16 +176,23 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
   async putMany(
     entries: ReadonlyArray<readonly [string, unknown]>,
     meta: DurableStorageMeta
-  ): Promise<void> {
+  ): Promise<string[]> {
+    const readSkipped = (response: unknown): string[] => {
+      const rec = asRecord(response);
+      return Array.isArray(rec.skippedKeys)
+        ? rec.skippedKeys.filter((entry): entry is string => typeof entry === "string")
+        : [];
+    };
     if (entries.length <= PUT_MANY_BATCH_LIMIT) {
-      await this.#call({
+      const response = await this.#call({
         type: DURABLE_STORAGE_MESSAGE,
         operation: "put-many",
         entries: entries.map(([key, value]) => [key, value]),
         meta
       });
-      return;
+      return readSkipped(response);
     }
+    const skippedAll = new Set<string>();
     const accumulatedKeys = new Set<string>();
     for (let offset = 0; offset < entries.length; offset += PUT_MANY_BATCH_LIMIT) {
       const slice = entries.slice(offset, offset + PUT_MANY_BATCH_LIMIT);
@@ -198,13 +205,15 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
             migratedKeys: [...accumulatedKeys].sort(),
             migratedAt: meta.migratedAt
           };
-      await this.#call({
+      const response = await this.#call({
         type: DURABLE_STORAGE_MESSAGE,
         operation: "put-many",
         entries: slice.map(([key, value]) => [key, value]),
         meta: batchMeta
       });
+      for (const key of readSkipped(response)) skippedAll.add(key);
     }
+    return [...skippedAll];
   }
 
   async stagePendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<void> {
@@ -429,22 +438,27 @@ export async function handleDurableStorageRequest(
         return { ok: true, result };
       }
       case "put":
-        await runFencedMutation(authority, request.fence, () =>
-          backend.put(request.key, request.value, request.fence, request.durableOperation)
+        await enqueueMigrationMutation(() =>
+          runFencedMutation(authority, request.fence, () =>
+            backend.put(request.key, request.value, request.fence, request.durableOperation)
+          )
         );
         return { ok: true, result: null };
       case "remove":
-        await runFencedMutation(authority, request.fence, () =>
-          backend.remove(request.key, request.fence, request.durableOperation)
+        await enqueueMigrationMutation(() =>
+          runFencedMutation(authority, request.fence, () =>
+            backend.remove(request.key, request.fence, request.durableOperation)
+          )
         );
         return { ok: true, result: null };
       case "get-meta": {
         const value = await backend.getMeta();
         return { ok: true, result: value ? { found: true, value } : { found: false } };
       }
-      case "put-many":
-        await backend.putMany(request.entries, request.meta);
-        return { ok: true, result: null };
+      case "put-many": {
+        const skippedKeys = await enqueueMigrationMutation(() => backend.putMany(request.entries, request.meta));
+        return { ok: true, result: { skippedKeys: Array.isArray(skippedKeys) ? skippedKeys : [] } };
+      }
       case "estimate":
         return { ok: true, result: await backend.estimate() };
       case "measure":
@@ -455,19 +469,26 @@ export async function handleDurableStorageRequest(
             : { totalBytes: 0, collections: [], usageDetails: null }
         };
       case "stage-pending":
-        await runFencedMutation(authority, request.fence, () => backend.stagePendingWrite(request.write, request.fence));
+        await enqueueMigrationMutation(() =>
+          runFencedMutation(authority, request.fence, () => backend.stagePendingWrite(request.write, request.fence))
+        );
         return { ok: true, result: null };
       case "commit-pending":
         return {
           ok: true,
-          result: await runFencedMutation(
-            authority,
-            request.fence,
-            () => backend.commitPendingWrite(request.write, request.fence)
+          result: await enqueueMigrationMutation(() =>
+            runFencedMutation(
+              authority,
+              request.fence,
+              () => backend.commitPendingWrite(request.write, request.fence)
+            )
           )
         };
       case "migrate-host":
-        return { ok: true, result: { hashes: await importHostEntries(backend, request.entries) } };
+        return {
+          ok: true,
+          result: { hashes: await enqueueMigrationMutation(() => importHostEntries(backend, request.entries)) }
+        };
     }
   } catch (error) {
     return {
@@ -488,6 +509,16 @@ async function runFencedMutation<T>(
   return authority.mutate(fence, action);
 }
 
+const LEGACY_HOST_MIGRATION_LOCK = "aviary.legacy-host-idb-migration.v1";
+let migrationMutationTail: Promise<void> = Promise.resolve();
+
+/** Serializes background migration batches so simultaneous first-boot tabs cannot interleave. */
+function enqueueMigrationMutation<T>(task: () => Promise<T>): Promise<T> {
+  const run = migrationMutationTail.then(task);
+  migrationMutationTail = run.then(() => undefined, () => undefined);
+  return run;
+}
+
 /**
  * Copies the database left by older content-script builds, verifies each stored value, and only
  * then removes the x.com-origin database. A failed or interrupted pass keeps the source intact and
@@ -500,6 +531,18 @@ export async function migrateLegacyHostDurableStorage(
   if (!factory) {
     return { databaseFound: false, recordsCopied: 0, databaseDeleted: false };
   }
+  const run = () => runLegacyHostDurableMigration(backend, factory);
+  const locks = globalThis.navigator?.locks;
+  if (locks && typeof locks.request === "function") {
+    return locks.request(LEGACY_HOST_MIGRATION_LOCK, run);
+  }
+  return run();
+}
+
+async function runLegacyHostDurableMigration(
+  backend: ExtensionDurableStorageBackend,
+  factory: IDBFactory
+): Promise<HostMigrationResult> {
   const database = await openLegacyDatabase(factory);
   if (!database) {
     return { databaseFound: false, recordsCopied: 0, databaseDeleted: false };
@@ -653,17 +696,24 @@ async function importHostEntries(
           migratedAt: new Date().toISOString()
         };
 
-  await backend.putMany(
+  const skipped = await backend.putMany(
     missingEntries.map((entry) => [entry.key, entry.value]),
     meta
   );
+  if (Array.isArray(skipped)) {
+    for (const key of skipped) preservedKeys.add(key);
+  }
 
-  const expectedMetaHash = await hashStorageValue(meta);
   const hashes: Record<string, string> = {};
   for (const entry of entries) {
     if (entry.key === DURABLE_META_KEY) {
       const storedMeta = await backend.getMeta();
-      if (!storedMeta || (await hashStorageValue(storedMeta)) !== expectedMetaHash) {
+      const storedSet = new Set(storedMeta?.migratedKeys ?? []);
+      if (
+        !storedMeta ||
+        storedMeta.schemaVersion < meta.schemaVersion ||
+        !meta.migratedKeys.every((key) => storedSet.has(key))
+      ) {
         throw new Error(`Legacy storage import did not retain ${entry.key}`);
       }
       hashes[entry.key] = entry.hash;

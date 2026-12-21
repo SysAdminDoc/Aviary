@@ -20,6 +20,7 @@ export const DURABLE_STORAGE_SCHEMA_VERSION = 1;
 export const PENDING_WRITES_KEY = "aviary.durable.pending";
 export const PENDING_WRITES_SCHEMA_VERSION = 2;
 const PENDING_WRITES_LOCK = "durable.pending-writes";
+const DURABLE_MIGRATION_LOCK = "durable.migration";
 const DURABLE_PENDING_MARKER_PREFIX = "__aviary_pending__:";
 
 /** Base stores seed migration; legacy-key enumeration also discovers every dynamic profile key. */
@@ -146,7 +147,10 @@ export interface DurableStorageBackend {
   ): Promise<void>;
   remove(key: string, fence?: StorageLockFence, operation?: DurableOperation): Promise<void>;
   getMeta(): Promise<DurableStorageMeta | undefined>;
-  putMany(entries: ReadonlyArray<readonly [string, unknown]>, meta: DurableStorageMeta): Promise<void>;
+  putMany(
+    entries: ReadonlyArray<readonly [string, unknown]>,
+    meta: DurableStorageMeta
+  ): Promise<readonly string[] | undefined>;
   stagePendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<void>;
   commitPendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<DurablePendingWriteReceipt>;
   estimate(): Promise<DurableStorageEstimate>;
@@ -264,49 +268,61 @@ export class DurableStorageGateway implements StorageGateway {
     // Reconciling them first is what stops a fallback session from being silently reverted.
     try {
       await this.#reconcilePendingWrites();
-      const previous = await this.#backend!.getMeta();
-      const migratedKeys = new Set(previous?.migratedKeys ?? []);
-      const entries: Array<readonly [string, unknown]> = [];
-      const discoveredKeys = this.#legacy.keys ? await this.#legacy.keys() : [];
-      const scopedKeys = [...new Set([
-        ...keys.map((key) => this.#scope(key)),
-        ...discoveredKeys.filter((key) => this.#isDurable(key)).map((key) => this.#scope(key))
-      ])];
+      const meta = await withStorageLock(DURABLE_MIGRATION_LOCK, async () => {
+        const previous = await this.#backend!.getMeta();
+        const migratedKeys = new Set(previous?.migratedKeys ?? []);
+        const entries: Array<readonly [string, unknown]> = [];
+        const discoveredKeys = this.#legacy.keys ? await this.#legacy.keys() : [];
+        const scopedKeys = [...new Set([
+          ...keys.map((key) => this.#scope(key)),
+          ...discoveredKeys.filter((key) => this.#isDurable(key)).map((key) => this.#scope(key))
+        ])];
 
-      for (const key of scopedKeys) {
-        const existing = await readDurableBackend(this.#backend!, key);
-        if (existing.found) {
-          migratedKeys.add(key);
-          continue;
+        for (const key of scopedKeys) {
+          const existing = await readDurableBackend(this.#backend!, key);
+          if (existing.found) {
+            migratedKeys.add(key);
+            continue;
+          }
+          const legacy = await this.#legacy.get<unknown | undefined>(key, undefined);
+          if (legacy !== undefined) {
+            entries.push([key, legacy]);
+            migratedKeys.add(key);
+          }
         }
-        const legacy = await this.#legacy.get<unknown | undefined>(key, undefined);
-        if (legacy !== undefined) {
-          entries.push([key, legacy]);
-          migratedKeys.add(key);
+
+        const nextMeta: DurableStorageMeta = {
+          schemaVersion: DURABLE_STORAGE_SCHEMA_VERSION,
+          migratedKeys: [...migratedKeys].sort(),
+          migratedAt: previous?.migratedAt ?? new Date().toISOString()
+        };
+        let skippedKeys = new Set<string>();
+        if (entries.length > 0 || !previous || nextMeta.migratedKeys.length !== previous.migratedKeys.length) {
+          const skipped = await this.#backend!.putMany(entries, nextMeta);
+          if (Array.isArray(skipped)) {
+            skippedKeys = new Set(skipped);
+          }
         }
-      }
 
-      const meta: DurableStorageMeta = {
-        schemaVersion: DURABLE_STORAGE_SCHEMA_VERSION,
-        migratedKeys: [...migratedKeys].sort(),
-        migratedAt: new Date().toISOString()
-      };
-      await this.#backend!.putMany(entries, meta);
+        // A committed transaction is not enough evidence to delete the only old copy. Hash every
+        // value we actually inserted as read back through the backend first; keys skipped because
+        // another tab already committed a newer value or tombstone are intentionally preserved.
+        await Promise.all(
+          entries
+            .filter(([key]) => !skippedKeys.has(key))
+            .map(([key, value]) => verifyBackendValue(this.#backend!, key, value))
+        );
 
-      // A committed transaction is not enough evidence to delete the only old copy. Hash every
-      // value as read back through the backend first; a mismatched clone or partial implementation
-      // leaves legacy untouched and retries on the next boot.
-      await Promise.all(
-        entries.map(([key, value]) => verifyBackendValue(this.#backend!, key, value))
-      );
-
-      for (const [key] of entries) {
-        try {
-          await this.#legacy.remove(key);
-        } catch (error) {
-          reportStorageError(key, error, "write");
+        for (const [key] of entries) {
+          try {
+            await this.#legacy.remove(key);
+          } catch (error) {
+            reportStorageError(key, error, "write");
+          }
         }
-      }
+
+        return nextMeta;
+      }, { restoreGate: false });
 
       this.#status.schemaVersion = meta.schemaVersion;
       this.#status.migratedKeys = meta.migratedKeys.length;
@@ -769,24 +785,50 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
     return isDurableStorageMeta(value) ? value : undefined;
   }
 
-  async putMany(entries: ReadonlyArray<readonly [string, unknown]>, meta: DurableStorageMeta): Promise<void> {
+  async putMany(
+    entries: ReadonlyArray<readonly [string, unknown]>,
+    meta: DurableStorageMeta
+  ): Promise<string[]> {
     const database = await this.#open();
+    const skippedKeys: string[] = [];
     await idbTransaction(database, "readwrite", (store) => {
       for (const [key, value] of entries) {
+        // Insert-if-absent inside the transaction so a concurrent first-boot migration from another
+        // tab can never overwrite a key or tombstone that already committed.
+        const existing = store.get(key);
+        existing.onsuccess = () => {
+          if (existing.result !== undefined) {
+            skippedKeys.push(key);
+            return;
+          }
+          store.put({
+            key,
+            value,
+            updatedAt: new Date().toISOString(),
+            ...createDurableOperation()
+          } satisfies DurableIndexedValue);
+        };
+      }
+      const existingMeta = store.get(DURABLE_META_KEY);
+      existingMeta.onsuccess = () => {
+        const current = existingMeta.result as DurableIndexedValue | undefined;
+        const previous = isDurableStorageMeta(current?.value) ? current.value : undefined;
+        const mergedMeta: DurableStorageMeta = previous
+          ? {
+              schemaVersion: Math.max(previous.schemaVersion, meta.schemaVersion),
+              migratedKeys: [...new Set([...previous.migratedKeys, ...meta.migratedKeys])].sort(),
+              migratedAt: previous.migratedAt ?? meta.migratedAt
+            }
+          : meta;
         store.put({
-          key,
-          value,
+          key: DURABLE_META_KEY,
+          value: mergedMeta,
           updatedAt: new Date().toISOString(),
           ...createDurableOperation()
         } satisfies DurableIndexedValue);
-      }
-      store.put({
-        key: DURABLE_META_KEY,
-        value: meta,
-        updatedAt: new Date().toISOString(),
-        ...createDurableOperation()
-      } satisfies DurableIndexedValue);
+      };
     });
+    return skippedKeys;
   }
 
   async stagePendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<void> {
