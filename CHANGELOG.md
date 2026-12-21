@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Reversible declutter toggles for X's newer navigation and chrome surfaces (F441).** Added opt-in toggles in Control Center (and matching `hideNavItems` IDs) for X Money, X Calls, Articles, the account switcher, the live broadcast and Spaces bar, and the collapsed Chat unread badge. All six toggles are localized across all 10 languages, work on both legacy and December 2026 rewritten X markup without hiding in-post links or expanded DM threads, and leave X untouched when off.
+
 ### Fixed
 
 - **Repost original-author attribution, `{authorId}` filename token, and ZIP post timestamps (F440, F442).** Media downloads and mirrored bookmarks now unwrap `retweeted_status_result` wrappers (including `home_timeline_urt` `__typename` timelines) so reposted photos, videos, and bookmarks carry the original author's handle and tweet ID instead of the retweeter's. Filename templates now support `{authorId}` (immutable numeric account ID, falling back to `unknown-id`) across one-click downloads, batch previews, and Library batch queues, and ZIP/Static Archive media entries stamp each file's modified time from the post's `createdAt` timestamp (falling back to export time).

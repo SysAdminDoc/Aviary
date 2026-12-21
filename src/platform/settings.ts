@@ -296,6 +296,12 @@ export interface AviarySettings {
     hideHomeComposer: boolean;
     hideThreadRecommendations: boolean;
     hideGrok: boolean;
+    hideMoneyNav: boolean;
+    hideCallsNav: boolean;
+    hideArticlesNav: boolean;
+    hideAccountSwitcher: boolean;
+    hideLiveBroadcastBar: boolean;
+    hideChatDrawerBadge: boolean;
     /**
      * Suppress hover-only surfaces: X's profile cards, its visual tooltips, and any native
      * `title` bubble on a control. Click-opened menus and every accessible name are untouched,
@@ -509,6 +515,12 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     hideHomeComposer: false,
     hideThreadRecommendations: false,
     hideGrok: false,
+    hideMoneyNav: false,
+    hideCallsNav: false,
+    hideArticlesNav: false,
+    hideAccountSwitcher: false,
+    hideLiveBroadcastBar: false,
+    hideChatDrawerBadge: false,
     suppressHoverPreviews: false,
     writerMode: false,
     forceFollowing: false,
@@ -909,6 +921,21 @@ export function normalizeSettings(input: unknown): AviarySettings {
         DEFAULT_SETTINGS.layout.hideThreadRecommendations
       ),
       hideGrok: booleanValue(layout.hideGrok, DEFAULT_SETTINGS.layout.hideGrok),
+      hideMoneyNav: booleanValue(layout.hideMoneyNav, DEFAULT_SETTINGS.layout.hideMoneyNav),
+      hideCallsNav: booleanValue(layout.hideCallsNav, DEFAULT_SETTINGS.layout.hideCallsNav),
+      hideArticlesNav: booleanValue(layout.hideArticlesNav, DEFAULT_SETTINGS.layout.hideArticlesNav),
+      hideAccountSwitcher: booleanValue(
+        layout.hideAccountSwitcher,
+        DEFAULT_SETTINGS.layout.hideAccountSwitcher
+      ),
+      hideLiveBroadcastBar: booleanValue(
+        layout.hideLiveBroadcastBar,
+        DEFAULT_SETTINGS.layout.hideLiveBroadcastBar
+      ),
+      hideChatDrawerBadge: booleanValue(
+        layout.hideChatDrawerBadge,
+        DEFAULT_SETTINGS.layout.hideChatDrawerBadge
+      ),
       suppressHoverPreviews: booleanValue(
         layout.suppressHoverPreviews,
         DEFAULT_SETTINGS.layout.suppressHoverPreviews

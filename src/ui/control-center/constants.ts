@@ -57,6 +57,10 @@ export const HIDE_NAV_ITEM_IDS = new Set([
   "grok",
   "history",
   "studio",
+  "money",
+  "calls",
+  "articles",
+  "account-switcher",
   "profile",
   "more"
 ]);

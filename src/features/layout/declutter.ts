@@ -54,6 +54,8 @@ export const layoutDeclutterFeature: FeatureModule = {
       "av-hide-follow-suggestions",
       "av-hide-home-composer",
       "av-hide-grok",
+      "av-hide-live-broadcasts",
+      "av-hide-chat-drawer-badge",
       "av-suppress-hover",
       "av-writer-mode",
       "av-writing"
@@ -109,6 +111,8 @@ function applyLayoutClasses(ctx: FeatureContext): void {
     ctx.settings.layout.hideHomeComposer === true && ctx.route?.surface === "home"
   );
   root.classList.toggle("av-hide-grok", ctx.settings.layout.hideGrok);
+  root.classList.toggle("av-hide-live-broadcasts", ctx.settings.layout.hideLiveBroadcastBar === true);
+  root.classList.toggle("av-hide-chat-drawer-badge", ctx.settings.layout.hideChatDrawerBadge === true);
 
   const suppressHover = ctx.settings.layout.suppressHoverPreviews === true;
   root.classList.toggle("av-suppress-hover", suppressHover);
@@ -135,6 +139,10 @@ function applyLayoutClasses(ctx: FeatureContext): void {
       root.classList.add(`av-hide-nav-${safe}`);
     }
   }
+  if (ctx.settings.layout.hideMoneyNav === true) root.classList.add("av-hide-nav-money");
+  if (ctx.settings.layout.hideCallsNav === true) root.classList.add("av-hide-nav-calls");
+  if (ctx.settings.layout.hideArticlesNav === true) root.classList.add("av-hide-nav-articles");
+  if (ctx.settings.layout.hideAccountSwitcher === true) root.classList.add("av-hide-nav-account-switcher");
 }
 
 function isComposerNode(node: unknown): boolean {
@@ -299,6 +307,26 @@ html.av-writer-mode.av-writing [data-testid="cellInnerDiv"]:hover {
   opacity: 1;
 }
 
+html.av-hide-live-broadcasts [data-testid="LiveBroadcastBar"],
+html.av-hide-live-broadcasts [data-testid="broadcastBar"],
+html.av-hide-live-broadcasts [data-testid="spaces-bar"],
+html.av-hide-live-broadcasts [data-testid="primaryColumn"] [data-testid="fleetline"] {
+  display: none !important;
+}
+
+/* Collapsed Chat drawer badge only: never match buttons or unread rows inside an expanded drawer. */
+html.av-hide-chat-drawer-badge [data-testid="av-chat-drawer-badge"] {
+  display: none !important;
+}
+
+/* Isolated :has() rule so engines without :has() still keep the adapter-stamped rule above. */
+html.av-hide-chat-drawer-badge [data-testid="DMDrawer"]:not(:has([data-testid="DMDrawerBody"], [data-testid="conversation"])) [data-testid="badge"],
+html.av-hide-chat-drawer-badge [data-testid="DMDrawer"]:not(:has([data-testid="DMDrawerBody"], [data-testid="conversation"])) [role="status"],
+html.av-hide-chat-drawer-badge [data-testid="chat-drawer-root"]:not(:has([data-testid="chat-drawer-main"], [data-slot="xds-dock-window"])) [data-testid="badge"],
+html.av-hide-chat-drawer-badge [data-testid="chat-drawer-root"]:not(:has([data-testid="chat-drawer-main"], [data-slot="xds-dock-window"])) [role="status"] {
+  display: none !important;
+}
+
 html.av-hide-nav-premium [data-testid="premium-signup-tab"],
 html.av-hide-nav-home [data-testid="AppTabBar_Home_Link"],
 html.av-hide-nav-explore [data-testid="AppTabBar_Explore_Link"],
@@ -309,6 +337,23 @@ html.av-hide-nav-chat [data-testid="AppTabBar_DirectMessage_Link"],
 html.av-hide-nav-grok a[href="/i/grok"],
 html.av-hide-nav-history a[href="/i/history"],
 html.av-hide-nav-studio a[href="/i/jf/creators/studio"],
+html.av-hide-nav-money [data-testid="AppTabBar_Money_Link"],
+html.av-hide-nav-money :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/i/money"],
+html.av-hide-nav-money :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/money/"],
+html.av-hide-nav-money :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/money?"],
+html.av-hide-nav-calls [data-testid="AppTabBar_Calls_Link"],
+html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/i/calls"],
+html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/calls/"],
+html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/calls?"],
+html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="https://call.x.com"],
+html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="https://call.x.com/"],
+html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="https://call.x.com?"],
+html.av-hide-nav-articles [data-testid="AppTabBar_Articles_Link"],
+html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/compose/articles"],
+html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/i/articles"],
+html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/articles/"],
+html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/articles?"],
+html.av-hide-nav-account-switcher [data-testid="SideNav_AccountSwitcher_Button"],
 html.av-hide-nav-profile [data-testid="AppTabBar_Profile_Link"],
 html.av-hide-nav-more [data-testid="AppTabBar_More_Menu"] {
   display: none !important;

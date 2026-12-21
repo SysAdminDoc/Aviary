@@ -275,6 +275,60 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
         await ctx.save("Grok preference saved.");
       }),
       ctx.toggleRow(
+        "Hide X Money navigation",
+        "Remove X Money from the primary navigation bar.",
+        ctx.options.settings.layout.hideMoneyNav,
+        async (checked) => {
+          ctx.options.settings.layout.hideMoneyNav = checked;
+          await ctx.save(checked ? "X Money navigation hidden." : "X Money navigation shown.");
+        }
+      ),
+      ctx.toggleRow(
+        "Hide X Calls navigation",
+        "Remove X Calls from the primary navigation bar.",
+        ctx.options.settings.layout.hideCallsNav,
+        async (checked) => {
+          ctx.options.settings.layout.hideCallsNav = checked;
+          await ctx.save(checked ? "X Calls navigation hidden." : "X Calls navigation shown.");
+        }
+      ),
+      ctx.toggleRow(
+        "Hide Articles navigation",
+        "Remove Articles from the primary navigation bar.",
+        ctx.options.settings.layout.hideArticlesNav,
+        async (checked) => {
+          ctx.options.settings.layout.hideArticlesNav = checked;
+          await ctx.save(checked ? "Articles navigation hidden." : "Articles navigation shown.");
+        }
+      ),
+      ctx.toggleRow(
+        "Hide account switcher",
+        "Remove the bottom-left account switcher button from the navigation column.",
+        ctx.options.settings.layout.hideAccountSwitcher,
+        async (checked) => {
+          ctx.options.settings.layout.hideAccountSwitcher = checked;
+          await ctx.save(checked ? "Account switcher hidden." : "Account switcher shown.");
+        }
+      ),
+      ctx.toggleRow(
+        "Hide live broadcast bar",
+        "Remove the live broadcast and Spaces strip above the timeline without affecting regular posts.",
+        ctx.options.settings.layout.hideLiveBroadcastBar,
+        async (checked) => {
+          ctx.options.settings.layout.hideLiveBroadcastBar = checked;
+          await ctx.save(checked ? "Live broadcast bar hidden." : "Live broadcast bar shown.");
+        }
+      ),
+      ctx.toggleRow(
+        "Hide collapsed Chat badge",
+        "Remove the unread count pill on the collapsed Chat drawer while keeping the drawer itself accessible.",
+        ctx.options.settings.layout.hideChatDrawerBadge,
+        async (checked) => {
+          ctx.options.settings.layout.hideChatDrawerBadge = checked;
+          await ctx.save(checked ? "Collapsed Chat badge hidden." : "Collapsed Chat badge shown.");
+        }
+      ),
+      ctx.toggleRow(
         "Suppress hover previews",
         "Stop X opening a profile card or tooltip when the pointer rests on a name, avatar or control, and remove native tooltip bubbles. Menus you click, labels, and screen-reader names are left alone.",
         ctx.options.settings.layout.suppressHoverPreviews,
@@ -414,7 +468,7 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textareaRow(
       "Hide navigation items",
-      "One stable X navigation id per line: home, explore, notifications, follow, chat, messages, grok, history, studio, premium, profile, or more.",
+      "One stable X navigation id per line: home, explore, notifications, follow, chat, messages, grok, history, studio, money, calls, articles, account-switcher, premium, profile, or more.",
       ctx.options.settings.layout.hideNavItems,
       async (lines) => {
         ctx.options.settings.layout.hideNavItems = [...new Set(

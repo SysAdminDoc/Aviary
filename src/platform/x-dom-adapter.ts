@@ -59,6 +59,9 @@ const RESERVED_ROOT_PATHS = new Set([
   "jobs",
   "communities",
   "premium",
+  "money",
+  "calls",
+  "articles",
   "tos",
   "privacy"
 ]);
@@ -69,7 +72,10 @@ const NAV_PATHS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/explore\/?$/, "AppTabBar_Explore_Link"],
   [/^\/notifications\/?$/, "AppTabBar_Notifications_Link"],
   [/^\/(?:messages|i\/chat)\/?$/, "AppTabBar_DirectMessage_Link"],
-  [/^\/i\/connect_people\/?$/, "AppTabBar_Follow_Link"]
+  [/^\/i\/connect_people\/?$/, "AppTabBar_Follow_Link"],
+  [/^\/i\/money(?:\/|$)/, "AppTabBar_Money_Link"],
+  [/^\/i\/calls(?:\/|$)/, "AppTabBar_Calls_Link"],
+  [/^\/(?:compose\/articles|i\/articles)(?:\/|$)/, "AppTabBar_Articles_Link"]
 ];
 
 export interface XDomAdapterResult {
@@ -148,6 +154,12 @@ function adaptPageIncremental(doc: Document, scopes: readonly ParentNode[]): num
       break;
     }
     stamped += adaptAccountRows(scope);
+    if (
+      scope.matches(LIVE_BROADCAST_LINK_SELECTOR) ||
+      scope.querySelector(LIVE_BROADCAST_LINK_SELECTOR) !== null
+    ) {
+      stamped += adaptLiveBroadcastBar(main);
+    }
   }
   if (needsFullChrome) {
     stamped += adaptPage(doc);
@@ -264,6 +276,7 @@ function adaptPage(doc: Document): number {
     for (const list of Array.from(main.querySelectorAll('[role="tablist"]'))) {
       if (list.querySelector('[role="tab"][data-pinned-timeline]')) stamped += stamp(list, "ScrollSnap-List");
     }
+    stamped += adaptLiveBroadcastBar(main);
   }
   const rail = Array.from(doc.querySelectorAll("aside")).find((aside) => !aside.closest("main, nav, [role=\"dialog\"]"));
   stamped += stamp(rail ?? null, "sidebarColumn");
@@ -322,8 +335,17 @@ function adaptNavigation(doc: Document): number {
   const scope: ParentNode | null = column ?? nav?.closest("header") ?? nav;
   if (!scope) return 0;
   for (const link of Array.from(scope.querySelectorAll<HTMLAnchorElement>("a[href]"))) {
-    const path = pathOf(link.getAttribute("href"));
-    if (!path) continue;
+    const rawHref = link.getAttribute("href");
+    const navTarget = parseNavHref(rawHref);
+    if (!navTarget) continue;
+    if (navTarget.host === "call.x.com") {
+      if (link.closest("nav")) {
+        stamped += stamp(link, "AppTabBar_Calls_Link");
+      }
+      continue;
+    }
+    if (!navTarget.sameOrigin) continue;
+    const path = navTarget.path;
     if (path === "/compose/post") {
       stamped += stamp(link, "SideNav_NewTweet_Button");
       continue;
@@ -417,10 +439,60 @@ function adaptHoverCards(doc: Document): number {
 function adaptDock(doc: Document): number {
   let stamped = 0;
   for (const item of Array.from(doc.querySelectorAll('[data-slot="xds-dock-item"], [data-slot="xds-dock-window"]'))) {
+    const isWindow = item.getAttribute("data-slot") === "xds-dock-window";
     if (item.querySelector('[data-icon="icon-logo-grok"], [data-icon^="icon-grok"]')) {
-      stamped += stamp(item, item.getAttribute("data-slot") === "xds-dock-window" ? "GrokDrawer" : "GrokDrawerHeader");
+      stamped += stamp(item, isWindow ? "GrokDrawer" : "GrokDrawerHeader");
     } else if (item.querySelector('[data-icon^="icon-chat"], [data-icon^="icon-messages"]')) {
-      stamped += stamp(item, item.getAttribute("data-slot") === "xds-dock-window" ? "chat-drawer-main" : "chat-drawer-root");
+      stamped += stamp(item, isWindow ? "chat-drawer-main" : "chat-drawer-root");
+      if (!isWindow && !item.querySelector('[data-slot="xds-dock-window"], [data-testid="chat-drawer-main"]')) {
+        stamped += adaptCollapsedChatBadge(item);
+      } else {
+        for (const stale of Array.from(item.querySelectorAll(`[${X_DOM_STAMP_ATTRIBUTE}="av-chat-drawer-badge"]`))) {
+          if (stale.getAttribute("data-testid") === "av-chat-drawer-badge") stale.removeAttribute("data-testid");
+          stale.removeAttribute(X_DOM_STAMP_ATTRIBUTE);
+        }
+      }
+    }
+  }
+  return stamped;
+}
+
+function adaptCollapsedChatBadge(dockItem: Element): number {
+  let stamped = 0;
+  for (const candidate of Array.from(dockItem.querySelectorAll('[data-slot*="badge"], [role="status"], span, div'))) {
+    if (candidate.closest('[data-slot="xds-dock-window"], [data-testid="chat-drawer-main"]')) continue;
+    if (candidate.parentElement?.closest('[data-testid="av-chat-drawer-badge"]')) continue;
+    if (candidate.matches("button, a, svg") || candidate.querySelector("button, a, svg")) continue;
+    const slot = (candidate.getAttribute("data-slot") ?? "").toLowerCase();
+    const role = (candidate.getAttribute("role") ?? "").toLowerCase();
+    const text = (candidate.textContent ?? "").trim();
+    const isExplicitBadge = slot.includes("badge") || role === "status";
+    const isNumericBadge = candidate.children.length === 0 && /^\d{1,4}\+?$/.test(text);
+    if (isExplicitBadge || isNumericBadge) {
+      stamped += stamp(candidate, "av-chat-drawer-badge");
+    }
+  }
+  return stamped;
+}
+
+const LIVE_BROADCAST_LINK_SELECTOR =
+  'a[href^="/i/broadcasts/"], a[href^="/i/spaces/"], a[href^="https://x.com/i/broadcasts/"], a[href^="https://x.com/i/spaces/"]';
+
+function adaptLiveBroadcastBar(main: Element): number {
+  let stamped = 0;
+  for (const link of Array.from(main.querySelectorAll(LIVE_BROADCAST_LINK_SELECTOR))) {
+    if (link.closest('article, [data-testid="tweet"]')) continue;
+    let best: Element | null = null;
+    for (let cur = link.parentElement; cur && cur !== main; cur = cur.parentElement) {
+      if (cur.querySelector('article, [data-testid="tweet"], [role="tablist"], [data-composer], ul')) {
+        break;
+      }
+      if (cur.matches('[role="region"], section, [role="list"], [data-slot], li[data-index]')) {
+        best = cur;
+      }
+    }
+    if (best) {
+      stamped += stamp(best, "LiveBroadcastBar");
     }
   }
   return stamped;
@@ -645,6 +717,27 @@ const STATUS_HREF = /\/[A-Za-z0-9_]{1,15}\/status\/\d+\/?$/;
 function samePath(href: string | null, target: string): boolean {
   if (!href) return false;
   return pathOf(href) === pathOf(target);
+}
+
+const X_HOSTS = new Set(["x.com", "twitter.com", "mobile.x.com", "mobile.twitter.com"]);
+
+function parseNavHref(href: string | null): { host: string; path: string; sameOrigin: boolean } | null {
+  if (!href) return null;
+  const trimmed = href.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    const path = pathOf(trimmed);
+    return path ? { host: "x.com", path, sameOrigin: true } : null;
+  }
+  try {
+    const url = new URL(trimmed, "https://x.com");
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = url.hostname.toLowerCase();
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+    return { host, path, sameOrigin: X_HOSTS.has(host) };
+  } catch {
+    return null;
+  }
 }
 
 const SAFE_RELATIVE_PATH = /^\/(?:[A-Za-z0-9_~:@!$&'()*+,;=-]+(?:\/[A-Za-z0-9_~:@!$&'()*+,;=-]+)*)?\/?(?:[?#].*)?$/;
