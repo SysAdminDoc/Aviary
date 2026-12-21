@@ -13,6 +13,11 @@ import {
   isEngagementMetric,
   isFilterReasonMode
 } from "../../../platform/settings.ts";
+import {
+  FOR_YOU_LOCK_DURATIONS_MS,
+  forYouLockRemainingMs,
+  formatForYouLockRemaining
+} from "../../../features/layout/force-following.ts";
 export function buildAppearanceRows(ctx: PanelContext): HTMLElement[] {
   const rows = [
       ctx.selectRow("Theme", ctx.options.settings.appearance.theme, [
@@ -402,6 +407,15 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
         }
       ),
       ctx.toggleRow(
+        "Collapse long posts",
+        "Clamp tall post bodies in feeds with a keyboard-accessible button to expand or collapse each post in place.",
+        ctx.options.settings.layout.collapseLongPosts,
+        async (checked) => {
+          ctx.options.settings.layout.collapseLongPosts = checked;
+          await ctx.save(checked ? "Long posts collapsed." : "Long posts shown in full.");
+        }
+      ),
+      ctx.toggleRow(
         "Restore position after Back",
         "Return to the same visible post after opening a post or another X page and using the browser Back button. Any wheel, touch, pointer, or keyboard scroll cancels the restore immediately.",
         ctx.options.settings.layout.restoreTimelinePosition,
@@ -437,24 +451,132 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
           await ctx.save(checked ? "Writer mode on." : "Writer mode off.");
         }
       ),
-      ctx.toggleRow(
-        "Open Following instead of For you",
-        "Selects the second home tab each time you arrive at the timeline. Switch back to For you and it stays there until you navigate away.",
-        ctx.options.settings.layout.forceFollowing,
-        async (checked) => {
-          ctx.options.settings.layout.forceFollowing = checked;
-          await ctx.save(checked ? "Following timeline on." : "Following timeline off.");
+      (() => {
+        const lockRemaining = forYouLockRemainingMs(ctx.options.settings.layout.forYouLockUntil);
+        const locked = lockRemaining > 0;
+        const row = ctx.toggleRow(
+          "Open Following instead of For you",
+          "Selects the second home tab each time you arrive at the timeline. Switch back to For you and it stays there until you navigate away.",
+          ctx.options.settings.layout.forceFollowing || locked,
+          async (checked) => {
+            if (!checked && forYouLockRemainingMs(ctx.options.settings.layout.forYouLockUntil) > 0) {
+              ctx.setStatus("For You commitment lock is active.");
+              ctx.render();
+              return;
+            }
+            ctx.options.settings.layout.forceFollowing = checked;
+            await ctx.save(checked ? "Following timeline on." : "Following timeline off.");
+          }
+        );
+        if (locked) {
+          const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
+          if (input) {
+            input.disabled = true;
+            input.setAttribute("aria-disabled", "true");
+          }
         }
-      ),
-      ctx.toggleRow(
-        "Hide For You tab",
-        "Selects Following, then collapses the first Home tab. It only affects Home and restores immediately when turned off.",
-        ctx.options.settings.layout.hideForYouTab,
-        async (checked) => {
-          ctx.options.settings.layout.hideForYouTab = checked;
-          await ctx.save(checked ? "For You tab hidden." : "For You tab restored.");
+        return row;
+      })(),
+      (() => {
+        const lockRemaining = forYouLockRemainingMs(ctx.options.settings.layout.forYouLockUntil);
+        const locked = lockRemaining > 0;
+        const row = ctx.toggleRow(
+          "Hide For You tab",
+          "Selects Following, then collapses the first Home tab. It only affects Home and restores immediately when turned off.",
+          ctx.options.settings.layout.hideForYouTab || locked,
+          async (checked) => {
+            if (!checked && forYouLockRemainingMs(ctx.options.settings.layout.forYouLockUntil) > 0) {
+              ctx.setStatus("For You commitment lock is active.");
+              ctx.render();
+              return;
+            }
+            ctx.options.settings.layout.hideForYouTab = checked;
+            await ctx.save(checked ? "For You tab hidden." : "For You tab restored.");
+          }
+        );
+        if (locked) {
+          const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
+          if (input) {
+            input.disabled = true;
+            input.setAttribute("aria-disabled", "true");
+          }
         }
-      ),
+        return row;
+      })(),
+      (() => {
+        const lockRemaining = forYouLockRemainingMs(ctx.options.settings.layout.forYouLockUntil);
+        if (lockRemaining > 0) {
+          const formatCountdown = (ms: number): string =>
+            ctx.localizedCopy(
+              "Locked on Following for {remaining}. Use Reset all preferences in Backup & reset to clear early.",
+              { remaining: formatForYouLockRemaining(ms) }
+            );
+          const row = ctx.dataRow("For You commitment lock", formatCountdown(lockRemaining));
+          const description = row.querySelector<HTMLElement>(".av-row-description");
+          let timer: ReturnType<typeof setInterval> | undefined;
+          let disposed = false;
+          ctx.registerCleanup(() => {
+            disposed = true;
+            if (timer !== undefined) {
+              clearInterval(timer);
+              timer = undefined;
+            }
+          });
+          // Defer starting the interval until after render mounts the row into the live shadow DOM
+          // so search previews that discard unmatched rows never spawn background timers.
+          queueMicrotask(() => {
+            if (disposed || !row.isConnected) return;
+            timer = setInterval(() => {
+              if (disposed || !row.isConnected) {
+                if (timer !== undefined) {
+                  clearInterval(timer);
+                  timer = undefined;
+                }
+                return;
+              }
+              const left = forYouLockRemainingMs(ctx.options.settings.layout.forYouLockUntil);
+              if (left <= 0) {
+                if (timer !== undefined) {
+                  clearInterval(timer);
+                  timer = undefined;
+                }
+                ctx.render();
+                return;
+              }
+              if (description) {
+                description.textContent = formatCountdown(left);
+              }
+            }, 1000);
+          });
+          return row;
+        }
+        return ctx.selectRow(
+          "For You commitment lock",
+          "0",
+          [
+            ["0", "Off (unlocked)"],
+            ["24h", "Lock for 24 hours"],
+            ["72h", "Lock for 3 days"],
+            ["168h", "Lock for 7 days"],
+            ["720h", "Lock for 30 days"]
+          ],
+          async (value) => {
+            const durationMs = FOR_YOU_LOCK_DURATIONS_MS[value];
+            if (!durationMs) {
+              ctx.options.settings.layout.forYouLockUntil = 0;
+              await ctx.save("For You commitment lock off.");
+              return;
+            }
+            ctx.options.settings.layout.forYouLockUntil = Date.now() + durationMs;
+            ctx.options.settings.layout.forceFollowing = true;
+            ctx.options.settings.layout.hideForYouTab = true;
+            await ctx.save("For You commitment lock active.");
+          },
+          "Lock Following on and hide the For You tab until the timer runs out. Reset all preferences clears an active lock early.",
+          true,
+          "action"
+        );
+      })(),
       ctx.toggleRow(
         "Open posts from the reply icon only",
         "X makes the whole row a link, so a press on the text or beside a control opens a post you did not choose. This takes the click target off the row and gives it to the reply icon, which opens the post rather than the inline composer. Links, buttons, media and quoted posts keep working.",

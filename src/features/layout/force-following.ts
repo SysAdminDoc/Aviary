@@ -1,5 +1,31 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 
+export const FOR_YOU_LOCK_DURATIONS_MS: Readonly<Record<string, number>> = {
+  "24h": 24 * 60 * 60 * 1000,
+  "72h": 72 * 60 * 60 * 1000,
+  "168h": 168 * 60 * 60 * 1000,
+  "720h": 720 * 60 * 60 * 1000
+};
+
+export function forYouLockRemainingMs(lockUntil: number | undefined, nowMs = Date.now()): number {
+  if (typeof lockUntil !== "number" || !Number.isFinite(lockUntil) || lockUntil <= nowMs) {
+    return 0;
+  }
+  return Math.max(0, Math.trunc(lockUntil - nowMs));
+}
+
+export function formatForYouLockRemaining(remainingMs: number): string {
+  const totalSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+  const minutes = Math.floor((totalSeconds % 3_600) / 60);
+  const seconds = totalSeconds % 60;
+  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+}
+
 const TABLIST = '[role="tablist"][data-testid="ScrollSnap-List"]';
 const TABLIST_FALLBACK = '[role="tablist"]';
 const HIDE_MARKER = "data-av-hide-for-you";
@@ -125,16 +151,19 @@ export const forceFollowingFeature: FeatureModule = {
     restoreHiddenTabs();
     assertedForHref = null;
     degradedForHref = null;
-    if (ctx.settings.layout.forceFollowing) {
+    const locked = forYouLockRemainingMs(ctx.settings.layout.forYouLockUntil) > 0;
+    if (ctx.settings.layout.forceFollowing || locked) {
       ctx.diagnostics.info("Following-timeline preference initialized");
     }
-    if (ctx.settings.layout.hideForYouTab) {
+    if (ctx.settings.layout.hideForYouTab || locked) {
       ctx.diagnostics.info("For You tab visibility preference initialized");
     }
   },
 
   apply(ctx: FeatureContext, root: ParentNode) {
-    const hideForYou = ctx.settings.layout.hideForYouTab;
+    const locked = forYouLockRemainingMs(ctx.settings.layout.forYouLockUntil) > 0;
+    const hideForYou = ctx.settings.layout.hideForYouTab || locked;
+    const forceFollowing = ctx.settings.layout.forceFollowing || locked;
     if (!hideForYou || ctx.route.surface !== "home") {
       if (hiddenTabs.size > 0) restoreHiddenTabs();
       degradedForHref = null;
@@ -163,7 +192,7 @@ export const forceFollowingFeature: FeatureModule = {
       hideForYouTab(tabs[0]!);
     }
 
-    if (!ctx.settings.layout.forceFollowing) {
+    if (!forceFollowing) {
       return;
     }
     // Selecting a home tab does not change the URL, so "once per href" is also "once per visit

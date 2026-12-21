@@ -968,6 +968,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       panel.focus({ preventScroll: true });
     } else {
       closeWarned = false;
+      if (activeRenderCleanups.size > 0) {
+        runRenderCleanups();
+        dirtyWhileBusy = true;
+      }
       if (document.body) {
         if (bodyWasInert) document.body.setAttribute("inert", "");
         else document.body.removeAttribute("inert");
@@ -1698,17 +1702,23 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       lastDraftMessage = message;
       return;
     }
+    const liveBefore = cloneSettings(options.settings);
     setStatus("Saving...");
     try {
+      replaceSettings(options.settings, draftSettings);
       await options.onChange();
+      replaceSettings(draftSettings, options.settings);
       render();
       setStatus(message);
     } catch (error) {
+      replaceSettings(options.settings, liveBefore);
+      replaceSettings(draftSettings, liveBefore);
       try {
         options.onError("Control Center could not save settings", error);
       } catch {
         // Keep the action recoverable even if diagnostics are unavailable.
       }
+      render();
       setStatus("Could not save settings. Try again.");
     }
   };

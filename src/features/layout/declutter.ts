@@ -1,9 +1,26 @@
+import { ft } from "../core/feature-i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { HOVER_CARD_SELECTOR } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-layout-declutter";
 /** Where a removed native `title` is parked so teardown can put X's own text back. */
 const TITLE_STASH_ATTRIBUTE = "data-av-title";
+const LONG_POST_ATTR = "data-av-long-post";
+const LONG_POST_ID_ATTR = "data-av-long-post-id";
+const LONG_POST_TOGGLE_ATTR = "data-av-long-post-toggle";
+const LONG_POST_TABINDEX_ATTR = "data-av-long-post-tabindex";
+const LONG_POST_CLAMP_PX = 240;
+const LONG_POST_THRESHOLD_PX = 272;
+const LONG_POST_FALLBACK_CHARS = 420;
+const LONG_POST_FALLBACK_NEWLINES = 6;
+const TWEET_TEXT_SELECTOR = '[data-testid="tweetText"]';
+const NESTED_QUOTE_SELECTOR =
+  '[data-testid="card.wrapper"], [data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"], [role="link"][tabindex="0"]';
+const FOCUSABLE_IN_TEXT_SELECTOR = 'a[href], button, [tabindex]';
+
+let longPostIdCounter = 0;
+let longPostSignatures = new WeakMap<Element, string>();
 
 /**
  * Writer mode watches the composer through focus events only. Key events are banned by policy
@@ -29,24 +46,36 @@ export const layoutDeclutterFeature: FeatureModule = {
   init(ctx) {
     ensureLayoutStyle();
     applyLayoutClasses(ctx);
+    if (ctx.settings.layout.collapseLongPosts === true) {
+      reconcileLongPosts(ctx, document);
+    } else {
+      clearCollapsedLongPosts();
+    }
     ctx.diagnostics.info("Layout declutter initialized");
   },
 
   apply(ctx, root) {
     ensureLayoutStyle();
     applyLayoutClasses(ctx);
+    const scope = root instanceof Element || root instanceof Document ? root : document;
     // Runs on every mutation batch, so a hover portal or a titled control X inserts later is
     // covered without this feature holding a pointer listener of its own. Suppression is CSS plus
     // an attribute swap; nothing here reacts to the pointer, which is also why a touch-only
     // session gains no listeners.
     if (ctx.settings.layout.suppressHoverPreviews) {
-      stripNativeTitles(root instanceof Element || root instanceof Document ? root : document);
+      stripNativeTitles(scope);
+    }
+    if (ctx.settings.layout.collapseLongPosts === true) {
+      reconcileLongPosts(ctx, scope);
+    } else {
+      clearCollapsedLongPosts();
     }
   },
 
   destroy(ctx) {
     document.getElementById(STYLE_ID)?.remove();
     restoreNativeTitles();
+    clearCollapsedLongPosts();
     unbindWriterListeners();
     document.documentElement.classList.remove(
       "av-hide-right-sidebar",
@@ -56,6 +85,7 @@ export const layoutDeclutterFeature: FeatureModule = {
       "av-hide-grok",
       "av-hide-live-broadcasts",
       "av-hide-chat-drawer-badge",
+      "av-collapse-long-posts",
       "av-suppress-hover",
       "av-writer-mode",
       "av-writing"
@@ -113,6 +143,7 @@ function applyLayoutClasses(ctx: FeatureContext): void {
   root.classList.toggle("av-hide-grok", ctx.settings.layout.hideGrok);
   root.classList.toggle("av-hide-live-broadcasts", ctx.settings.layout.hideLiveBroadcastBar === true);
   root.classList.toggle("av-hide-chat-drawer-badge", ctx.settings.layout.hideChatDrawerBadge === true);
+  root.classList.toggle("av-collapse-long-posts", ctx.settings.layout.collapseLongPosts === true);
 
   const suppressHover = ctx.settings.layout.suppressHoverPreviews === true;
   root.classList.toggle("av-suppress-hover", suppressHover);
@@ -202,6 +233,186 @@ function ensureLayoutStyle(): void {
   style.id = STYLE_ID;
   style.textContent = LAYOUT_CSS;
   (document.head ?? document.documentElement).append(style);
+}
+
+function textSignature(node: Element): string {
+  const raw = node.textContent ?? "";
+  return `${raw.length}:${raw.slice(0, 80)}`;
+}
+
+function isTallPostBody(node: Element): boolean {
+  const height = (node as HTMLElement).scrollHeight ?? 0;
+  if (height > 0) {
+    return height > LONG_POST_THRESHOLD_PX;
+  }
+  const raw = node.textContent ?? "";
+  if (raw.length >= LONG_POST_FALLBACK_CHARS) return true;
+  let breaks = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw.charCodeAt(i) === 10) {
+      breaks += 1;
+      if (breaks >= LONG_POST_FALLBACK_NEWLINES) return true;
+    }
+  }
+  return false;
+}
+
+function findOwnTweetText(article: Element): Element | null {
+  for (const node of Array.from(article.querySelectorAll<Element>(TWEET_TEXT_SELECTOR))) {
+    // Use bare `article` so rewritten-client quote posts nested inside an inner `<article>`
+    // (without `data-testid="tweet"`) are never mistaken for the outer post's own text.
+    if (node.closest("article") !== article) continue;
+    const nestedCard = node.closest(NESTED_QUOTE_SELECTOR);
+    if (nestedCard && nestedCard !== article) continue;
+    return node;
+  }
+  return null;
+}
+
+function suppressClippedTabTargets(textEl: Element): void {
+  const containerRect = textEl.getBoundingClientRect();
+  if (containerRect.height <= 0) return;
+  const foldBottom = containerRect.top + LONG_POST_CLAMP_PX;
+  for (const focusable of Array.from(textEl.querySelectorAll<HTMLElement>(FOCUSABLE_IN_TEXT_SELECTOR))) {
+    const rect = focusable.getBoundingClientRect();
+    if (rect.top >= foldBottom || rect.bottom > foldBottom + 2) {
+      if (!focusable.hasAttribute(LONG_POST_TABINDEX_ATTR)) {
+        const previous = focusable.getAttribute("tabindex");
+        focusable.setAttribute(LONG_POST_TABINDEX_ATTR, previous === null ? "__none__" : previous);
+      }
+      focusable.setAttribute("tabindex", "-1");
+    }
+  }
+}
+
+function restoreClippedTabTargets(scope: ParentNode | Element): void {
+  for (const node of Array.from(scope.querySelectorAll<Element>(`[${LONG_POST_TABINDEX_ATTR}]`))) {
+    const previous = node.getAttribute(LONG_POST_TABINDEX_ATTR);
+    if (previous === "__none__" || previous === null) {
+      node.removeAttribute("tabindex");
+    } else {
+      node.setAttribute("tabindex", previous);
+    }
+    node.removeAttribute(LONG_POST_TABINDEX_ATTR);
+  }
+}
+
+function removeArticleToggleButtons(article: Element): void {
+  for (const btn of Array.from(article.querySelectorAll<Element>(`[${LONG_POST_TOGGLE_ATTR}]`))) {
+    if (btn.closest("article") === article) {
+      btn.remove();
+    }
+  }
+}
+
+function removeLongPostArtifacts(article: Element, textEl: Element | null): void {
+  removeArticleToggleButtons(article);
+  if (!textEl) return;
+  restoreClippedTabTargets(textEl);
+  textEl.removeAttribute(LONG_POST_ATTR);
+  if (textEl.hasAttribute(LONG_POST_ID_ATTR)) {
+    textEl.removeAttribute("id");
+    textEl.removeAttribute(LONG_POST_ID_ATTR);
+  }
+  longPostSignatures.delete(textEl);
+}
+
+function clearCollapsedLongPosts(): void {
+  restoreClippedTabTargets(document);
+  for (const button of Array.from(document.querySelectorAll<Element>(`[${LONG_POST_TOGGLE_ATTR}]`))) {
+    button.remove();
+  }
+  for (const node of Array.from(document.querySelectorAll<Element>(`[${LONG_POST_ATTR}]`))) {
+    node.removeAttribute(LONG_POST_ATTR);
+  }
+  for (const node of Array.from(document.querySelectorAll<Element>(`[${LONG_POST_ID_ATTR}]`))) {
+    node.removeAttribute("id");
+    node.removeAttribute(LONG_POST_ID_ATTR);
+  }
+  longPostSignatures = new WeakMap();
+}
+
+function reconcileLongPosts(ctx: FeatureContext, scope: ParentNode): void {
+  const showLabel = ft(ctx, "Show full post");
+  const collapseLabel = ft(ctx, "Collapse post");
+  const focalId = ctx.route?.surface === "status"
+    ? /\/status\/(\d+)/.exec(ctx.route.path)?.[1]
+    : undefined;
+
+  for (const article of collectArticles(scope, { includeClosest: true })) {
+    const textEl = findOwnTweetText(article);
+    if (!textEl) {
+      // Clean up any orphaned toggle button if X recycled this article into a media-only post.
+      removeArticleToggleButtons(article);
+      continue;
+    }
+
+    if (focalId && readTweetId(article) === focalId) {
+      if (textEl.hasAttribute(LONG_POST_ATTR) || article.querySelector(`[${LONG_POST_TOGGLE_ATTR}]`)) {
+        removeLongPostArtifacts(article, textEl);
+      }
+      continue;
+    }
+
+    const sig = textSignature(textEl);
+    const ownButtons = Array.from(article.querySelectorAll<HTMLButtonElement>(`[${LONG_POST_TOGGLE_ATTR}]`))
+      .filter((btn) => btn.closest("article") === article);
+    const existingBtn =
+      ownButtons.length === 1 && textEl.nextElementSibling === ownButtons[0]
+        ? ownButtons[0]
+        : null;
+
+    if (longPostSignatures.get(textEl) === sig && existingBtn && textEl.hasAttribute(LONG_POST_ATTR)) {
+      const expanded = textEl.getAttribute(LONG_POST_ATTR) === "expanded";
+      existingBtn.textContent = expanded ? collapseLabel : showLabel;
+      existingBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+      continue;
+    }
+
+    if (textEl.hasAttribute(LONG_POST_ATTR) || ownButtons.length > 0) {
+      removeLongPostArtifacts(article, textEl);
+    }
+
+    if (!isTallPostBody(textEl)) {
+      continue;
+    }
+
+    let controlTargetId = textEl.getAttribute("id");
+    if (!controlTargetId) {
+      longPostIdCounter += 1;
+      controlTargetId = `av-long-post-${longPostIdCounter}`;
+      textEl.setAttribute("id", controlTargetId);
+      textEl.setAttribute(LONG_POST_ID_ATTR, "1");
+    }
+
+    textEl.setAttribute(LONG_POST_ATTR, "collapsed");
+    suppressClippedTabTargets(textEl);
+    longPostSignatures.set(textEl, sig);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "av-long-post-toggle";
+    button.setAttribute(LONG_POST_TOGGLE_ATTR, "1");
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", controlTargetId);
+    button.textContent = showLabel;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const currentlyCollapsed = textEl.getAttribute(LONG_POST_ATTR) !== "expanded";
+      if (currentlyCollapsed) {
+        textEl.setAttribute(LONG_POST_ATTR, "expanded");
+        restoreClippedTabTargets(textEl);
+        button.setAttribute("aria-expanded", "true");
+        button.textContent = ft(ctx, "Collapse post");
+      } else {
+        textEl.setAttribute(LONG_POST_ATTR, "collapsed");
+        suppressClippedTabTargets(textEl);
+        button.setAttribute("aria-expanded", "false");
+        button.textContent = ft(ctx, "Show full post");
+      }
+    });
+    textEl.after(button);
+  }
 }
 
 const LAYOUT_CSS = `
@@ -357,5 +568,38 @@ html.av-hide-nav-account-switcher [data-testid="SideNav_AccountSwitcher_Button"]
 html.av-hide-nav-profile [data-testid="AppTabBar_Profile_Link"],
 html.av-hide-nav-more [data-testid="AppTabBar_More_Menu"] {
   display: none !important;
+}
+
+html.av-collapse-long-posts [data-av-long-post="collapsed"] {
+  max-height: ${LONG_POST_CLAMP_PX}px !important;
+  overflow: clip !important;
+  position: relative;
+  mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+}
+
+.av-long-post-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--av-border, rgba(239, 243, 244, 0.28));
+  background: var(--av-surface-2, rgba(255, 255, 255, 0.08));
+  color: var(--av-text, rgb(239, 243, 244));
+  font-family: inherit;
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.av-long-post-toggle:hover {
+  border-color: var(--av-accent, rgb(125, 211, 252));
+}
+
+.av-long-post-toggle:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(125, 211, 252));
+  outline-offset: 2px;
 }
 `;

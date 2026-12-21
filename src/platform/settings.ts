@@ -312,6 +312,8 @@ export interface AviarySettings {
     forceFollowing: boolean;
     /** Collapse the first tab in the Home strip after selecting Following. */
     hideForYouTab: boolean;
+    /** Epoch ms until which For you stays locked off (0 when unlocked). */
+    forYouLockUntil: number;
     /** Cover the reading column outside the window below. Local only; nothing is blocked. */
     focusMode: boolean;
     /** Start of the allowed reading window, "HH:MM" local time. */
@@ -331,6 +333,8 @@ export interface AviarySettings {
     timelineStopAfter: number;
     /** Click a post's own localized "Show more" control after scrolling settles. */
     autoExpandPostText: boolean;
+    /** Clamp tall post bodies in feeds via CSS with an inline expand toggle. */
+    collapseLongPosts: boolean;
     /** Restore the same visible post after browser Back on a feed or conversation. */
     restoreTimelinePosition: boolean;
     /** Show a local position marker and "new since you last looked" separator. */
@@ -525,12 +529,14 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     writerMode: false,
     forceFollowing: false,
     hideForYouTab: false,
+    forYouLockUntil: 0,
     openFromReplyOnly: false,
     focusMode: false,
     focusStart: "09:00",
     focusEnd: "18:00",
     timelineStopAfter: 0,
     autoExpandPostText: false,
+    collapseLongPosts: false,
     restoreTimelinePosition: false,
     readMarker: true,
     readMarkerSurfaces: ["home", "status", "profile", "search", "notifications", "messages"]
@@ -943,6 +949,12 @@ export function normalizeSettings(input: unknown): AviarySettings {
       writerMode: booleanValue(layout.writerMode, DEFAULT_SETTINGS.layout.writerMode),
       forceFollowing: booleanValue(layout.forceFollowing, DEFAULT_SETTINGS.layout.forceFollowing),
       hideForYouTab: booleanValue(layout.hideForYouTab, DEFAULT_SETTINGS.layout.hideForYouTab),
+      forYouLockUntil: integerValue(
+        layout.forYouLockUntil,
+        DEFAULT_SETTINGS.layout.forYouLockUntil,
+        0,
+        4_102_444_800_000
+      ),
       openFromReplyOnly: booleanValue(
         layout.openFromReplyOnly,
         DEFAULT_SETTINGS.layout.openFromReplyOnly
@@ -959,6 +971,10 @@ export function normalizeSettings(input: unknown): AviarySettings {
       autoExpandPostText: booleanValue(
         layout.autoExpandPostText,
         DEFAULT_SETTINGS.layout.autoExpandPostText
+      ),
+      collapseLongPosts: booleanValue(
+        layout.collapseLongPosts,
+        DEFAULT_SETTINGS.layout.collapseLongPosts
       ),
       restoreTimelinePosition: booleanValue(
         layout.restoreTimelinePosition,
