@@ -1,5 +1,6 @@
 export interface FilenameFields {
   handle: string | null;
+  authorId?: string | null;
   tweetId: string | null;
   index: number;
   total: number;
@@ -18,6 +19,7 @@ export function renderFilename(template: string, fields: FilenameFields): string
   const datePart = formatDate(fields.date);
   const postDatePart = formatPostDate(fields.postDate);
   const safeHandle = sanitizeSegment(fields.handle ?? "unknown") || "unknown";
+  const safeAuthorId = sanitizePathSegment(fields.authorId ?? "") || "unknown-id";
   const safeText = sanitizeSegment(fields.text).slice(0, 60);
   const tweetId = sanitizeSegment(fields.tweetId ?? "0") || "0";
   const mediaId = sanitizeSegment(fields.mediaId ?? tweetId) || tweetId;
@@ -28,6 +30,7 @@ export function renderFilename(template: string, fields: FilenameFields): string
   const substitutions: Record<string, string> = {
     handle: safeHandle,
     account: safeHandle,
+    authorId: safeAuthorId,
     tweetId,
     mediaId,
     index: indexLabel,

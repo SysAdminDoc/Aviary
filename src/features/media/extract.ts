@@ -47,6 +47,7 @@ export interface MediaOwner {
   scope: MediaScope;
   tweetId: string | null;
   handle: string | null;
+  authorId?: string | null;
   text: string;
 }
 
@@ -54,6 +55,7 @@ export interface ExtractedTweet {
   article: Element;
   tweetId: string | null;
   handle: string | null;
+  authorId?: string | null;
   text: string;
   postDate?: string | null;
   media: ExtractedMedia[];
@@ -62,11 +64,12 @@ export interface ExtractedTweet {
 export interface ExtractTweetOptions {
   /** Mirrors `settings.media.preferOriginalImages`; defaults to the original-quality rewrite. */
   preferOriginalImages?: boolean;
-  /** Resolves page-world media metadata for a DOM player backed by a `blob:` URL. */
+  /** Resolves page-world media metadata for a DOM player backed by a `blob:` URL or photo attribution. */
   mediaMetadata?: (args: {
     tweetId: string | null;
     mediaId: string | null;
     poster: string | null;
+    includePhoto?: boolean;
   }) => CapturedMediaMetadata | null;
 }
 
@@ -100,9 +103,11 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
   const handle = readHandle(article);
   const text = readText(article);
   const postDate = readPostDate(article, tweetId);
-  const own: MediaOwner = { scope: "post", tweetId, handle, text };
+  const own: MediaOwner = { scope: "post", tweetId, handle, authorId: null, text };
   const media: ExtractedMedia[] = [];
   const imageOptions = { preferOriginal: options.preferOriginalImages ?? true };
+
+  const isRepostArticle = article.querySelector('[data-testid="socialContext"]') !== null;
 
   for (const img of Array.from(
     article.querySelectorAll<HTMLImageElement>('[data-testid="tweetPhoto"] img')
@@ -110,11 +115,36 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
     const normalized = normalizeImageUrl(img.src, imageOptions);
     if (normalized) {
       const resolved = ownerOf(article, img, own, postDate);
+      const capturedPhoto = options.mediaMetadata?.({
+        tweetId: resolved.owner.scope === "post" ? tweetId : resolved.owner.tweetId,
+        mediaId: normalized.mediaId,
+        poster: normalized.url,
+        includePhoto: true
+      });
+      const preferCapturedAuthor =
+        resolved.owner.scope === "post" &&
+        Boolean(capturedPhoto?.authorHandle) &&
+        (isRepostArticle || Boolean(capturedPhoto?.repostTweetId) || !resolved.owner.handle);
+      const photoOwner: MediaOwner = {
+        ...resolved.owner,
+        tweetId:
+          resolved.owner.scope === "post" && capturedPhoto?.repostTweetId && capturedPhoto.tweetId
+            ? capturedPhoto.tweetId
+            : resolved.owner.tweetId,
+        handle: preferCapturedAuthor
+          ? capturedPhoto!.authorHandle!
+          : resolved.owner.handle ?? capturedPhoto?.authorHandle ?? null,
+        authorId: resolved.owner.authorId ?? capturedPhoto?.authorId ?? null
+      };
+      if (resolved.owner.scope === "post") {
+        if (capturedPhoto?.authorId && !own.authorId) own.authorId = capturedPhoto.authorId;
+        if (preferCapturedAuthor && capturedPhoto?.authorHandle) own.handle = capturedPhoto.authorHandle;
+      }
       media.push({
         kind: "photo",
         source: img,
         image: normalized,
-        owner: resolved.owner,
+        owner: photoOwner,
         ownerPostDate: resolved.postDate
       });
     }
@@ -138,10 +168,27 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
     // A captured record knows the id of the post it came from, which is how a quoted video gets
     // an identity the DOM never renders: X makes the whole quote card the link rather than
     // giving the quoted post a permalink of its own.
-    const resolved =
-      owner.scope === "quote" && !owner.tweetId && captured?.tweetId
-        ? { ...owner, tweetId: captured.tweetId }
-        : owner;
+    const preferCapturedAuthor =
+      owner.scope === "post" &&
+      Boolean(captured?.authorHandle) &&
+      (isRepostArticle || Boolean(captured?.repostTweetId) || !owner.handle);
+    const resolved: MediaOwner = {
+      ...owner,
+      tweetId:
+        owner.scope === "quote" && !owner.tweetId && captured?.tweetId
+          ? captured.tweetId
+          : owner.scope === "post" && captured?.repostTweetId && captured.tweetId
+            ? captured.tweetId
+            : owner.tweetId,
+      handle: preferCapturedAuthor ? captured!.authorHandle! : owner.handle ?? captured?.authorHandle ?? null,
+      authorId: owner.authorId ?? captured?.authorId ?? null
+    };
+    if (owner.scope === "post" && captured?.authorId && !own.authorId) {
+      own.authorId = captured.authorId;
+    }
+    if (owner.scope === "post" && preferCapturedAuthor && captured?.authorHandle) {
+      own.handle = captured.authorHandle;
+    }
     const ownerPostDate =
       ownership.postDate ?? (resolved.tweetId ? snowflakeTime(resolved.tweetId) : null);
     if (video.preferred) {
@@ -210,7 +257,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
     }
   }
 
-  return { article, tweetId, handle, text, postDate, media };
+  return { article, tweetId, handle: own.handle, authorId: own.authorId ?? null, text, postDate, media };
 }
 
 function readAudioVariants(audio: HTMLAudioElement): VideoVariant[] {
@@ -264,18 +311,26 @@ function readSubtitleTrack(track: HTMLTrackElement): SubtitleTrack | null {
 export function mediaIdentity(
   tweet: ExtractedTweet,
   media: ExtractedMedia
-): { handle: string | null; tweetId: string | null; text: string; postDate: string | null } {
+): {
+  handle: string | null;
+  authorId: string | null;
+  tweetId: string | null;
+  text: string;
+  postDate: string | null;
+} {
   const owner = media.owner;
   if (owner.scope === "post") {
     return {
-      handle: tweet.handle,
-      tweetId: tweet.tweetId,
+      handle: owner.handle ?? tweet.handle,
+      authorId: owner.authorId ?? tweet.authorId ?? null,
+      tweetId: owner.tweetId ?? tweet.tweetId,
       text: tweet.text,
       postDate: tweet.postDate ?? null
     };
   }
   return {
     handle: owner.handle ?? tweet.handle,
+    authorId: owner.authorId ?? (owner.scope === "card" ? tweet.authorId ?? null : null),
     tweetId: owner.tweetId ?? tweet.tweetId,
     text: owner.text,
     postDate: media.ownerPostDate ?? null

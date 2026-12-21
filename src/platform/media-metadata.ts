@@ -13,6 +13,14 @@ export interface CapturedMediaMetadata {
   audioVariants: VideoVariant[];
   subtitleTracks: SubtitleTrack[];
   isGif: boolean;
+  /** True when the entry carries photo-only attribution metadata (no video variants). */
+  isPhoto?: boolean;
+  /** Original author handle when observed in GraphQL, unwrapping repost wrappers. */
+  authorHandle?: string | null;
+  /** Immutable numeric author rest_id when observed in GraphQL, unwrapping repost wrappers. */
+  authorId?: string | null;
+  /** Outer repost tweet id when unwrapped from retweeted_status_result. */
+  repostTweetId?: string | null;
 }
 
 /**
@@ -35,7 +43,13 @@ export function extractMediaMetadata(payload: unknown): CapturedMediaMetadata[] 
 
   const found: CapturedMediaMetadata[] = [];
   const state = { nodes: 0 };
-  collectMetadata(parsed, null, 0, state, found);
+  collectMetadata(
+    parsed,
+    { tweetId: null, authorHandle: null, authorId: null, repostTweetId: null },
+    0,
+    state,
+    found
+  );
   return found.map(cloneMetadata);
 }
 
@@ -94,7 +108,8 @@ export class MediaMetadataCache {
   find(
     tweetId: string | null,
     mediaId: string | null = null,
-    poster: string | null = null
+    poster: string | null = null,
+    includePhoto = false
   ): CapturedMediaMetadata | null {
     const wantedTweet = cleanId(tweetId);
     const wantedMedia = cleanId(mediaId) ?? mediaIdFromUrl(poster);
@@ -105,8 +120,11 @@ export class MediaMetadataCache {
     let tied = false;
 
     for (const entry of this.#entries.values()) {
+      if (entry.isPhoto && !includePhoto) {
+        continue;
+      }
       let score = 0;
-      if (wantedTweet && entry.tweetId === wantedTweet) {
+      if (wantedTweet && (entry.tweetId === wantedTweet || entry.repostTweetId === wantedTweet)) {
         score += 4;
       } else if (wantedTweet && entry.tweetId) {
         continue;
@@ -190,9 +208,16 @@ function readBody(payload: unknown): string | null {
   return typeof body === "string" ? body : null;
 }
 
+interface InheritedTweetContext {
+  tweetId: string | null;
+  authorHandle: string | null;
+  authorId: string | null;
+  repostTweetId: string | null;
+}
+
 function collectMetadata(
   value: unknown,
-  inheritedTweetId: string | null,
+  inherited: InheritedTweetContext,
   depth: number,
   state: { nodes: number },
   found: CapturedMediaMetadata[]
@@ -204,7 +229,7 @@ function collectMetadata(
 
   if (Array.isArray(value)) {
     for (const child of value) {
-      collectMetadata(child, inheritedTweetId, depth + 1, state, found);
+      collectMetadata(child, inherited, depth + 1, state, found);
       if (state.nodes >= MAX_NODES) {
         return;
       }
@@ -213,23 +238,121 @@ function collectMetadata(
   }
 
   const record = value as Record<string, unknown>;
-  const tweetId = isMediaRecord(record) ? inheritedTweetId : readTweetId(record) ?? inheritedTweetId;
-  if (isMediaRecord(record)) {
-    const metadata = readMediaMetadata(record, tweetId);
+  // Unwrap repost wrappers so reposted media always attributes tweetId, authorHandle, and
+  // authorId to the original authored post rather than the retweeter, while keeping the outer
+  // repost tweet id so DOM lookups keyed on the repost wrapper still find the entry.
+  const retweetedResult = readRetweetedTweetResult(record);
+  if (retweetedResult) {
+    const outerTweetId = readTweetId(record) ?? inherited.tweetId;
+    collectMetadata(
+      retweetedResult,
+      {
+        tweetId: null,
+        authorHandle: null,
+        authorId: null,
+        repostTweetId: outerTweetId ?? inherited.repostTweetId
+      },
+      depth + 1,
+      state,
+      found
+    );
+    return;
+  }
+
+  const isVideoOrGif = isMediaRecord(record);
+  const isPhoto = !isVideoOrGif && isPhotoRecord(record);
+  const tweetContext =
+    isVideoOrGif || isPhoto ? inherited : readTweetContext(record, inherited) ?? inherited;
+  if (isVideoOrGif) {
+    const metadata = readMediaMetadata(record, tweetContext, false);
+    if (metadata) {
+      found.push(metadata);
+    }
+  } else if (isPhoto && (tweetContext.authorId || tweetContext.authorHandle)) {
+    const metadata = readMediaMetadata(record, tweetContext, true);
     if (metadata) {
       found.push(metadata);
     }
   }
 
   for (const child of Object.values(record)) {
-    collectMetadata(child, tweetId, depth + 1, state, found);
+    collectMetadata(child, tweetContext, depth + 1, state, found);
     if (state.nodes >= MAX_NODES) {
       return;
     }
   }
 }
 
+function readRetweetedTweetResult(record: Record<string, unknown>): Record<string, unknown> | null {
+  const legacy = isRecord(record.legacy) ? record.legacy : null;
+  const wrapper = isRecord(legacy?.retweeted_status_result)
+    ? legacy.retweeted_status_result
+    : isRecord(record.retweeted_status_result)
+      ? record.retweeted_status_result
+      : null;
+  const result = isRecord(wrapper?.result) ? wrapper.result : null;
+  if (!result) {
+    return null;
+  }
+  return isRecord(result.tweet) ? result.tweet : result;
+}
+
+function readTweetContext(
+  record: Record<string, unknown>,
+  inherited: InheritedTweetContext
+): InheritedTweetContext | null {
+  const tweetId = readTweetId(record);
+  if (!tweetId) {
+    return null;
+  }
+  const author = readTweetAuthor(record);
+  const sameTweet = tweetId === inherited.tweetId;
+  return {
+    tweetId,
+    authorHandle: author.handle ?? (sameTweet ? inherited.authorHandle : null),
+    authorId: author.id ?? (sameTweet ? inherited.authorId : null),
+    repostTweetId: inherited.repostTweetId
+  };
+}
+
+function readTweetAuthor(record: Record<string, unknown>): { handle: string | null; id: string | null } {
+  const legacy = isRecord(record.legacy) ? record.legacy : null;
+  const core = isRecord(record.core) ? record.core : null;
+  const userResults = isRecord(core?.user_results) ? core.user_results : null;
+  const userResult = isRecord(userResults?.result) ? userResults.result : null;
+  const userCore = isRecord(userResult?.core) ? userResult.core : null;
+  const userLegacy = isRecord(userResult?.legacy) ? userResult.legacy : null;
+  const legacyUser = isRecord(legacy?.user) ? legacy.user : isRecord(record.user) ? record.user : null;
+
+  const rawHandle =
+    userCore?.screen_name ??
+    userLegacy?.screen_name ??
+    legacyUser?.screen_name ??
+    userResult?.screen_name;
+  const handle =
+    typeof rawHandle === "string"
+      ? (() => {
+          const cleaned = rawHandle.replace(/^@/, "").trim().toLowerCase();
+          return /^[a-z0-9_]{1,15}$/.test(cleaned) ? cleaned : null;
+        })()
+      : null;
+
+  const rawId =
+    userResult?.rest_id ??
+    legacy?.user_id_str ??
+    record.user_id_str ??
+    userResult?.id_str ??
+    legacyUser?.id_str;
+  const cleanedId = cleanId(rawId);
+  const id = cleanedId && /^[0-9]{1,64}$/.test(cleanedId) ? cleanedId : null;
+
+  return { handle, id };
+}
+
 function readTweetId(record: Record<string, unknown>): string | null {
+  if (record.__typename === "User") {
+    return null;
+  }
   const restId = cleanId(record.rest_id);
   if (restId && looksLikeTweet(record)) {
     return restId;
@@ -260,15 +383,21 @@ function isMediaRecord(record: Record<string, unknown>): boolean {
   );
 }
 
+function isPhotoRecord(record: Record<string, unknown>): boolean {
+  const type = typeof record.type === "string" ? record.type.toLowerCase() : "";
+  return type === "photo" && Boolean(firstUrl(record.media_url_https, record.media_url));
+}
+
 function readMediaMetadata(
   record: Record<string, unknown>,
-  tweetId: string | null
+  tweet: InheritedTweetContext,
+  isPhoto: boolean
 ): CapturedMediaMetadata | null {
   const videoInfo = isRecord(record.video_info) ? record.video_info : {};
-  const allVariants = readVariants(videoInfo.variants);
+  const allVariants = isPhoto ? [] : readVariants(videoInfo.variants);
   const audioVariants = allVariants.filter(isAudioVariant);
   const variants = allVariants.filter((variant) => !isAudioVariant(variant));
-  const subtitleTracks = readSubtitleTracks(record, videoInfo);
+  const subtitleTracks = isPhoto ? [] : readSubtitleTracks(record, videoInfo);
   const poster = firstUrl(
     record.preview_image_url_https,
     record.preview_image_url,
@@ -281,14 +410,27 @@ function readMediaMetadata(
     cleanId(record.media_id_string) ??
     cleanId(record.media_id);
   const isGif =
-    record.type === "animated_gif" ||
-    record.is_gif === true ||
-    variants.some((variant) => variant.url.toLowerCase().includes("tweet_video"));
+    !isPhoto &&
+    (record.type === "animated_gif" ||
+      record.is_gif === true ||
+      variants.some((variant) => variant.url.toLowerCase().includes("tweet_video")));
 
   if (!poster && variants.length === 0 && audioVariants.length === 0 && subtitleTracks.length === 0) {
     return null;
   }
-  return { tweetId, mediaId, poster, variants, audioVariants, subtitleTracks, isGif };
+  return {
+    tweetId: tweet.tweetId,
+    mediaId,
+    poster,
+    variants,
+    audioVariants,
+    subtitleTracks,
+    isGif,
+    ...(isPhoto ? { isPhoto: true } : {}),
+    ...(tweet.authorHandle ? { authorHandle: tweet.authorHandle } : {}),
+    ...(tweet.authorId ? { authorId: tweet.authorId } : {}),
+    ...(tweet.repostTweetId ? { repostTweetId: tweet.repostTweetId } : {})
+  };
 }
 
 function readVariants(value: unknown): VideoVariant[] {
@@ -434,6 +576,10 @@ function mergeMetadata(
       seenTracks.add(track.url);
     }
   }
+  const authorHandle = existing.authorHandle ?? incoming.authorHandle;
+  const authorId = existing.authorId ?? incoming.authorId;
+  const repostTweetId = existing.repostTweetId ?? incoming.repostTweetId;
+  const isPhoto = Boolean(existing.isPhoto && incoming.isPhoto && variants.length === 0 && audioVariants.length === 0);
   return {
     tweetId: existing.tweetId ?? incoming.tweetId,
     mediaId: existing.mediaId ?? incoming.mediaId,
@@ -441,7 +587,11 @@ function mergeMetadata(
     variants,
     audioVariants,
     subtitleTracks,
-    isGif: existing.isGif || incoming.isGif
+    isGif: existing.isGif || incoming.isGif,
+    ...(isPhoto ? { isPhoto: true } : {}),
+    ...(authorHandle ? { authorHandle } : {}),
+    ...(authorId ? { authorId } : {}),
+    ...(repostTweetId ? { repostTweetId } : {})
   };
 }
 
@@ -451,6 +601,10 @@ function metadataEqual(a: CapturedMediaMetadata, b: CapturedMediaMetadata): bool
     a.mediaId === b.mediaId &&
     a.poster === b.poster &&
     a.isGif === b.isGif &&
+    Boolean(a.isPhoto) === Boolean(b.isPhoto) &&
+    (a.authorHandle ?? null) === (b.authorHandle ?? null) &&
+    (a.authorId ?? null) === (b.authorId ?? null) &&
+    (a.repostTweetId ?? null) === (b.repostTweetId ?? null) &&
     a.variants.length === b.variants.length &&
     a.variants.every((variant, index) => {
       const other = b.variants[index];

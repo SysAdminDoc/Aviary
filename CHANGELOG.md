@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **Repost original-author attribution, `{authorId}` filename token, and ZIP post timestamps (F440, F442).** Media downloads and mirrored bookmarks now unwrap `retweeted_status_result` wrappers (including `home_timeline_urt` `__typename` timelines) so reposted photos, videos, and bookmarks carry the original author's handle and tweet ID instead of the retweeter's. Filename templates now support `{authorId}` (immutable numeric account ID, falling back to `unknown-id`) across one-click downloads, batch previews, and Library batch queues, and ZIP/Static Archive media entries stamp each file's modified time from the post's `createdAt` timestamp (falling back to export time).
 - **Initial-load passive capture on X's rewritten web app (F438).** X's December 2026 web app streams the first page's GraphQL payloads inside HTML via TanStack Router SSR (`window.$R.tsr`) instead of `fetch` or `XMLHttpRequest`. Aviary's page agent now observes those completed SSR payloads read-only (buffering early bursts safely until the private bridge connects and restoring every descriptor and wrapper on teardown), so first-screen video downloads, bookmark mirroring, and passive captures work on hard loads and deep-linked posts too.
 
 ## 1.54.1 (2026-12-21)

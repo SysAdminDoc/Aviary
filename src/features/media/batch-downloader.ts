@@ -88,7 +88,13 @@ interface MediaBatchTask {
   index: number;
   total: number;
   target: ResolvedTarget;
-  identity: { handle: string | null; tweetId: string | null; text: string; postDate?: string | null };
+  identity: {
+    handle: string | null;
+    authorId?: string | null;
+    tweetId: string | null;
+    text: string;
+    postDate?: string | null;
+  };
   permalink: string | null;
   refreshTarget?: () => ResolvedTarget | null;
 }
@@ -291,6 +297,7 @@ export function previewCapturedMediaBatch(
 
       const base = renderFilename(ctx.settings.media.filenameTemplate, {
         handle,
+        authorId: attributed?.scope === "quote" ? null : (record.authorId ?? null),
         tweetId: record.tweetId,
         index,
         total: record.media.length,
@@ -404,6 +411,7 @@ async function runTasks(
     prepared = tasks.map((task): PreparedMediaBatchTask => {
       const renderedFilename = renderFilename(ctx.settings.media.filenameTemplate, {
         handle: task.identity.handle,
+        authorId: task.identity.authorId ?? null,
         tweetId: task.identity.tweetId,
         index: task.index,
         total: task.total,
@@ -1167,13 +1175,14 @@ function capturedMediaTasks(
       seen.add(key);
       const attributed = media.attribution;
       const handle = attributed?.handle ?? record.handle;
+      const authorId = attributed?.scope === "quote" ? null : (record.authorId ?? null);
       const text = attributed?.scope === "quote" ? record.quote?.text ?? record.text : record.text;
       tasks.push({
         kind: media.kind,
         index,
         total: record.media.length,
         target,
-        identity: { handle, tweetId: record.tweetId, text, postDate: record.createdAt ?? null },
+        identity: { handle, authorId, tweetId: record.tweetId, text, postDate: record.createdAt ?? null },
         permalink: record.permalink
       });
     });

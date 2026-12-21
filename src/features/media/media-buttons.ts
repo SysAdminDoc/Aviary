@@ -335,8 +335,9 @@ export function getCapturedMediaMetadata(args: {
   tweetId: string | null;
   mediaId: string | null;
   poster: string | null;
+  includePhoto?: boolean;
 }): ReturnType<MediaMetadataCache["find"]> {
-  return mediaMetadataCache.find(args.tweetId, args.mediaId, args.poster);
+  return mediaMetadataCache.find(args.tweetId, args.mediaId, args.poster, args.includePhoto === true);
 }
 
 /** Held so `destroy` can unsubscribe the exact closure this registered. */
@@ -545,8 +546,8 @@ async function downloadContextTarget(ctx: FeatureContext): Promise<boolean> {
 function extractTweetForContext(article: Element, ctx: FeatureContext): ExtractedTweet {
   return extractTweet(article, {
     preferOriginalImages: ctx.settings.media.preferOriginalImages,
-    mediaMetadata: ({ tweetId, mediaId, poster }) =>
-      mediaMetadataCache.find(tweetId, mediaId, poster)
+    mediaMetadata: ({ tweetId, mediaId, poster, includePhoto }) =>
+      mediaMetadataCache.find(tweetId, mediaId, poster, includePhoto === true)
   });
 }
 
@@ -880,6 +881,7 @@ function helperRequest(
   const identity = mediaIdentity(tweet, asset.media);
   const rendered = renderFilename(ctx.settings.media.filenameTemplate, {
     handle: identity.handle,
+    authorId: identity.authorId,
     tweetId: identity.tweetId,
     index: asset.index,
     total: tweet.media.length,
@@ -1406,6 +1408,7 @@ async function performMediaDownload(
   const identity = mediaIdentity(tweet, media);
   const filename = renderFilename(ctx.settings.media.filenameTemplate, {
     handle: identity.handle,
+    authorId: identity.authorId,
     tweetId: identity.tweetId,
     index,
     total: tweet.media.length,

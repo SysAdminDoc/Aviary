@@ -40,7 +40,13 @@ export function parseCapturedBookmarks(
       return;
     }
     const record = value as Record<string, unknown>;
-    const timestamp = findBookmarkTimestamp(record) ?? inheritedTimestamp;
+    const timestamp =
+      findBookmarkTimestamp(record) ?? findBookmarkTimestamp(asRecord(record.legacy)) ?? inheritedTimestamp;
+    const retweeted = unwrapRetweetedStatus(record);
+    if (retweeted) {
+      visit(retweeted, timestamp);
+      return;
+    }
     const candidate = readTweet(record, timestamp ?? fallback, operationName);
     if (candidate) {
       const previous = found.get(candidate.tweetId);
@@ -63,6 +69,14 @@ export function parseCapturedBookmarks(
 
   visit(payload, null);
   return [...found.values()].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
+}
+
+function unwrapRetweetedStatus(record: Record<string, unknown>): Record<string, unknown> | null {
+  const legacy = asRecord(record.legacy);
+  const wrapper = asRecord(legacy?.retweeted_status_result) ?? asRecord(record.retweeted_status_result);
+  const result = asRecord(wrapper?.result);
+  if (!result) return null;
+  return asRecord(result.tweet) ?? result;
 }
 
 function readTweet(

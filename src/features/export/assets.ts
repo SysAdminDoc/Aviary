@@ -1,6 +1,7 @@
 import type { ExportMedia, ExportRecord, MediaCaptureStatus } from "./types.ts";
 import { normalizePostLanguage } from "./language.ts";
 import { normalizeAudience } from "./audience.ts";
+import { parseExportDate } from "./text-safety.ts";
 
 export interface ExportMediaManifest {
   status: MediaCaptureStatus;
@@ -17,6 +18,8 @@ export interface ExportMediaAsset {
   path: string;
   data: Uint8Array;
   contentType: string;
+  /** Original post creation timestamp when known, used to stamp ZIP media entries. */
+  postDate?: Date;
 }
 
 export interface PreparedExportPackage {
@@ -158,6 +161,7 @@ export function prepareExportPackage(records: readonly ExportRecord[]): Prepared
   const assets: ExportMediaAsset[] = [];
   let assetNumber = 0;
   const prepared = records.map((record) => {
+    const postDate = parseAssetDate(record.createdAt);
     const media = mediaOf(record).map((entry) => {
       if (!(entry.bytes instanceof Uint8Array)) {
         return { ...entry };
@@ -167,7 +171,8 @@ export function prepareExportPackage(records: readonly ExportRecord[]): Prepared
       assets.push({
         path,
         data: new Uint8Array(entry.bytes),
-        contentType: mediaContentType(entry, extension)
+        contentType: mediaContentType(entry, extension),
+        ...(postDate ? { postDate } : {})
       });
       return { ...entry, assetPath: path };
     });
@@ -221,6 +226,10 @@ export function buildExportPackageManifest(
     offlineReady: remoteReferences === 0 && missing === 0,
     networkRequiredToComplete: remoteReferences > 0 || retryable > 0
   };
+}
+
+function parseAssetDate(value: string | null | undefined): Date | undefined {
+  return parseExportDate(value) ?? undefined;
 }
 
 function mediaOf(record: ExportRecord): ExportMedia[] {

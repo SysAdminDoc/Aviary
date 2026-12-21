@@ -129,7 +129,11 @@ export function buildStaticArchive(
       }
       const name = uniqueName(mediaName(record.tweetId!, media), usedMediaNames);
       mediaPaths.set(media, `media/${name}`);
-      entries.push({ filename: `media/${name}`, data: media.bytes, date: generatedAt });
+      entries.push({
+        filename: `media/${name}`,
+        data: media.bytes,
+        date: parseExportDate(record.createdAt) ?? generatedAt
+      });
     }
   }
 

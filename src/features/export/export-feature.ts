@@ -402,7 +402,7 @@ export async function buildExportZip(
 
   for (const asset of prepared.assets) {
     const filename = packagePath(safeFolder, asset.path);
-    entries.push({ filename, data: asset.data });
+    entries.push({ filename, data: asset.data, date: asset.postDate ?? generatedAt });
     packageFiles.push({
       path: filename,
       kind: "media",
@@ -432,7 +432,7 @@ export async function buildExportZip(
     ...(options.locale ? { locale: options.locale } : {})
   })) {
     const filename = packagePath(safeFolder, entry.filename);
-    entries.push({ filename, data: entry.data });
+    entries.push({ filename, data: entry.data, date: entry.date ?? generatedAt });
     packageFiles.push({
       path: filename,
       kind: "artifact",
