@@ -37,6 +37,7 @@ import { observeStructure } from "./structural-observation.ts";
 import {
   getCheckpointStore,
   getDiscoveredQueries,
+  searchUnavailableCapturedPosts,
   cancelExportJob,
   pauseExportJob,
   rebuildCapturedThreads,
@@ -796,6 +797,9 @@ export const controlCenterFeature: FeatureModule = {
       },
       searchBookmarks(query) {
         return searchBookmarks(query);
+      },
+      searchUnavailableCapturedPosts(query) {
+        return searchUnavailableCapturedPosts(query);
       },
       offlineSearch(query) {
         return searchOfflineLibrary(query);

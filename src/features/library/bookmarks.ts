@@ -20,6 +20,10 @@ export function isHandlelessMirroredBookmark(entry: BookmarkRecord): boolean {
   return Number.isFinite(capturedMs) && capturedMs >= HANDLELESS_MIRROR_CUTOFF_MS;
 }
 
+export function isUnavailableBookmark(entry: BookmarkRecord): boolean {
+  return typeof entry.lastSeenUnavailableAt === "string" && entry.lastSeenUnavailableAt.length > 0;
+}
+
 export type BookmarkSource = "manual" | "captured";
 
 export interface BookmarkRecord {
@@ -36,6 +40,8 @@ export interface BookmarkRecord {
   updatedAt: string;
   source: BookmarkSource;
   sourceOperation: string | null;
+  /** ISO timestamp when this post was passively observed as unavailable/deleted on X. */
+  lastSeenUnavailableAt?: string | null;
 }
 
 interface BookmarksState {
@@ -125,7 +131,8 @@ export class BookmarkStore {
       capturedAt: now,
       updatedAt: now,
       source: "manual",
-      sourceOperation: null
+      sourceOperation: null,
+      lastSeenUnavailableAt: null
     };
 
     this.#state.entries.push(entry);
@@ -184,6 +191,7 @@ export class BookmarkStore {
               existing.updatedAt = now;
               existing.source = "captured";
               existing.sourceOperation = normalizeOperation(input.sourceOperation);
+              existing.lastSeenUnavailableAt = null;
               continue;
             }
             const entry: BookmarkRecord = {
@@ -199,7 +207,8 @@ export class BookmarkStore {
               capturedAt: input.capturedAt,
               updatedAt: now,
               source: "captured",
-              sourceOperation: normalizeOperation(input.sourceOperation)
+              sourceOperation: normalizeOperation(input.sourceOperation),
+              lastSeenUnavailableAt: null
             };
             entries.push(entry);
             byTweetId.set(entry.tweetId!, entry);
@@ -212,6 +221,78 @@ export class BookmarkStore {
       return normalized.length;
     } catch {
       return 0;
+    }
+  }
+
+  async markUnavailable(tweetId: string, observedAt = new Date().toISOString()): Promise<boolean> {
+    await this.load();
+    const id = normalizeId(tweetId);
+    const ts = normalizeTimestamp(observedAt);
+    if (!id || !ts) return false;
+    const nextMs = Date.parse(ts);
+    let updated = false;
+    try {
+      const merged = await mutateStored<BookmarksState>(
+        this.#storage,
+        BOOKMARKS_KEY,
+        { entries: [] },
+        (stored) => {
+          const entries = readBookmarks(stored);
+          for (const entry of entries) {
+            if (entry.tweetId !== id) continue;
+            if (entry.lastSeenUnavailableAt) {
+              const prevMs = Date.parse(entry.lastSeenUnavailableAt);
+              if (Number.isFinite(prevMs) && nextMs - prevMs < 60_000) continue;
+            }
+            entry.lastSeenUnavailableAt = ts;
+            updated = true;
+          }
+          return { entries: entries.slice(-this.#limit) };
+        }
+      );
+      this.#state = { entries: readBookmarks(merged) };
+    } catch {
+      return false;
+    }
+    return updated;
+  }
+
+  async clearUnavailable(tweetId: string): Promise<boolean> {
+    await this.load();
+    const id = normalizeId(tweetId);
+    if (!id) return false;
+    let cleared = false;
+    try {
+      const merged = await mutateStored<BookmarksState>(
+        this.#storage,
+        BOOKMARKS_KEY,
+        { entries: [] },
+        (stored) => {
+          const entries = readBookmarks(stored);
+          for (const entry of entries) {
+            if (entry.tweetId !== id || !entry.lastSeenUnavailableAt) continue;
+            entry.lastSeenUnavailableAt = null;
+            cleared = true;
+          }
+          return { entries: entries.slice(-this.#limit) };
+        }
+      );
+      this.#state = { entries: readBookmarks(merged) };
+    } catch {
+      return false;
+    }
+    return cleared;
+  }
+
+  /** Updates in-memory cache when the core vanished-post observer patches storage directly. */
+  syncUnavailable(tweetId: string, observedAt: string | null): void {
+    const id = normalizeId(tweetId);
+    if (!id) return;
+    const ts = observedAt === null ? null : normalizeTimestamp(observedAt);
+    for (const entry of this.#state.entries) {
+      if (entry.tweetId === id) {
+        entry.lastSeenUnavailableAt = ts;
+      }
     }
   }
 
@@ -382,7 +463,8 @@ function normalizeBookmark(entry: BookmarkRecord): BookmarkRecord {
     // and the capture timestamp is the least surprising repair value.
     updatedAt: normalizeTimestamp(entry.updatedAt) ?? capturedAt,
     source: entry.source === "captured" ? "captured" : "manual",
-    sourceOperation: normalizeOperation(entry.sourceOperation)
+    sourceOperation: normalizeOperation(entry.sourceOperation),
+    lastSeenUnavailableAt: normalizeTimestamp(entry.lastSeenUnavailableAt)
   };
 }
 
@@ -495,7 +577,8 @@ export function buildBookmarkExportArtifacts(entries: readonly BookmarkRecord[])
     "tags",
     "folder",
     "remindAt",
-    "notes"
+    "notes",
+    "lastSeenUnavailableAt"
   ];
   const lines = [headers.join(",")];
   for (const entry of entries) {
@@ -512,7 +595,8 @@ export function buildBookmarkExportArtifacts(entries: readonly BookmarkRecord[])
       entry.tags.join(" "),
       entry.folder ?? "",
       entry.remindAt ?? "",
-      entry.notes
+      entry.notes,
+      entry.lastSeenUnavailableAt ?? ""
     ].map(csvCell).join(","));
   }
   const encoder = new TextEncoder();

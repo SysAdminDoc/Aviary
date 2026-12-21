@@ -56,6 +56,8 @@ export interface ExportRecord {
   participants?: ExportParticipant[];
   /** Short links expanded from metadata already present in an archive or local capture. */
   expandedUrls?: ExportExpandedUrl[];
+  /** ISO timestamp when this post was passively observed as unavailable/deleted on X. */
+  lastSeenUnavailableAt?: string | null;
 }
 
 export interface ExportParticipant {

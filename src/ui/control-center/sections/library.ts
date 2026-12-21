@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, isCopyLinkHost } from "../../../platform/settings.ts";
-import { isHandlelessMirroredBookmark } from "../../../features/library/bookmarks.ts";
+import { isHandlelessMirroredBookmark, isUnavailableBookmark } from "../../../features/library/bookmarks.ts";
 import type { PanelContext } from "../panel-context.ts";
 
 export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
@@ -402,6 +402,12 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           ctx.el("span", "av-row-label", `${hit.document.collection} · ${account} · ${signal}`),
           ctx.el("span", "av-row-description", hit.snippet || ctx.t("(no text)"))
         );
+        const payload = hit.document.payload as { lastSeenUnavailableAt?: unknown } | undefined;
+        if (typeof payload?.lastSeenUnavailableAt === "string" && payload.lastSeenUnavailableAt.length > 0) {
+          const badge = ctx.el("span", "av-pill", ctx.t("Unavailable on X"));
+          badge.dataset.avUnavailable = "true";
+          item.append(badge);
+        }
         results.append(item);
       }
     };
@@ -484,6 +490,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     reviewToggle.setAttribute("aria-label", ctx.t("Review mirrored bookmarks with no handle"));
     reviewLabel.append(reviewToggle, ctx.el("span", "", ctx.t("Review mirrored bookmarks with no handle")));
 
+    const unavailableLabel = ctx.el("label", "av-inline-toggle");
+    const unavailableToggle = document.createElement("input");
+    unavailableToggle.type = "checkbox";
+    unavailableToggle.checked = ctx.state.bookmarkFilterUnavailable;
+    unavailableToggle.setAttribute("aria-label", ctx.t("Only preserved deleted posts"));
+    unavailableLabel.append(unavailableToggle, ctx.el("span", "", ctx.t("Only preserved deleted posts")));
+
     const selectedReviewIds = new Set<string>();
     const removeSelected = ctx.el(
       "button",
@@ -493,7 +506,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     removeSelected.type = "button";
     removeSelected.hidden = !ctx.state.bookmarkReviewHandleless;
     removeSelected.disabled = true;
-    reviewBar.append(reviewLabel, removeSelected);
+    reviewBar.append(reviewLabel, unavailableLabel, removeSelected);
 
     const bookmarkResults = ctx.el("div", "av-search-results");
     bookmarkResults.setAttribute("aria-live", "polite");
@@ -509,19 +522,29 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       selectedReviewIds.clear();
       syncRemoveSelected();
       const rawMatches = ctx.options.searchBookmarks!(ctx.state.bookmarkQuery);
-      const matches = (
-        ctx.state.bookmarkReviewHandleless
-          ? rawMatches.filter(isHandlelessMirroredBookmark)
-          : rawMatches
-      ).slice(0, 30);
-      if (matches.length === 0) {
+      const filteredMatches = rawMatches.filter((entry) => {
+        if (ctx.state.bookmarkReviewHandleless && !isHandlelessMirroredBookmark(entry)) return false;
+        if (ctx.state.bookmarkFilterUnavailable && !isUnavailableBookmark(entry)) return false;
+        return true;
+      });
+      const matches = filteredMatches.slice(0, 30);
+      const bookmarkTweetIds = new Set(matches.map((entry) => entry.tweetId).filter(Boolean));
+      const capturedUnavailable =
+        ctx.state.bookmarkFilterUnavailable && !ctx.state.bookmarkReviewHandleless
+          ? (ctx.options.searchUnavailableCapturedPosts?.(ctx.state.bookmarkQuery) ?? [])
+              .filter((record) => !record.tweetId || !bookmarkTweetIds.has(record.tweetId))
+              .slice(0, Math.max(0, 30 - matches.length))
+          : [];
+      if (matches.length === 0 && capturedUnavailable.length === 0) {
         // An empty library and an unmatched search are different problems and need different
         // guidance: one tells you how to start, the other only that this query found nothing.
-        const copy = ctx.state.bookmarkReviewHandleless
-          ? ctx.t("No mirrored bookmarks with missing handles need review.")
-          : status.total === 0
-            ? ctx.t("Nothing saved yet. Use Save locally on any post to keep a copy here.")
-            : ctx.t("No local bookmarks match this search.");
+        const copy = ctx.state.bookmarkFilterUnavailable
+          ? ctx.t("No saved posts have been seen as unavailable on X yet.")
+          : ctx.state.bookmarkReviewHandleless
+            ? ctx.t("No mirrored bookmarks with missing handles need review.")
+            : status.total === 0
+              ? ctx.t("Nothing saved yet. Use Save locally on any post to keep a copy here.")
+              : ctx.t("No local bookmarks match this search.");
         bookmarkResults.append(ctx.el("div", "av-row-description", copy));
         return;
       }
@@ -557,6 +580,11 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           "av-row-description",
           entry.text.slice(0, 180) || entry.url || ctx.t("(no text)")
         );
+        if (isUnavailableBookmark(entry)) {
+          const badge = ctx.el("span", "av-pill", ctx.t("Unavailable on X"));
+          badge.dataset.avUnavailable = "true";
+          item.append(badge);
+        }
         item.append(body);
 
         const editor = ctx.el("div", "av-bookmark-editor");
@@ -618,6 +646,25 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         item.append(editor, controls);
         bookmarkResults.append(item);
       }
+      for (const record of capturedUnavailable) {
+        const item = ctx.el("div", "av-search-hit av-bookmark-hit av-captured-unavailable-hit");
+        item.setAttribute("role", "listitem");
+        const head = ctx.el(
+          "span",
+          "av-row-label",
+          `@${record.handle ?? "anon"} · ${record.tweetId ?? ctx.t("Captured in library")}`
+        );
+        const badge = ctx.el("span", "av-pill", ctx.t("Unavailable on X"));
+        badge.dataset.avUnavailable = "true";
+        const sourceNote = ctx.el("span", "av-row-description", ctx.t("Captured in library"));
+        const body = ctx.el(
+          "span",
+          "av-row-description",
+          record.text.slice(0, 180) || record.permalink || ctx.t("(no text)")
+        );
+        item.append(head, badge, sourceNote, body);
+        bookmarkResults.append(item);
+      }
     };
 
     bookmarkInput.addEventListener("input", () => {
@@ -626,6 +673,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     });
     reviewToggle.addEventListener("change", () => {
       ctx.state.bookmarkReviewHandleless = reviewToggle.checked;
+      renderBookmarks();
+    });
+    unavailableToggle.addEventListener("change", () => {
+      ctx.state.bookmarkFilterUnavailable = unavailableToggle.checked;
       renderBookmarks();
     });
     removeSelected.addEventListener("click", () => {

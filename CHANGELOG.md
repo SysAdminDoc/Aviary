@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Passive vanished-post indicator and preserved-deleted-posts filter (F445).** Naturally visiting a `/status/<id>` page that shows X's unavailable or deleted state now passively stamps matching local bookmarks and captured library records with `lastSeenUnavailableAt` (with zero network requests, works in extension lazy mode before Control Center is opened, avoids SPA route-transition false positives, and self-clears if the post renders live). Saved posts now includes an "Only preserved deleted posts" filter and "Unavailable on X" badge across both bookmarks and captured library posts.
 - **Reversible declutter toggles for X's newer navigation and chrome surfaces (F441).** Added opt-in toggles in Control Center (and matching `hideNavItems` IDs) for X Money, X Calls, Articles, the account switcher, the live broadcast and Spaces bar, and the collapsed Chat unread badge. All six toggles are localized across all 10 languages, work on both legacy and December 2026 rewritten X markup without hiding in-post links or expanded DM threads, and leave X untouched when off.
 
 ### Fixed

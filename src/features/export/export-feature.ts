@@ -17,6 +17,7 @@ import { collectExportRecords } from "./collector.ts";
 import { captureExportRecordMedia } from "../media/downloader.ts";
 import { getCapturedMediaMetadata } from "../media/media-buttons.ts";
 import { CheckpointStore } from "./jobs.ts";
+import { subscribeVanishedPostUpdates } from "../library/vanished-post-feature.ts";
 import { formatExport } from "./formatters.ts";
 import { discoverQueryIds, type QueryRegistry } from "./query-discovery.ts";
 import { reconstructExportOrder, reconstructThreads } from "./thread-reconstruction.ts";
@@ -43,6 +44,7 @@ let lastAutoDiscoverQueryIds = false;
 let lifecycleQueue: Promise<void> = Promise.resolve();
 let sessionSequence = 0;
 let manuallyPausedJobId: string | undefined;
+let unsubscribeVanished: (() => void) | undefined;
 
 export const exportFeature: FeatureModule = {
   id: "export.core",
@@ -60,6 +62,10 @@ export const exportFeature: FeatureModule = {
     manuallyPausedJobId = undefined;
     checkpointStore = new CheckpointStore(ctx.storage);
     const retention = await checkpointStore.load();
+    unsubscribeVanished?.();
+    unsubscribeVanished = subscribeVanishedPostUpdates((tweetId, observedAt) => {
+      checkpointStore?.syncUnavailable(tweetId, observedAt);
+    });
     if (retention.removedJobs > 0 || retention.removedRecords > 0) {
       ctx.diagnostics.info("Checkpoint retention sweep", { ...retention });
     }
@@ -85,6 +91,8 @@ export const exportFeature: FeatureModule = {
     // the job after teardown has marked it done.
     await lifecycleQueue;
     await finishCaptureSession(ctx);
+    unsubscribeVanished?.();
+    unsubscribeVanished = undefined;
     checkpointStore = undefined;
     queryRegistry = undefined;
     activeJobId = undefined;
@@ -113,6 +121,10 @@ export const exportFeature: FeatureModule = {
 
 export function getCheckpointStore(): CheckpointStore | undefined {
   return checkpointStore;
+}
+
+export function searchUnavailableCapturedPosts(query: string): ExportRecord[] {
+  return checkpointStore?.unavailableRecords(query) ?? [];
 }
 
 export function getDiscoveredQueries(): QueryRegistry | undefined {

@@ -30,6 +30,7 @@ export type RowCommitMode = "page" | "action";
 export interface PanelState {
   bookmarkQuery: string;
   bookmarkReviewHandleless: boolean;
+  bookmarkFilterUnavailable: boolean;
   libraryQuery: string;
   unifiedSemantic: boolean;
   pendingFilterRuleImport: string;

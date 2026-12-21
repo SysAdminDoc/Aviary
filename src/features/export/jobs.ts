@@ -53,6 +53,8 @@ type CheckpointChange =
   | { kind: "update"; jobId: string; set: Partial<ExportCheckpoint>; remove?: readonly CheckpointField[] }
   | { kind: "updates"; updates: ReadonlyArray<{ jobId: string; set: Partial<ExportCheckpoint>; remove?: readonly CheckpointField[] }> }
   | { kind: "remove"; jobId: string }
+  | { kind: "markUnavailable"; tweetId: string; observedAt: string }
+  | { kind: "clearUnavailable"; tweetId: string }
   | { kind: "sweep"; policy: RetentionPolicy };
 
 export class CheckpointStore {
@@ -103,6 +105,91 @@ export class CheckpointStore {
 
   records(jobId: string): ExportRecord[] {
     return this.#state.records[jobId] ?? [];
+  }
+
+  hasTweetId(tweetId: string): boolean {
+    const clean = tweetId.trim();
+    if (!clean) return false;
+    for (const records of Object.values(this.#state.records)) {
+      if (records.some((record) => record.tweetId === clean)) return true;
+    }
+    return false;
+  }
+
+  async markUnavailable(tweetId: string, observedAt = new Date().toISOString()): Promise<number> {
+    await this.load();
+    const clean = tweetId.trim();
+    const parsedMs = Date.parse(observedAt);
+    if (!clean || !Number.isFinite(parsedMs)) return 0;
+    const iso = new Date(parsedMs).toISOString();
+    let matched = 0;
+    for (const records of Object.values(this.#state.records)) {
+      for (const record of records) {
+        if (record.tweetId !== clean) continue;
+        const prevMs = record.lastSeenUnavailableAt ? Date.parse(record.lastSeenUnavailableAt) : NaN;
+        if (Number.isFinite(prevMs) && parsedMs - prevMs < 60_000) continue;
+        matched += 1;
+      }
+    }
+    if (matched === 0) return 0;
+    await this.#persist({ kind: "markUnavailable", tweetId: clean, observedAt: iso });
+    return matched;
+  }
+
+  async clearUnavailable(tweetId: string): Promise<number> {
+    await this.load();
+    const clean = tweetId.trim();
+    if (!clean) return 0;
+    let matched = 0;
+    for (const records of Object.values(this.#state.records)) {
+      for (const record of records) {
+        if (record.tweetId === clean && record.lastSeenUnavailableAt) matched += 1;
+      }
+    }
+    if (matched === 0) return 0;
+    await this.#persist({ kind: "clearUnavailable", tweetId: clean });
+    return matched;
+  }
+
+  /** Updates in-memory cache when the core vanished-post observer patches storage directly. */
+  syncUnavailable(tweetId: string, observedAt: string | null): void {
+    const clean = tweetId.trim();
+    if (!clean) return;
+    for (const records of Object.values(this.#state.records)) {
+      for (const record of records) {
+        if (record.tweetId === clean) {
+          record.lastSeenUnavailableAt = observedAt;
+        }
+      }
+    }
+  }
+
+  unavailableRecords(query = ""): ExportRecord[] {
+    const needle = query.trim().toLocaleLowerCase();
+    const seen = new Set<string>();
+    const matches: ExportRecord[] = [];
+    for (const records of Object.values(this.#state.records)) {
+      for (const record of records) {
+        if (typeof record.lastSeenUnavailableAt !== "string" || record.lastSeenUnavailableAt.length === 0) {
+          continue;
+        }
+        const key = record.tweetId ?? recordKey(record);
+        if (seen.has(key)) continue;
+        if (
+          needle &&
+          ![record.tweetId, record.handle, record.displayName, record.text, record.permalink]
+            .filter(Boolean)
+            .some((value) => value!.toLocaleLowerCase().includes(needle))
+        ) {
+          continue;
+        }
+        seen.add(key);
+        matches.push(cloneRecord(record));
+      }
+    }
+    return matches.sort((left, right) =>
+      (right.lastSeenUnavailableAt ?? "").localeCompare(left.lastSeenUnavailableAt ?? "")
+    );
   }
 
   async start(jobId: string, surface: string, formats: ExportFormat[], preserveRawPayloads: boolean): Promise<void> {
@@ -392,6 +479,22 @@ function applyCheckpointChange(
   } else if (change.kind === "remove") {
     delete state.jobs[change.jobId];
     delete state.records[change.jobId];
+  } else if (change.kind === "markUnavailable") {
+    for (const records of Object.values(state.records)) {
+      for (const record of records) {
+        if (record.tweetId === change.tweetId) {
+          record.lastSeenUnavailableAt = change.observedAt;
+        }
+      }
+    }
+  } else if (change.kind === "clearUnavailable") {
+    for (const records of Object.values(state.records)) {
+      for (const record of records) {
+        if (record.tweetId === change.tweetId) {
+          record.lastSeenUnavailableAt = null;
+        }
+      }
+    }
   } else {
     const swept = sweepCheckpointState(state, policy);
     result = swept.result;

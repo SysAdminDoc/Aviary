@@ -20,6 +20,7 @@ import { filterEngineFeature } from "./features/filtering/filter-engine.ts";
 import { replyMediaFeature } from "./features/filtering/reply-media.ts";
 import { seenPostsFeature } from "./features/filtering/seen-posts-feature.ts";
 import { readingMarkerFeature } from "./features/filtering/reading-marker-feature.ts";
+import { vanishedPostFeature } from "./features/library/vanished-post-feature.ts";
 import { hiddenPostsFeature } from "./features/filtering/hidden-posts-feature.ts";
 import { layoutDeclutterFeature } from "./features/layout/declutter.ts";
 import { threadRecommendationsFeature } from "./features/layout/thread-recommendations.ts";
@@ -480,6 +481,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   registry.register(replyMediaFeature);
   registry.register(seenPostsFeature);
   registry.register(readingMarkerFeature);
+  registry.register(vanishedPostFeature);
   registry.register(hiddenPostsFeature);
   registry.register(mediaButtonsFeature);
   registry.register(postCardFeature);

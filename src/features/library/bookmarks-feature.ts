@@ -10,12 +10,14 @@ import {
 } from "./bookmarks.ts";
 import { extractTweet } from "../media/extract.ts";
 import { postActionBar, postPermalink } from "../../platform/x-dom-adapter.ts";
+import { subscribeVanishedPostUpdates } from "./vanished-post-feature.ts";
 
 const STYLE_ID = "av-local-bookmarks";
 const BUTTON_ATTR = "data-av-local-bookmark";
 const ARTICLE_ATTR = "data-av-local-bookmark-processed";
 
 let store: BookmarkStore | undefined;
+let unsubscribeVanished: (() => void) | undefined;
 
 export const bookmarksFeature: FeatureModule = {
   id: "library.bookmarks",
@@ -25,6 +27,10 @@ export const bookmarksFeature: FeatureModule = {
   async init(ctx) {
     store = new BookmarkStore(ctx.storage);
     await store.load();
+    unsubscribeVanished?.();
+    unsubscribeVanished = subscribeVanishedPostUpdates((tweetId, observedAt) => {
+      store?.syncUnavailable(tweetId, observedAt);
+    });
     ensureStyle();
     scan(ctx, document);
     ctx.diagnostics.info("Local bookmarks initialized", { count: store.size() });
@@ -49,6 +55,8 @@ export const bookmarksFeature: FeatureModule = {
     for (const button of Array.from(document.querySelectorAll(`[${BUTTON_ATTR}]`))) {
       button.remove();
     }
+    unsubscribeVanished?.();
+    unsubscribeVanished = undefined;
     store = undefined;
     ctx.diagnostics.info("Local bookmarks destroyed");
   },

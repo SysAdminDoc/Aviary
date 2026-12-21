@@ -35,6 +35,7 @@ import {
   type SectionIcon
 } from "./control-center/section-manifest.ts";
 import type { RetentionPolicy } from "../features/export/jobs.ts";
+import type { ExportRecord } from "../features/export/types.ts";
 import type { WaczSigningStatus } from "../features/export/wacz-signing.ts";
 import type { BookmarkInput, BookmarkRecord } from "../features/library/bookmarks.ts";
 import type { OfflineQueryHit } from "../features/library/query-model.ts";
@@ -291,6 +292,7 @@ export interface ControlCenterOptions {
   importUnderTheHood?: (payload: string) => Promise<UnderTheHoodParseResult>;
   exportUnderTheHood?: () => Promise<{ filename: string; reports: number; bytes: number }>;
   searchBookmarks?: (query: string) => BookmarkRecord[];
+  searchUnavailableCapturedPosts?: (query: string) => ExportRecord[];
   offlineSearch?: (query: string) => OfflineQueryHit[];
   offlineSemanticSearch?: (query: string) => Promise<OfflineQueryHit[]>;
   getCapturedMediaCount?: (query: string, filterKind?: "all" | "photo" | "video" | "thumbnail" | "audio" | "subtitle") => number;
@@ -743,6 +745,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const panelState: PanelState = {
     bookmarkQuery: "",
     bookmarkReviewHandleless: false,
+    bookmarkFilterUnavailable: false,
     libraryQuery: "",
     unifiedSemantic: false,
     pendingFilterRuleImport: "",
