@@ -78,6 +78,7 @@ export const LIBRARY_BACKUP_COLLECTIONS = [
   { key: USER_NOTES_KEY, label: "User notes", version: 1 },
   { key: AUDIT_LOG_KEY, label: "Audit log", version: 1 },
   { key: BOOKMARKS_KEY, label: "Bookmarks", version: 1 },
+  { key: VANISHED_INDEX_KEY, label: "Vanished-post index", version: 1 },
   { key: SNAPSHOTS_KEY, label: "Snapshots", version: 1 },
   { key: UNDER_THE_HOOD_KEY, label: "Under the Hood reports", version: 1 },
   { key: SEMANTIC_INDEX_KEY, label: "Semantic index", version: 1 },
@@ -645,6 +646,7 @@ async function restoreLibraryBackupLocked(
 
   const restoredKeys: LibraryBackupKey[] = [];
   const staleVanishedGateways = new Set<StorageGateway>();
+  const restoredVanishedGateways = new Set<StorageGateway>();
   try {
     for (const entry of entries) {
       assertNotAborted(options.signal);
@@ -665,13 +667,18 @@ async function restoreLibraryBackupLocked(
       } else {
         await gateway.set(entry.key, entry.value);
       }
+      if (entry.key === VANISHED_INDEX_KEY && entry.present) {
+        restoredVanishedGateways.add(gateway);
+      }
       if (entry.key === BOOKMARKS_KEY || entry.key === CHECKPOINT_KEY) {
         staleVanishedGateways.add(gateway);
       }
       restoredKeys.push(entry.key);
     }
     for (const gateway of staleVanishedGateways) {
-      await gateway.remove(VANISHED_INDEX_KEY);
+      if (!restoredVanishedGateways.has(gateway)) {
+        await gateway.remove(VANISHED_INDEX_KEY);
+      }
     }
     return {
       applied: true,

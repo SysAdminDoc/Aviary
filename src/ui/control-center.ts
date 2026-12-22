@@ -1693,7 +1693,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       const empty = el("div", "av-empty");
       empty.append(
         el("p", "av-empty-title", t("Nothing matches that search.")),
-        el("p", "av-empty-hint", t("Try a shorter word, or pick a section from the navigation list."))
+        el("p", "av-empty-hint", t("Try a shorter word, or pick a section on the left."))
       );
       return [empty];
     }

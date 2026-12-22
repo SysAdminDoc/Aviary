@@ -30,6 +30,7 @@ export const PROFILE_MIGRATION_KEYS = [
   "aviary.diagnostics.v1",
   "aviary.adObservations.v1",
   "aviary.library.bookmarks.v1",
+  "aviary.library.vanishedIndex.v1",
   "aviary.snapshots.v1",
   "aviary.library.underTheHood.v1",
   "aviary.semanticIndex.v1",

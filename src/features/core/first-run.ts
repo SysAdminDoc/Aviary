@@ -148,7 +148,7 @@ function mountNotice(ctx: FeatureContext): void {
 
   const where = document.createElement("div");
   where.style.marginTop = "8px";
-  where.textContent = ft(ctx, "Open Aviary from X's navigation bar to change any of it.");
+  where.textContent = ft(ctx, "Open Aviary from X's left navigation to change any of it.");
 
   const actions = document.createElement("div");
   actions.className = "actions";

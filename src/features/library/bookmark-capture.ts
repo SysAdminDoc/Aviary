@@ -59,8 +59,14 @@ export function parseCapturedBookmarks(
       }
     }
     for (const [key, child] of Object.entries(record)) {
-      if (key === "quoted_status_result" || key === "quoted_status") {
+      if (key === "quoted_status") {
         continue;
+      }
+      if (key === "quoted_status_result") {
+        const nested = asRecord(child);
+        if (!nested || !("tweet_results" in nested)) {
+          continue;
+        }
       }
       // Tweet text can contain large entity objects. Traversing the object is bounded above, and
       // ignoring primitive values keeps the parser focused on the response tree itself.
