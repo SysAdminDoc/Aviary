@@ -4,6 +4,7 @@ import { collectExportRecords } from "../export/collector.ts";
 import { CatchUpStore, type CatchUpCategory, type CatchUpMetrics } from "./catch-up.ts";
 import { SeenPostStore } from "./seen-posts.ts";
 import { readTweetId } from "../../platform/article-dom.ts";
+import { readMetricControl } from "../../platform/metric-count.ts";
 
 const STYLE_ID = "av-seen-posts";
 const MARKER = "data-av-seen";
@@ -520,34 +521,6 @@ function readMetric(article: Element, testIds: readonly string[]): number {
   const selector = testIds.map((id) => `[data-testid="${id}"], [data-testid="${id}Toggle"]`).join(", ");
   const node = article.querySelector(selector);
   if (!node) return 0;
-  const candidates = [node.textContent ?? "", node.getAttribute("aria-label") ?? ""];
-  for (const source of candidates) {
-    const parsed = parseEngagementCount(source);
-    if (parsed !== null) return parsed;
-  }
-  return 0;
-}
-
-function parseEngagementCount(raw: string): number | null {
-  const match = raw.match(
-    /(?:(\d{1,3}(?:,\d{3})+(?:\.\d+)?)|(\d{1,3}(?:\.\d{3})+(?:,\d+)?)|(\d{1,3}(?:[\s\u00A0]\d{3})+)|(\d+(?:[.,]\d+)?))(?!(?:\d|[.,]\d))(?:\s*([KMB])(?!\p{L}))?/iu
-  );
-  if (!match) return null;
-  const suffix = match[5]?.toUpperCase() ?? "";
-  let rawNumber: string;
-  if (match[1]) {
-    rawNumber = match[1].replace(/,/g, "");
-  } else if (match[2]) {
-    rawNumber = match[2].replace(/\./g, "").replace(",", ".");
-  } else if (match[3]) {
-    rawNumber = match[3].replace(/[\s\u00A0]/g, "");
-  } else if (match[4]) {
-    rawNumber = match[4].replace(",", ".");
-  } else {
-    return null;
-  }
-  const value = Number.parseFloat(rawNumber);
-  if (!Number.isFinite(value)) return null;
-  const multiplier = suffix === "K" ? 1_000 : suffix === "M" ? 1_000_000 : suffix === "B" ? 1_000_000_000 : 1;
-  return Math.max(0, Math.round(value * multiplier));
+  const reading = readMetricControl(node);
+  return typeof reading === "number" ? reading : 0;
 }

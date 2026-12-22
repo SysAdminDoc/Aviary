@@ -1,3 +1,4 @@
+import { parseMetricCount, readMetricControl, type MetricReading } from "../../platform/metric-count.ts";
 import {
   ACCOUNT_CLEANUP_TIMING,
   type AccountCleanupCategory,
@@ -15,8 +16,9 @@ import {
 
 export interface AccountCleanupTargetMetrics {
   createdAtMs: number | null;
-  likes: number | null;
-  reposts: number | null;
+  /** `null` when the post shows no count, `"unreadable"` when it shows one Aviary can't read. */
+  likes: MetricReading;
+  reposts: MetricReading;
   pinned: boolean;
 }
 
@@ -609,13 +611,19 @@ export function shouldKeepAccountCleanupTarget(
       return "age";
     }
   }
-  if (authoredOrRepost && rules.minLikes > 0 && metrics.likes !== null && metrics.likes >= rules.minLikes) {
+  if (authoredOrRepost && protectsByCount(metrics.likes, rules.minLikes)) {
     return "likes";
   }
-  if (authoredOrRepost && rules.minReposts > 0 && metrics.reposts !== null && metrics.reposts >= rules.minReposts) {
+  if (authoredOrRepost && protectsByCount(metrics.reposts, rules.minReposts)) {
     return "reposts";
   }
   return null;
+}
+
+/** A count nobody can read keeps the post: the delete it would otherwise allow can't be undone. */
+function protectsByCount(reading: MetricReading, minimum: number): boolean {
+  if (minimum <= 0 || reading === null) return false;
+  return reading === "unreadable" || reading >= minimum;
 }
 
 function queryOwnCleanupElement<T extends Element>(article: Element, selector: string): T | null {
@@ -660,8 +668,11 @@ export function extractAccountCleanupRecord(
     for (const video of Array.from(article.querySelectorAll<HTMLVideoElement>("video"))) {
       const quote = video.closest('[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
       if (quote && article.contains(quote)) continue;
-      const src = video.currentSrc || video.src || video.poster || "";
-      if (/^https?:\/\//i.test(src)) mediaUrls.add(src);
+      // X plays video from a blob: URL that dies with the tab, so the poster is often the only
+      // address worth keeping.
+      const src = [video.currentSrc, video.src, video.poster]
+        .find((candidate) => /^https?:\/\//i.test(candidate ?? ""));
+      if (src) mediaUrls.add(src);
     }
   }
   return {
@@ -692,41 +703,10 @@ function readTargetCreatedAtMs(article: Element, tweetId: string): number | null
   return parseSnowflakeMs(tweetId);
 }
 
-function readMetricCount(article: Element, selector: string): number | null {
+function readMetricCount(article: Element, selector: string): MetricReading {
   const control = queryOwnCleanupElement(article, selector);
-  if (!control) return null;
-  const candidates = [control.textContent ?? "", control.getAttribute("aria-label") ?? ""];
-  for (const candidate of candidates) {
-    const parsed = parseCompactMetric(candidate);
-    if (parsed !== null) return parsed;
-  }
-  return null;
-}
-
-function parseCompactMetric(raw: string): number | null {
-  const match = raw.match(
-    /(?:(\d{1,3}(?:,\d{3})+(?:\.\d+)?)|(\d{1,3}(?:\.\d{3})+(?:,\d+)?)|(\d{1,3}(?:[\s\u00A0]\d{3})+)|(\d+(?:[.,]\d+)?))(?![\d.,])(?:\s*([KMB])(?![A-Za-z]))?/i
-  );
-  if (!match) return null;
-  const suffix = match[5]?.toUpperCase() ?? "";
-  let rawNumber: string;
-  if (match[1]) {
-    rawNumber = match[1].replace(/,/g, "");
-  } else if (match[2]) {
-    rawNumber = match[2].replace(/\./g, "").replace(",", ".");
-  } else if (match[3]) {
-    rawNumber = match[3].replace(/[\s\u00A0]/g, "");
-  } else if (match[4]) {
-    rawNumber = match[4].replace(",", ".");
-  } else {
-    return null;
-  }
-  const numeric = Number.parseFloat(rawNumber);
-  if (!Number.isFinite(numeric)) return null;
-  if (suffix === "K") return Math.round(numeric * 1_000);
-  if (suffix === "M") return Math.round(numeric * 1_000_000);
-  if (suffix === "B") return Math.round(numeric * 1_000_000_000);
-  return Math.round(numeric);
+  // Every post carries both controls, so a missing one means X moved it, not that the count is 0.
+  return control ? readMetricControl(control) : "unreadable";
 }
 
 const PROFILE_POST_COUNT_RE =
@@ -776,22 +756,8 @@ export function readProfilePostCount(documentObject: Document = document): numbe
 }
 
 function parseProfileCountToken(raw: string): number | null {
-  const trimmed = raw.trim();
-  const cjk = /^(\d+(?:[.,]\d+)?)\s*([万萬만千천])$/.exec(trimmed);
-  if (cjk?.[1] && cjk[2]) {
-    const n = Number.parseFloat(cjk[1].replace(",", "."));
-    if (!Number.isFinite(n)) return null;
-    const multiplier = cjk[2] === "千" || cjk[2] === "천" ? 1_000 : 10_000;
-    return Math.round(n * multiplier);
-  }
-  const localizedUnit = /^(\d+(?:[.,]\d+)?)\s*(mil|Tsd\.?|Mio\.?)$/i.exec(trimmed);
-  if (localizedUnit?.[1] && localizedUnit[2]) {
-    const n = Number.parseFloat(localizedUnit[1].replace(",", "."));
-    if (!Number.isFinite(n)) return null;
-    const unit = localizedUnit[2].toLowerCase();
-    return Math.round(n * (unit.startsWith("mio") ? 1_000_000 : 1_000));
-  }
-  return parseCompactMetric(trimmed);
+  const reading = parseMetricCount(raw);
+  return typeof reading === "number" ? reading : null;
 }
 
 /**

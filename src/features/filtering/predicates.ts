@@ -1,5 +1,6 @@
 import { quotedPost } from "../media/extract.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
+import { readMetricControl } from "../../platform/metric-count.ts";
 import { checkRegexBudget } from "./regex-budget.ts";
 import {
   ENGAGEMENT_METRICS,
@@ -316,20 +317,17 @@ export function decide(signal: FilterInput, filters: CompiledFilters): FilterDec
  *
  * The button's own `aria-label` carries the unrounded number ("11636 Likes. Like") where the
  * visible text is abbreviated to "11K", and it is present at zero ("0 Replies. Reply") where the
- * visible text is empty. The label is localized, so the words are ignored and the first run of
- * digits is taken -- with thousands separators folded, since a locale may write "11.636". The
- * visible text is the fallback, abbreviation and all.
+ * visible text is empty. The label is localized, so the words around the number are ignored.
+ * A count written in a unit the shared reader doesn't know comes back as null, and a post without
+ * a readable count is never filtered on it.
  */
 export function readEngagementCount(article: Element, metric: EngagementMetric): number | null {
   const button = article.querySelector(ENGAGEMENT_BUTTONS[metric]);
   if (!button) {
     return null;
   }
-  const labelled = firstNumber(button.getAttribute("aria-label") ?? "");
-  if (labelled !== null) {
-    return labelled;
-  }
-  return expandAbbreviated(button.textContent ?? "");
+  const reading = readMetricControl(button);
+  return typeof reading === "number" ? reading : null;
 }
 
 const ENGAGEMENT_BUTTONS: Record<EngagementMetric, string> = {
@@ -337,24 +335,6 @@ const ENGAGEMENT_BUTTONS: Record<EngagementMetric, string> = {
   reposts: '[data-testid="retweet"], [data-testid="unretweet"]',
   likes: '[data-testid="like"], [data-testid="unlike"]'
 };
-
-function firstNumber(text: string): number | null {
-  const match = /\d[\d.,\p{Zs}]*/u.exec(text);
-  if (!match) {
-    return null;
-  }
-  const digits = match[0].replace(/[^\d]/g, "");
-  return digits.length > 0 ? Number(digits) : null;
-}
-
-function expandAbbreviated(text: string): number | null {
-  const match = /(\d+(?:[.,]\d+)?)\s*([KMB])?/i.exec(text.trim());
-  if (!match?.[1]) {
-    return null;
-  }
-  const scale = { k: 1_000, m: 1_000_000, b: 1_000_000_000 }[match[2]?.toLowerCase() ?? ""] ?? 1;
-  return Math.round(Number(match[1].replace(",", ".")) * scale);
-}
 
 /**
  * Widens a signal to the rule shape without spreading it: the extracted signal computes its
