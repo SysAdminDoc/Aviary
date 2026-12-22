@@ -10,6 +10,7 @@ import { BOOKMARKS_KEY } from "../library/bookmarks.ts";
 import { SNAPSHOTS_KEY } from "../library/snapshots.ts";
 import { USER_NOTES_KEY } from "../library/user-notes.ts";
 import { UNDER_THE_HOOD_KEY } from "../library/under-the-hood.ts";
+import { VANISHED_INDEX_KEY } from "../library/vanished-post-feature.ts";
 import { AUDIT_LOG_KEY } from "./audit-log.ts";
 import { CHECKPOINT_KEY, RETENTION_KEYS } from "../export/jobs.ts";
 import { QUERY_REGISTRY_KEY } from "../export/query-discovery.ts";
@@ -643,6 +644,7 @@ async function restoreLibraryBackupLocked(
   }
 
   const restoredKeys: LibraryBackupKey[] = [];
+  const staleVanishedGateways = new Set<StorageGateway>();
   try {
     for (const entry of entries) {
       assertNotAborted(options.signal);
@@ -663,7 +665,13 @@ async function restoreLibraryBackupLocked(
       } else {
         await gateway.set(entry.key, entry.value);
       }
+      if (entry.key === BOOKMARKS_KEY || entry.key === CHECKPOINT_KEY) {
+        staleVanishedGateways.add(gateway);
+      }
       restoredKeys.push(entry.key);
+    }
+    for (const gateway of staleVanishedGateways) {
+      await gateway.remove(VANISHED_INDEX_KEY);
     }
     return {
       applied: true,

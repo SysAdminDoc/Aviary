@@ -955,3 +955,122 @@ test("OfflineQueryIndex pre-tokenized quoted phrases match accurately across rep
   const repeated = index.search('"SSR hydration"');
   assert.deepEqual(repeated.map((hit) => hit.document.id), ["1"]);
 });
+
+test("TTML captions keep .ttml extension and application/ttml+xml MIME while active XML/SVG/HTML remain blocked", async () => {
+  const { isActiveDocumentMime } = await importSourceModule("src/features/export/text-safety.ts");
+  const { prepareExportPackage } = await importSourceModule("src/features/export/assets.ts");
+
+  assert.equal(isActiveDocumentMime("application/ttml+xml"), false);
+  assert.equal(isActiveDocumentMime("application/ttml+xml; charset=utf-8"), false);
+  assert.equal(isActiveDocumentMime("image/svg+xml"), true);
+  assert.equal(isActiveDocumentMime("application/xhtml+xml"), true);
+  assert.equal(isActiveDocumentMime("application/xml"), true);
+
+  const pkg = prepareExportPackage([
+    {
+      tweetId: "1900000000000000960",
+      handle: "alice",
+      text: "Captioned video",
+      createdAt: "2026-12-21T00:00:00.000Z",
+      capturedAt: "2026-12-21T00:00:00.000Z",
+      permalink: "https://x.com/alice/status/1900000000000000960",
+      surface: "status",
+      audience: "public",
+      media: [
+        {
+          kind: "subtitle",
+          url: "https://video.twimg.com/ext_tw_video/1/subtitles/en.ttml",
+          type: "application/ttml+xml",
+          bytes: new TextEncoder().encode("<tt xmlns=\"http://www.w3.org/ns/ttml\"></tt>"),
+          byteLength: 42,
+          captureStatus: "captured-bytes"
+        }
+      ]
+    }
+  ], "media");
+  assert.equal(pkg.assets.length, 1);
+  assert.ok(pkg.assets[0].path.endsWith(".ttml"), `expected .ttml, got ${pkg.assets[0].path}`);
+  assert.equal(pkg.assets[0].contentType, "application/ttml+xml");
+});
+
+test("isStatusPageMissing distinguishes live focal post beside parent tombstone from missing focal post in thread", async () => {
+  const { isStatusPageMissing } = await importSourceModule("src/features/account-cleanup/dom.ts");
+
+  class MockEl {
+    parentElement = null;
+    constructor(opts = {}) {
+      this.attrs = opts.attrs ?? {};
+      this.textContent = opts.text ?? "";
+      this.children = opts.children ?? [];
+      for (const child of this.children) child.parentElement = this;
+    }
+    hasAttribute(name) { return name in this.attrs; }
+    getAttribute(name) { return this.attrs[name] ?? null; }
+    matches(sel) {
+      if (sel === 'article[data-testid="tweet"]' || sel === "article") return this.attrs["data-testid"] === "tweet";
+      if (sel === '[data-testid="cellInnerDiv"]') return this.attrs["data-testid"] === "cellInnerDiv";
+      if (sel === '[data-testid="emptyState"]') return this.attrs["data-testid"] === "emptyState";
+      if (sel.includes('a[href*="/status/"]')) return typeof this.attrs.href === "string" && this.attrs.href.includes("/status/");
+      return false;
+    }
+    closest(sel) {
+      if (this.matches(sel)) return this;
+      let cur = this.parentElement;
+      while (cur) {
+        if (cur.matches(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (node) => {
+        for (const child of node.children) {
+          if (child.matches(sel)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+  }
+
+  const focalLink = new MockEl({ attrs: { href: "/alice/status/1900000000000000970" } });
+  const focalArticle = new MockEl({ attrs: { "data-testid": "tweet" }, children: [focalLink] });
+  const liveCell = new MockEl({ attrs: { "data-testid": "cellInnerDiv" }, children: [focalArticle] });
+  const tombstoneCell = new MockEl({
+    attrs: { "data-testid": "cellInnerDiv" },
+    text: "This Post was deleted by the Post author."
+  });
+  const primary = new MockEl({
+    attrs: { "data-testid": "primaryColumn" },
+    children: [tombstoneCell, liveCell]
+  });
+  const doc = {
+    querySelector(sel) {
+      if (sel === '[data-testid="primaryColumn"]') return primary;
+      return null;
+    }
+  };
+
+  const prevAnchor = globalThis.HTMLAnchorElement;
+  globalThis.HTMLAnchorElement = MockEl;
+  try {
+    // Focal post 1900000000000000970 IS rendered live beside a deleted parent tombstone -> NOT missing.
+    assert.equal(isStatusPageMissing(doc, "1900000000000000970"), false);
+    // Focal post 1900000000000000971 is NOT among rendered articles while a tombstone cell IS present -> missing.
+    assert.equal(isStatusPageMissing(doc, "1900000000000000971"), true);
+  } finally {
+    if (prevAnchor === undefined) delete globalThis.HTMLAnchorElement;
+    else globalThis.HTMLAnchorElement = prevAnchor;
+  }
+});

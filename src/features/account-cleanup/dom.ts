@@ -8,6 +8,7 @@ import {
 import {
   POST_TIME_SELECTOR,
   postPermalink,
+  postStatusId,
   postStatusPath,
   snowflakeTime
 } from "../../platform/x-dom-adapter.ts";
@@ -818,11 +819,16 @@ export function findStatusPageDeleteTarget(
 }
 
 function primaryTextExcludingProfileIdentity(primary: Element): string {
+  if (typeof primary.cloneNode !== "function") {
+    return primary.textContent ?? "";
+  }
   const clone = primary.cloneNode(true) as Element;
-  for (const excluded of Array.from(
-    clone.querySelectorAll('[data-testid="UserDescription"], [data-testid="UserName"], [data-testid="UserProfileHeader_Items"]')
-  )) {
-    excluded.remove();
+  if (typeof clone.querySelectorAll === "function") {
+    for (const excluded of Array.from(
+      clone.querySelectorAll('[data-testid="UserDescription"], [data-testid="UserName"], [data-testid="UserProfileHeader_Items"]')
+    )) {
+      excluded.remove();
+    }
   }
   return clone.textContent ?? "";
 }
@@ -841,6 +847,21 @@ export function isStatusPageMissing(documentObject: Document = document, statusI
     return STATUS_MISSING_RE.test(primaryTextExcludingProfileIdentity(primary));
   }
   if (!statusId) {
+    return false;
+  }
+  const hasFocalArticle = articles.some((article) => {
+    if (postStatusId(article) === statusId) return true;
+    for (const anchor of Array.from(article.querySelectorAll('a[href*="/status/"]'))) {
+      if (anchor.closest("article") !== article) continue;
+      const quote = anchor.closest('div[role="link"][tabindex="0"], [data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
+      if (quote && quote !== article && article.contains(quote)) continue;
+      const href = anchor.getAttribute("href") ?? "";
+      const match = /\/status\/(\d+)(?:[/?#]|$)/.exec(href);
+      if (match?.[1] === statusId) return true;
+    }
+    return false;
+  });
+  if (hasFocalArticle) {
     return false;
   }
   // In a conversation thread where a parent or reply tweet is still live, the focal deleted post

@@ -211,7 +211,9 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       const runSelection = (): void => {
         const chosen = [...selection];
         const query = ctx.state.libraryQuery.trim();
-        const hadFocus = review.contains(document.activeElement);
+        const root = review.getRootNode();
+        const activeEl = root instanceof ShadowRoot || root instanceof Document ? root.activeElement : null;
+        const hadFocus = activeEl !== null && review.contains(activeEl);
         review.hidden = true;
         review.replaceChildren();
         ctx.setStatusCopy("Downloading {count} selected files.", { count: chosen.length });

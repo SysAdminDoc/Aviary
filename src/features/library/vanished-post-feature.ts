@@ -6,7 +6,7 @@ import { isStatusPageMissing } from "../account-cleanup/dom.ts";
 
 const BOOKMARKS_KEY = "aviary.library.bookmarks.v1";
 const CHECKPOINT_KEY = "aviary.export.checkpoints.v1";
-const VANISHED_INDEX_KEY = "aviary.library.vanishedIndex.v1";
+export const VANISHED_INDEX_KEY = "aviary.library.vanishedIndex.v1";
 const UNAVAILABLE_SETTLE_MS = 350;
 const DEDUPE_WINDOW_MS = 60_000;
 const SESSION_SET_LIMIT = 512;
@@ -25,8 +25,6 @@ let settleTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingStatusId: string | null = null;
 const markedSessionIds = new Set<string>();
 const clearedSessionIds = new Set<string>();
-let cachedIndexStorage: StorageGateway | null = null;
-let cachedUnavailableIds: Set<string> | null = null;
 
 function rememberBounded(set: Set<string>, id: string): void {
   set.add(id);
@@ -80,8 +78,6 @@ export const vanishedPostFeature: FeatureModule = {
 
   init(ctx) {
     lifecycleGeneration += 1;
-    cachedIndexStorage = null;
-    cachedUnavailableIds = null;
     observeCurrentStatus(ctx);
   },
 
@@ -94,8 +90,6 @@ export const vanishedPostFeature: FeatureModule = {
     clearPendingTimer();
     markedSessionIds.clear();
     clearedSessionIds.clear();
-    cachedIndexStorage = null;
-    cachedUnavailableIds = null;
   },
 
   getStatus() {
@@ -142,15 +136,15 @@ function observeCurrentStatus(ctx: FeatureContext): void {
   if (pendingStatusId !== null && pendingStatusId !== statusId) {
     clearPendingTimer();
   }
-  if (clearedSessionIds.has(statusId)) {
-    return;
-  }
 
   // If the live post itself rendered, cancel any pending unavailable check and clear any stale
   // `lastSeenUnavailableAt` marker on matching local records.
   if (hasLiveStatusArticle(statusId, document)) {
     clearPendingTimer();
     markedSessionIds.delete(statusId);
+    if (clearedSessionIds.has(statusId)) {
+      return;
+    }
     rememberBounded(clearedSessionIds, statusId);
     const generation = lifecycleGeneration;
     void clearUnavailableInStorage(ctx.storage, statusId).then((changed) => {
@@ -215,18 +209,12 @@ interface StoredVanishedIndex {
 }
 
 async function readUnavailableIndex(storage: StorageGateway): Promise<Set<string>> {
-  if (cachedIndexStorage === storage && cachedUnavailableIds !== null) {
-    return cachedUnavailableIds;
-  }
   const storedIndex = await storage.get<StoredVanishedIndex | undefined>(VANISHED_INDEX_KEY, undefined);
   if (storedIndex && storedIndex.version === 1 && Array.isArray(storedIndex.ids)) {
-    const ids = new Set(storedIndex.ids.filter((id): id is string => typeof id === "string" && id.length > 0));
-    cachedIndexStorage = storage;
-    cachedUnavailableIds = ids;
-    return ids;
+    return new Set(storedIndex.ids.filter((id): id is string => typeof id === "string" && id.length > 0));
   }
-  // One-time seed from existing stores so legacy marked posts are still cleared when revisited,
-  // while subsequent live status navigations stay O(1) without reading bookmarks or checkpoints.
+  // One-time seed from existing stores so legacy or restored marked posts are still cleared when
+  // revisited, while subsequent live status navigations read only this tiny single key.
   const ids = new Set<string>();
   const bmSnapshot = await storage.get<StoredBookmarksLike>(BOOKMARKS_KEY, { entries: [] });
   if (Array.isArray(bmSnapshot?.entries)) {
@@ -247,7 +235,7 @@ async function readUnavailableIndex(storage: StorageGateway): Promise<Set<string
       }
     }
   }
-  await mutateStored<StoredVanishedIndex>(storage, VANISHED_INDEX_KEY, { version: 1, ids: [] }, (existing) => {
+  const saved = await mutateStored<StoredVanishedIndex>(storage, VANISHED_INDEX_KEY, { version: 1, ids: [] }, (existing) => {
     const merged = new Set<string>(
       existing && Array.isArray(existing.ids)
         ? existing.ids.filter((id): id is string => typeof id === "string" && id.length > 0)
@@ -256,9 +244,7 @@ async function readUnavailableIndex(storage: StorageGateway): Promise<Set<string
     for (const id of ids) merged.add(id);
     return { version: 1, ids: [...merged].slice(-5000) };
   });
-  cachedIndexStorage = storage;
-  cachedUnavailableIds = ids;
-  return ids;
+  return new Set(saved.ids);
 }
 
 async function updateUnavailableIndex(
@@ -266,7 +252,7 @@ async function updateUnavailableIndex(
   statusId: string,
   present: boolean
 ): Promise<void> {
-  const saved = await mutateStored<StoredVanishedIndex>(
+  await mutateStored<StoredVanishedIndex>(
     storage,
     VANISHED_INDEX_KEY,
     { version: 1, ids: [] },
@@ -281,8 +267,6 @@ async function updateUnavailableIndex(
       return { version: 1, ids: [...merged].slice(-5000) };
     }
   );
-  cachedIndexStorage = storage;
-  cachedUnavailableIds = new Set(saved.ids);
 }
 
 async function markUnavailableInStorage(

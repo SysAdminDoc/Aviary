@@ -294,20 +294,32 @@ function findOwnTweetText(article: Element): Element | null {
   return null;
 }
 
-function suppressClippedTabTargets(textEl: Element): void {
+function collectClippedTabTargets(textEl: Element): HTMLElement[] {
   const containerRect = textEl.getBoundingClientRect();
-  if (containerRect.height <= 0) return;
+  if (containerRect.height <= 0) return [];
   const foldBottom = containerRect.top + LONG_POST_CLAMP_PX;
+  const clipped: HTMLElement[] = [];
   for (const focusable of Array.from(textEl.querySelectorAll<HTMLElement>(FOCUSABLE_IN_TEXT_SELECTOR))) {
     const rect = focusable.getBoundingClientRect();
     if (rect.top >= foldBottom || rect.bottom > foldBottom + 2) {
-      if (!focusable.hasAttribute(LONG_POST_TABINDEX_ATTR)) {
-        const previous = focusable.getAttribute("tabindex");
-        focusable.setAttribute(LONG_POST_TABINDEX_ATTR, previous === null ? "__none__" : previous);
-      }
-      focusable.setAttribute("tabindex", "-1");
+      clipped.push(focusable);
     }
   }
+  return clipped;
+}
+
+function applyClippedTabTargets(targets: readonly HTMLElement[]): void {
+  for (const focusable of targets) {
+    if (!focusable.hasAttribute(LONG_POST_TABINDEX_ATTR)) {
+      const previous = focusable.getAttribute("tabindex");
+      focusable.setAttribute(LONG_POST_TABINDEX_ATTR, previous === null ? "__none__" : previous);
+    }
+    focusable.setAttribute("tabindex", "-1");
+  }
+}
+
+function suppressClippedTabTargets(textEl: Element): void {
+  applyClippedTabTargets(collectClippedTabTargets(textEl));
 }
 
 function restoreClippedTabTargets(scope: ParentNode | Element): void {
@@ -418,8 +430,12 @@ function reconcileLongPosts(ctx: FeatureContext, scope: ParentNode): void {
     longPostSignatures.set(textEl, sig);
     pendingToggleMounts.push({ textEl, controlTargetId, sig });
   }
-  for (const { textEl, controlTargetId } of pendingToggleMounts) {
-    suppressClippedTabTargets(textEl);
+  // Read clipped focusable rects for all newly collapsed posts in one pass before mutating
+  // tabindex or inserting toggle buttons so layout is not interleaved per post.
+  const clippedByMount = pendingToggleMounts.map(({ textEl }) => collectClippedTabTargets(textEl));
+  for (let i = 0; i < pendingToggleMounts.length; i += 1) {
+    const { textEl, controlTargetId } = pendingToggleMounts[i]!;
+    applyClippedTabTargets(clippedByMount[i]!);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "av-long-post-toggle";

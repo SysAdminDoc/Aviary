@@ -32,6 +32,17 @@ export function createYtDlpHelper({
   }
   const jobs = new Map();
   const activeChildren = new Set();
+  let closing = false;
+  const killActiveChildren = () => {
+    for (const child of activeChildren) {
+      try {
+        child.kill?.();
+      } catch {
+        // Best-effort cleanup of active yt-dlp children on helper shutdown.
+      }
+    }
+    activeChildren.clear();
+  };
   const server = createServer(async (request, response) => {
     try {
       // A page that rebinds its own hostname to 127.0.0.1 still sends that hostname as Host, so only
@@ -65,6 +76,10 @@ export function createYtDlpHelper({
         return;
       }
       if (request.method === "POST" && pathname === "/v1/jobs") {
+        if (closing) {
+          writeJson(response, 503, { state: "refused", error: "Helper is shutting down." });
+          return;
+        }
         const body = await readBody(request);
         if (body === null) {
           writeJson(response, 413, { state: "failed", error: "Request body is too large." });
@@ -88,7 +103,7 @@ export function createYtDlpHelper({
         jobs.set(jobId, job);
         trimJobs(jobs);
         writeJson(response, 202, job);
-        void runJob(job, input.value, { outputDir, spawnProcess, activeChildren });
+        void runJob(job, input.value, { outputDir, spawnProcess, activeChildren, isClosing: () => closing });
         return;
       }
 
@@ -130,14 +145,8 @@ export function createYtDlpHelper({
       server.listen(port, host);
     }),
     close: () => new Promise((resolve, reject) => {
-      for (const child of activeChildren) {
-        try {
-          child.kill?.();
-        } catch {
-          // Best-effort cleanup of active yt-dlp children on helper shutdown.
-        }
-      }
-      activeChildren.clear();
+      closing = true;
+      killActiveChildren();
       server.close((error) => {
         if (error) {
           reject(error);
@@ -215,9 +224,14 @@ export function safeFilename(value) {
   return cleaned.join(path.sep);
 }
 
-async function runJob(job, input, { outputDir, spawnProcess, activeChildren }) {
+async function runJob(job, input, { outputDir, spawnProcess, activeChildren, isClosing }) {
   try {
     await mkdir(outputDir, { recursive: true });
+    if (isClosing?.()) {
+      job.state = "failed";
+      job.error = "Helper is shutting down.";
+      return;
+    }
     const child = spawnProcess("yt-dlp", [
       "--no-playlist",
       "--format", input.formatPolicy,
@@ -225,6 +239,16 @@ async function runJob(job, input, { outputDir, spawnProcess, activeChildren }) {
       "--output", input.filename,
       input.manifestUrl
     ], { cwd: outputDir, shell: false, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    if (isClosing?.()) {
+      try {
+        child.kill?.();
+      } catch {
+        // Best-effort kill when close raced spawn.
+      }
+      job.state = "failed";
+      job.error = "Helper is shutting down.";
+      return;
+    }
     activeChildren?.add(child);
     child.stdout?.resume?.();
     let stderr = "";
@@ -320,6 +344,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const outputDir = process.env.AVIARY_YTDLP_OUTPUT ? path.resolve(process.env.AVIARY_YTDLP_OUTPUT) : DEFAULT_OUTPUT;
   const helper = createYtDlpHelper({ token, port, outputDir });
   await helper.listen();
+  const shutdown = () => {
+    void helper.close().finally(() => {
+      process.exit(0);
+    });
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+  process.once("exit", () => {
+    void helper.close().catch(() => undefined);
+  });
   console.log(`Aviary yt-dlp helper listening on http://${DEFAULT_HOST}:${port}`);
   console.log(`Downloads are written under ${outputDir}`);
 }

@@ -180,6 +180,7 @@ const ACTIVE_DOCUMENT_MIMES = new Set([
 export function isActiveDocumentMime(rawMime: string | null | undefined): boolean {
   if (typeof rawMime !== "string") return false;
   const base = rawMime.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (base === "application/ttml+xml") return false;
   return ACTIVE_DOCUMENT_MIMES.has(base) || base.endsWith("+xml");
 }
 

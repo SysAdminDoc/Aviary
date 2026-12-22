@@ -616,8 +616,8 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
             syncFn(settings, normalizedNext);
             syncFn(lastSavedSettings, normalizedNext);
           } else if (Object.keys(delta).length > 0) {
-            applyKnownSettingsPatch(settings, delta);
-            applyKnownSettingsPatch(lastSavedSettings, delta);
+            Object.assign(settings, applyKnownSettingsPatch(settings, delta));
+            Object.assign(lastSavedSettings, applyKnownSettingsPatch(lastSavedSettings, delta));
           }
         });
         if (committed) {

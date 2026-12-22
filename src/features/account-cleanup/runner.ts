@@ -673,7 +673,7 @@ export class AccountCleanupRunner {
         () => {
           const found = this.#dependencies.findStatusTarget(statusId, run.account, this.#document);
           if (found) return { kind: "target" as const, target: found };
-          if (this.#dependencies.isStatusMissing(this.#document)) return { kind: "missing" as const };
+          if (this.#dependencies.isStatusMissing(this.#document, statusId)) return { kind: "missing" as const };
           return null;
         },
         { timeoutMs: ACCOUNT_CLEANUP_TIMING.actionTimeoutMs, intervalMs: 250, signal }

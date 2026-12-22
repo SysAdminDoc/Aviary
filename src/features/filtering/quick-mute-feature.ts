@@ -840,7 +840,7 @@ const TOAST_CSS = `
   position: fixed;
   inset: auto;
   inset-inline-end: 16px;
-  bottom: 136px;
+  bottom: 192px;
   margin: 0;
   display: flex;
   align-items: center;
