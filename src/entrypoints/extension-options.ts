@@ -161,8 +161,8 @@ const CARDS: CardWiring[] = [
     stateId: "downloads-state",
     grantId: "downloads-grant",
     revokeId: "downloads-revoke",
-    grantedLabel: "granted",
-    missingLabel: "not granted",
+    grantedLabel: "Granted",
+    missingLabel: "Not granted",
     grantedMessage: "Granted. Media saves through the browser now."
   },
   {
@@ -170,8 +170,8 @@ const CARDS: CardWiring[] = [
     stateId: "media-state",
     grantId: "media-grant",
     revokeId: "media-revoke",
-    grantedLabel: "granted",
-    missingLabel: "not granted",
+    grantedLabel: "Granted",
+    missingLabel: "Not granted",
     grantedMessage: "Granted. Aviary can read full-size media directly for exports now."
   },
   {
@@ -179,8 +179,8 @@ const CARDS: CardWiring[] = [
     stateId: "helper-state",
     grantId: "helper-grant",
     revokeId: "helper-revoke",
-    grantedLabel: "granted",
-    missingLabel: "not granted",
+    grantedLabel: "Granted",
+    missingLabel: "Not granted",
     grantedMessage: "Granted. Aviary reaches the local helper without a browser prompt."
   }
 ];
@@ -227,12 +227,12 @@ async function refreshLoopbackPermission(): Promise<void> {
   if (state === "denied") {
     note.hidden = false;
     note.textContent = translate(
-      "Local network access (loopback-network) is denied. Allow Local Network Access in site settings or grant helper host access above."
+      "Your browser is blocking local network access (loopback-network) for x.com. Grant helper access below, or allow it in the site's settings."
     );
   } else if (state === "prompt") {
     note.hidden = false;
     note.textContent = translate(
-      "Local network access (loopback-network) will prompt on x.com. Grant helper host access above so Aviary reaches local helpers without a prompt."
+      "Your browser will ask before x.com reaches a local helper (loopback-network). Grant helper access below to skip that."
     );
   } else {
     note.hidden = true;
@@ -260,7 +260,7 @@ async function copyDiagnostics(): Promise<void> {
     }
   } catch {
     if (status) {
-      status.textContent = translate("Could not copy diagnostics.");
+      status.textContent = translate("Couldn't copy diagnostics.");
       status.dataset.tone = "error";
     }
   } finally {
@@ -300,7 +300,7 @@ function wireCard(card: CardWiring): void {
 async function run(card: CardWiring, action: "request" | "remove"): Promise<void> {
   const permissions = globalThis.chrome?.permissions;
   if (!permissions) {
-    setStatus(translate("This browser did not expose the permissions API."), "error");
+    setStatus(translate("This browser didn't expose the permissions API."), "error");
     return;
   }
   setBusy(card, true);
@@ -334,7 +334,7 @@ function setBusy(card: CardWiring, busy: boolean): void {
   const grant = document.getElementById(card.grantId) as HTMLButtonElement | null;
   const revoke = document.getElementById(card.revokeId) as HTMLButtonElement | null;
   state?.setAttribute("aria-busy", String(busy));
-  if (busy && state) state.textContent = translate("checking…");
+  if (busy && state) state.textContent = translate("Checking…");
   if (grant) grant.disabled = busy || grant.disabled;
   if (revoke) revoke.disabled = busy || revoke.disabled;
 }

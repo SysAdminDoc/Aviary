@@ -589,8 +589,8 @@ try {
   optionsPage = await context.newPage();
   await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
   await optionsPage.waitForSelector("#downloads-state");
-  expect((await optionsPage.locator("#downloads-state").textContent()) === "not granted", "downloads permission started granted");
-  expect((await optionsPage.locator("#media-state").textContent()) === "not granted", "media host permission started granted");
+  expect((await optionsPage.locator("#downloads-state").textContent()) === "Not granted", "downloads permission started granted");
+  expect((await optionsPage.locator("#media-state").textContent()) === "Not granted", "media host permission started granted");
   const missingPermission = await optionsPage.evaluate(() => new Promise((resolve) => {
     chrome.runtime.sendMessage({ type: "AVIARY_DOWNLOAD", url: "https://pbs.twimg.com/media/fixture", filename: "fixture.png" }, resolve);
   }));
@@ -604,7 +604,7 @@ try {
     null,
     { timeout: 5_000 }
   );
-  expect((await optionsPage.locator("#downloads-state").textContent()) === "not granted", "permission refusal changed the profile");
+  expect((await optionsPage.locator("#downloads-state").textContent()) === "Not granted", "permission refusal changed the profile");
 
   const archive = buildStoreZip([{ name: "data/tweets.js", content: TWEETS_JS }]);
   await fillFileInput(page, "snapshots", "Import official X archive", {
@@ -666,7 +666,7 @@ try {
   await setField(page, "integrations", "AI model", "fixture-model");
   await setField(page, "integrations", "AI API key", "ai-secret");
   await selectValue(page, "integrations", "AI provider", "openai");
-  await setToggle(page, "integrations", "AI provider runs", true);
+  await setToggle(page, "integrations", "Use an AI provider", true);
   await setToggle(page, "library", "Show the AI button on posts", true);
   await setToggle(page, "trust", "Local-only mode", false);
   await page.waitForSelector('[data-av-ai-trigger="1"]');
@@ -747,24 +747,24 @@ try {
   await setToggle(page, "integrations", "Attach last download", true);
   await setToggle(page, "trust", "Local-only mode", false);
   await setComposerThread(page, "First fixture crosspost segment.\n\nSecond fixture crosspost segment.");
-  await clickCrosspost(page, "Crosspost composer → Bluesky");
+  await clickCrosspost(page, "Post to Bluesky");
   await waitStatus(page, "Posted 2 to Bluesky.");
   const bskyRecords = calls(provider.state, "/bsky/xrpc/com.atproto.repo.createRecord");
   assert.equal(bskyRecords.length, 2);
   assert.ok(bskyRecords[0]?.json?.record?.embed, "Bluesky did not attach the local fixture media");
   assert.ok(bskyRecords[1]?.json?.record?.reply?.parent, "Bluesky thread did not reply to its parent");
-  await clickCrosspost(page, "Crosspost composer → Mastodon");
+  await clickCrosspost(page, "Post to Mastodon");
   await waitStatus(page, "Posted 2 to Mastodon.");
   const mastodonStatuses = calls(provider.state, "/mastodon/api/v1/statuses");
   assert.equal(mastodonStatuses.length, 2);
   assert.deepEqual(mastodonStatuses[0]?.json?.media_ids, ["fixture-media-1"]);
   assert.equal(mastodonStatuses[1]?.json?.in_reply_to_id, "fixture-status-3");
   provider.state.fail.mastodon = true;
-  await clickCrosspost(page, "Crosspost composer → Mastodon");
+  await clickCrosspost(page, "Post to Mastodon");
   await waitStatus(page, "Mastodon failed: Mastodon HTTP 503");
   provider.state.fail.mastodon = false;
 
-  await clickAction(page, "export", "Copy diagnostics");
+  await clickAction(page, "trust", "Copy diagnostics");
   await waitStatus(page, "Diagnostics copied to clipboard.");
   expect((await readClipboard(page)).includes("Aviary"), "diagnostics copy did not reach the browser-scoped clipboard");
   await setToggle(page, "export", "Include unknown-audience posts in share exports", true);
@@ -795,7 +795,7 @@ try {
   await waitStatus(page, "Batch finished:");
   const permissionPage = await waitForOptionsPage(context, extensionId);
   await permissionPage.waitForSelector("#downloads-state");
-  expect((await permissionPage.locator("#downloads-state").textContent()) === "not granted", "batch changed download permission without user approval");
+  expect((await permissionPage.locator("#downloads-state").textContent()) === "Not granted", "batch changed download permission without user approval");
   await permissionPage.close();
 
   const allowedOrigins = new Set(["https://x.com", "https://pbs.twimg.com", "https://video.twimg.com", provider.base]);

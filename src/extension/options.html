@@ -14,22 +14,14 @@
         <h1>Aviary</h1>
         <p class="version" id="version">extension</p>
       </div>
-      <div class="page-name">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Z" />
-          <path d="M9 12l2 2 4-4" />
-        </svg>
-        <span data-i18n="Permissions">Permissions</span>
-      </div>
     </header>
 
     <main class="shell">
       <section class="intro" aria-labelledby="permissions-title">
         <h2 id="permissions-title" data-i18n="Download access">Download access</h2>
-        <p class="lede" data-i18n="Enable the permissions Aviary needs for best-quality video and image downloads. Media downloads come straight from X's servers; nothing is sent anywhere else unless you turn on an integration.">
-          Enable the permissions Aviary needs for best-quality video and image downloads. Media
-          downloads come straight from X's servers; nothing is sent anywhere else unless you turn
-          on an integration.
+        <p class="lede" data-i18n="Three browser permissions make downloads work better. Each one is optional, and you can take it back here.">
+          Three browser permissions make downloads work better. Each one is optional, and you can
+          take it back here.
         </p>
       </section>
 
@@ -56,7 +48,7 @@
               <div class="card-copy">
                 <div class="card-head">
                   <h3 id="downloads-title" data-i18n="Save videos and images">Save videos and images</h3>
-                  <span class="state" id="downloads-state" aria-live="polite" aria-atomic="true" data-i18n="checking…">checking…</span>
+                  <span class="state" id="downloads-state" aria-live="polite" aria-atomic="true" data-i18n="Checking…">Checking…</span>
                 </div>
                 <p id="downloads-description" data-i18n="Saves the best available video or image through your browser with your filename and duplicate settings.">
                   Saves the best available video or image through your browser with your filename
@@ -76,7 +68,7 @@
               <div class="card-copy">
                 <div class="card-head">
                   <h3 id="media-title" data-i18n="Read original media directly">Read original media directly</h3>
-                  <span class="state" id="media-state" aria-live="polite" aria-atomic="true" data-i18n="checking…">checking…</span>
+                  <span class="state" id="media-state" aria-live="polite" aria-atomic="true" data-i18n="Checking…">Checking…</span>
                 </div>
                 <p id="media-description" data-i18n="Lets Aviary fetch full-size media directly. Download buttons still work without it.">
                   Lets Aviary fetch full-size media directly. Download buttons still work without
@@ -88,7 +80,7 @@
                 </div>
               </div>
               <div class="actions">
-                <button type="button" id="media-grant" aria-describedby="media-description" data-i18n="Grant media hosts">Grant media hosts</button>
+                <button type="button" class="secondary" id="media-grant" aria-describedby="media-description" data-i18n="Grant media hosts">Grant media hosts</button>
                 <button type="button" class="ghost" id="media-revoke" aria-describedby="media-description" data-i18n="Revoke">Revoke</button>
               </div>
             </article>
@@ -100,7 +92,7 @@
               <div class="card-copy">
                 <div class="card-head">
                   <h3 id="helper-title" data-i18n="Reach the local yt-dlp helper">Reach the local yt-dlp helper</h3>
-                  <span class="state" id="helper-state" aria-live="polite" aria-atomic="true" data-i18n="checking…">checking…</span>
+                  <span class="state" id="helper-state" aria-live="polite" aria-atomic="true" data-i18n="Checking…">Checking…</span>
                 </div>
                 <p id="helper-description" data-i18n="Only for the optional yt-dlp helper. Aviary talks to it from the extension, so your browser doesn't ask x.com for local network access.">
                   Only for the optional yt-dlp helper. Aviary talks to it from the extension, so
@@ -112,7 +104,7 @@
                 </div>
               </div>
               <div class="actions">
-                <button type="button" id="helper-grant" aria-describedby="helper-description" data-i18n="Grant helper access">Grant helper access</button>
+                <button type="button" class="secondary" id="helper-grant" aria-describedby="helper-description" data-i18n="Grant helper access">Grant helper access</button>
                 <button type="button" class="ghost" id="helper-revoke" aria-describedby="helper-description" data-i18n="Revoke">Revoke</button>
               </div>
             </article>
@@ -128,20 +120,20 @@
             <li><strong data-i18n="Open X">Open X</strong><span data-i18n="Aviary adds Download to media posts automatically.">Aviary adds Download to media posts automatically.</span></li>
             <li><strong data-i18n="Choose Download">Choose Download</strong><span data-i18n="Aviary selects the best available quality.">Aviary selects the best available quality.</span></li>
           </ol>
-          <button type="button" class="open-x" id="open-x" data-i18n="Open X to download">Open X to download</button>
+          <button type="button" class="secondary open-x" id="open-x" data-i18n="Open X to download">Open X to download</button>
           <p class="privacy-note"><strong data-i18n="Private by default">Private by default</strong><span data-i18n="Media downloads come straight from X's servers. Nothing is sent anywhere else unless you turn on an integration.">Media downloads come straight from X's servers. Nothing is sent anywhere else unless you turn on an integration.</span></p>
         </aside>
       </div>
 
       <section class="diagnostics-tools" aria-labelledby="diagnostics-title">
         <div>
-          <h2 id="diagnostics-title" data-i18n="Copy diagnostics">Copy diagnostics</h2>
-          <p data-i18n="Copy support diagnostics (version, route, recent log).">
-            Copy support diagnostics (version, route, recent log).
+          <h2 id="diagnostics-title" data-i18n="Troubleshooting">Troubleshooting</h2>
+          <p id="diagnostics-description" data-i18n="Copies the version and recent log for a bug report.">
+            Copies the version and recent log for a bug report.
           </p>
         </div>
         <div class="diagnostics-action">
-          <button type="button" id="diagnostics-copy" data-i18n="Copy diagnostics">Copy diagnostics</button>
+          <button type="button" class="secondary" id="diagnostics-copy" aria-describedby="diagnostics-description" data-i18n="Copy diagnostics">Copy diagnostics</button>
           <p id="diagnostics-status" role="status" aria-live="polite" aria-atomic="true"></p>
         </div>
       </section>
