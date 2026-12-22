@@ -29,7 +29,7 @@ specialist pages sit under **More tools** until you need them.
 
 ![Aviary's Quick setup page with four common tasks and six ready-made setups](docs/marketing/presets.png)
 
-*Captured from the built v1.54.0 extension in an isolated browser. The screenshot content is
+*Captured from the built v1.54.3 extension in an isolated browser. The screenshot content is
 synthetic. The layout was also checked separately against a signed-in X account.*
 
 ## Install
