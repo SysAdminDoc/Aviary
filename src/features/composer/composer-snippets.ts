@@ -347,9 +347,9 @@ const COMPOSER_CSS = `
 .av-snippet-trigger {
   margin-inline-start: 8px;
   padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 60%, transparent);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 14%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 14%, transparent);
   color: var(--av-text, rgb(239, 243, 244));
   font-weight: 700;
   font-size: 12px;
@@ -358,10 +358,22 @@ const COMPOSER_CSS = `
   letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
-.av-snippet-trigger:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+.av-snippet-trigger:hover,
+.av-snippet-trigger[aria-expanded="true"] {
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 22%, transparent);
+}
+
+.av-snippet-trigger:active {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 30%, transparent);
+}
+
+.av-snippet-trigger:focus-visible,
+.av-snippet-option:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
 }
 
@@ -379,8 +391,12 @@ const COMPOSER_CSS = `
   padding: 8px;
   border: 1px solid var(--av-border, rgb(47, 51, 54));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--av-surface, rgb(15, 20, 25)) 96%, black);
+  background: var(--av-surface, rgb(15, 20, 25));
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+}
+
+html[data-av-page-tone="light"] .av-snippet-popover {
+  box-shadow: 0 12px 28px rgba(15, 20, 25, 0.16);
 }
 
 /* Author display: grid outranks the UA's [popover]:not(:popover-open) { display: none }, so a
@@ -393,6 +409,7 @@ const COMPOSER_CSS = `
    than tying with it and being settled by source order. */
 .av-snippet-popover.av-popover-unavailable.av-popover-unavailable {
   display: grid;
+  z-index: 2147483001;
 }
 
 .av-snippet-option {
@@ -407,12 +424,17 @@ const COMPOSER_CSS = `
   font-family: inherit;
   text-align: start;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .av-snippet-option:hover,
 .av-snippet-option:focus-visible {
-  border-color: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 60%, transparent);
-  background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 12%, transparent);
+  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 60%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+}
+
+.av-snippet-option:active {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
 }
 
 .av-snippet-empty {
@@ -421,9 +443,25 @@ const COMPOSER_CSS = `
   font-size: 12px;
 }
 
-@media (forced-colors: active) {
+html.av-reduce-motion .av-snippet-trigger,
+html.av-reduce-motion .av-snippet-option {
+  transition: none;
+}
+
+@media (pointer: coarse) {
   .av-snippet-trigger,
-  .av-snippet-popover,
+  .av-snippet-option {
+    min-height: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .av-snippet-popover {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .av-snippet-trigger,
   .av-snippet-option {
     background: ButtonFace;
     color: ButtonText;

@@ -211,16 +211,26 @@ const PAGINATION_CSS = `
   font-size: 15px;
   padding: 10px 22px;
   opacity: 0.85;
+  transition: opacity 150ms ease, background-color 150ms ease;
 }
 
 .av-timeline-more-button:hover,
 .av-timeline-more-button:focus-visible {
   opacity: 1;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.av-timeline-more-button:active {
+  background: color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .av-timeline-more-button:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
+}
+
+html.av-reduce-motion .av-timeline-more-button {
+  transition: none;
 }
 
 @media (pointer: coarse) {

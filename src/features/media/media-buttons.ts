@@ -1173,7 +1173,6 @@ function buildButton(
   button.dataset.idleIcon = "↓";
   button.dataset.baseIdleAriaLabel = accessibleLabel;
   button.dataset.idleAriaLabel = accessibleLabel;
-  button.textContent = `↓ ${ft(ctx, buttonLabel(media))}`;
 
   const icon = document.createElement("span");
   icon.className = "av-media-button-icon";
@@ -2020,23 +2019,27 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
   appearance: none;
   min-height: 40px;
   padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 48%, transparent);
-  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 48%, transparent);
+  border-radius: 8px;
   background: transparent;
-  color: var(--av-accent, rgb(29, 155, 240));
+  color: var(--av-accent, rgb(77, 211, 208));
   cursor: pointer;
   font: 700 12px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
   white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 [${HELPER_ACTION_ATTR}]:hover:not(:disabled) {
-  border-color: var(--av-accent, rgb(29, 155, 240));
-  background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 12%, transparent);
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+}
+
+[${HELPER_ACTION_ATTR}]:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
 }
 
 [${HELPER_ACTION_ATTR}]:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
 }
 
@@ -2069,12 +2072,12 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
   padding: 7px 12px;
   border: 0;
   border-radius: 8px;
-  background: var(--av-accent, rgb(29, 155, 240));
-  color: var(--av-on-accent, rgb(3, 20, 24));
+  background: var(--av-accent, rgb(77, 211, 208));
+  color: var(--av-on-accent, rgb(4, 16, 22));
   cursor: pointer;
-  font: 750 13px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
+  font: 700 13px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
   white-space: nowrap;
-  transition: transform 140ms ease, background-color 140ms ease, color 140ms ease;
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
 [${ACTION_ATTR}][${DOWNLOADED_ATTR}],
@@ -2088,7 +2091,7 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  border-radius: 2px;
+  border-radius: 4px;
   background: var(--av-media-success, rgb(120, 200, 130));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--av-media-success, rgb(120, 200, 130)) 20%, transparent);
 }
@@ -2103,8 +2106,12 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
 }
 
 [${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 86%, white);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 86%, white);
   transform: translateY(-1px);
+}
+
+[${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):active:not(:disabled) {
+  transform: translateY(0);
 }
 
 html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):hover:not(:disabled) {
@@ -2112,21 +2119,25 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
 }
 
 [${ACTION_ATTR}]:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
 }
 
 [${COPY_ACTION_ATTR}] {
   min-width: 88px;
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 48%, transparent);
+  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 48%, transparent);
   background: transparent;
-  color: var(--av-accent, rgb(29, 155, 240));
+  color: var(--av-accent, rgb(77, 211, 208));
 }
 
 [${COPY_ACTION_ATTR}]:hover:not(:disabled) {
-  border-color: var(--av-accent, rgb(29, 155, 240));
-  background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 12%, transparent);
-  color: var(--av-accent, rgb(29, 155, 240));
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+  color: var(--av-accent, rgb(77, 211, 208));
+}
+
+[${COPY_ACTION_ATTR}]:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
 }
 
 [${ACTION_ATTR}].is-success {
@@ -2169,15 +2180,19 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
   min-width: 72px;
   min-height: 38px;
   padding: 6px 11px;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--av-border, rgb(47, 51, 54)) 80%, transparent);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--av-surface-raised, rgb(15, 20, 25)) 90%, black);
+  background: var(--av-surface-raised, rgb(15, 20, 25));
   color: var(--av-text, rgb(239, 243, 244));
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
   cursor: pointer;
-  font: 700 12.5px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
+  font: 700 12px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
   opacity: 1;
-  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  transition: transform 150ms ease, border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+html[data-av-page-tone="light"] [${BUTTON_ATTR}] {
+  box-shadow: 0 2px 10px rgba(15, 20, 25, 0.16);
 }
 
 [${BUTTON_ATTR}] .av-media-button-icon {
@@ -2202,13 +2217,18 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
    the moment it was switched off. positionButton() measures against whatever ancestor X has
    already positioned, which is the same box the photo itself resolves against. */
 
-[${BUTTON_ATTR}]:hover {
-  background: color-mix(in srgb, var(--av-surface-raised, rgb(15, 20, 25)) 86%, var(--av-accent, rgb(29, 155, 240)));
+[${BUTTON_ATTR}]:hover:not(:disabled) {
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-surface-raised, rgb(15, 20, 25)) 86%, var(--av-accent, rgb(77, 211, 208)));
   transform: translateY(-1px);
 }
 
+[${BUTTON_ATTR}]:active:not(:disabled) {
+  transform: translateY(0);
+}
+
 [${BUTTON_ATTR}]:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
 }
 
@@ -2238,7 +2258,7 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
 }
 
 [${BUTTON_ATTR}]:disabled:not(.is-active) {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.68;
 }
 
@@ -2247,7 +2267,9 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
 }
 
 @media (pointer: coarse) {
-  [${ACTION_ATTR}] {
+  [${ACTION_ATTR}],
+  [${HELPER_ACTION_ATTR}],
+  [${BUTTON_ATTR}] {
     min-height: 44px;
   }
 }
@@ -2293,7 +2315,7 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
     width: 44px;
     min-height: 44px;
     padding: 8px;
-    color: var(--av-accent, rgb(29, 155, 240));
+    color: var(--av-accent, rgb(77, 211, 208));
   }
 
   [${BUTTON_ATTR}] .av-media-button-label {
@@ -2302,8 +2324,10 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
 }
 
 html.av-reduce-motion [${BUTTON_ATTR}],
-html.av-reduce-motion [${ACTION_ATTR}] {
+html.av-reduce-motion [${ACTION_ATTR}],
+html.av-reduce-motion [${HELPER_ACTION_ATTR}] {
   transition: none;
+  transform: none;
 }
 
 html.av-reduce-motion [${BUTTON_ATTR}].is-active .av-media-button-icon,
@@ -2313,13 +2337,41 @@ html.av-reduce-motion [${ACTION_ATTR}].is-active .av-media-action-icon {
 
 @media (prefers-reduced-motion: reduce) {
   html:not(.av-motion-allow) [${BUTTON_ATTR}],
-  html:not(.av-motion-allow) [${ACTION_ATTR}] {
+  html:not(.av-motion-allow) [${ACTION_ATTR}],
+  html:not(.av-motion-allow) [${HELPER_ACTION_ATTR}] {
     transition: none;
+    transform: none;
   }
 
   html:not(.av-motion-allow) [${BUTTON_ATTR}].is-active .av-media-button-icon,
   html:not(.av-motion-allow) [${ACTION_ATTR}].is-active .av-media-action-icon {
     animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [${ACTION_ATTR}],
+  [${COPY_ACTION_ATTR}],
+  [${HELPER_ACTION_ATTR}],
+  [${BUTTON_ATTR}] {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+
+  [${ACTION_ATTR}]:disabled,
+  [${HELPER_ACTION_ATTR}]:disabled,
+  [${BUTTON_ATTR}]:disabled {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  [${ACTION_ATTR}]:focus-visible,
+  [${HELPER_ACTION_ATTR}]:focus-visible,
+  [${BUTTON_ATTR}]:focus-visible {
+    outline: 2px solid Highlight;
   }
 }
 `;

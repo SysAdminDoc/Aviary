@@ -227,6 +227,7 @@ async function toggleBookmark(
   const tweet = extractTweet(article);
   if (!tweet.tweetId) return;
   button.disabled = true;
+  button.setAttribute("aria-busy", "true");
   try {
     const existing = store.findByTweetId(tweet.tweetId);
     if (existing) {
@@ -253,6 +254,7 @@ async function toggleBookmark(
     button.textContent = ft(ctx, "Bookmark failed");
   } finally {
     button.disabled = false;
+    button.removeAttribute("aria-busy");
   }
 }
 
@@ -260,6 +262,7 @@ function updateButton(button: HTMLButtonElement, saved: boolean, ctx: FeatureCon
   button.dataset.state = saved ? "saved" : "empty";
   button.textContent = ft(ctx, saved ? "Saved locally" : "Save locally");
   button.setAttribute("aria-label", ft(ctx, saved ? "Remove local bookmark" : "Save locally"));
+  button.setAttribute("aria-pressed", String(saved));
   button.removeAttribute("title");
   button.classList.toggle("is-saved", saved);
   button.classList.remove("is-error");
@@ -299,7 +302,7 @@ const BOOKMARK_CSS = `
 [${BUTTON_ATTR}] {
   min-width: 0;
   min-height: 24px;
-  margin-left: 4px;
+  margin-inline-start: 4px;
   padding: 0 8px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -310,19 +313,73 @@ const BOOKMARK_CSS = `
   font-size: 11px;
   font-weight: 700;
   line-height: 24px;
+  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
 }
 
-[${BUTTON_ATTR}]:hover,
+[${BUTTON_ATTR}]:hover:not(:disabled),
 [${BUTTON_ATTR}]:focus-visible {
-  border-color: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 65%, transparent);
-  color: var(--av-accent, rgb(29, 155, 240));
+  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 65%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 10%, transparent);
+  color: var(--av-accent, rgb(77, 211, 208));
+}
+
+[${BUTTON_ATTR}]:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 18%, transparent);
+}
+
+[${BUTTON_ATTR}]:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
+  outline-offset: 2px;
 }
 
 [${BUTTON_ATTR}].is-saved {
-  color: var(--av-accent, rgb(29, 155, 240));
+  color: var(--av-accent, rgb(77, 211, 208));
 }
 
 [${BUTTON_ATTR}].is-error {
-  color: rgb(220, 110, 110);
+  color: var(--av-danger, rgb(255, 130, 140));
+}
+
+[${BUTTON_ATTR}]:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+[${BUTTON_ATTR}][aria-busy="true"] {
+  cursor: progress;
+}
+
+html.av-reduce-motion [${BUTTON_ATTR}] {
+  transition: none;
+}
+
+@media (pointer: coarse) {
+  [${BUTTON_ATTR}] {
+    min-height: 44px;
+    padding: 0 12px;
+    line-height: 42px;
+  }
+}
+
+@media (forced-colors: active) {
+  [${BUTTON_ATTR}] {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  [${BUTTON_ATTR}].is-saved {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+    forced-color-adjust: none;
+  }
+  [${BUTTON_ATTR}]:disabled {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
+  }
+  [${BUTTON_ATTR}]:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 `;

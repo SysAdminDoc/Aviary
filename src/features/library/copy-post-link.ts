@@ -238,10 +238,41 @@ const COPY_LINK_CSS = `
 .av-copy-link-button:hover,
 .av-copy-link-button:focus-visible {
   opacity: 1;
+  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 64%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 10%, transparent);
   color: var(--av-text, rgb(231, 233, 234));
 }
 
+.av-copy-link-button:active {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 18%, transparent);
+}
+
+.av-copy-link-button:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
+  outline-offset: 2px;
+}
+
 html:not(.av-reduce-motion) .av-copy-link-button {
-  transition: opacity 120ms ease, color 120ms ease;
+  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .av-copy-link-button {
+    opacity: 1;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  .av-copy-link-button {
+    opacity: 1;
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-copy-link-button:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 `;

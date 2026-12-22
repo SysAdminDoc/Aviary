@@ -157,35 +157,34 @@ const TOAST_CSS = `
   margin: 0;
   display: flex;
   align-items: center;
-  max-width: 340px;
+  max-width: min(340px, calc(100vw - 32px));
   padding: 10px 12px;
   border: 1px solid var(--av-border, rgb(47, 51, 54));
-  border-inline-start: 3px solid var(--av-accent, rgb(29, 155, 240));
+  border-inline-start: 3px solid var(--av-accent, rgb(77, 211, 208));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--av-surface-raised, rgb(22, 24, 28)) 97%, black);
+  background: var(--av-surface-raised, rgb(22, 24, 28));
   color: var(--av-text, rgb(239, 243, 244));
   font-weight: 500;
   font-size: 13px;
   line-height: 1.35;
   font-family: TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
   opacity: 0;
   pointer-events: none;
   transform: translateY(8px);
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.av-ftoast:not(.is-open):not(:popover-open) {
+  display: none;
 }
 
 /* Tone is carried by the accent rule AND the wording, never by colour alone. */
 .av-ftoast[data-tone="error"] {
-  border-inline-start-color: var(--av-danger, rgb(220, 110, 110));
+  border-inline-start-color: var(--av-danger, rgb(255, 130, 140));
 }
 
-.av-ftoast.is-open {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
+.av-ftoast.is-open,
 .av-ftoast:popover-open {
   opacity: 1;
   pointer-events: auto;

@@ -555,10 +555,10 @@ html.av-writer-mode.av-writing [data-testid="cellInnerDiv"] {
   opacity: 0.28;
 }
 
-html.av-writer-mode [data-testid="sidebarColumn"],
-html.av-writer-mode [data-testid="news_sidebar"],
-html.av-writer-mode [data-testid="cellInnerDiv"] {
-  transition: opacity 160ms ease;
+html.av-writer-mode:not(.av-reduce-motion) [data-testid="sidebarColumn"],
+html.av-writer-mode:not(.av-reduce-motion) [data-testid="news_sidebar"],
+html.av-writer-mode:not(.av-reduce-motion) [data-testid="cellInnerDiv"] {
+  transition: opacity 150ms ease;
 }
 
 html.av-writer-mode.av-writing [data-testid="cellInnerDiv"]:hover {
@@ -656,7 +656,7 @@ html.av-collapse-long-posts [data-av-long-post="collapsed"] {
   align-items: center;
   margin-top: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 6px;
   border: 1px solid var(--av-border, rgba(239, 243, 244, 0.28));
   background: var(--av-surface-raised, rgba(255, 255, 255, 0.08));
   color: var(--av-text, rgb(239, 243, 244));
@@ -665,15 +665,25 @@ html.av-collapse-long-posts [data-av-long-post="collapsed"] {
   font-weight: 600;
   line-height: 1.4;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .av-long-post-toggle:hover {
-  border-color: var(--av-accent, rgb(125, 211, 252));
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 10%, var(--av-surface-raised, rgba(255, 255, 255, 0.08)));
+}
+
+.av-long-post-toggle:active {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 18%, var(--av-surface-raised, rgba(255, 255, 255, 0.08)));
 }
 
 .av-long-post-toggle:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(125, 211, 252));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
+}
+
+html.av-reduce-motion .av-long-post-toggle {
+  transition: none;
 }
 
 @media (pointer: coarse) {
@@ -684,6 +694,11 @@ html.av-collapse-long-posts [data-av-long-post="collapsed"] {
 }
 
 @media (forced-colors: active) {
+  html.av-collapse-long-posts [data-av-long-post="collapsed"] {
+    mask-image: none;
+    -webkit-mask-image: none;
+    border-bottom: 1px dashed CanvasText;
+  }
   .av-long-post-toggle {
     background: ButtonFace;
     color: ButtonText;

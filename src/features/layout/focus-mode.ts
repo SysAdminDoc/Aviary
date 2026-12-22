@@ -252,7 +252,7 @@ const PANEL_CSS = `
   inset-inline: 0;
   margin-inline: auto;
   z-index: 2147482000;
-  max-width: 380px;
+  max-width: min(380px, calc(100vw - 32px));
   padding: 20px 22px;
   border: 1px solid var(--av-border, #2f3336);
   border-radius: 10px;
@@ -260,7 +260,7 @@ const PANEL_CSS = `
   color: var(--av-text, #e7e9ea);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   text-align: center;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
 }
 h2 { margin: 0 0 8px; font-size: 17px; }
 p { margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: var(--av-muted, #c9cdd1); }
@@ -277,8 +277,11 @@ button {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
-button:focus-visible { outline: 2px solid var(--av-accent, #1d9bf0); outline-offset: 2px; }
+button:hover { border-color: var(--av-accent, #4dd3d0); background: color-mix(in srgb, var(--av-accent, #4dd3d0) 10%, transparent); }
+button:active { background: color-mix(in srgb, var(--av-accent, #4dd3d0) 18%, transparent); }
+button:focus-visible { outline: 2px solid var(--av-accent, #4dd3d0); outline-offset: 2px; }
 @media (pointer: coarse) {
   button { min-height: 44px; padding: 8px 18px; }
 }

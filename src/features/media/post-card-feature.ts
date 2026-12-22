@@ -192,23 +192,28 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
     const cardInput = extractPostCardFromArticle(article, theme);
     // Start clipboard write synchronously inside the click gesture for Chrome 107+.
     const copyPromise = copyPostCardInGesture(cardInput);
+    trigger.setAttribute("aria-busy", "true");
     closeOpenMenu(true);
-    void copyPromise.then((res) => {
-      if (generation !== lifecycleGeneration) return;
-      if (res.copied) {
-        showFeatureToast(
-          res.withPermalink
-            ? ft(ctx, "Copied post card image and permalink.")
-            : ft(ctx, "Copied post card image."),
-          { tone: "info", ctx }
-        );
-      } else {
-        showFeatureToast(ft(ctx, "Could not copy the post card. Download PNG instead."), {
-          tone: "error",
-          ctx
-        });
-      }
-    });
+    void copyPromise
+      .then((res) => {
+        if (generation !== lifecycleGeneration) return;
+        if (res.copied) {
+          showFeatureToast(
+            res.withPermalink
+              ? ft(ctx, "Copied post card image and permalink.")
+              : ft(ctx, "Copied post card image."),
+            { tone: "info", ctx }
+          );
+        } else {
+          showFeatureToast(ft(ctx, "Could not copy the post card. Download PNG instead."), {
+            tone: "error",
+            ctx
+          });
+        }
+      })
+      .finally(() => {
+        trigger.removeAttribute("aria-busy");
+      });
   });
 
   const downloadBtn = document.createElement("button");
@@ -220,17 +225,22 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
     event.preventDefault();
     event.stopPropagation();
     const cardInput = extractPostCardFromArticle(article, theme);
+    trigger.setAttribute("aria-busy", "true");
     closeOpenMenu(true);
-    void downloadPostCardPng(cardInput).then(
-      () => {
-        if (generation !== lifecycleGeneration) return;
-        showFeatureToast(ft(ctx, "Downloaded post card PNG."), { tone: "info", ctx });
-      },
-      () => {
-        if (generation !== lifecycleGeneration) return;
-        showFeatureToast(ft(ctx, "Could not render post card PNG."), { tone: "error", ctx });
-      }
-    );
+    void downloadPostCardPng(cardInput)
+      .then(
+        () => {
+          if (generation !== lifecycleGeneration) return;
+          showFeatureToast(ft(ctx, "Downloaded post card PNG."), { tone: "info", ctx });
+        },
+        () => {
+          if (generation !== lifecycleGeneration) return;
+          showFeatureToast(ft(ctx, "Could not render post card PNG."), { tone: "error", ctx });
+        }
+      )
+      .finally(() => {
+        trigger.removeAttribute("aria-busy");
+      });
   });
 
   menu.append(copyBtn, downloadBtn);
@@ -298,20 +308,30 @@ function ensureStyle(): void {
       padding: 0 10px;
       margin-inline-start: 6px;
       border: 1px solid var(--av-border, #2f3336);
-      border-radius: 999px;
+      border-radius: 6px;
       background: transparent;
       color: var(--av-muted, #8b949e);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
     }
-    .av-card-trigger:hover {
+    .av-card-trigger:hover:not(:disabled),
+    .av-card-trigger[aria-expanded="true"] {
       color: var(--av-text, #eff3f4);
-      border-color: var(--av-accent, #4dc7ff);
+      border-color: var(--av-accent, #4dd3d0);
+      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 10%, transparent);
+    }
+    .av-card-trigger:active:not(:disabled) {
+      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 18%, transparent);
+    }
+    .av-card-trigger[aria-busy="true"] {
+      cursor: progress;
+      opacity: 0.72;
     }
     .av-card-trigger:focus-visible, .av-card-menu-item:focus-visible {
-      outline: 2px solid var(--av-accent, #4dc7ff);
+      outline: 2px solid var(--av-accent, #4dd3d0);
       outline-offset: 2px;
     }
     .av-card-menu {
@@ -329,6 +349,9 @@ function ensureStyle(): void {
       flex-direction: column;
       gap: 4px;
     }
+    html[data-av-page-tone="light"] .av-card-menu {
+      box-shadow: 0 10px 24px rgba(15, 20, 25, 0.16);
+    }
     .av-card-menu.av-popover-unavailable {
       z-index: 2147483001;
     }
@@ -339,20 +362,28 @@ function ensureStyle(): void {
       min-height: 34px;
       padding: 6px 10px;
       border: 0;
-      border-radius: 7px;
+      border-radius: 6px;
       background: transparent;
       color: inherit;
       text-align: start;
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       font-size: 13px;
       cursor: pointer;
+      transition: background-color 150ms ease;
     }
     .av-card-menu-item:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--av-accent, #4dc7ff) 16%, transparent);
+      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 16%, transparent);
+    }
+    .av-card-menu-item:active:not(:disabled) {
+      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 24%, transparent);
     }
     .av-card-menu-item:disabled {
       opacity: 0.45;
       cursor: not-allowed;
+    }
+    html.av-reduce-motion .av-card-trigger,
+    html.av-reduce-motion .av-card-menu-item {
+      transition: none;
     }
     @media (pointer: coarse) {
       .av-card-trigger, .av-card-menu-item {
@@ -370,8 +401,14 @@ function ensureStyle(): void {
         color: ButtonText;
         border: 1px solid ButtonBorder;
       }
+      .av-card-menu-item:hover:not(:disabled) {
+        background: Highlight;
+        color: HighlightText;
+        forced-color-adjust: none;
+      }
       .av-card-menu-item:disabled {
         color: GrayText;
+        border-color: GrayText;
         opacity: 1;
       }
       .av-card-trigger:focus-visible, .av-card-menu-item:focus-visible {

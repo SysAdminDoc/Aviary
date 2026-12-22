@@ -65,6 +65,7 @@ function mountNotice(ctx: FeatureContext): void {
   const reduceMotion = prefersReducedMotion(ctx);
   const host = document.createElement("div");
   host.id = HOST_ID;
+  host.dataset.avMotion = reduceMotion ? "reduce" : "full";
   const locale = ctx.settings?.i18n?.locale;
   host.dir =
     locale && locale !== "auto"
@@ -81,22 +82,23 @@ function mountNotice(ctx: FeatureContext): void {
     :host { direction: ltr; }
     :host([dir="rtl"]) { direction: rtl; }
     .card {
-      max-width: 360px;
-      padding: 11px 14px;
+      max-width: min(360px, calc(100vw - 32px));
+      padding: 12px 14px;
       border: 1px solid var(--av-border, #2f3336);
-      border-radius: 9px;
+      border-radius: 10px;
       background: var(--av-surface, #16181c);
       color: var(--av-text, #e7e9ea);
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       font-size: 13px;
-      line-height: 1.38;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
-      ${reduceMotion ? "" : "animation: rise 160ms ease-out;"}
+      line-height: 1.4;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+      ${reduceMotion ? "" : "animation: rise 150ms ease-out;"}
     }
     @keyframes rise {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: none; }
     }
+    :host([data-av-motion="reduce"]) .card { animation: none; }
     .title { font-weight: 700; font-size: 15px; margin-bottom: 3px; }
     ul { margin: 5px 0 0; padding-inline-start: 18px; }
     li { margin-bottom: 2px; }
@@ -105,18 +107,23 @@ function mountNotice(ctx: FeatureContext): void {
       min-height: 32px;
       padding: 0 14px;
       border: 0;
-      border-radius: 7px;
-      background: var(--av-accent, #1d9bf0);
-      /* White on X blue is 3.00:1, and 13px at weight 700 is not WCAG large text. Every other
-         primary button in the codebase puts this dark ink on the accent fill; this one was missed,
-         on the first control a new user ever sees. */
-      color: var(--av-on-accent, rgb(5, 10, 15));
+      border-radius: 8px;
+      background: var(--av-accent, #4dd3d0);
+      /* White on bright accent fails AA for 13px text; keep dark ink on the accent fill. */
+      color: var(--av-on-accent, rgb(4, 16, 22));
       font-family: inherit;
       font-size: 13px;
       font-weight: 700;
       cursor: pointer;
+      transition: background-color 150ms ease, transform 150ms ease;
     }
-    button:focus-visible { outline: 2px solid var(--av-accent, #1d9bf0); outline-offset: 2px; }
+    button:hover { background: color-mix(in srgb, var(--av-accent, #4dd3d0) 88%, white); }
+    button:active { transform: translateY(1px); }
+    button:focus-visible { outline: 2px solid var(--av-accent, #4dd3d0); outline-offset: 2px; }
+    :host([data-av-motion="reduce"]) button { transition: none; transform: none; }
+    @media (pointer: coarse) {
+      button { min-height: 44px; padding: 8px 18px; }
+    }
     @media (forced-colors: active) {
       .card { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
       button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonBorder; }

@@ -540,8 +540,10 @@ function positionMenu(menu: HTMLElement, trigger: HTMLElement): void {
 
   const viewportWidth = globalThis.innerWidth || 0;
   const menuWidth = menu.getBoundingClientRect().width || 260;
-  const maxLeft = viewportWidth > 0 ? Math.max(12, viewportWidth - menuWidth - 12) : rect.left;
-  menu.style.left = `${Math.max(12, Math.min(rect.left, maxLeft))}px`;
+  const isRtl = menu.dir === "rtl" || document.documentElement.dir === "rtl";
+  const rawLeft = isRtl ? rect.right - menuWidth : rect.left;
+  const maxLeft = viewportWidth > 0 ? Math.max(12, viewportWidth - menuWidth - 12) : rawLeft;
+  menu.style.left = `${Math.max(12, Math.min(rawLeft, maxLeft))}px`;
 
   // Flip above the trigger when the menu would run past the fold. Clamping the top alone left
   // the lower half of the list unreachable on a post near the bottom of the viewport.
@@ -598,16 +600,41 @@ const AI_CSS = `
   letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease;
+  opacity: 0.75;
+  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
 
 article[data-testid="tweet"]:hover .av-ai-trigger,
 article[data-testid="tweet"]:focus-within .av-ai-trigger,
-.av-ai-trigger:focus-visible {
+.av-ai-trigger:hover:not(:disabled),
+.av-ai-trigger:focus-visible,
+.av-ai-trigger[aria-expanded="true"],
+.av-ai-trigger[aria-busy="true"] {
   opacity: 1;
   color: var(--av-text, rgb(239, 243, 244));
-  border-color: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 60%, transparent);
+  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 64%, transparent);
+}
+
+.av-ai-trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+}
+
+.av-ai-trigger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
+}
+
+.av-ai-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.av-ai-trigger[aria-busy="true"] {
+  cursor: progress;
+}
+
+.av-ai-trigger:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
+  outline-offset: 2px;
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -616,6 +643,10 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
     min-width: 44px;
     min-height: 44px;
     color: var(--av-text, rgb(239, 243, 244));
+  }
+  .av-ai-option,
+  .av-ai-review-button {
+    min-height: 44px;
   }
 }
 
@@ -626,8 +657,12 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   padding: 8px;
   border: 1px solid var(--av-border, rgb(47, 51, 54));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--av-surface, rgb(15, 20, 25)) 96%, black);
+  background: var(--av-surface, rgb(15, 20, 25));
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+}
+
+html[data-av-page-tone="light"] .av-ai-menu {
+  box-shadow: 0 12px 28px rgba(15, 20, 25, 0.16);
 }
 
 /* Author display: grid outranks the UA's [popover]:not(:popover-open) { display: none }, so a
@@ -640,6 +675,7 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
    than tying with it and being settled by source order. */
 .av-ai-menu.av-popover-unavailable.av-popover-unavailable {
   display: grid;
+  z-index: 2147483001;
 }
 
 .av-ai-option {
@@ -654,6 +690,7 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   font-family: inherit;
   text-align: start;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .av-ai-option-description {
@@ -668,15 +705,24 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   border: 0;
 }
 
-.av-ai-option:hover,
+.av-ai-option:hover:not(:disabled),
 .av-ai-option:focus-visible {
-  border-color: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 60%, transparent);
-  background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 12%, transparent);
+  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 60%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+}
+
+.av-ai-option:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
+}
+
+.av-ai-option:disabled {
+  opacity: 0.55;
+  cursor: progress;
 }
 
 .av-ai-option:focus-visible,
 .av-ai-review-button:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
 }
 
@@ -684,7 +730,7 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   position: fixed;
   inset: 0;
   margin: auto;
-  width: min(460px, 100%);
+  width: min(460px, calc(100vw - 32px));
   max-height: min(720px, calc(100vh - 32px));
   overflow: auto;
   padding: 18px;
@@ -695,8 +741,16 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
 
+html[data-av-page-tone="light"] .av-ai-review {
+  box-shadow: 0 16px 40px rgba(15, 20, 25, 0.2);
+}
+
 .av-ai-review::backdrop {
   background: rgba(0, 0, 0, 0.58);
+}
+
+html[data-av-page-tone="light"] .av-ai-review::backdrop {
+  background: rgba(15, 20, 25, 0.36);
 }
 
 .av-ai-review h2 {
@@ -743,19 +797,45 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   color: var(--av-text, rgb(239, 243, 244));
   font-family: inherit;
   font-size: 13px;
+  font-weight: 600;
   line-height: 1.3;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.av-ai-review-button:hover:not(:disabled) {
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 10%, transparent);
+}
+
+.av-ai-review-button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 18%, transparent);
 }
 
 .av-ai-review-send {
-  border-color: var(--av-accent, rgb(15, 108, 176));
-  background: var(--av-accent, rgb(15, 108, 176));
-  color: var(--av-on-accent, #ffffff);
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: var(--av-accent, rgb(77, 211, 208));
+  color: var(--av-on-accent, rgb(4, 16, 22));
+  font-weight: 700;
+}
+
+.av-ai-review-send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 88%, white);
+}
+
+.av-ai-review-send:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 82%, black);
 }
 
 .av-ai-review-button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+html.av-reduce-motion .av-ai-trigger,
+html.av-reduce-motion .av-ai-option,
+html.av-reduce-motion .av-ai-review-button {
+  transition: none;
 }
 
 @media (forced-colors: active) {
@@ -772,6 +852,13 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
     background: ButtonFace;
     color: ButtonText;
     border: 1px solid ButtonBorder;
+  }
+  .av-ai-trigger:disabled,
+  .av-ai-option:disabled,
+  .av-ai-review-button:disabled {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
   }
   .av-ai-review-send:not(:disabled) {
     background: Highlight;

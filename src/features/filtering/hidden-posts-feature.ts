@@ -1,6 +1,7 @@
 import type { FilterSurface } from "../../platform/settings.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import {
@@ -587,6 +588,7 @@ async function hidePost(
   }
 
   button.disabled = true;
+  button.setAttribute("aria-busy", "true");
   const identity = readIdentity(article);
 
   try {
@@ -596,21 +598,29 @@ async function hidePost(
     if (entry) {
       ctx.diagnostics.info("Post hidden", { key, handle: entry.handle });
       void ctx.auditLog.record("post.hide", { key });
-      showToast(`${ft(ctx, "Post hidden")} · ${store.size()}`, ctx);
+      showToast(`${ft(ctx, "Post hidden")} · ${store.size()}`, ctx, true);
     }
   } catch (error) {
     button.disabled = false;
+    button.removeAttribute("aria-busy");
     ctx.diagnostics.error("Could not hide post", errorDetails(error));
-    showToast(ft(ctx, "Could not save the hidden post. Storage rejected the write."), ctx);
+    showToast(ft(ctx, "Could not save the hidden post. Storage rejected the write."), ctx, false);
   }
 }
 
-function showToast(message: string, ctx: FeatureContext): void {
-  const shadow = ensureToastHost();
+function resolveToastDirection(ctx: FeatureContext): "ltr" | "rtl" {
+  const locale = ctx.settings?.i18n?.locale;
+  if (locale && locale !== "auto") return localeDirection(locale);
+  return document.documentElement.dir === "rtl" ? "rtl" : "ltr";
+}
+
+function showToast(message: string, ctx: FeatureContext, showUndo = true): void {
+  const shadow = ensureToastHost(ctx);
   const toastHost = document.getElementById(TOAST_HOST_ID);
   if (toastHost) {
     // The page-level motion class cannot cross into this shadow tree.
     toastHost.dataset.avMotion = reduceMotion(ctx) ? "reduce" : "full";
+    toastHost.dir = resolveToastDirection(ctx);
   }
   const card = shadow.querySelector(".av-toast");
   const text = shadow.querySelector(".av-toast-text");
@@ -620,21 +630,24 @@ function showToast(message: string, ctx: FeatureContext): void {
   }
 
   text.textContent = message;
+  undo.hidden = !showUndo;
   undo.textContent = ft(ctx, "Undo");
-  undo.disabled = false;
-  undo.onclick = () => {
-    undo.disabled = true;
-    void undoLastHide(ctx)
-      .then((entry) => {
-        text.textContent = ft(ctx, entry ? "Post restored." : "Nothing left to restore.");
-        scheduleToastDismiss(card, 2500);
-      })
-      .catch((error: unknown) => {
-        ctx.diagnostics.error("Could not restore post", errorDetails(error));
-        text.textContent = ft(ctx, "Could not restore that post.");
-        scheduleToastDismiss(card, 4000);
-      });
-  };
+  undo.disabled = !showUndo;
+  undo.onclick = showUndo
+    ? () => {
+        undo.disabled = true;
+        void undoLastHide(ctx)
+          .then((entry) => {
+            text.textContent = ft(ctx, entry ? "Post restored." : "Nothing left to restore.");
+            scheduleToastDismiss(card, 2500);
+          })
+          .catch((error: unknown) => {
+            ctx.diagnostics.error("Could not restore post", errorDetails(error));
+            text.textContent = ft(ctx, "Could not restore that post.");
+            scheduleToastDismiss(card, 4000);
+          });
+      }
+    : null;
 
   card.classList.add("is-open");
   try {
@@ -669,17 +682,17 @@ function scheduleToastDismiss(card: HTMLElement, delay: number): void {
   }, delay);
 }
 
-function ensureToastHost(): ShadowRoot {
+function ensureToastHost(ctx: FeatureContext): ShadowRoot {
   const existing = document.getElementById(TOAST_HOST_ID);
   if (existing?.shadowRoot) {
-    existing.dir = document.documentElement.dir || "ltr";
+    existing.dir = resolveToastDirection(ctx);
     return existing.shadowRoot;
   }
 
   const host = document.createElement("div");
   host.id = TOAST_HOST_ID;
   host.dataset.avOwned = "true";
-  host.dir = document.documentElement.dir || "ltr";
+  host.dir = resolveToastDirection(ctx);
   document.documentElement.append(host);
 
   const shadow = host.attachShadow({ mode: "open" });
@@ -737,7 +750,7 @@ html.av-hide-posts-enabled [${HIDDEN_ATTR}="1"] {
   /* Resting state stays legible on its own: at 0.4 the label measured 1.56:1, which is
      invisible in practice and unreachable on touch, where there is no hover to reveal it. */
   opacity: 0.75;
-  transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
 
 article[data-testid="tweet"]:hover .av-hide-button,
@@ -747,25 +760,57 @@ article[data-testid="tweet"]:focus-within .av-hide-button,
 }
 
 /* No hover to reveal on touch, so the control is always at full strength. */
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .av-hide-button {
     opacity: 1;
+    min-height: 44px;
+    padding: 8px 12px;
   }
 }
 
 .av-hide-button:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
 }
 
-.av-hide-button:hover {
-  border-color: color-mix(in srgb, rgb(244, 33, 46) 70%, transparent);
-  color: rgb(244, 33, 46);
+.av-hide-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 70%, transparent);
+  background: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 10%, transparent);
+  color: var(--av-danger, rgb(255, 130, 140));
+}
+
+.av-hide-button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 18%, transparent);
 }
 
 .av-hide-button[disabled] {
-  cursor: default;
-  opacity: 0.3;
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.av-hide-button[aria-busy="true"] {
+  cursor: progress;
+}
+
+html.av-reduce-motion .av-hide-button {
+  transition: none;
+}
+
+@media (forced-colors: active) {
+  .av-hide-button {
+    opacity: 1;
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-hide-button[disabled] {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
+  }
+  .av-hide-button:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 `;
 
@@ -789,26 +834,25 @@ const TOAST_CSS = `
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 320px;
+  max-width: min(320px, calc(100vw - 32px));
   padding: 10px 12px;
   border: 1px solid var(--av-border, rgb(47, 51, 54));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--av-surface-raised, rgb(22, 24, 28)) 97%, black);
+  background: var(--av-surface-raised, rgb(22, 24, 28));
   color: var(--av-text, rgb(239, 243, 244));
   font: 500 13px/1.35 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
   opacity: 0;
   pointer-events: none;
   transform: translateY(8px);
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 150ms ease, transform 150ms ease;
 }
 
-.av-toast.is-open {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
+.av-toast:not(.is-open):not(:popover-open) {
+  display: none;
 }
 
+.av-toast.is-open,
 .av-toast:popover-open {
   opacity: 1;
   pointer-events: auto;
@@ -823,26 +867,35 @@ const TOAST_CSS = `
   flex: 0 0 auto;
   min-height: 32px;
   padding: 4px 12px;
-  border: 1px solid var(--av-accent, rgb(29, 155, 240));
+  border: 1px solid var(--av-accent, rgb(77, 211, 208));
   border-radius: 6px;
   background: transparent;
-  color: var(--av-accent, rgb(29, 155, 240));
+  color: var(--av-accent, rgb(77, 211, 208));
   cursor: pointer;
   font-weight: 700;
   font-size: 12px;
   line-height: 1.1;
   font-family: inherit;
+  transition: background-color 150ms ease;
+}
+
+.av-toast-undo:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 14%, transparent);
+}
+
+.av-toast-undo:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 24%, transparent);
 }
 
 .av-toast-undo:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
 }
 
 .av-toast-undo[disabled] {
   border-color: var(--av-border, rgb(47, 51, 54));
   color: var(--av-muted, rgb(132, 139, 145));
-  cursor: default;
+  cursor: not-allowed;
 }
 
 @media (pointer: coarse) {
@@ -852,7 +905,8 @@ const TOAST_CSS = `
   }
 }
 
-:host([data-av-motion="reduce"]) .av-toast {
+:host([data-av-motion="reduce"]) .av-toast,
+:host([data-av-motion="reduce"]) .av-toast-undo {
   transition: none;
   transform: none;
 }
@@ -867,6 +921,10 @@ const TOAST_CSS = `
     background: ButtonFace;
     color: ButtonText;
     border: 1px solid ButtonBorder;
+  }
+  .av-toast-undo[disabled] {
+    color: GrayText;
+    border-color: GrayText;
   }
   .av-toast-undo:focus-visible {
     outline: 2px solid Highlight;

@@ -301,7 +301,7 @@ const COLOR_CSS = USER_COLORS.map((color) => {
   }[color];
   return `.av-note-badge[data-av-note-color="${color}"] {
   border-color: rgba(${tint}, 0.85);
-  background: rgba(${tint}, 0.22);
+  background: color-mix(in srgb, rgb(${tint}) 20%, var(--av-surface-raised, rgb(22, 24, 28)));
 }`;
 }).join("\n");
 
@@ -309,15 +309,14 @@ const NOTE_CSS = `
 .av-note-badge {
   display: inline-flex;
   align-items: center;
-  margin-left: 6px;
+  margin-inline-start: 6px;
   padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 70%, transparent);
   border-radius: 6px;
   /* Opaque, and deliberately so. This was an 18% accent wash straight over whatever X had behind
      it, which on X's light mode composited to near-white under near-white text: 1.08:1, an
-     invisible label. The launcher was fixed the same way and this surface was missed. */
+     invisible label. Mixing any colour tint onto --av-surface-raised keeps both modes legible. */
   background: var(--av-surface-raised, rgb(22, 24, 28));
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 52%, transparent);
   color: var(--av-text, rgb(239, 243, 244));
   font-weight: 700;
   font-size: 10px;
@@ -325,5 +324,13 @@ const NOTE_CSS = `
   font-family: inherit;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+@media (forced-colors: active) {
+  .av-note-badge {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
 }
 `;

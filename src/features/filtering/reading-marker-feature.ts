@@ -348,9 +348,9 @@ function ensureStyle(): void {
   min-height: 40px;
   margin: 8px 0;
   padding: 0 16px;
-  border-block: 1px solid color-mix(in srgb, var(--av-accent, #1d9bf0) 32%, transparent);
-  background: color-mix(in srgb, var(--av-accent, #1d9bf0) 8%, transparent);
-  color: var(--av-accent, #1d9bf0);
+  border-block: 1px solid color-mix(in srgb, var(--av-accent, #4dd3d0) 32%, transparent);
+  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 8%, transparent);
+  color: var(--av-accent, #4dd3d0);
   font-size: 13px;
   font-weight: 700;
   line-height: 1.25;
@@ -359,7 +359,7 @@ function ensureStyle(): void {
   min-height: 28px;
   padding: 4px 10px;
   border: 1px solid currentColor;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -368,14 +368,21 @@ function ensureStyle(): void {
   font-size: 12px;
   font-weight: inherit;
   line-height: inherit;
+  transition: background-color 150ms ease;
 }
 .av-reading-mark-button:hover,
 .av-reading-mark-button:focus-visible {
   background: color-mix(in srgb, currentColor 14%, transparent);
 }
+.av-reading-mark-button:active {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
 .av-reading-mark-button:focus-visible {
-  outline: 2px solid var(--av-accent, #1d9bf0);
+  outline: 2px solid var(--av-accent, #4dd3d0);
   outline-offset: 2px;
+}
+html.av-reduce-motion .av-reading-mark-button {
+  transition: none;
 }
 @media (pointer: coarse) {
   .av-reading-mark-button {
