@@ -461,9 +461,16 @@ function deriveBlueskyPdsAudience(service: string, didDoc: unknown): string {
     for (const item of didDoc.service) {
       if (!isRecord(item)) continue;
       if (item.id === "#atproto_pds" || item.type === "AtprotoPersonalDataServer") {
-        if (typeof item.serviceEndpoint === "string" && isSafeCredentialedUrl(item.serviceEndpoint)) {
-          endpoint = item.serviceEndpoint;
-          break;
+        if (typeof item.serviceEndpoint === "string") {
+          try {
+            const parsed = new URL(item.serviceEndpoint);
+            if (parsed.protocol === "https:" && !isPrivateOrDisallowedHost(parsed.hostname)) {
+              endpoint = parsed.href;
+              break;
+            }
+          } catch {
+            // Ignore malformed didDoc serviceEndpoint and fall back to the configured service.
+          }
         }
       }
     }

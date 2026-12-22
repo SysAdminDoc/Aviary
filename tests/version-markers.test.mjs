@@ -14,6 +14,7 @@ async function buildTree(version, overrides = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "aviary-version-markers-"));
   const files = {
     "README.md": [
+      `# Aviary v${version}`,
       `![Version](https://img.shields.io/badge/version-${version}-2f81f7)`,
       `Aviary ${version} registers 30 feature modules.`,
       `sha256sum dist/aviary-source-v${version}.zip`,

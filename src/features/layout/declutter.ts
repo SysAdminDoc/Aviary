@@ -56,26 +56,34 @@ export const layoutDeclutterFeature: FeatureModule = {
 
   apply(ctx, root) {
     ensureLayoutStyle();
-    applyLayoutClasses(ctx);
+    const becameHoverSuppressed = applyLayoutClasses(ctx);
     const scope = root instanceof Element || root instanceof Document ? root : document;
     // Runs on every mutation batch, so a hover portal or a titled control X inserts later is
     // covered without this feature holding a pointer listener of its own. Suppression is CSS plus
     // an attribute swap; nothing here reacts to the pointer, which is also why a touch-only
     // session gains no listeners.
-    if (ctx.settings.layout.suppressHoverPreviews) {
+    if (ctx.settings.layout.suppressHoverPreviews && !becameHoverSuppressed) {
       stripNativeTitles(scope);
     }
     if (ctx.settings.layout.collapseLongPosts === true) {
+      longPostsCollapsedActive = true;
       reconcileLongPosts(ctx, scope);
-    } else {
+    } else if (longPostsCollapsedActive) {
+      longPostsCollapsedActive = false;
       clearCollapsedLongPosts();
     }
   },
 
   destroy(ctx) {
     document.getElementById(STYLE_ID)?.remove();
-    restoreNativeTitles();
-    clearCollapsedLongPosts();
+    if (hoverSuppressedActive) {
+      restoreNativeTitles();
+      hoverSuppressedActive = false;
+    }
+    if (longPostsCollapsedActive) {
+      clearCollapsedLongPosts();
+      longPostsCollapsedActive = false;
+    }
     unbindWriterListeners();
     document.documentElement.classList.remove(
       "av-hide-right-sidebar",
@@ -131,7 +139,10 @@ function restoreNativeTitles(): void {
   }
 }
 
-function applyLayoutClasses(ctx: FeatureContext): void {
+let hoverSuppressedActive = false;
+let longPostsCollapsedActive = false;
+
+function applyLayoutClasses(ctx: FeatureContext): boolean {
   const root = document.documentElement;
   root.classList.toggle("av-hide-right-sidebar", ctx.settings.layout.hideRightSidebar);
   root.classList.toggle("av-hide-trends", ctx.settings.layout.hideTrends);
@@ -147,8 +158,15 @@ function applyLayoutClasses(ctx: FeatureContext): void {
 
   const suppressHover = ctx.settings.layout.suppressHoverPreviews === true;
   root.classList.toggle("av-suppress-hover", suppressHover);
-  if (suppressHover) stripNativeTitles(document);
-  else restoreNativeTitles();
+  let becameHoverSuppressed = false;
+  if (suppressHover && !hoverSuppressedActive) {
+    hoverSuppressedActive = true;
+    becameHoverSuppressed = true;
+    stripNativeTitles(document);
+  } else if (!suppressHover && hoverSuppressedActive) {
+    hoverSuppressedActive = false;
+    restoreNativeTitles();
+  }
 
   root.classList.toggle("av-writer-mode", ctx.settings.layout.writerMode);
   if (ctx.settings.layout.writerMode) {
@@ -158,22 +176,29 @@ function applyLayoutClasses(ctx: FeatureContext): void {
     unbindWriterListeners();
   }
 
-  for (const className of Array.from(root.classList)) {
-    if (className.startsWith("av-hide-nav-")) {
-      root.classList.remove(className);
-    }
-  }
-
+  const desiredNavClasses = new Set<string>();
   for (const item of ctx.settings.layout.hideNavItems) {
     const safe = item.replace(/[^a-z0-9_-]/gi, "").toLowerCase();
     if (safe.length > 0) {
-      root.classList.add(`av-hide-nav-${safe}`);
+      desiredNavClasses.add(`av-hide-nav-${safe}`);
     }
   }
-  if (ctx.settings.layout.hideMoneyNav === true) root.classList.add("av-hide-nav-money");
-  if (ctx.settings.layout.hideCallsNav === true) root.classList.add("av-hide-nav-calls");
-  if (ctx.settings.layout.hideArticlesNav === true) root.classList.add("av-hide-nav-articles");
-  if (ctx.settings.layout.hideAccountSwitcher === true) root.classList.add("av-hide-nav-account-switcher");
+  if (ctx.settings.layout.hideMoneyNav === true) desiredNavClasses.add("av-hide-nav-money");
+  if (ctx.settings.layout.hideCallsNav === true) desiredNavClasses.add("av-hide-nav-calls");
+  if (ctx.settings.layout.hideArticlesNav === true) desiredNavClasses.add("av-hide-nav-articles");
+  if (ctx.settings.layout.hideAccountSwitcher === true) desiredNavClasses.add("av-hide-nav-account-switcher");
+
+  for (const className of Array.from(root.classList)) {
+    if (className.startsWith("av-hide-nav-") && !desiredNavClasses.has(className)) {
+      root.classList.remove(className);
+    }
+  }
+  for (const className of desiredNavClasses) {
+    if (!root.classList.contains(className)) {
+      root.classList.add(className);
+    }
+  }
+  return becameHoverSuppressed;
 }
 
 function isComposerNode(node: unknown): boolean {
@@ -339,6 +364,8 @@ function reconcileLongPosts(ctx: FeatureContext, scope: ParentNode): void {
     ? /\/status\/(\d+)/.exec(ctx.route.path)?.[1]
     : undefined;
 
+  // Phase 1: clean up unchanged/focal/stale articles and batch all height reads before DOM writes.
+  const candidates: Array<{ article: Element; textEl: Element; sig: string }> = [];
   for (const article of collectArticles(scope, { includeClosest: true })) {
     const textEl = findOwnTweetText(article);
     if (!textEl) {
@@ -373,10 +400,13 @@ function reconcileLongPosts(ctx: FeatureContext, scope: ParentNode): void {
       removeLongPostArtifacts(article, textEl);
     }
 
-    if (!isTallPostBody(textEl)) {
-      continue;
-    }
+    candidates.push({ article, textEl, sig });
+  }
 
+  // Batch layout height measurements before mutating attributes or inserting buttons.
+  const tallCandidates = candidates.filter(({ textEl }) => isTallPostBody(textEl));
+  const pendingToggleMounts: Array<{ textEl: Element; controlTargetId: string; sig: string }> = [];
+  for (const { textEl, sig } of tallCandidates) {
     let controlTargetId = textEl.getAttribute("id");
     if (!controlTargetId) {
       longPostIdCounter += 1;
@@ -384,11 +414,12 @@ function reconcileLongPosts(ctx: FeatureContext, scope: ParentNode): void {
       textEl.setAttribute("id", controlTargetId);
       textEl.setAttribute(LONG_POST_ID_ATTR, "1");
     }
-
     textEl.setAttribute(LONG_POST_ATTR, "collapsed");
-    suppressClippedTabTargets(textEl);
     longPostSignatures.set(textEl, sig);
-
+    pendingToggleMounts.push({ textEl, controlTargetId, sig });
+  }
+  for (const { textEl, controlTargetId } of pendingToggleMounts) {
+    suppressClippedTabTargets(textEl);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "av-long-post-toggle";

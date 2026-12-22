@@ -536,7 +536,7 @@ async function checkBundles() {
   if (!source.includes(`@version      ${pkg.version}`)) {
     failures.push(`userscript bundle version banner != ${pkg.version}`);
   }
-  if (/eval\s*\(/.test(source)) {
+  if (/\beval\s*\(/.test(source)) {
     failures.push("userscript bundle contains eval() — drop it before publishing");
   }
   checkUserscriptUpdateUrls(source);

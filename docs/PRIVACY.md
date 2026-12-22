@@ -12,8 +12,8 @@ a host-scoped session request rule for the enabled X tab in the extension before
 not block HomeTimeline, media, login, or unrelated analytics traffic. Native sponsored records are
 delivered inside the same first-party timeline response as ordinary posts, so Aviary suppresses
 their rendering but cannot truthfully claim those bytes were absent. Optional page-world capture
-only observes bounded first-party GraphQL responses across X's `fetch` and `XMLHttpRequest`
-transports after you enable the relevant capture setting.
+only observes bounded first-party GraphQL responses across X's `fetch`, `XMLHttpRequest`, and
+initial TanStack Router SSR (`$R.tsr`) hydration data after you enable the relevant capture setting.
 
 Violentmonkey's content mode doesn't expose that page-world observer. Structural ad removal still
 runs, but promoted logging refusal, broader analytics refusal and direct video-variant discovery
@@ -31,10 +31,10 @@ These are the only Aviary-triggered network paths:
 | Feature | When it leaves the browser | Destination and data |
 |---|---|---|
 | Media Save / Thumb / captured Library batch | After you click a media button or the Library download action | The selected X image, video, audio, or caption URL, or URLs already stored in local capture records. A browser/userscript downloader handles each file. Optional text or JSON sidecars are built locally after a completed save. |
-| Export media-byte capture | Only when **Capture media bytes in export** is enabled and you click export | The selected X media URLs; successful response bytes, length, and checksum are placed in that local package, while failures remain local retryable metadata. |
+| Export media-byte capture | Only when **Capture media bytes in export** is enabled and you click export or **Download standalone HTML snapshot** | The selected X media URLs for eligible posts; successful response bytes, length, and checksum are placed in that local package (or inlined as `data:` URIs in the standalone HTML file), while failures remain local retryable metadata. |
 | Aria2 handoff | When enabled, configured, and the media meets the threshold | Your configured JSON-RPC endpoint; the media URL, filename, and optional RPC secret are sent. |
 | Local yt-dlp handoff | Only after you enable it and click **Send to yt-dlp** for an observed adaptive manifest | Your configured loopback helper; only the observed `video.twimg.com` manifest URL, filename, and fixed format policy are sent. X post URLs, cookies, and bearer tokens are excluded. |
-| Bluesky / Mastodon | After you click the corresponding crosspost action | Your configured service; composer text, thread metadata, and optionally the last downloaded media when attachment is enabled. |
+| Bluesky / Mastodon | After you click the corresponding crosspost action | Your configured service (plus `video.bsky.app` via short-lived Bluesky service auth when attaching a video to Bluesky); composer text, thread metadata, and optionally the last downloaded media when attachment is enabled. |
 | AI provider | When AI runs is enabled, you review the disclosure, and you send a provider-backed command | Your configured endpoint; the prompt built from the selected post and configured system text. The review shows fields, character/token estimate, retention notice, network status, and byte budget. |
 | Semantic search | When you rebuild the index, explicitly add semantic ranking to a query, or enable auto-embedding | Your configured embeddings endpoint; the model and record text sent for each embedding request. The Control Center shows the destination, fields, retention notice, and byte budget before auto-indexing. |
 | Bookmark mirror | Never; it reads only GraphQL responses already delivered to the page when **Preserve raw payloads** is enabled | No new destination. Matching bookmark timeline payloads are parsed locally and the tweet text, handle, permalink, operation name, and timestamp are stored in `aviary.library.bookmarks.v1`. |

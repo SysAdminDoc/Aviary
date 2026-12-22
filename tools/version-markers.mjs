@@ -24,6 +24,7 @@ const RELEASE_ASSET = /extension-(?:chrome|firefox)-v(\d+\.\d+\.\d+)\.(?:zip|crx
 const RELEASE_LINK_TEXT = /\[[^\]\n]*?\bv(\d+\.\d+\.\d+)\b[^\]\n]*\]\(https:\/\/github\.com\/SysAdminDoc\/Aviary\/releases/g;
 
 export const VERSION_MARKERS = [
+  { file: "README.md", label: "top heading", pattern: /^# Aviary v(\d+\.\d+\.\d+)$/gm },
   { file: "README.md", label: "shields.io badge", pattern: /shields\.io\/badge\/version-(\d+\.\d+\.\d+)-/g },
   { file: "README.md", label: "generated facts sentence", pattern: /^Aviary (\d+\.\d+\.\d+) registers/gm },
   { file: "README.md", label: "source archive name", pattern: /aviary-source-v(\d+\.\d+\.\d+)\.zip/g },

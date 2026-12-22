@@ -663,3 +663,295 @@ test("Static Archive preserves line breaks and Export Viewer constrains video/au
   const viewerHtml = new TextDecoder().decode(buildExportViewer([]));
   assert.ok(viewerHtml.includes(".media-item video, .media-item audio { max-width: 100%; height: auto;"));
 });
+
+test("exportStandaloneHtmlSnapshot strips excluded attributed media before fetching bytes", async () => {
+  const { exportStandaloneHtmlSnapshot, exportFeature, getCheckpointStore } = await importSourceModule(
+    "src/features/export/export-feature.ts"
+  );
+  const { cloneSettings, DEFAULT_SETTINGS } = await importSourceModule("src/platform/settings.ts");
+
+  class FakeElement {
+    parentElement = null;
+    textContent = "";
+    hasAttribute() { return false; }
+    getAttribute() { return null; }
+    closest() { return null; }
+    matches() { return false; }
+    contains() { return false; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+  }
+  class FakeAnchor extends FakeElement {
+    getAttribute(name) {
+      return name === "href" ? "/alice/status/1900000000000000950" : null;
+    }
+    querySelector(selector) {
+      if (selector === "time") return fakeTime;
+      return null;
+    }
+  }
+  class FakeTime extends FakeElement {
+    getAttribute(name) {
+      return name === "datetime" ? "2026-12-21T00:00:00.000Z" : null;
+    }
+    closest(selector) {
+      return selector === "a" || selector.startsWith("a[") ? statusLink : null;
+    }
+  }
+  const statusLink = new FakeAnchor();
+  const fakeTime = new FakeTime();
+  const fakeUserName = Object.assign(new FakeElement(), { textContent: "Alice@alice" });
+  const fakeTweetText = Object.assign(new FakeElement(), { textContent: "Public post quoting a protected photo" });
+  class FakeArticle extends FakeElement {
+    querySelector(selector) {
+      if (selector.includes('a[href*="/status/"]')) return statusLink;
+      if (selector === '[data-testid="User-Name"]') return fakeUserName;
+      if (selector === '[data-testid="tweetText"]') return fakeTweetText;
+      if (selector === "time") return fakeTime;
+      return null;
+    }
+    querySelectorAll(selector) {
+      if (selector.includes('a[href*="/status/"]')) return [statusLink];
+      if (selector === "time" || selector === "a time") return [fakeTime];
+      return [];
+    }
+  }
+  const fakeArticle = new FakeArticle();
+  const prevDocument = globalThis.document;
+  const prevLocation = globalThis.location;
+  const prevElement = globalThis.Element;
+  const prevAnchor = globalThis.HTMLAnchorElement;
+  globalThis.Element = FakeElement;
+  globalThis.HTMLAnchorElement = FakeAnchor;
+  globalThis.document = {
+    getElementById() { return null; },
+    querySelectorAll(selector) {
+      if (selector.includes('article[data-testid="tweet"]') || selector === "article") return [fakeArticle];
+      return [];
+    }
+  };
+  Object.defineProperty(globalThis, "location", {
+    value: { origin: "https://x.com", href: "https://x.com/alice/status/1900000000000000950", pathname: "/alice/status/1900000000000000950" },
+    configurable: true
+  });
+
+  const backing = new Map();
+  const storage = {
+    async get(key, fallback) {
+      return backing.has(key) ? structuredClone(backing.get(key)) : fallback;
+    },
+    async set(key, value) { backing.set(key, structuredClone(value)); },
+    async remove(key) { backing.delete(key); },
+    async clear() { backing.clear(); }
+  };
+
+  const fetchedUrls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetchedUrls.push(String(url));
+    return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+      status: 200,
+      headers: { "content-type": "image/jpeg" }
+    });
+  };
+
+  const settings = cloneSettings(DEFAULT_SETTINGS);
+  settings.export.captureMediaBytes = true;
+  settings.export.includeProtected = false;
+  settings.export.includeUnknown = false;
+
+  const ctx = {
+    settings,
+    storage,
+    route: { surface: "status", href: "https://x.com/alice/status/1900000000000000950", path: "/alice/status/1900000000000000950" },
+    diagnostics: { info() {}, warn() {}, error() {} },
+    auditLog: { async record() {} }
+  };
+
+  try {
+    await exportFeature.init(ctx);
+    const store = getCheckpointStore();
+    await store.start("job-f451-attr", "status", ["json"], false);
+    await store.append("job-f451-attr", [
+      {
+        tweetId: "1900000000000000950",
+        displayName: "Alice",
+        handle: "alice",
+        text: "Public post quoting a protected photo",
+        createdAt: "2026-12-21T00:00:00.000Z",
+        permalink: "https://x.com/alice/status/1900000000000000950",
+        capturedAt: "2026-12-21T00:00:00.000Z",
+        surface: "status",
+        audience: "public",
+        media: [
+          {
+            kind: "photo",
+            url: "https://pbs.twimg.com/media/public-own.jpg",
+            type: "image/jpeg"
+          },
+          {
+            kind: "photo",
+            url: "https://pbs.twimg.com/media/protected-quote.jpg",
+            type: "image/jpeg",
+            attribution: {
+              role: "quoted",
+              handle: "locked_user",
+              audience: "protected"
+            }
+          }
+        ]
+      }
+    ]);
+
+    const result = await exportStandaloneHtmlSnapshot(ctx);
+    assert.equal(result.includedRecords, 1);
+    assert.equal(result.inlinedMedia, 1);
+    assert.equal(result.omittedMedia, 1);
+    assert.deepEqual(fetchedUrls, ["https://pbs.twimg.com/media/public-own.jpg"]);
+    assert.equal(
+      fetchedUrls.some((url) => url.includes("protected-quote")),
+      false,
+      "excluded attributed media must never trigger a fetch"
+    );
+  } finally {
+    await exportFeature.destroy?.(ctx);
+    globalThis.fetch = originalFetch;
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevElement === undefined) delete globalThis.Element;
+    else globalThis.Element = prevElement;
+    if (prevAnchor === undefined) delete globalThis.HTMLAnchorElement;
+    else globalThis.HTMLAnchorElement = prevAnchor;
+    if (prevLocation === undefined) delete globalThis.location;
+    else Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true });
+  }
+});
+
+test("Bluesky video crosspost ignores unsafe didDoc serviceEndpoint and attaches video only to thread root", async () => {
+  const { crosspost } = await importSourceModule("src/features/integrations/crosspost.ts");
+  const { cloneSettings, DEFAULT_SETTINGS } = await importSourceModule("src/platform/settings.ts");
+
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const href = String(url);
+    const method = init?.method ?? "GET";
+    let bodyJson = null;
+    if (typeof init?.body === "string") {
+      try { bodyJson = JSON.parse(init.body); } catch { bodyJson = null; }
+    }
+    calls.push({ href, method, bodyJson });
+
+    if (href.endsWith("/xrpc/com.atproto.server.createSession")) {
+      return new Response(JSON.stringify({
+        did: "did:plc:alice123",
+        accessJwt: "jwt-session",
+        didDoc: {
+          service: [
+            {
+              id: "#atproto_pds",
+              type: "AtprotoPersonalDataServer",
+              serviceEndpoint: "http://127.0.0.1:8080/evil"
+            }
+          ]
+        }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (href.startsWith("https://video.twimg.com/")) {
+      return new Response(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), {
+        status: 200,
+        headers: { "content-type": "video/mp4" }
+      });
+    }
+    if (href.includes("/xrpc/com.atproto.server.getServiceAuth")) {
+      return new Response(JSON.stringify({ token: "svc-jwt" }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    if (href.startsWith("https://video.bsky.app/xrpc/app.bsky.video.uploadVideo")) {
+      return new Response(JSON.stringify({
+        jobStatus: {
+          jobId: "job-1",
+          state: "JOB_STATE_COMPLETED",
+          blob: { $type: "blob", ref: { $link: "bafkreivideo" }, mimeType: "video/mp4", size: 8 }
+        }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (href.endsWith("/xrpc/com.atproto.repo.createRecord")) {
+      const idx = calls.filter((c) => c.href.endsWith("/xrpc/com.atproto.repo.createRecord")).length;
+      return new Response(JSON.stringify({ uri: `at://did:plc:alice123/app.bsky.feed.post/${idx}`, cid: `cid-${idx}` }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    throw new Error(`Unexpected fetch: ${href}`);
+  };
+
+  try {
+    const integrations = cloneSettings(DEFAULT_SETTINGS).integrations;
+    integrations.bluesky = {
+      enabled: true,
+      service: "https://bsky.social",
+      handle: "alice.bsky.social",
+      appPassword: "app-password"
+    };
+    const result = await crosspost(integrations, {
+      target: "bluesky",
+      text: "First thread post\n\nSecond thread post",
+      asThread: true,
+      attachment: {
+        url: "https://video.twimg.com/ext_tw_video/1/vid.mp4",
+        filename: "clip.mp4",
+        kind: "video"
+      }
+    });
+    assert.equal(result.ok, true, result.error);
+
+    const authCall = calls.find((c) => c.href.includes("getServiceAuth"));
+    assert.ok(authCall, "must request service auth");
+    assert.ok(
+      authCall.href.includes(encodeURIComponent("did:web:bsky.social")),
+      `unsafe didDoc serviceEndpoint must fall back to did:web:bsky.social, got ${authCall.href}`
+    );
+
+    const posts = calls.filter((c) => c.href.endsWith("/xrpc/com.atproto.repo.createRecord"));
+    assert.equal(posts.length, 2);
+    assert.equal(posts[0].bodyJson.record.embed?.$type, "app.bsky.embed.video");
+    assert.equal(posts[1].bodyJson.record.embed, undefined, "video must attach only to the root post");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("OfflineQueryIndex pre-tokenized quoted phrases match accurately across repeated queries", async () => {
+  const { OfflineQueryIndex } = await importSourceModule("src/features/library/query-model.ts");
+  const index = new OfflineQueryIndex();
+  index.rebuild([
+    {
+      id: "1",
+      collection: "posts",
+      account: "alice",
+      text: "TanStack Router SSR hydration support landed today",
+      tags: [],
+      folder: null,
+      capturedAt: "2026-12-21T00:00:00.000Z",
+      mediaCount: 0
+    },
+    {
+      id: "2",
+      collection: "posts",
+      account: "bob",
+      text: "Router hydration TanStack order is reversed here",
+      tags: [],
+      folder: null,
+      capturedAt: "2026-12-21T00:01:00.000Z",
+      mediaCount: 0
+    }
+  ]);
+
+  const exact = index.search('"TanStack Router"');
+  assert.deepEqual(exact.map((hit) => hit.document.id), ["1"]);
+  const repeated = index.search('"SSR hydration"');
+  assert.deepEqual(repeated.map((hit) => hit.document.id), ["1"]);
+});

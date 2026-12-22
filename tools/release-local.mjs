@@ -289,7 +289,7 @@ async function publishCurrentRelease({ root: projectRoot, options, plan }) {
   let state = await readState(statePath);
   validateState(state, { version, commit: plan.commit });
 
-  if (!state || !state.assets) {
+  if (!hasResumableReleaseState(state, { version, commit: plan.commit })) {
     await runNpm(["run", "verify:release"], { cwd: projectRoot, inherit: true });
     if ((await gitStatus(projectRoot)).trim() !== "") {
       throw new Error("The release gate changed tracked files. Commit the generated build before publishing.");

@@ -1837,11 +1837,67 @@ function rebuildSearchIndex(): void {
   searchIndex.rebuild(collectAllRecords(store));
 }
 
+const offlineQueryIndex = new OfflineQueryIndex();
+let offlineQuerySignature = "";
+const capturedMediaQueryIndex = new OfflineQueryIndex();
+let capturedMediaQuerySignature = "";
+
+function checkpointRevision(store: ReturnType<typeof getCheckpointStore>): string {
+  if (!store) return "0";
+  const jobs = store.list();
+  let total = 0;
+  let latest = "";
+  let unavailable = 0;
+  for (const job of jobs) {
+    const records = store.records(job.jobId);
+    total += records.length;
+    if (job.updatedAt > latest) latest = job.updatedAt;
+    for (const record of records) {
+      if (record.lastSeenUnavailableAt) unavailable += 1;
+    }
+  }
+  return `${jobs.length}:${total}:${unavailable}:${latest}`;
+}
+
+function offlineLibraryRevision(): string {
+  const cp = checkpointRevision(getCheckpointStore());
+  const bookmarks = getBookmarks();
+  let bmUnavailable = 0;
+  let bmLatest = "";
+  for (const entry of bookmarks) {
+    if (entry.lastSeenUnavailableAt) bmUnavailable += 1;
+    const stamp = entry.updatedAt || entry.capturedAt;
+    if (stamp > bmLatest) bmLatest = stamp;
+  }
+  const notes = getUserNotes();
+  const noteEntries = Object.entries(notes);
+  let noteHash = 2166136261;
+  for (const [handle, note] of noteEntries) {
+    for (let i = 0; i < handle.length; i += 1) {
+      noteHash = Math.imul(noteHash ^ handle.charCodeAt(i), 16777619);
+    }
+    noteHash = Math.imul(noteHash ^ 58, 16777619);
+    for (let i = 0; i < note.length; i += 1) {
+      noteHash = Math.imul(noteHash ^ note.charCodeAt(i), 16777619);
+    }
+    noteHash = Math.imul(noteHash ^ 10, 16777619);
+  }
+  const snapshots = getSnapshotStore()?.list() ?? [];
+  const snapLatest = snapshots.at(-1)?.capturedAt ?? "";
+  const archive = archiveLibrary?.snapshot();
+  const archiveSig = archive
+    ? `${archive.updatedAt ?? ""}:${archive.importedJobs.length}:${archive.followers.length}:${archive.following.length}:${archive.lists.length}:${archive.directMessages.length}:${archive.media.length}`
+    : "0";
+  return `${cp}|${bookmarks.length}:${bmUnavailable}:${bmLatest}|${noteEntries.length}:${noteHash >>> 0}|${snapshots.length}:${snapLatest}|${archiveSig}`;
+}
+
 function searchOfflineLibrary(query: string, limit = 30): OfflineQueryHit[] {
-  const index = new OfflineQueryIndex();
-  const documents = collectOfflineDocuments();
-  index.rebuild(documents);
-  return index.search(query, { limit });
+  const signature = offlineLibraryRevision();
+  if (signature !== offlineQuerySignature) {
+    offlineQueryIndex.rebuild(collectOfflineDocuments());
+    offlineQuerySignature = signature;
+  }
+  return offlineQueryIndex.search(query, { limit });
 }
 
 function collectOfflineDocuments() {
@@ -1905,11 +1961,17 @@ function exportAudienceSelection(ctx: { settings: AviarySettings }): ExportAudie
 }
 
 function matchingCapturedRecords(query: string): Array<import("../export/types.ts").ExportRecord> {
-  const records = collectAllRecords(getCheckpointStore()).filter((record) => record.media.length > 0);
-  if (query.trim().length === 0) return records;
-  const index = new OfflineQueryIndex();
-  index.rebuild(records.map(documentFromExportRecord));
-  return index
+  const store = getCheckpointStore();
+  if (query.trim().length === 0) {
+    return collectAllRecords(store).filter((record) => record.media.length > 0);
+  }
+  const signature = checkpointRevision(store);
+  if (signature !== capturedMediaQuerySignature) {
+    const records = collectAllRecords(store).filter((record) => record.media.length > 0);
+    capturedMediaQueryIndex.rebuild(records.map(documentFromExportRecord));
+    capturedMediaQuerySignature = signature;
+  }
+  return capturedMediaQueryIndex
     .search(query, { limit: 5_000 })
     .map((hit) => hit.document.payload)
     .filter((payload): payload is import("../export/types.ts").ExportRecord =>

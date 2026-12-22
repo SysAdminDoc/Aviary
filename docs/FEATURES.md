@@ -55,11 +55,16 @@ are treated as one frame so their tiles do not widen independently.
 
 ## Focused Home
 
-Layout now offers independent controls to hide Home's quick composer and Who to follow cards.
+Layout offers independent controls to hide Home's quick composer, Who to follow cards, the
+right-rail subscribe/upsell modules, footer links, Grok prompt pills, X Articles cards, and
+post-level analytics or share controls (including six toggles tailored to X's rebuilt `x-web`
+client).
 Hide trends collapses the complete current news/trend cards instead of leaving headings or empty
 shells, Hide Grok also catches its sidebar promotion and floating Chat drawer, and navigation
-cleanup understands X's current Follow, Chat, Grok, History, Creator Studio and Premium destinations. The Minimal
-preset combines those reductions with a comfortable-width Noir timeline and can collapse the first
+cleanup understands X's current Follow, Chat, Grok, History, Creator Studio and Premium destinations.
+You can also lock the Home tab to **Following** (blocking accidental switches back to **For You**
+until you unlock it) and collapse extra-long posts with an inline expand toggle. The Minimal
+preset combines the core reductions with a comfortable-width Noir timeline and can collapse the first
 Home tab after selecting Following. Every choice is reversible.
 
 ## Reading continuity
@@ -170,7 +175,7 @@ The Control Center **Content filters** page exposes:
 - Master toggle for all filter rules.
 - Field rules with optional titles, expiry windows, and hide or dim actions.
 - Portable plain-text rule sets with a preview before adding or replacing anything.
-- Keyword and regex rule lists (one per line; `/pattern/flags` or bare patterns, case-insensitive by default).
+- Keyword and regex rule lists (one per line; `/pattern/flags` or bare patterns, case-insensitive by default), plus a per-post **Mute word** quick action with Undo toast to mute selected text straight into your filter list.
 - Whitelist of handles that are never filtered.
 - Premium/verified action selector (off / hide / dim).
 - Photo, video, and GIF media-type filters.
@@ -285,12 +290,13 @@ The Control Center "Media" section exposes:
 - Original-quality preference (`name=orig` first, then `4096x4096` only if the original transfer fails).
   Transient network, timeout, and server errors retry `orig` first. A cancellation never starts a
   fallback, and PNG, JPEG, and WebP source formats stay intact when the URL has no `format=` query.
-- Filename template with `{handle}`, `{account}`, `{tweetId}`, `{mediaId}`, `{index}`, `{total}`, `{date}`, `{postDate}`, `{text}`, `{ext}` fields.
+- Filename template with `{handle}`, `{account}`, `{authorId}`, `{tweetId}`, `{mediaId}`, `{index}`, `{total}`, `{date}`, `{postDate}`, `{text}`, `{ext}` fields.
   `{date}` is the UTC download date (`YYYY-MM-DD`); `{postDate}` is the owning post's UTC creation
   date (`YYYY-MM-DD`, falling back to `unknown-date` when neither a post timestamp nor a captured
-  date is available).
-  `{handle}`, `{text}`, `{postDate}` and `{tweetId}` follow the media's owner, so a photo saved out of a quoted
-  post carries the quoted account's handle and text. `{account}` is an alias for `{handle}` and is
+  date is available). `{authorId}` uses the author's numeric X user id when captured metadata knows it.
+  `{handle}`, `{text}`, `{postDate}`, `{authorId}`, and `{tweetId}` follow the media's original owner
+  (including unwrapping reposts to the underlying author), so a photo saved out of a repost or quoted
+  post carries the original publisher's metadata. `{account}` is an alias for `{handle}` and is
   useful as a folder segment when you want files grouped by publisher. Where X renders no permalink inside the quote
   card and no captured record supplies its id, `{tweetId}` falls back to the post the asset was
   found in -- the handle is the ownership claim, and it is never the wrong one.
@@ -341,11 +347,7 @@ Tweets with embedded video or GIF players expose a Video / GIF button when Aviar
 GraphQL capture finds a direct downloadable variant. X commonly gives timeline players a `blob:`
 MediaSource URL, so blob-only players intentionally have no video control; a known poster still
 gets its Thumb control. Aviary keeps only bounded media metadata, matches it to the tweet/media,
-and picks the highest-bitrate complete progressive MP4 it can save. Capture covers both `fetch`
-and `XMLHttpRequest`, which X currently uses for HomeTimeline. HLS/DASH manifests and media
-segments are never offered as if they were standalone videos. Capture starts at document load so the first
-visible timeline videos are covered before X replaces their direct variants with tab-local blob
-handles. When `tweet_video/` URLs or loop+muted players are detected, the button labels itself
+and picks the highest-bitrate complete progressive MP4 it can save. Capture covers `fetch`, `XMLHttpRequest`, and read-only TanStack Router SSR (`$R.tsr`) initial hydration payloads on X's rebuilt client, so first-paint timeline videos and metadata are captured before X replaces their direct variants with tab-local blob handles. When `tweet_video/` URLs or loop+muted players are detected, the button labels itself
 "GIF" and the dedup history scopes by media kind. Direct audio and caption controls appear only when
 the page or a captured response already contains a saveable URL. Aviary does not discover new media
 through a background request just to populate those controls.
@@ -386,9 +388,10 @@ The Control Center "Export" section exposes:
 - Optional media-byte capture during an export; successful assets are packaged with byte length and
   SHA-256, while failed assets remain explicit retryable references.
 - Save folder hint that becomes both the ZIP filename prefix and the root path inside the archive.
-- "Export visible tweets", bundles the configured formats into a ZIP, compresses a member only
+- "Export visible tweets", bundles the configured formats into a ZIP (stamping captured media entries with the owning post's timestamp when known), compresses a member only
   when that makes it smaller, adds a
   `manifest.json` with per-file checksums and media capture status, and triggers a download.
+- **Download standalone HTML snapshot**, builds a single self-contained HTML file of visible eligible posts with optional base64-inlined media (respecting the same audience filters and never fetching media from excluded posts), localized copy, and zero remote scripts.
 - Extract the ZIP and open `viewer.html` for a responsive local viewer with virtualized scrolling,
   search, sort, reconstructed thread reading, media-status filters, and built-in locale/RTL labels.
   Missing captured parents are called out instead of being silently omitted. It loads no remote
@@ -476,6 +479,8 @@ The Control Center "Library" section exposes:
   and edit tags, folders, reminders, or notes. When **Preserve raw payloads** is enabled, bookmark
   timeline responses already sent to the page are mirrored into the same library, including a
   capture timestamp. The mirror only contains posts X has sent while you scrolled past them.
+  When you visit a saved post that X later reports as deleted or unavailable, Aviary marks it with a
+  local vanished-post indicator so you can still tell your local copy exists.
   **Export local bookmarks** downloads JSON and CSV in bulk. **Export for bookmark managers**
   downloads a Netscape bookmark file (browsers, Karakeep, Linkwarden, linkding, Shaarli) with each
   bookmark's permalink, date, tags, folder and notes, plus the `url,folder,title,note,tags,created`
@@ -598,7 +603,7 @@ The Control Center "Integrations" section gates each integration behind a per-fe
 - **Aria2 handoff**, when configured and the request exceeds the minimum-bytes threshold, `Downloader` posts an `aria2.addUri` JSON-RPC call to your self-hosted Aria2 daemon (with optional `token:` secret). Falls through to GM_download / extension SW / anchor otherwise. The Integrations panel also lists in-flight transfers and lets you cancel one with a click.
 - **Adaptive yt-dlp handoff**, keeps direct MP4 as the default and offers a local authenticated helper only when an observed X adaptive manifest can improve the saved quality. The helper uses yt-dlp's best-video-plus-audio policy, merges to MP4 when compatible, and reports each job state. The browser sends only the observed manifest, filename, and format policy. Start it with `npm run yt-dlp:helper` and `AVIARY_YTDLP_TOKEN`, then copy the same secret into Integrations.
 - **Bluesky / Mastodon crosspost**, sends the current composer text to your Bluesky AT-protocol account or your Mastodon instance. Two explicit Control Center actions; never auto-cross. Mastodon post visibility (`public`, `unlisted`, `private`, or `direct`) can be chosen in Connections. Toggle "Crosspost as thread" to chunk on blank lines, Bluesky gets `reply.root/parent` refs, Mastodon chains `in_reply_to_id`.
-- **Crosspost media (opt-in)**, the "Attach last download" toggle uploads the last successful Aviary media source to Bluesky or Mastodon and attaches it to the first post only. The source URL and filename stay local until that explicit action.
+- **Crosspost media (opt-in)**, the "Attach last download" toggle uploads the last successful Aviary media source to Bluesky or Mastodon and attaches it to the first post only (using Bluesky's native `video.bsky.app` job upload with short-lived service auth for MP4 videos). The source URL and filename stay local until that explicit action.
 - **AI provider runner**, when enabled, the per-tweet AI command menu shows the provider, endpoint, fields, character/token estimate, retention notice, network status, and budget before POSTing a prompt to Anthropic, OpenAI, or an OpenAI-compatible endpoint. Per-request and daily UTF-8 byte limits stop calls before they leave the browser; OpenAI-compatible endpoints negotiate their supported completion-limit name once per endpoint and report a provider reason when both names are refused. With no key, the menu remains a local prompt builder.
 - **Semantic search**, embeds captured records via your provider's embeddings endpoint and keeps the
   bounded vectors locally. The Library can blend those results with its local text ranking instead

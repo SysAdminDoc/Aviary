@@ -167,7 +167,7 @@ function isOwnPostExpansion(article: Element, control: Element): boolean {
 
 function normalizedLabel(control: Element): string {
   const html = control as HTMLElement;
-  return (html.innerText || control.textContent || control.getAttribute("aria-label") || "")
+  return (control.textContent || control.getAttribute("aria-label") || html.innerText || "")
     .replace(/\s+/g, " ")
     .trim();
 }

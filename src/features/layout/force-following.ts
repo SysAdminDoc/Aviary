@@ -100,6 +100,9 @@ function restoreHiddenTabs(): void {
 }
 
 function hideForYouTab(tab: HTMLElement): void {
+  if (hiddenTabs.has(tab) && tab.getAttribute(HIDE_MARKER) === "true") {
+    return;
+  }
   if (!hiddenTabSnapshots.has(tab)) {
     hiddenTabSnapshots.set(tab, {
       style: tab.getAttribute("style"),

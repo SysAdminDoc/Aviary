@@ -47,14 +47,16 @@ limitation even though the unit is not rendered.
 
 ## What permissions does the extension need?
 
-The required extension permissions are `storage` and `declarativeNetRequestWithHostAccess`. The
-second permission can act only on Aviary's declared X/Twitter hosts and powers the exact
-promoted-logger rule; Aviary does not request `<all_urls>`, `webRequest`, or the diagnostic feedback
-permission in a shipped package. `downloads`, direct access to
-`pbs.twimg.com`/`video.twimg.com` and access to the local yt-dlp helper on `127.0.0.1`/`localhost`
-are optional. Open the dedicated extension **Options** page to
+The required extension permissions are `contextMenus`, `declarativeNetRequestWithHostAccess`,
+`scripting`, `storage`, and `unlimitedStorage`. `declarativeNetRequestWithHostAccess` can act only
+on Aviary's declared X/Twitter hosts and powers the exact promoted-logger rule; Aviary doesn't
+request `<all_urls>`, `webRequest`, or the diagnostic feedback permission in a shipped package.
+`contextMenus` adds the single right-click download action on X media, `scripting` registers the
+content script, and `storage` with `unlimitedStorage` keeps your local library from being evicted.
+`downloads`, direct access to `pbs.twimg.com`/`video.twimg.com`, and access to the local yt-dlp
+helper on `127.0.0.1`/`localhost` are optional. Open the dedicated extension **Options** page to
 grant or revoke each one. A grant is requested only after its button is clicked there; declining
-does not disable the rest of Aviary.
+doesn't disable the rest of Aviary.
 
 The userscript uses its manager's local-value and download grants plus the two media `@connect`
 hosts. Review the generated userscript metadata before installing it.

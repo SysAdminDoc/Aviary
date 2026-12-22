@@ -6,8 +6,9 @@ import type { FeatureContext, FeatureModule } from "../registry.ts";
  * the number in the tab. Minimal Twitter's most-requested open issues are this exact thing.
  *
  * This is a title-string transform, not a DOM contract. It removes a leading parenthesised number
- * and nothing else, so if X stops emitting one the feature simply does nothing. The original title
- * is restored exactly on Off or destroy.
+ * and nothing else, so if X stops emitting one the feature simply does nothing. Turning the setting
+ * off or destroying the feature disconnects the title observer and leaves X free to update the tab
+ * title again without writing back an older unread count.
  */
 const BADGE = /^\(\d+\+?\)\s*/;
 /**

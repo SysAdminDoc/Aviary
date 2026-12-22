@@ -433,7 +433,7 @@ for (const filename of sourceCandidates) {
   if (excludedSource.has(filename)) continue;
   sourceEntries.push({ filename, data: new Uint8Array(await readFile(path.join(root, filename))) });
 }
-sourceEntries.sort((left, right) => left.filename.localeCompare(right.filename));
+sourceEntries.sort((left, right) => (left.filename < right.filename ? -1 : left.filename > right.filename ? 1 : 0));
 await writeFile(path.join(dist, `aviary-source-v${pkg.version}.zip`), buildStoreZip(sourceEntries));
 
 async function packDirectoryAsStoreZip(directory, outputPath) {

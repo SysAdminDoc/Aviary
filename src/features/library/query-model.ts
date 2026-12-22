@@ -317,6 +317,8 @@ export class OfflineQueryIndex {
       ? this.#totalDocumentLength / this.#documents.length
       : 1;
 
+    const tokenizedPhrases = parsed.phrases.map((phrase) => tokenizeSearchText(phrase));
+
     for (const document of this.#documents) {
       if (!matchesFilters(document, parsed.filters)) continue;
       const indexed = this.#tokens.get(document.id) ?? new Map<string, number>();
@@ -324,10 +326,13 @@ export class OfflineQueryIndex {
       const phraseSequences = this.#phraseSequences.get(document.id) ?? [];
       const matchedTerms = parsed.terms.filter((term) => indexed.has(term));
       if (parsed.terms.length > 0 && matchedTerms.length === 0) continue;
-      const matchedPhrases = parsed.phrases.filter((phrase) =>
-        phraseSequences.some((field) => containsTokenSequence(field, tokenizeSearchText(phrase)))
-      );
-      if (matchedPhrases.length !== parsed.phrases.length) continue;
+      let matchedPhraseCount = 0;
+      for (const tokens of tokenizedPhrases) {
+        if (phraseSequences.some((field) => containsTokenSequence(field, tokens))) {
+          matchedPhraseCount += 1;
+        }
+      }
+      if (matchedPhraseCount !== tokenizedPhrases.length) continue;
       const score = bm25Score(
         indexed,
         matchedTerms,
@@ -335,7 +340,7 @@ export class OfflineQueryIndex {
         averageDocumentLength,
         this.#documents.length,
         this.#documentFrequencies
-      ) + fieldBoost(document, parsed) + matchedPhrases.length * 12;
+      ) + fieldBoost(document, parsed) + matchedPhraseCount * 12;
       hits.push({
         document,
         score,

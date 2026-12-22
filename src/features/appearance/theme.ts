@@ -42,6 +42,7 @@ export const POST_ACTION_MAX_WIDTH_PX = 760;
 let listeningForMediaResize = false;
 let lastAppliedSignature: string | null = null;
 let mediaFrameCache = new WeakMap<HTMLElement, HTMLElement>();
+let checkedConversationLines = new WeakMap<HTMLElement, number>();
 
 function themeApplySignature(settings: AviarySettings): string {
   const metrics = settings.appearance.countMetrics;
@@ -85,6 +86,7 @@ export const themeFeature: FeatureModule = {
   init(ctx) {
     lastAppliedSignature = null;
     mediaFrameCache = new WeakMap();
+    checkedConversationLines = new WeakMap();
     ensureThemeStyle();
     applyTheme(ctx.settings);
     lastAppliedSignature = themeApplySignature(ctx.settings);
@@ -123,6 +125,7 @@ export const themeFeature: FeatureModule = {
   destroy(ctx) {
     lastAppliedSignature = null;
     mediaFrameCache = new WeakMap();
+    checkedConversationLines = new WeakMap();
     document.getElementById(STYLE_ID)?.remove();
     for (const theme of ["dim", "lightsOut", "graphite", "plum", "midnight", "noir"]) {
       document.documentElement.classList.remove(`av-theme-${theme}`);
@@ -403,6 +406,7 @@ function syncConversationStructure(enabled: boolean): boolean {
 
   posts.forEach(({ article }, index) => {
     if (index === focalIndex) {
+      checkedConversationLines.delete(article);
       for (const line of Array.from(
         article.querySelectorAll<HTMLElement>(`[${CONVERSATION_LINE_ATTRIBUTE}]`)
       )) {
@@ -410,9 +414,15 @@ function syncConversationStructure(enabled: boolean): boolean {
       }
       return;
     }
-    // A connector that remains in the same reply needs no geometry pass. If X virtualizes it away,
-    // the replacement article has no marker and is measured once when it arrives.
-    if (!article.querySelector(`[${CONVERSATION_LINE_ATTRIBUTE}]`)) stampConversationLines(article);
+    // A connector that remains in the same reply, or a leaf reply whose DOM structure has not
+    // changed since it was last measured, needs no repeated geometry pass.
+    if (
+      !article.querySelector(`[${CONVERSATION_LINE_ATTRIBUTE}]`) &&
+      checkedConversationLines.get(article) !== article.childElementCount
+    ) {
+      stampConversationLines(article);
+      checkedConversationLines.set(article, article.childElementCount);
+    }
   });
   return rolesChanged;
 }
