@@ -531,10 +531,10 @@ html.av-hide-chat-drawer-badge [data-testid="av-chat-drawer-badge"] {
 }
 
 /* Isolated :has() rule so engines without :has() still keep the adapter-stamped rule above. */
-html.av-hide-chat-drawer-badge [data-testid="DMDrawer"]:not(:has([data-testid="DMDrawerBody"], [data-testid="conversation"])) [data-testid="badge"],
-html.av-hide-chat-drawer-badge [data-testid="DMDrawer"]:not(:has([data-testid="DMDrawerBody"], [data-testid="conversation"])) [role="status"],
-html.av-hide-chat-drawer-badge [data-testid="chat-drawer-root"]:not(:has([data-testid="chat-drawer-main"], [data-slot="xds-dock-window"])) [data-testid="badge"],
-html.av-hide-chat-drawer-badge [data-testid="chat-drawer-root"]:not(:has([data-testid="chat-drawer-main"], [data-slot="xds-dock-window"])) [role="status"] {
+html.av-hide-chat-drawer-badge [data-testid="DMDrawer"]:not(:has([data-testid="DMDrawerBody"])):not(:has([data-testid="conversation"])) [data-testid="badge"],
+html.av-hide-chat-drawer-badge [data-testid="DMDrawer"]:not(:has([data-testid="DMDrawerBody"])):not(:has([data-testid="conversation"])) [role="status"],
+html.av-hide-chat-drawer-badge [data-testid="chat-drawer-root"]:not(:has([data-testid="chat-drawer-main"])):not(:has([data-slot="xds-dock-window"])) [data-testid="badge"],
+html.av-hide-chat-drawer-badge [data-testid="chat-drawer-root"]:not(:has([data-testid="chat-drawer-main"])):not(:has([data-slot="xds-dock-window"])) [role="status"] {
   display: none !important;
 }
 
@@ -549,21 +549,47 @@ html.av-hide-nav-grok a[href="/i/grok"],
 html.av-hide-nav-history a[href="/i/history"],
 html.av-hide-nav-studio a[href="/i/jf/creators/studio"],
 html.av-hide-nav-money [data-testid="AppTabBar_Money_Link"],
-html.av-hide-nav-money :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/i/money"],
-html.av-hide-nav-money :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/money/"],
-html.av-hide-nav-money :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/money?"],
+html.av-hide-nav-money header[role="banner"] a[href="/i/money"],
+html.av-hide-nav-money nav a[href="/i/money"],
+html.av-hide-nav-money [data-app-frame-nav] a[href="/i/money"],
+html.av-hide-nav-money header[role="banner"] a[href^="/i/money/"],
+html.av-hide-nav-money nav a[href^="/i/money/"],
+html.av-hide-nav-money [data-app-frame-nav] a[href^="/i/money/"],
+html.av-hide-nav-money header[role="banner"] a[href^="/i/money?"],
+html.av-hide-nav-money nav a[href^="/i/money?"],
+html.av-hide-nav-money [data-app-frame-nav] a[href^="/i/money?"],
 html.av-hide-nav-calls [data-testid="AppTabBar_Calls_Link"],
-html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/i/calls"],
-html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/calls/"],
-html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/calls?"],
-html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="https://call.x.com"],
-html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="https://call.x.com/"],
-html.av-hide-nav-calls :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="https://call.x.com?"],
+html.av-hide-nav-calls header[role="banner"] a[href="/i/calls"],
+html.av-hide-nav-calls nav a[href="/i/calls"],
+html.av-hide-nav-calls [data-app-frame-nav] a[href="/i/calls"],
+html.av-hide-nav-calls header[role="banner"] a[href^="/i/calls/"],
+html.av-hide-nav-calls nav a[href^="/i/calls/"],
+html.av-hide-nav-calls [data-app-frame-nav] a[href^="/i/calls/"],
+html.av-hide-nav-calls header[role="banner"] a[href^="/i/calls?"],
+html.av-hide-nav-calls nav a[href^="/i/calls?"],
+html.av-hide-nav-calls [data-app-frame-nav] a[href^="/i/calls?"],
+html.av-hide-nav-calls header[role="banner"] a[href="https://call.x.com"],
+html.av-hide-nav-calls nav a[href="https://call.x.com"],
+html.av-hide-nav-calls [data-app-frame-nav] a[href="https://call.x.com"],
+html.av-hide-nav-calls header[role="banner"] a[href^="https://call.x.com/"],
+html.av-hide-nav-calls nav a[href^="https://call.x.com/"],
+html.av-hide-nav-calls [data-app-frame-nav] a[href^="https://call.x.com/"],
+html.av-hide-nav-calls header[role="banner"] a[href^="https://call.x.com?"],
+html.av-hide-nav-calls nav a[href^="https://call.x.com?"],
+html.av-hide-nav-calls [data-app-frame-nav] a[href^="https://call.x.com?"],
 html.av-hide-nav-articles [data-testid="AppTabBar_Articles_Link"],
-html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/compose/articles"],
-html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href="/i/articles"],
-html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/articles/"],
-html.av-hide-nav-articles :is(header[role="banner"], nav, [data-app-frame-nav]) a[href^="/i/articles?"],
+html.av-hide-nav-articles header[role="banner"] a[href="/compose/articles"],
+html.av-hide-nav-articles nav a[href="/compose/articles"],
+html.av-hide-nav-articles [data-app-frame-nav] a[href="/compose/articles"],
+html.av-hide-nav-articles header[role="banner"] a[href="/i/articles"],
+html.av-hide-nav-articles nav a[href="/i/articles"],
+html.av-hide-nav-articles [data-app-frame-nav] a[href="/i/articles"],
+html.av-hide-nav-articles header[role="banner"] a[href^="/i/articles/"],
+html.av-hide-nav-articles nav a[href^="/i/articles/"],
+html.av-hide-nav-articles [data-app-frame-nav] a[href^="/i/articles/"],
+html.av-hide-nav-articles header[role="banner"] a[href^="/i/articles?"],
+html.av-hide-nav-articles nav a[href^="/i/articles?"],
+html.av-hide-nav-articles [data-app-frame-nav] a[href^="/i/articles?"],
 html.av-hide-nav-account-switcher [data-testid="SideNav_AccountSwitcher_Button"],
 html.av-hide-nav-profile [data-testid="AppTabBar_Profile_Link"],
 html.av-hide-nav-more [data-testid="AppTabBar_More_Menu"] {
@@ -585,7 +611,7 @@ html.av-collapse-long-posts [data-av-long-post="collapsed"] {
   padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--av-border, rgba(239, 243, 244, 0.28));
-  background: var(--av-surface-2, rgba(255, 255, 255, 0.08));
+  background: var(--av-surface-raised, rgba(255, 255, 255, 0.08));
   color: var(--av-text, rgb(239, 243, 244));
   font-family: inherit;
   font-size: 0.85em;

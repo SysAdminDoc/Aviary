@@ -103,7 +103,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
   const handle = readHandle(article);
   const text = readText(article);
   const postDate = readPostDate(article, tweetId);
-  const own: MediaOwner = { scope: "post", tweetId, handle, authorId: null, text };
+  const own: MediaOwner = { scope: "post", tweetId, handle, text };
   const media: ExtractedMedia[] = [];
   const imageOptions = { preferOriginal: options.preferOriginalImages ?? true };
 
@@ -125,6 +125,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
         resolved.owner.scope === "post" &&
         Boolean(capturedPhoto?.authorHandle) &&
         (isRepostArticle || Boolean(capturedPhoto?.repostTweetId) || !resolved.owner.handle);
+      const resolvedPhotoAuthorId = resolved.owner.authorId ?? capturedPhoto?.authorId ?? null;
       const photoOwner: MediaOwner = {
         ...resolved.owner,
         tweetId:
@@ -134,7 +135,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
         handle: preferCapturedAuthor
           ? capturedPhoto!.authorHandle!
           : resolved.owner.handle ?? capturedPhoto?.authorHandle ?? null,
-        authorId: resolved.owner.authorId ?? capturedPhoto?.authorId ?? null
+        ...(resolvedPhotoAuthorId ? { authorId: resolvedPhotoAuthorId } : {})
       };
       if (resolved.owner.scope === "post") {
         if (capturedPhoto?.authorId && !own.authorId) own.authorId = capturedPhoto.authorId;
@@ -172,6 +173,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
       owner.scope === "post" &&
       Boolean(captured?.authorHandle) &&
       (isRepostArticle || Boolean(captured?.repostTweetId) || !owner.handle);
+    const resolvedVideoAuthorId = owner.authorId ?? captured?.authorId ?? null;
     const resolved: MediaOwner = {
       ...owner,
       tweetId:
@@ -181,7 +183,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
             ? captured.tweetId
             : owner.tweetId,
       handle: preferCapturedAuthor ? captured!.authorHandle! : owner.handle ?? captured?.authorHandle ?? null,
-      authorId: owner.authorId ?? captured?.authorId ?? null
+      ...(resolvedVideoAuthorId ? { authorId: resolvedVideoAuthorId } : {})
     };
     if (owner.scope === "post" && captured?.authorId && !own.authorId) {
       own.authorId = captured.authorId;
