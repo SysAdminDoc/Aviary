@@ -78,11 +78,13 @@ export async function collectRows() {
       const end = index + 1 < bounds.length ? bounds[index + 1].start : source.length;
       const body = source.slice(bound.start, end);
       const rows = [];
-      // toggleRow and textareaRow are (label, description, ...). selectRow is (label, value,
-      // choices, ...) and carries no description, so its choices are what the reference can
-      // honestly show. Matching only the label first is what stopped nine select rows from being
-      // silently dropped by a pattern that demanded two adjacent strings.
-      const call = /\b(toggleRow|selectRow|textareaRow)\(\s*\n?\s*"((?:[^"\\]|\\.)+)"\s*,/g;
+      // toggleRow, textareaRow, textInputRow, integerInputRow, secretInputRow, and surfaceRow all
+      // take (label, description, ...). selectRow is (label, value, choices, ...) and carries no
+      // description as its second argument, so its choices are what the reference can honestly show.
+      // Matching only the label first is what stopped nine select rows from being silently dropped
+      // by a pattern that demanded two adjacent strings.
+      const call =
+        /\b(toggleRow|selectRow|textareaRow|textInputRow|integerInputRow|secretInputRow|surfaceRow)\(\s*\n?\s*"((?:[^"\\]|\\.)+)"\s*,/g;
       for (const match of body.matchAll(call)) {
         const label = unescape(match[2]);
         const callEnd = closingCallIndex(body, match.index);
@@ -125,6 +127,18 @@ export async function collectRows() {
           unescape(item[1])
         );
         rows.push({ at: match.index, label, description: copy.find((value) => value !== label) ?? "" });
+      }
+      // Action-only pages such as Catch up have no persisted preference row of their own, so fall
+      // back to their primary actionRow entries so every destination in PAGE_TITLES stays listed.
+      if (rows.length === 0) {
+        const actionCall = /\bactionRow\(\s*\n?\s*"((?:[^"\\]|\\.)+)"\s*,/g;
+        for (const match of body.matchAll(actionCall)) {
+          const label = unescape(match[1]);
+          const callEnd = closingCallIndex(body, match.index);
+          const rest = body.slice(match.index + match[0].length, callEnd);
+          const description = rest.match(/^\s*\n?\s*"((?:[^"\\]|\\.)*)"/);
+          rows.push({ at: match.index, label, description: description ? unescape(description[1]) : "" });
+        }
       }
       if (rows.length > 0) {
         pages.push({

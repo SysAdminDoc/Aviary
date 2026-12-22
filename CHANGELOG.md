@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **Complete FAQ settings reference across all 15 Control Center pages.** Expanded `tools/settings-reference.mjs` to extract `textInputRow`, `integerInputRow`, `secretInputRow`, and `surfaceRow` controls plus action-only pages (`Catch up`), bringing the generated reference in `docs/FAQ.md` from 120 controls across 14 pages to all 160 controls across all 15 pages.
 - **Userscript cross-tab storage lock mutual exclusion.** Replaced the userscript build's shared single-key lock roster with disjoint per-contender keys (`aviary.lock.v1.<name>.<owner>`) so concurrent X tabs can't overwrite each other's lock entries when saving settings or library stores at the same time. Active entries left by older builds are still honored during an upgrade without mutating the legacy roster key, and dotted lock names stay isolated from one another.
 
 ## 1.54.2 (2026-12-21)
