@@ -622,7 +622,7 @@ test("Standalone HTML snapshot localizes all UI copy in non-English/RTL locales,
   const de = formatStandaloneHtmlSnapshot([record], { locale: "de", generatedAt: new Date("2026-12-21T00:00:00.000Z") });
   const deHtml = new TextDecoder().decode(de.artifact.data);
   assert.ok(deHtml.includes('lang="de" dir="ltr"'));
-  assert.ok(deHtml.includes("Eigenständiger Aviary-Schnappschuss"));
+  assert.ok(deHtml.includes("Aviary-Momentaufnahme"));
   assert.ok(deHtml.includes("Unbekannt"));
   assert.equal(deHtml.includes('<span class="handle">@</span>'), false, "must not emit a bare @ handle");
   assert.ok(deHtml.includes('<video controls preload="metadata" src="data:video/mp4;base64,'));
@@ -631,7 +631,7 @@ test("Standalone HTML snapshot localizes all UI copy in non-English/RTL locales,
   const ar = formatStandaloneHtmlSnapshot([record], { locale: "ar", generatedAt: new Date("2026-12-21T00:00:00.000Z") });
   const arHtml = new TextDecoder().decode(ar.artifact.data);
   assert.ok(arHtml.includes('lang="ar" dir="rtl"'));
-  assert.ok(arHtml.includes("لقطة Aviary المستقلة"));
+  assert.ok(arHtml.includes("لقطة Aviary"));
 });
 
 test("Static Archive preserves line breaks and Export Viewer constrains video/audio width", async () => {

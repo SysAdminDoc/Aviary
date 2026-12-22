@@ -8,10 +8,15 @@
 - **Settings text you can read once.** Every description, status line and error was rewritten in plain words, in all ten languages. The filter rule grammar moved into a fold-out with examples beside the box where you type.
 - **Pick from choices instead of typing codes.** "Hide navigation items" and "Export formats" are tick boxes, and reading hours use a time picker.
 - **The settings panel opens lighter in the extension.** About a megabyte of translations used to load with every panel. Now they only load when you pick a language other than English, which cuts the panel's main file from 2.35 MB to 1.38 MB.
+- **Exported pages you'd want to keep.** The HTML copy, snapshot, archive and offline viewer share one design now. Saved pictures show in place, posts carry the author's name and the date they were written, and missing files say so in a sentence. The pages come out in your language, print cleanly and fit a phone.
+- **The AI menu says what each command does.** It tells you up front whether it'll copy a prompt or send the post to your provider. The review before sending is shorter: where it goes, what's in it, how big it is and what's left of today's limit.
+- **A shorter extension options page.** Each permission says what it's for in a sentence, and the troubleshooting tools sit apart from the permissions.
 
 ### Fixed
 
-- **Counts and sizes read properly.** One item is "1 entry", not "1 entries", dates show in your language, and a large storage limit shows in GiB instead of a six-digit MiB figure.
+- **Scrolling the offline viewer no longer jumps or leaves gaps.** Long and short posts used to throw off the list, and printing only caught the posts on screen. Now it prints them all.
+- **Right-to-left pages keep names and dates straight.** In Arabic and Hebrew exports, "@handle" printed as "handle@" and dates got mixed up with the author's name.
+- **Counts and sizes read properly.** One item is "1 entry", not "1 entries", dates show in your language, and a large storage limit shows in GB instead of a six-digit MB figure.
 - **"Reset all preferences" says what it clears.** It has always removed saved API keys and passwords, but the text didn't mention that.
 - **Delete X activity won't delete a post it couldn't save first.** When "Keep a copy before deleting" was on and the copy failed to save, the post was deleted anyway. The run now skips that post and tells you. If Saved posts is full, the run pauses so you can export or clear some room, and trimming the library never drops a copy of a post you've already deleted from X.
 - **Like and repost limits work in every language X uses.** Counts such as "1,2 Mio.", "1.2万" or "3,4 mil" were read as tiny numbers, so a keep rule could miss a popular post and the low-engagement filter could hide one. If a count can't be read at all, the post is kept.

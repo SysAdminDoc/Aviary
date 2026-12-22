@@ -194,10 +194,10 @@ test("F451: formatStandaloneHtmlSnapshot enforces share-only audience, fail-clos
   assert.match(html, /&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
   assert.match(html, /src="data:image\/png;base64,/);
   assert.doesNotMatch(html, /data:image\/svg\+xml/);
-  assert.match(html, /isn't eligible for inline embedding/);
-  assert.match(html, /omitted to stay within the snapshot byte limit/);
-  assert.match(html, /media bytes were not captured/);
-  assert.match(html, /omitted by share-export audience settings/);
+  assert.match(html, /Photo: this type of file can&#39;t be shown here\./);
+  assert.match(html, /Photo: too big to include here \(512 bytes\)\./);
+  assert.match(html, /Photo: this file wasn&#39;t saved\./);
+  assert.match(html, /Photo: held back by the audience setting\./);
 
   // NaN byte caps fall back to safe defaults instead of disabling cap checks
   const nanCapRes = formatStandaloneHtmlSnapshot(

@@ -7,6 +7,7 @@ import {
   isThemeId,
   cloneSettings
 } from "../platform/settings.ts";
+import { formatSize } from "../platform/size.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
 import { CONTROL_CENTER_CSS, NAV_LAUNCHER_CSS } from "./control-center/styles.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
@@ -2262,10 +2263,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     t("Ad marker counts");
     t("Changes to X's ad markers");
     t("Saved ad observations");
-    t("Native");
-    t("Trend");
-    t("House promo");
-    t("Video");
+    t("Promoted posts");
+    t("Promoted trends");
+    t("X's own promos");
+    t("Video ads");
 
     const matchedSurfaces = (matched: string): number =>
       health.surfaces.filter(
@@ -2335,16 +2336,16 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       ),
       dataRow(
         "Ad marker counts",
-        `${t("Native")} ${ads.counts.native} · ${t("Trend")} ${ads.counts.trend} · ${t("House promo")} ${ads.counts.housePromo} · ${t("Video")} ${ads.counts.video}`
+        `${t("Promoted posts")}: ${ads.counts.native} · ${t("Promoted trends")}: ${ads.counts.trend} · ${t("X's own promos")}: ${ads.counts.housePromo} · ${t("Video ads")}: ${ads.counts.video}`
       ),
       dataRow("Saved ad observations", String(ads.retained))
     );
     if (ads.missingContracts.length > 0) {
       const labels = {
-        native: t("Native"),
-        trend: t("Trend"),
-        housePromo: t("House promo"),
-        video: t("Video")
+        native: t("Promoted posts"),
+        trend: t("Promoted trends"),
+        housePromo: t("X's own promos"),
+        video: t("Video ads")
       };
       rows.push(
         dataRow(
@@ -2833,11 +2834,7 @@ function formatWhen(value: string): string {
 }
 
 function formatBytes(value: number): string {
-  if (value < 1024) return `${Math.round(value)} B`;
-  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KiB`;
-  // A browser's storage quota runs to hundreds of gigabytes.
-  const [size, unit] = value < 1024 ** 3 ? [value / 1024 ** 2, "MiB"] : [value / 1024 ** 3, "GiB"];
-  return `${size.toFixed(1)} ${unit}`;
+  return formatSize(value, panelLocale);
 }
 
 function defaultAiEndpoint(provider: string): string {

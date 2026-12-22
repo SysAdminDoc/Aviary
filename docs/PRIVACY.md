@@ -118,7 +118,7 @@ the old X-origin database, sends each value with a SHA-256 receipt, checks the b
 then deletes the old database. A failed or interrupted copy leaves the source intact for retry.
 If an old tab blocks deletion, Aviary seals that database, continues booting, and recopies any late
 writes before a later deletion. The userscript uses `GM_getValue`, `GM_setValue`, `GM_deleteValue`,
-and `GM_listValues` only, never X storage, and refuses a measured value above 16 MiB explicitly.
+and `GM_listValues` only, never X storage, and refuses a measured value above 16 MB explicitly.
 Profile-scoped copies may be prefixed with
 `aviary.profile.<profileId>.`; Trust reports the active backend, schema, migration, usage, quota,
 and whether the browser has agreed to keep the library. When you explicitly adopt data from an
@@ -237,7 +237,7 @@ and local library.
 
 WARC and WACZ preservation downloads contain the captured post text, original URLs, timestamps,
 and any media bytes already present in the selected records. Treat them as account data. Aviary
-builds both files locally in a dedicated worker, applies a 256 MiB estimate guard, and does not
+builds both files locally in a dedicated worker, applies a 256 MB estimate guard, and does not
 upload them. An optional local ECDSA P-384 signing identity signs only the manifest digest; its
 private key remains in this profile and is excluded from routine library backups. The replayweb.page
 action only opens the viewer; you decide which archive to load there.

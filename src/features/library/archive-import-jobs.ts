@@ -38,8 +38,8 @@ const MAX_RETAINED_JOBS = 12;
 /** Base64 costs four characters per three bytes. */
 const BASE64_INFLATION = 4 / 3;
 
-function formatMiB(bytes: number): string {
-  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MiB`;
+function formatMegabytes(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
 }
 
 export type ArchiveImportJobStatus =
@@ -152,13 +152,13 @@ export class ArchiveImportJobStore {
       throw new Error("Archive source has an invalid byte length.");
     }
     if (sourceBytes > MAX_SOURCE_BYTES) {
-      throw new Error("Archive exceeds the 256 MiB input limit before staging.");
+      throw new Error("Archive exceeds the 256 MB input limit before staging.");
     }
     if (sourceBytes > ceiling) {
       // Named in the message. Refusing a file with a limit the reader cannot reconcile against
       // what the panel promised is only marginally better than the quota error it replaces.
       throw new Error(
-        `Archive is ${formatMiB(sourceBytes)}, over the ${formatMiB(ceiling)} this browser ` +
+        `Archive is ${formatMegabytes(sourceBytes)}, over the ${formatMegabytes(ceiling)} this browser ` +
           `profile can store.`
       );
     }

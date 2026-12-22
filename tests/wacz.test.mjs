@@ -149,8 +149,8 @@ test("WACZ keeps replay timestamps tied to capture time and exposes authored tim
   assert.equal(pages[1].publishedAt, "2026-08-01T09:30:00Z");
   const warcText = decoder.decode(entries.get("archive/aviary.warc"));
   assert.match(warcText, /WARC-Date: 2026-08-12T12:00:00Z/);
-  assert.match(warcText, /Posted 2026-08-01T09:30:00.000Z/);
-  assert.match(warcText, /Captured 2026-08-12T12:00:00.000Z/);
+  assert.match(warcText, /<time datetime="2026-08-01T09:30:00\.000Z">Posted Aug 1, 2026, 9:30\sAM UTC<\/time>/);
+  assert.match(warcText, /<time datetime="2026-08-12T12:00:00\.000Z">Saved Aug 12, 2026, 12:00\sPM UTC<\/time>/);
 });
 
 test("captured bytes without a received status stay resources and stay out of CDXJ", async () => {

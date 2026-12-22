@@ -95,7 +95,7 @@ inactive-profile records discovered during migration. If an old tab still holds 
 Aviary keeps booting from the verified background copy and seals the source. After the old tab
 closes, the next pass recopies any late writes before deletion. The userscript never opens an
 X-origin database. It uses the manager's own value store and reports a clear storage-capacity error
-before a single value exceeds 16 MiB. Extension and manager lock registers are shared across x.com,
+before a single value exceeds 16 MB. Extension and manager lock registers are shared across x.com,
 twitter.com, and pro.x.com, and each accepted write carries a stale-owner fence. Extension lock
 polls read a background-owned per-lock roster key rather than unrelated storage values. If extension storage is briefly unavailable, pending values and removals
 share one journal. The background applies each operation and removes its marker in one transaction,
@@ -413,7 +413,7 @@ The Control Center "Export" section exposes:
   show authored time separately from capture time. The panel shows the expected WACZ size before
   download because its WARC and index members stay uncompressed for reliable byte-range replay.
   Assembly runs in a dedicated local worker, can be cancelled while it reports progress, and refuses
-  an estimate above 256 MiB. An opt-in Aviary-only WACZ proof adds an anonymous ECDSA-P384-SHA256
+  an estimate above 256 MB. An opt-in Aviary-only WACZ proof adds an anonymous ECDSA-P384-SHA256
   signature over the exact datapackage digest. It is not the Webrecorder `wacz-auth` format and is
   verifiable only by Aviary. The signing identity stays local and its keypair has a separate export
   action.
@@ -566,7 +566,7 @@ later working tree.
 - **Large-library matrix**, a deterministic 50,000-row release fixture with tombstones, malformed
   rows, duplicate ids, unknown media, and missing bytes. Search, backup/restore, ZIP, WARC/WACZ,
   media selection, and content or service-worker restart recovery either complete or return a
-  row-level partial. Chromium keeps the fixture below a 128 MiB heap budget, and oversized WACZ
+  row-level partial. Chromium keeps the fixture below a 128 MB heap budget, and oversized WACZ
   estimates refuse before a worker is allocated.
 - **Desktop interaction**, visible focus states, modal focus containment, reduced-motion support,
   and mouse/keyboard-friendly controls are verified at the supported desktop widths.

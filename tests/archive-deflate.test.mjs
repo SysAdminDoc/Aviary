@@ -859,8 +859,8 @@ test("an archive import stores its bytes on the durable key and reports a real c
   await assert.rejects(
     () => tight.start("big.zip", new Uint8Array(9 * 1024 * 1024)),
     (error) => {
-      assert.match(String(error), /over the \d+ MiB this browser profile can store/);
-      assert.ok(!/256 MiB/.test(String(error)), "it must not quote a limit it cannot honour");
+      assert.match(String(error), /over the \d+ MB this browser profile can store/);
+      assert.ok(!/256 MB/.test(String(error)), "it must not quote a limit it cannot honour");
       return true;
     }
   );

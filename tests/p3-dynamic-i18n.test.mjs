@@ -55,11 +55,10 @@ test("P3 i18n: Static Archive localizes dynamic counts, RSS fallback, subtitle f
 
   assert.match(esIndex, /1 publicación/);
   assert.match(esIndex, /1 omitidas por la configuración de audiencia/);
-  assert.match(esIndex, /generado/);
+  assert.match(esIndex, /Exportado el 21 dic 2026/);
   assert.match(esPost, /En respuesta a foo\$&amp;bar, que no está en este archivo\./);
   assert.doesNotMatch(esPost, /\{id\}/);
-  assert.match(esPost, /photo no guardado\./);
-  assert.match(esPost, /No se capturaron los bytes/);
+  assert.match(esPost, /Foto: este archivo no se guardó\./);
   assert.doesNotMatch(esPost, /\(captions\)/);
   assert.doesNotMatch(esFeed, /\(no text\)/);
 
@@ -70,7 +69,7 @@ test("P3 i18n: Static Archive localizes dynamic counts, RSS fallback, subtitle f
       dec.decode(f.data)
     ])
   );
-  assert.match(enFiles.get("index.html"), /1 post, 1 held back by the audience setting/);
+  assert.match(enFiles.get("index.html"), /1 post · 1 held back by the audience setting/);
   assert.match(enFiles.get("posts/1900000000000000020.html"), /In reply to foo\$&amp;bar, which isn't in this archive\./);
 });
 

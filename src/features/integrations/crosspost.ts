@@ -637,7 +637,7 @@ async function fetchAttachment(
       : ATTACHMENT_LIMITS.photo;
     const declaredLength = Number.parseInt(response.headers.get("content-length") ?? "", 10);
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-      throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MiB limit`);
+      throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
     }
     const bytes = await readBoundedResponse(response, maxBytes);
     if (bytes.byteLength === 0) {
@@ -651,7 +651,7 @@ async function readBoundedResponse(response: Response, maxBytes: number): Promis
   if (!response.body) {
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.byteLength > maxBytes) {
-      throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MiB limit`);
+      throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
     }
     return bytes;
   }
@@ -666,7 +666,7 @@ async function readBoundedResponse(response: Response, maxBytes: number): Promis
       const chunk = next.value as Uint8Array;
       total += chunk.byteLength;
       if (total > maxBytes) {
-        throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MiB limit`);
+        throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
       }
       chunks.push(chunk);
     }

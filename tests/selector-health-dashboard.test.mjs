@@ -406,8 +406,8 @@ test("Trust surfaces content-free ad-contract drift and resets its bounded histo
     "housePromo",
     "video"
   ]);
-  assert.match(result.driftRow, /Native, Trend, House promo, Video/);
-  assert.match(result.countRow, /Native 0 · Trend 0 · House promo 0 · Video 0/);
+  assert.match(result.driftRow, /Promoted posts, Promoted trends, X's own promos, Video ads/);
+  assert.match(result.countRow, /Promoted posts: 0 · Promoted trends: 0 · X's own promos: 0 · Video ads: 0/);
   assert.equal(result.warnings.at(-1).message, "Ad contract health degraded");
   assert.equal(result.persisted, "[]");
   assert.equal(result.reset.snapshot.state, "healthy");

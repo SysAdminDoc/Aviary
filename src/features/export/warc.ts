@@ -7,6 +7,7 @@ import {
 import type { ExportArtifact, ExportMedia, ExportRecord } from "./types.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
 import { languageAttribute } from "./language.ts";
+import { documentTime } from "./document-format.ts";
 
 const ENCODER = new TextEncoder();
 const WARC_VERSION = "WARC/1.1";
@@ -297,10 +298,8 @@ function normalizeHttpUrl(value: string | null | undefined): string | null {
 
 function renderReplayPage(record: ExportRecord, title: string): string {
   const original = normalizeHttpUrl(record.permalink);
-  const authoredAt = validDate(record.createdAt) ?? validDate(record.capturedAt);
+  const authoredAt = validDate(record.createdAt);
   const capturedAt = validDate(record.capturedAt);
-  const authoredIso = authoredAt?.toISOString() ?? "unknown";
-  const capturedIso = capturedAt?.toISOString() ?? "unknown";
   const media = mediaOf(record).map((entry) => {
     const source = normalizeHttpUrl(entry.sourceUrl || entry.url);
     if (!source) return "";
@@ -312,12 +311,12 @@ function renderReplayPage(record: ExportRecord, title: string): string {
       return `<audio controls preload="metadata" src="${escaped}"></audio>`;
     }
     if (entry.kind === "subtitle") {
-      return `<p><a href="${escaped}" rel="noreferrer">Captured captions${entry.language ? ` (${escapeHtml(entry.language)})` : ""}</a></p>`;
+      return `<p><a href="${escaped}" rel="noreferrer">Captions${entry.language ? ` (${escapeHtml(entry.language)})` : ""}</a></p>`;
     }
-    return `<img src="${escaped}" alt="${escapeHtml(entry.altText ?? "Captured post media")}">`;
+    return `<img src="${escaped}" alt="${escapeHtml(entry.altText || "Photo")}">`;
   }).join("");
   const originalLink = original
-    ? `<a class="original-link" href="${escapeHtml(original)}" rel="noreferrer">Original post</a>`
+    ? `<a class="original-link" href="${escapeHtml(original)}" rel="noreferrer">View on X</a>`
     : "";
   return `<!doctype html>
 <html lang="en" dir="ltr">
@@ -327,14 +326,14 @@ function renderReplayPage(record: ExportRecord, title: string): string {
 <title>${escapeHtml(title)}</title>
 <style>
 :root{--bg:#0b0e13;--surface:#141920;--media-bg:#080b0f;--border:#2f3842;--text:#eff3f4;--muted:#9aa7b4;--accent:#4dd3d0;color-scheme:dark;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-@media (prefers-color-scheme: light){:root{--bg:#f4f7f9;--surface:#ffffff;--media-bg:#e8eef2;--border:#9eb0ba;--text:#0f1419;--muted:#4b5a66;--accent:#006c72;color-scheme:light}}
+@media (prefers-color-scheme: light){:root{--bg:#f4f7f9;--surface:#ffffff;--media-bg:#e8eef2;--border:#c3d0d8;--text:#0f1419;--muted:#4b5a66;--accent:#006c72;color-scheme:light}}
 *{box-sizing:border-box}
 body{margin:0;padding:clamp(16px,5vw,56px)}
 main{max-width:44rem;margin:0 auto}
-article{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 24px;box-shadow:0 16px 40px rgba(0,0,0,0.34)}
-@media (prefers-color-scheme: light){article{box-shadow:0 8px 24px rgba(15,20,25,0.08)}}
-header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:13px}
-strong{color:var(--text);font-size:15px}
+article{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 24px}
+header{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;color:var(--muted);font-size:14px}
+strong{color:var(--text);font-size:16px}
+.when{flex-basis:100%;display:flex;flex-wrap:wrap;gap:0 16px;font-size:13px}
 p{margin:14px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.55}
 .media{display:grid;gap:10px;margin-top:16px}
 img,video,audio{display:block;width:100%;max-width:100%;border-radius:8px;background:var(--media-bg)}
@@ -342,12 +341,17 @@ a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
 .original-link{display:inline-block;margin-top:16px;font-size:14px}
 a:focus-visible,video:focus-visible,audio:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
-@media (forced-colors: active){:root{--bg:Canvas;--surface:Canvas;--media-bg:Canvas;--border:CanvasText;--text:CanvasText;--muted:CanvasText;--accent:LinkText}article{box-shadow:none}a:focus-visible,video:focus-visible,audio:focus-visible{outline:2px solid Highlight}}
-@media print{body{background:#ffffff;color:#000000;padding:0}article{border-color:#cccccc;background:#ffffff;box-shadow:none}}
+@media (forced-colors: active){:root{--bg:Canvas;--surface:Canvas;--media-bg:Canvas;--border:CanvasText;--text:CanvasText;--muted:CanvasText;--accent:LinkText}a:focus-visible,video:focus-visible,audio:focus-visible{outline:2px solid Highlight}}
+@media print{body{background:#ffffff;color:#000000;padding:0}article{border-color:#cccccc;background:#ffffff}}
 </style>
 </head>
-<body><main><article><header><strong>${escapeHtml(record.handle ? `@${record.handle}` : record.displayName ?? "Captured post")}</strong><span><time datetime="${escapeHtml(authoredIso)}">Posted ${escapeHtml(authoredIso)}</time><br><small>Captured ${escapeHtml(capturedIso)}</small></span></header><p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text ?? "")}</bdi></p>${media ? `<div class="media">${media}</div>` : ""}${originalLink}</article></main></body>
+<body><main><article><header><strong>${escapeHtml(record.displayName ?? (record.handle ? `@${record.handle}` : "Saved post"))}</strong>${record.displayName && record.handle ? `<span>@${escapeHtml(record.handle)}</span>` : ""}<span class="when">${replayTime("Posted", authoredAt)}${replayTime("Saved", capturedAt)}</span></header><p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text ?? "")}</bdi></p>${media ? `<div class="media">${media}</div>` : ""}${originalLink}</article></main></body>
 </html>`;
+}
+
+function replayTime(label: string, date: Date | undefined): string {
+  if (!date) return "";
+  return `<time datetime="${date.toISOString()}">${label} ${escapeHtml(documentTime(date, "en"))}</time>`;
 }
 
 function escapeHtml(value: string): string {

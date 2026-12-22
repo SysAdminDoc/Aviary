@@ -39,11 +39,11 @@ The userscript declares only the grants it uses:
 
 Settings and library records stay in the userscript manager's value store. Aviary does not use
 X's localStorage or IndexedDB for active userscript data. A single manager value is measured before
-writing and is refused with a visible capacity error above 16 MiB, instead of failing silently.
+writing and is refused with a visible capacity error above 16 MB, instead of failing silently.
 
 How long those records survive is the manager's decision, not Aviary's. The extension can ask the
 browser not to evict its database and does; a userscript has no equivalent request to make, so
-Trust reports its persistence as unknown and the 16 MiB per-value ceiling is the only limit Aviary
+Trust reports its persistence as unknown and the 16 MB per-value ceiling is the only limit Aviary
 can enforce for you. Export a library backup periodically. Private-mode persistence follows the
 userscript manager too, because browsers do not expose a standard private-window signal to a
 userscript. The extension packages declare `incognito: not_allowed` and do not run in private windows.
@@ -139,7 +139,7 @@ The extension package includes browser-native message bundles for English, Spani
 French, German, Japanese, Korean, Simplified Chinese, Arabic, and Hebrew. The manifest, toolbar title, native media
 context menu, and Options page follow the browser or Aviary locale without adding network access.
 
-The release matrix also runs a deterministic 50,000-record library fixture. It measures a 128 MiB
+The release matrix also runs a deterministic 50,000-record library fixture. It measures a 128 MB
 Chromium heap budget, exercises backup/restore and ZIP/WARC/WACZ packaging, and forces content and
 service-worker restart recovery. WACZ size estimates refuse an oversized export before allocating
 a worker.

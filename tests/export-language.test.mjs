@@ -71,9 +71,9 @@ test("GraphQL language survives capture and every portable representation", asyn
   assert.match(csv, /,he,/);
   const html = new TextDecoder().decode(formatExport("html", captured).data);
   assert.match(html, /<html lang="en" dir="ltr">/);
-  assert.match(html, /<p lang="he" dir="auto"><bdi dir="auto">שלום, @alice!<\/bdi><\/p>/);
+  assert.match(html, /<p class="post-text" lang="he" dir="auto"><bdi dir="auto">שלום, @alice!<\/bdi><\/p>/);
   const markdown = new TextDecoder().decode(formatExport("markdown", captured).data);
-  assert.match(markdown, /---\nlanguage: he\n---/);
+  assert.match(markdown, /<!-- language: he; audience: \w+ -->/);
   assert.ok(!markdown.includes("<bdi>"));
   const sharePolicy = { audience: { includeUnknown: true } };
   const warc = new TextDecoder().decode(buildWarcArchive(captured, sharePolicy).data);

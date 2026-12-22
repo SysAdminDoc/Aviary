@@ -192,3 +192,46 @@ function sampleRecord(overrides = {}) {
     ...overrides
   };
 }
+
+test("a reading copy shows saved pictures, dates posts by when they were written, and speaks the reader's language", async () => {
+  const { formatExport } = await importSourceModule("src/features/export/formatters.ts");
+  const record = sampleRecord({
+    createdAt: "2026-08-01T09:30:00Z",
+    capturedAt: "2026-08-12T12:00:00Z",
+    language: "en",
+    media: [
+      {
+        kind: "photo",
+        url: "https://pbs.twimg.com/media/kept.jpg",
+        bytes: new Uint8Array([1, 2, 3]),
+        assetPath: "media/kept.jpg",
+        altText: "A [round] loaf"
+      },
+      { kind: "video", url: "https://video.twimg.com/ext/left.mp4" }
+    ]
+  });
+  const read = (format, options) => new TextDecoder().decode(formatExport(format, [record], options).data);
+  const generatedAt = new Date("2026-08-13T08:00:00Z");
+
+  const html = read("html", { generatedAt });
+  assert.match(html, /<img src="media\/kept\.jpg" alt="A \[round\] loaf"/, "a saved picture must be on the page");
+  assert.match(html, /<time datetime="2026-08-01T09:30:00\.000Z">Aug 1, 2026, 9:30\sAM UTC<\/time>/);
+  assert.match(html, /1 post · Exported Aug 13, 2026, 8:00\sAM UTC/);
+  // Storage words and checksums belong in attributes, never in what a person reads.
+  const visible = html.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ");
+  assert.doesNotMatch(visible, /captured-bytes|remote-reference|sha256|[0-9a-f]{64}|\d{4}-\d\d-\d\dT/);
+  assert.match(html, /data-sha256="[0-9a-f]{64}"/);
+
+  const markdown = read("markdown", { generatedAt });
+  assert.ok(markdown.includes("![A \\[round\\] loaf](media/kept.jpg)"), markdown);
+  // Text straight above a `---` line is a heading in Markdown. Every post used to open with one.
+  assert.doesNotMatch(markdown, /[^\n]\n---/);
+
+  const spanish = read("html", { generatedAt, locale: "es" });
+  assert.match(spanish, /<html lang="es" dir="ltr">/);
+  assert.match(spanish, /Vídeo: este archivo no se guardó\./);
+  assert.match(read("html", { generatedAt, locale: "ar" }), /<html lang="ar" dir="rtl">/);
+
+  const unknownAge = new TextDecoder().decode(formatExport("html", [{ ...record, createdAt: undefined }]).data);
+  assert.match(unknownAge, />Saved Aug 12, 2026, 12:00\sPM UTC</, "a capture time must be labeled as one");
+});

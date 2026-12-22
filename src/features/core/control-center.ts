@@ -950,7 +950,7 @@ export const controlCenterFeature: FeatureModule = {
       },
       async importArchive(file) {
         if (typeof file.size === "number" && file.size > MAX_ARCHIVE_BYTES) {
-          throw new Error("Archive exceeds the 256 MiB input limit.");
+          throw new Error("Archive exceeds the 256 MB input limit.");
         }
         // A Scrollmark bundle and an X archive are both ZIPs, and its SQLite companion is neither.
         // The head of the file settles which before anything is staged, so the person who picked

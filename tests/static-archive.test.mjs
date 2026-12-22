@@ -125,21 +125,20 @@ test("a static archive is an index, per-post pages, thread links, media or a sta
   assert.doesNotMatch(root, /\u0001/, "a control character must not reach the page either");
   const reply = text(files.get("posts/10.html"));
   assert.doesNotMatch(reply, /<img /, "an uncaptured asset must not render as an image");
-  assert.match(reply, /not stored/);
-  assert.match(reply, /only the address was kept/);
+  assert.match(reply, /Photo: this file wasn't saved\./);
   assert.match(reply, /pbs\.twimg\.com\/media\/missing\.jpg/);
 
   // Thread relationships are links inside the folder, both directions.
   assert.match(root, /href="\.\.\/posts\/10\.html"/, "a parent must link down to its reply");
   assert.match(reply, /href="\.\.\/posts\/9\.html"/, "a reply must link up to its parent");
-  // A parent outside the archive is named rather than linked to a page that is not there.
+  // A parent outside the archive is said to be outside it, never linked to a page that is not there.
   const orphan = text(files.get("posts/11.html"));
-  assert.match(orphan, /5, which isn't in this archive/);
+  assert.match(orphan, /In reply to a post that isn't in this archive\. <a href="https:\/\/x\.com\/i\/status\/5">View on X<\/a>/);
   assert.doesNotMatch(orphan, /href="\.\.\/posts\/5\.html"/);
 
   // A javascript: permalink is captured data and must never become an href on a file:// page.
   assert.doesNotMatch(orphan, /javascript:/);
-  assert.match(orphan, /No usable original address was recorded/);
+  assert.match(orphan, /This post's address on X wasn't saved/);
   assert.doesNotMatch(text(files.get("feed.xml")), /javascript:/);
 
   // The index lists posts in id order, and so does the feed.
@@ -229,8 +228,12 @@ test("a repeated static export is byte-identical apart from the declared generat
     if (text(later.get(entry.filename)) !== text(entry)) changed.push(entry.filename);
   }
   assert.deepEqual(changed.sort(), ["feed.xml", "index.html"], "only the pages that declare the time may change");
+  // The page says the moment twice: once for a parser, once for a reader.
+  assert.match(text(later.get("index.html")), /Exported Jan 2, 2027, 3:04\sAM UTC/);
   assert.equal(
-    text(later.get("index.html")).replaceAll("2027-01-02T03:04:05.000Z", "2026-09-07T10:30:00.000Z"),
+    text(later.get("index.html"))
+      .replaceAll("2027-01-02T03:04:05.000Z", "2026-09-07T10:30:00.000Z")
+      .replace(/Jan 2, 2027, 3:04(\s)AM UTC/, "Sep 7, 2026, 10:30$1AM UTC"),
     text(byName(first).get("index.html")),
     "the generated time must be the only difference"
   );
@@ -280,7 +283,7 @@ test("every page of a static archive opens from disk with no network at all", as
     await page.getByRole("link", { name: /whose picture was never captured/ }).click();
     await page.waitForLoadState("load");
     assert.match(page.url(), /posts\/10\.html$/);
-    assert.match(await page.locator(".missing").textContent(), /not stored/);
+    assert.match(await page.locator(".media-note").textContent(), /this file wasn't saved/);
 
     await page.getByRole("link", { name: "Back to the archive" }).click();
     await page.waitForLoadState("load");
@@ -425,7 +428,7 @@ test("captured audio and captions get an element that can play them, not a broke
   assert.doesNotMatch(page, /<img /, page);
   assert.match(page, /<audio controls preload="none" src="\.\.\/media\/1-audio\.mp3">/);
   assert.match(page, /<video controls preload="none" src="\.\.\/media\/1-video\.mp4">/);
-  assert.match(page, /Captions \(en\): <a href="\.\.\/media\/1-subtitle\.vtt">/);
+  assert.match(page, /<a href="\.\.\/media\/1-subtitle\.vtt">Captions \(en\)<\/a>/);
 });
 
 test("a media path with no bytes behind it is a stated gap, not a link to a file nobody wrote", async () => {
@@ -447,7 +450,7 @@ test("a media path with no bytes behind it is a stated gap, not a link to a file
   const page = text(files.get("posts/1.html"));
 
   assert.doesNotMatch(page, /000001-photo\.png/, "a path with no bytes must not become a src");
-  assert.match(page, /not stored/);
+  assert.match(page, /this file wasn't saved/);
   // A path that would climb out of the archive is refused, and the bytes are copied in instead.
   assert.doesNotMatch(page, /etc\/passwd/);
   assert.ok(files.has("media/1-photo.png"), [...files.keys()].join(", "));
@@ -464,7 +467,7 @@ test("posts held back by the audience setting are counted on the index rather th
   const legacy = record("1");
   delete legacy.audience;
   const index = text(byName(buildStaticArchive([legacy], { generatedAt: GENERATED })).get("index.html"));
-  assert.match(index, /0 posts, 1 held back by the audience setting/);
+  assert.match(index, /0 posts · 1 held back by the audience setting/);
 
   const shown = text(
     byName(buildStaticArchive([legacy], { generatedAt: GENERATED, audience: { includeUnknown: true } })).get("index.html")

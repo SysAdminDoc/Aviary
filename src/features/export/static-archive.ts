@@ -13,41 +13,42 @@ import {
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { translateText } from "../../platform/i18n.ts";
 import type { ZipFileEntry } from "./zip-store.ts";
+import {
+  DOCUMENT_STYLES,
+  documentCopy,
+  fillCopy,
+  mediaKindLabel,
+  postCountLabel,
+  type DocumentCopy
+} from "./document-page.ts";
+import { documentDay, documentTime } from "./document-format.ts";
 
 const STATIC_ARCHIVE_COPY = {
   title: "Aviary archive",
-  description: "A local archive of captured posts.",
-  unknownAuthor: "unknown author",
+  description: "Saved posts. Every page opens without a connection.",
   rssFeed: "RSS feed",
   archiveNavigation: "Archive navigation",
   backToArchive: "Back to the archive",
   post: "Post",
-  original: "Original",
-  noOriginalAddress: "No usable original address was recorded for this post.",
+  noOriginalAddress: "This post's address on X wasn't saved.",
   threadNavigation: "Thread navigation",
   thread: "Thread",
   reply: "Reply",
-  captions: "Captions",
-  postCountSingular: "{count} post",
-  postCountPlural: "{count} posts",
-  heldBackByAudience: "{count} held back by the audience setting",
-  generated: "generated",
   inReplyTo: "In reply to",
   inReplyToMissing: "In reply to {id}, which isn't in this archive.",
-  bytesNotCaptured: "The bytes weren't captured, so only the address was kept.",
-  noBytesOrAddress: "No bytes and no address were kept for this item.",
-  mediaNotStored: "{kind} not stored.",
+  inReplyToOutside: "In reply to a post that isn't in this archive.",
+  empty: "No posts were saved in this archive.",
   noText: "(no text)"
 } as const;
 
-type StaticArchiveCopy = Record<keyof typeof STATIC_ARCHIVE_COPY, string>;
+type StaticArchiveCopy = Record<keyof typeof STATIC_ARCHIVE_COPY, string> & { page: DocumentCopy };
 
 function resolveArchiveCopy(locale: string): StaticArchiveCopy {
-  const out = {} as StaticArchiveCopy;
+  const out = {} as Record<keyof typeof STATIC_ARCHIVE_COPY, string>;
   for (const [key, english] of Object.entries(STATIC_ARCHIVE_COPY)) {
-    out[key as keyof StaticArchiveCopy] = translateText(locale, english);
+    out[key as keyof typeof STATIC_ARCHIVE_COPY] = translateText(locale, english);
   }
-  return out;
+  return { ...out, page: documentCopy(locale) };
 }
 
 /**
@@ -74,8 +75,8 @@ function resolveArchiveCopy(locale: string): StaticArchiveCopy {
  *
  *   Two exports of the same records are byte-identical apart from the generated time, which is
  *   declared in one place. Ordering is by post id through a comparator that is a total order,
- *   filenames come from the id, and nothing is derived from iteration order, the locale, or the
- *   host time zone.
+ *   filenames come from the id, dates are written in UTC, and nothing is derived from iteration
+ *   order or the host time zone.
  */
 
 export interface StaticArchiveOptions {
@@ -168,6 +169,7 @@ export function buildStaticArchive(
   }
 
   const written = new Set<string>();
+  const textById = new Map(ordered.map((record) => [record.tweetId!, record.text]));
   for (const record of ordered) {
     const filename = slugs.get(record.tweetId!)!;
     // A duplicate id shares one page; writing it twice would put two entries under one ZIP name.
@@ -176,7 +178,9 @@ export function buildStaticArchive(
     const replies = repliesByParent.get(record.tweetId!) ?? [];
     entries.push({
       filename,
-      data: ENCODER.encode(postPage(record, replies, slugs, mediaPaths, title, locale, copy)),
+      data: ENCODER.encode(
+        postPage(record, replies, record.parentId ? textById.get(record.parentId) : undefined, slugs, mediaPaths, title, locale, copy)
+      ),
       date: generatedAt
     });
   }
@@ -214,63 +218,18 @@ function uniqueName(base: string, used: Set<string>): string {
   }
 }
 
-const STYLES = `
-:root {
-  --bg: #0b0e13;
-  --surface: #141920;
-  --surface-note: #1a212b;
-  --edge: #2f3842;
-  --text: #eff3f4;
-  --muted: #9aa7b4;
-  --accent: #4dd3d0;
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f4f7f9;
-    --surface: #ffffff;
-    --surface-note: #eef3f6;
-    --edge: #9eb0ba;
-    --text: #0f1419;
-    --muted: #4b5a66;
-    --accent: #006c72;
-    color-scheme: light;
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 44rem; margin: 0 auto; }
-a { color: var(--accent); overflow-wrap: anywhere; text-underline-offset: 3px; }
-a:hover { text-decoration-thickness: 2px; }
-a:focus-visible, button:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 6px; }
-.meta { font-size: 0.85rem; color: var(--muted); }
+const STYLES = `${DOCUMENT_STYLES}
 ul.posts { list-style: none; margin: 24px 0 0; padding: 0; }
-ul.posts li { border-top: 1px solid var(--edge); padding: 14px 0; }
+ul.posts li { border-top: 1px solid var(--border); padding: 14px 0; }
+ul.posts li:last-child { border-bottom: 1px solid var(--border); }
 ul.posts li > a { font-weight: 600; text-decoration: none; }
 ul.posts li > a:hover { text-decoration: underline; }
 ul.posts li .meta { margin: 4px 0 0; }
-article { border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); padding: 18px 20px; margin: 20px 0; }
-article p:not(.meta) { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
-figure { margin: 16px 0; }
-figure img, figure video, figure audio { display: block; max-width: 100%; height: auto; border-radius: 8px; }
-figure audio { width: 100%; }
-.missing { border: 1px dashed var(--edge); border-radius: 8px; background: var(--surface-note); color: var(--muted); padding: 12px; font-size: 0.9rem; }
-nav.thread { border-top: 1px solid var(--edge); margin-top: 16px; padding-top: 12px; font-size: 0.9rem; }
-nav.thread ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
-@media (max-width: 600px) { body { padding: 16px; } article { padding: 14px 16px; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-@media (forced-colors: active) {
-  :root { --bg: Canvas; --surface: Canvas; --surface-note: Canvas; --edge: CanvasText; --text: CanvasText; --muted: CanvasText; --accent: LinkText; }
-  body, article, .missing, nav.thread { background: Canvas; color: CanvasText; border-color: CanvasText; }
-  a { color: LinkText; }
-  a:focus-visible, button:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid Highlight; }
-}
-@media print {
-  body { background: #ffffff; color: #000000; padding: 0; }
-  article { break-inside: avoid; border-color: #cccccc; background: #ffffff; }
-}
-`.trim();
+article h1 { font-size: 1.25rem; }
+article .post-text { margin-top: 12px; }
+nav.back { font-size: 0.875rem; }
+nav.thread h2 { margin: 28px 0 0; font-size: 1rem; }
+nav.thread ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }`;
 
 function head(pageTitle: string, canonical: string | null, depth: number, locale = "en"): string {
   const base = depth === 0 ? "" : "../";
@@ -308,36 +267,32 @@ function indexPage(
       const when = authoredAt(record);
       return [
         "  <li>",
-        `    <a href="${escapeAttribute(href)}">${escapeText(summarize(record.text, 100, copy.noText))}</a>`,
-        `    <p class="meta">${escapeText(record.handle ? `@${record.handle}` : copy.unknownAuthor)}` +
-          `${when ? ` · <time datetime="${escapeAttribute(when.toISOString())}">${escapeText(when.toISOString().slice(0, 10))}</time>` : ""}</p>`,
+        `    <a href="${escapeAttribute(href)}"><bdi>${escapeText(summarize(record.text, 100, copy.noText))}</bdi></a>`,
+        `    <p class="meta">${authorLine(record, copy)}` +
+          `${when ? ` · <time datetime="${escapeAttribute(when.toISOString())}">${escapeText(documentDay(when, locale))}</time>` : ""}</p>`,
         "  </li>"
       ].join("\n");
     })
     .join("\n");
 
-  const postCountLabel = (records.length === 1 ? copy.postCountSingular : copy.postCountPlural).replace(
-    "{count}",
-    () => String(records.length)
-  );
   const heldBackLabel = heldBack > 0
-    ? `, ${copy.heldBackByAudience.replace("{count}", () => String(heldBack))}`
+    ? ` · ${fillCopy(copy.page.heldBackByAudience, { count: heldBack })}`
     : "";
+  const exported = fillCopy(copy.page.exportedAt, { at: documentTime(generatedAt, locale) });
 
   return [
     head(title, null, 0, locale),
     `<h1>${escapeText(title)}</h1>`,
-    `<p>${escapeText(description)}</p>`,
+    `<p class="meta">${escapeText(description)}</p>`,
     // The held-back count is stated rather than left as a difference between this page and the
     // package manifest. An index that says "0 posts" beside a manifest that counts one is an
     // archive arguing with itself.
-    `<p class="meta">${escapeText(postCountLabel)}` +
-      `${heldBackLabel ? escapeText(heldBackLabel) : ""} · ` +
-      `${escapeText(copy.generated)} <time datetime="${escapeAttribute(generatedAt.toISOString())}">${escapeText(generatedAt.toISOString())}</time> · ` +
+    `<p class="meta">${escapeText(postCountLabel(copy.page, records.length))}${escapeText(heldBackLabel)} · ` +
+      `<time datetime="${escapeAttribute(generatedAt.toISOString())}">${escapeText(exported)}</time> · ` +
       `<a href="feed.xml">${escapeText(copy.rssFeed)}</a></p>`,
-    '<ul class="posts">',
-    items,
-    "</ul>",
+    ...(records.length > 0
+      ? ['<ul class="posts">', items, "</ul>"]
+      : [`<p class="media-note">${escapeText(copy.empty)}</p>`]),
     "</main></body></html>"
   ].join("\n");
 }
@@ -345,6 +300,7 @@ function indexPage(
 function postPage(
   record: ExportRecord,
   replies: readonly ExportRecord[],
+  parentText: string | undefined,
   slugs: ReadonlyMap<string, string>,
   mediaPaths: ReadonlyMap<ExportMedia, string>,
   title: string,
@@ -355,37 +311,45 @@ function postPage(
   const original = safeExternalHref(record.permalink ?? "");
   const media = record.media.map((entry) => mediaBlock(entry, mediaPaths, copy)).join("\n");
   const parent = record.parentId ? slugs.get(record.parentId) : undefined;
+  const byline = [
+    record.displayName && record.handle ? `<bdi>${escapeText(`@${record.handle}`)}</bdi>` : "",
+    when ? `<time datetime="${escapeAttribute(when.toISOString())}">${escapeText(documentTime(when, locale))}</time>` : ""
+  ].filter(Boolean).join(" · ");
 
   const threadLinks: string[] = [];
   if (record.parentId) {
     threadLinks.push(
       parent
-        ? `    <li>${escapeText(copy.inReplyTo)} <a href="${escapeAttribute(`../${parent}`)}">${escapeText(record.parentId)}</a></li>`
+        ? `    <li>${escapeText(copy.inReplyTo)} <a href="${escapeAttribute(`../${parent}`)}"><bdi>${escapeText(summarize(parentText ?? "", 100, copy.noText))}</bdi></a></li>`
         // A parent outside the archive is said so rather than linked to a page that is not there.
-        : `    <li>${escapeText(copy.inReplyToMissing.replace("{id}", () => record.parentId!))}</li>`
+        // Its post number means nothing to a reader, so it becomes a link to X where it is one.
+        : /^\d+$/.test(record.parentId)
+          ? `    <li>${escapeText(copy.inReplyToOutside)} <a href="https://x.com/i/status/${record.parentId}">${escapeText(copy.page.viewOnX)}</a></li>`
+          : `    <li>${escapeText(copy.inReplyToMissing.replace("{id}", () => record.parentId!))}</li>`
     );
   }
   for (const reply of replies) {
     threadLinks.push(
-      `    <li>${escapeText(copy.reply)}: <a href="${escapeAttribute(`../${slugs.get(reply.tweetId!)!}`)}">${escapeText(summarize(reply.text, 100, copy.noText))}</a></li>`
+      `    <li>${escapeText(copy.reply)}: <a href="${escapeAttribute(`../${slugs.get(reply.tweetId!)!}`)}"><bdi>${escapeText(summarize(reply.text, 100, copy.noText))}</bdi></a></li>`
     );
   }
 
   return [
     head(`${summarize(record.text, 60, copy.noText)} · ${title}`, original || null, 1, locale),
-    `<nav aria-label="${escapeAttribute(copy.archiveNavigation)}"><p class="meta"><a href="../index.html">${escapeText(copy.backToArchive)}</a></p></nav>`,
+    `<nav class="back" aria-label="${escapeAttribute(copy.archiveNavigation)}"><a href="../index.html">${escapeText(copy.backToArchive)}</a></nav>`,
     "<article>",
-    `  <h1>${escapeText(record.handle ? `@${record.handle}` : copy.post)}</h1>`,
-    `  <p class="meta">${escapeText(record.handle ? `@${record.handle}` : copy.unknownAuthor)}` +
-      `${when ? ` · <time datetime="${escapeAttribute(when.toISOString())}">${escapeText(when.toISOString())}</time>` : ""}</p>`,
-    `  <p lang="${escapeAttribute(record.language ?? "und")}" dir="auto">${escapeText(record.text)}</p>`,
+    `  <h1><bdi>${escapeText(record.displayName ?? (record.handle ? `@${record.handle}` : copy.post))}</bdi></h1>`,
+    byline ? `  <p class="meta">${byline}</p>` : "",
+    record.text.trim()
+      ? `  <p class="post-text" lang="${escapeAttribute(record.language ?? "und")}" dir="auto">${escapeText(record.text)}</p>`
+      : "",
     media,
     original
-      ? `  <p class="meta">${escapeText(copy.original)}: <a href="${escapeAttribute(original)}" rel="canonical">${escapeText(original)}</a></p>`
-      : `  <p class="meta">${escapeText(copy.noOriginalAddress)}</p>`,
+      ? `  <footer><a href="${escapeAttribute(original)}" rel="canonical">${escapeText(copy.page.viewOnX)}</a></footer>`
+      : `  <footer class="meta">${escapeText(copy.noOriginalAddress)}</footer>`,
     "</article>",
     threadLinks.length > 0
-      ? `<nav class="thread" aria-label="${escapeAttribute(copy.threadNavigation)}"><p>${escapeText(copy.thread)}</p><ul>\n${threadLinks.join("\n")}\n</ul></nav>`
+      ? `<nav class="thread" aria-label="${escapeAttribute(copy.threadNavigation)}"><h2>${escapeText(copy.thread)}</h2><ul>\n${threadLinks.join("\n")}\n</ul></nav>`
       : "",
     "</main></body></html>"
   ]
@@ -408,30 +372,29 @@ function mediaBlock(
   const local = mediaPaths.get(media);
   if (local) {
     const src = escapeAttribute(`../${local}`);
-    const alt = escapeAttribute(media.altText ?? "");
+    const alt = escapeAttribute(media.altText || mediaKindLabel(copy.page, media.kind));
     // Each kind gets the element that can actually play it. An audio track or a subtitle file in
     // an img is a broken image on a page whose whole point is that a broken image means the bytes
     // are gone -- and here the bytes are right beside it.
     if (media.kind === "video") return `  <figure><video controls preload="none" src="${src}"></video></figure>`;
     if (media.kind === "audio") return `  <figure><audio controls preload="none" src="${src}"></audio></figure>`;
     if (media.kind === "subtitle") {
-      const label = escapeText(media.label ?? media.language ?? copy.captions);
-      return `  <figure><p class="meta">${escapeText(copy.captions)} (${label}): <a href="${src}">${escapeText(local)}</a></p></figure>`;
+      const kind = mediaKindLabel(copy.page, media.kind);
+      const track = media.label ?? media.language;
+      return `  <figure><a href="${src}">${escapeText(track ? `${kind} (${track})` : kind)}</a></figure>`;
     }
-    return `  <figure><img src="${src}" alt="${alt}" loading="lazy"></figure>`;
+    const caption = media.altText ? `<figcaption>${escapeText(media.altText)}</figcaption>` : "";
+    return `  <figure><img src="${src}" alt="${alt}" loading="lazy">${caption}</figure>`;
   }
+  const kind = mediaKindLabel(copy.page, media.kind);
   const address = media.url || media.sourceUrl || "";
-  const reason =
-    media.captureError ??
-    (media.captureStatus === "remote-reference"
-      ? copy.bytesNotCaptured
-      : copy.noBytesOrAddress);
-  const notStored = copy.mediaNotStored.replace("{kind}", () => media.kind);
   return [
-    '  <figure><div class="missing">',
-    `    <p>${escapeText(notStored)} ${escapeText(reason)}</p>`,
-    address ? `    <p class="meta">${escapeText(address)}</p>` : "",
-    "  </div></figure>"
+    '  <div class="media-note">',
+    `    <div>${escapeText(fillCopy(copy.page.fileNotSaved, { kind }))}</div>`,
+    // The capture's own words, when it left any: "HTTP 404" is worth more than a shrug.
+    media.captureError ? `    <div>${escapeText(media.captureError)}</div>` : "",
+    address ? `    <div>${escapeText(address)}</div>` : "",
+    "  </div>"
   ]
     .filter(Boolean)
     .join("\n");
@@ -514,10 +477,17 @@ function authoredAt(record: ExportRecord): Date | null {
   return parseExportDate(record.createdAt);
 }
 
+function authorLine(record: ExportRecord, copy: StaticArchiveCopy): string {
+  // Each part is isolated so a Latin name and handle keep their order on a page that reads
+  // right to left, and don't drag the date's number along with them.
+  const parts = [record.displayName ?? "", record.handle ? `@${record.handle}` : ""].filter(Boolean);
+  return parts.map((part) => `<bdi>${escapeText(part)}</bdi>`).join(" ") || escapeText(copy.page.unknownAuthor);
+}
+
 function summarize(text: string, limit = 100, fallback = "(no text)"): string {
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length === 0) return fallback;
-  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}…`;
+  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).replace(/[\s.,;:]+$/, "")}…`;
 }
 
 function escapeText(value: string): string {

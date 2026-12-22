@@ -1096,9 +1096,9 @@ function storageTypeName(ctx: PanelContext, name: string): string {
     case "indexedDB":
       return ctx.t("Database");
     case "caches":
-      return ctx.t("Cache");
+      return ctx.t("Cached files");
     case "serviceWorkerRegistrations":
-      return ctx.t("Service worker");
+      return ctx.t("Background script");
     case "fileSystem":
       return ctx.t("Files");
     default:

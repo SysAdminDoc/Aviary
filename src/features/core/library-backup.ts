@@ -310,7 +310,7 @@ export function parseLibraryBackup(payload: string | Uint8Array): LibraryBackupE
   const text = typeof payload === "string" ? payload : new TextDecoder().decode(payload);
   if (new TextEncoder().encode(text).byteLength > MAX_LIBRARY_BACKUP_BYTES) {
     throw new LibraryBackupError(
-      `Backup exceeds the ${Math.round(MAX_LIBRARY_BACKUP_BYTES / (1024 * 1024))} MiB limit.`,
+      `Backup exceeds the ${Math.round(MAX_LIBRARY_BACKUP_BYTES / (1024 * 1024))} MB limit.`,
       "too-large"
     );
   }
@@ -967,7 +967,7 @@ function serializeBackupValue(value: unknown): string {
 function assertBackupEnvelopeSize(byteLength: number): void {
   if (byteLength <= MAX_LIBRARY_BACKUP_BYTES) return;
   throw new LibraryBackupError(
-    "Backup exceeds the " + Math.round(MAX_LIBRARY_BACKUP_BYTES / (1024 * 1024)) + " MiB limit.",
+    "Backup exceeds the " + Math.round(MAX_LIBRARY_BACKUP_BYTES / (1024 * 1024)) + " MB limit.",
     "too-large"
   );
 }

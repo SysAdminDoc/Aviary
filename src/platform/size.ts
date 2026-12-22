@@ -1,0 +1,29 @@
+/** Sizes as people read them. Free of imports so the archive worker can use it too. */
+
+const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
+
+/** A size in the reader's own number format and unit names: "1.4 MB", "1,4 Mo", "512 bytes". */
+export function formatSize(bytes: number, locale: string): string {
+  let value = Math.max(0, bytes);
+  let step = 0;
+  while (Math.round(value) >= 1024 && step < UNITS.length - 1) {
+    value /= 1024;
+    step += 1;
+  }
+  const options: Intl.NumberFormatOptions = {
+    style: "unit",
+    unit: UNITS[step]!,
+    unitDisplay: step === 0 ? "long" : "short",
+    maximumFractionDigits: step > 0 && value < 10 ? 1 : 0
+  };
+  // The locale data writes "kB". Every file manager these sizes get compared with writes "KB".
+  return numberFormat(locale, options).format(value).replace("kB", "KB");
+}
+
+function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  try {
+    return new Intl.NumberFormat(locale, options);
+  } catch {
+    return new Intl.NumberFormat("en", options);
+  }
+}

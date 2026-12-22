@@ -43,7 +43,7 @@ export async function buildWaczArchiveOffThread(
   const estimate = estimateWaczBytes(records, options);
   if (estimate.estimatedBytes > MAX_WACZ_EXPORT_BYTES) {
     throw new RangeError(
-      `This WACZ is about ${formatMiB(estimate.estimatedBytes)} MiB. The safe export limit is ${formatMiB(MAX_WACZ_EXPORT_BYTES)} MiB.`
+      `This WACZ is about ${formatMegabytes(estimate.estimatedBytes)} MB. The safe export limit is ${formatMegabytes(MAX_WACZ_EXPORT_BYTES)} MB.`
     );
   }
   throwIfAborted(options.signal);
@@ -86,7 +86,7 @@ export async function buildSignedWaczArchiveOffThread(
   const estimate = estimateWaczBytes(records, options);
   if (estimate.estimatedBytes > MAX_WACZ_EXPORT_BYTES) {
     throw new RangeError(
-      `This WACZ is about ${formatMiB(estimate.estimatedBytes)} MiB. The safe export limit is ${formatMiB(MAX_WACZ_EXPORT_BYTES)} MiB.`
+      `This WACZ is about ${formatMegabytes(estimate.estimatedBytes)} MB. The safe export limit is ${formatMegabytes(MAX_WACZ_EXPORT_BYTES)} MB.`
     );
   }
   throwIfAborted(options.signal);
@@ -247,6 +247,6 @@ function abortError(): DOMException {
   return new DOMException("WACZ export cancelled", "AbortError");
 }
 
-function formatMiB(bytes: number): string {
+function formatMegabytes(bytes: number): string {
   return Math.ceil(bytes / (1024 * 1024)).toLocaleString();
 }

@@ -114,7 +114,7 @@ export async function importOfficialArchive(
   localCorpus: readonly ExportRecord[] = []
 ): Promise<ArchiveImportResult> {
   if (buffer.byteLength > MAX_ARCHIVE_BYTES) {
-    return archiveImportError("Archive exceeds the 256 MiB input limit.");
+    return archiveImportError("Archive exceeds the 256 MB input limit.");
   }
   try {
     return importArchiveEntries(await readZip(buffer), surface, localCorpus);
@@ -131,7 +131,7 @@ export async function importOfficialArchiveFromSource(
   options: { shouldContinue?: () => boolean | Promise<boolean> } = {}
 ): Promise<ArchiveImportResult> {
   if (source.size > MAX_ARCHIVE_BYTES) {
-    return archiveImportError("Archive exceeds the 256 MiB input limit.");
+    return archiveImportError("Archive exceeds the 256 MB input limit.");
   }
   try {
     return importArchiveEntries(

@@ -551,8 +551,15 @@ export async function buildExportZip(
   const shareRecords = shareOnly ? prepared.records : filterShareRecords(prepared.records, audience);
   const packageFiles: ExportPackageFile[] = [];
 
+  // Every page in the package is written in the reader's language, and the viewer carries its own
+  // language picker. Without the catalog they still work, in English.
+  await loadTranslations(ALL_LOCALES).catch(() => undefined);
+
   for (const format of formats) {
-    const artifact = formatExport(format, isShareOrientedFormat(format) ? shareRecords : prepared.records);
+    const artifact = formatExport(format, isShareOrientedFormat(format) ? shareRecords : prepared.records, {
+      generatedAt,
+      ...(options.locale ? { locale: options.locale } : {})
+    });
     const filename = packagePath(safeFolder, artifact.filename);
     entries.push({
       filename,
@@ -579,8 +586,6 @@ export async function buildExportZip(
     });
   }
 
-  // The viewer carries its own language picker. Without the catalog it still works, in English.
-  await loadTranslations(ALL_LOCALES).catch(() => undefined);
   const viewer = buildExportViewer(prepared.records, { audience });
   const viewerPath = packagePath(safeFolder, "viewer.html");
   entries.push({ filename: viewerPath, data: viewer });

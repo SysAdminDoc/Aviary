@@ -442,7 +442,7 @@ test("Library storage reports what was measured, and says so when nothing was", 
   });
   await openSection("library");
   const total = await rowValue("Library storage");
-  assert.match(total, /1\.4 MiB/, "the measured total, formatted by the panel's own byte formatter");
+  assert.match(total, /1\.4 MB/, "the measured total, formatted by the panel's own byte formatter");
   assert.match(total, /2 collections/);
   const largest = await rowValue("Largest collections");
   assert.match(largest, /aviary\.library\.bookmarks\.v1/, "the heaviest store is named");
@@ -451,7 +451,7 @@ test("Library storage reports what was measured, and says so when nothing was", 
     "and named first, or the list does not help anyone decide"
   );
   const browserSplit = await rowValue("Browser storage report");
-  assert.match(browserSplit, /Database: 1\.7 MiB/, "the browser's own split is shown where it exists");
+  assert.match(browserSplit, /Database: 1\.7 MB/, "the browser's own split is shown where it exists");
 
   // Measured, with no split from the browser. Firefox and Safari do not publish one.
   await mount([], {

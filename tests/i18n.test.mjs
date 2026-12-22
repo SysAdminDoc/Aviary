@@ -66,7 +66,7 @@ test("translations are not just the English string echoed back", async () => {
   // Brand names, format names, units and bare URLs legitimately survive translation unchanged;
   // anything else that matches its source means an untranslated row slipped in behind a
   // filled-in-looking entry. A word that simply happens to be spelled the same in one target
-  // language does NOT belong here -- that is what the budget below is for.
+  // language does NOT belong here -- it goes in `sameWord` below, under that language only.
   const allowedIdentical = new Set([
     "Aviary",
     "WARC",
@@ -80,8 +80,27 @@ test("translations are not just the English string echoed back", async () => {
     "Noir",
     "https://mastodon.social",
     "Anthropic Messages API",
-    "OpenAI Chat Completions"
+    "OpenAI Chat Completions",
+    // X's own product names, and the export formats offered as choices.
+    "Grok",
+    "X Money",
+    "Premium",
+    "Creator Studio",
+    "CSV",
+    "HTML",
+    "Markdown",
+    "Excel"
   ]);
+
+  // Words a language really does spell the way English does. This used to be a budget of six
+  // echoes per locale, which any six untranslated rows could spend without a word said. Naming
+  // each one leaves no slack: a new match has to be translated or listed here on purpose.
+  const sameWord = {
+    es: ["Chat", "error", "Audio"],
+    pt: ["Downloads", "Chat", "Reposts"],
+    fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "@{handle} · {id} · score {score}", "source"],
+    de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Thread"]
+  };
 
   // Two rows are built only from placeholders and punctuation, so an identical translation is the
   // correct one. They are named rather than matched by shape: a structural exclusion covers any
@@ -91,7 +110,7 @@ test("translations are not just the English string echoed back", async () => {
   for (const source of ["{name}: {state} · {config}", "{name}: {state} · {count} {indexed}"]) {
     assert.ok(
       PANEL_STRINGS.includes(source),
-      `${JSON.stringify(source)} is exempted from the echo budget but is no longer rendered`
+      `${JSON.stringify(source)} is exempted from the echo check but is no longer rendered`
     );
     allowedIdentical.add(source);
   }
@@ -100,9 +119,10 @@ test("translations are not just the English string echoed back", async () => {
     const echoed = PANEL_STRINGS.filter(
       (source) => PANEL_CATALOG[locale][source] === source && !allowedIdentical.has(source)
     );
-    assert.ok(
-      echoed.length <= 6,
-      `${locale} echoes ${echoed.length} English strings verbatim, e.g. ${JSON.stringify(echoed.slice(0, 4))}`
+    assert.deepEqual(
+      echoed.toSorted(),
+      (sameWord[locale] ?? []).toSorted(),
+      `${locale} must translate every string, or list the words it spells the way English does`
     );
   }
 });
@@ -268,7 +288,7 @@ test("a conditional row's description is harvested, not only its label", async (
   // explanatory sentence therefore shipped in English in all eight locales while coverage
   // reported 100%: the same defect the label rule was written to fix, one argument to the right.
   const tool = await readFile(path.join(root, "tools/i18n-extract.mjs"), "utf8");
-  const { harvestPanelLiterals } = await importToolFunction(tool, "harvestPanelLiterals");
+  const { harvestPanelLiterals } = await importToolFunction(tool, "harvestPanelLiterals", "topLevelArguments");
 
   const harvested = harvestPanelLiterals(`
     ctx.actionRow("Renew expired rules", "Restart each rule's window.", async () => {});
@@ -301,15 +321,20 @@ test("a conditional row's description is harvested, not only its label", async (
 });
 
 /** Imports one named function out of the top-level-await tool script. */
-async function importToolFunction(toolSource, name) {
-  const start = toolSource.indexOf(`function ${name}(`);
-  assert.ok(start > -1, `${name} not found`);
-  const end = toolSource.indexOf("\n}\n", start);
-  assert.ok(end > start, `could not find the end of ${name}`);
+async function importToolFunction(toolSource, name, ...helpers) {
+  // The tool is a top-level-await script, so only the functions themselves can be imported. A
+  // function that calls a sibling needs that sibling named here too.
+  const bodies = [name, ...helpers].map((wanted) => {
+    const start = toolSource.indexOf(`function ${wanted}(`);
+    assert.ok(start > -1, `${wanted} not found`);
+    const end = toolSource.indexOf("\n}\n", start);
+    assert.ok(end > start, `could not find the end of ${wanted}`);
+    return toolSource.slice(start, end + 3);
+  });
   const temp = await mkdtemp(path.join(tmpdir(), "aviary-i18n-fn-"));
   try {
     const file = path.join(temp, "fn.mjs");
-    await writeFile(file, `${toolSource.slice(start, end + 3)}\nexport { ${name} };\n`, "utf8");
+    await writeFile(file, `${bodies.join("\n")}\nexport { ${name} };\n`, "utf8");
     return await import(pathToFileURL(file).href);
   } finally {
     await rm(temp, { recursive: true, force: true });

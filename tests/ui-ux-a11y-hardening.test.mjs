@@ -48,7 +48,7 @@ test("formatExport HTML output uses WCAG-compliant dark/light tokens, logical pr
   assert.match(html, /prefers-color-scheme:\s*light/);
   assert.match(html, /forced-colors:\s*active/);
   assert.match(html, /margin-inline-start:\s*auto/);
-  assert.match(html, /padding-inline-start:\s*18px/);
+  assert.doesNotMatch(html, /(?:margin|padding)-(?:left|right):/, "physical sides break right-to-left exports");
   assert.match(html, /a:focus-visible/);
   assert.doesNotMatch(html, /#71767b/i, "low-contrast #71767b muted color must be replaced");
 });

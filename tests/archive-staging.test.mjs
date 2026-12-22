@@ -95,7 +95,7 @@ test("the 256 MiB boundary refuses before a Blob is read", async () => {
       throw new Error("should not read");
     }
   };
-  await assert.rejects(() => jobs.startBlob("too-large.zip", tooLarge), /256 MiB input limit/);
+  await assert.rejects(() => jobs.startBlob("too-large.zip", tooLarge), /256 MB input limit/);
   assert.equal(reads, 0);
   assert.equal(storage.writes.length, 0);
 });

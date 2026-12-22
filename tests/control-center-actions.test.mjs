@@ -190,13 +190,13 @@ test("preservation actions show cost before download and keep one compact contro
     return output;
   });
 
-  assert.match(result.text, /Estimated WACZ: 18 KiB for 7 records\./);
+  assert.match(result.text, /Estimated WACZ: 18 KB for 7 records\./);
   assert.equal(result.actionCount, 1);
   assert.equal(result.replayHref, "https://replayweb.page/");
   assert.equal(result.replayTarget, "_blank");
   assert.deepEqual(result.during, { disabled: true, busy: "true" });
   assert.equal(result.enabledAfter, true);
-  assert.equal(result.waczStatus, "WACZ downloaded (7 records, 16 KiB).");
+  assert.equal(result.waczStatus, "WACZ downloaded (7 records, 16 KB).");
   assert.equal(result.warcStatus, "WARC downloaded (7 records).");
   assert.equal(result.warcRuns, 1);
   assert.equal(result.waczRuns, 1);
@@ -280,7 +280,7 @@ test("Aviary-only WACZ proof is explicit, reports its local identity, and export
   assert.deepEqual(result.labels, ["Sign and download", "Export keypair"]);
   assert.deepEqual(result.during, { disabled: true, cancelVisible: true, cancelEnabled: true, busy: "true" });
   assert.equal(result.enabledAfter, true);
-  assert.equal(result.signedStatus, "Aviary-only WACZ proof downloaded (4 records, 12 KiB).");
+  assert.equal(result.signedStatus, "Aviary-only WACZ proof downloaded (4 records, 12 KB).");
   assert.equal(result.keyStatus, "Signing keypair downloaded: aviary-wacz-keypair-0123456789ab.json.");
   assert.equal(result.signedRuns, 1);
   assert.equal(result.keyRuns, 1);

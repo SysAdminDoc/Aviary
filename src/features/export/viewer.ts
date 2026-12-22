@@ -6,6 +6,7 @@ import {
   type ReconstructedThread
 } from "./thread-reconstruction.ts";
 import type { ExportRecord } from "./types.ts";
+import { documentCopy, type DocumentCopy } from "./document-page.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
 
 /**
@@ -22,44 +23,36 @@ import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSele
  */
 const VIEWER_COPY = {
   title: "Aviary archive",
-  subtitle: "Local archive viewer. Remote references are never fetched automatically.",
+  subtitle: "Works without a connection. Nothing loads from X unless you open a link.",
   language: "Language",
-  search: "Search records",
-  status: "Media status",
-  all: "All media",
-  captured: "Captured bytes",
-  remote: "Remote reference",
-  missing: "Missing",
+  search: "Search posts",
+  status: "Media",
+  all: "All posts",
+  captured: "With saved media",
+  remote: "With media still on X",
+  missing: "With missing media",
   sort: "Sort",
   newest: "Newest first",
   oldest: "Oldest first",
   handle: "Handle",
-  thread: "Thread view",
-  media: "Media",
-  records: "records",
-  shown: "shown",
-  noResults: "No matching records.",
-  source: "source",
-  bytes: "bytes",
-  checksum: "SHA-256",
-  openSource: "Open source URL",
-  threadPosts: "posts",
-  offline: "offline-ready",
-  network: "network may be required",
-  gap: "Missing captured post",
-  gapDetail: "This parent wasn't captured locally.",
+  thread: "Group by thread",
+  shownOf: "{shown} of {total} posts",
+  noResults: "No posts match. Try another search or filter.",
+  empty: "No posts were saved in this archive.",
+  gap: "A post is missing here",
+  gapDetail: "It wasn't saved, so this thread has a gap.",
   conversation: "Conversation",
   authorRun: "{count} posts by {author}",
 } as const;
 
 type ViewerCopyKey = keyof typeof VIEWER_COPY;
-export type ViewerLabels = Record<ViewerCopyKey | "name", string>;
+export type ViewerLabels = Record<ViewerCopyKey | keyof DocumentCopy | "name", string>;
 
 /** Resolve every viewer string for every shipped locale, from the shared catalog. */
 function buildViewerLabels(): Record<string, ViewerLabels> {
   const table: Record<string, ViewerLabels> = {};
   for (const locale of supportedLocales()) {
-    const entry = { name: locale.label } as ViewerLabels;
+    const entry = { ...documentCopy(locale.code), name: locale.label } as ViewerLabels;
     for (const [key, english] of Object.entries(VIEWER_COPY)) {
       entry[key as ViewerCopyKey] = translateText(locale.code, english);
     }
@@ -94,11 +87,11 @@ export function buildExportViewer(
     <div><h1 id="title">Aviary archive</h1><p id="subtitle"></p></div>
     <label class="locale"><span id="language-label">Language</span><select id="locale"></select></label>
   </header>
-  <section class="toolbar" aria-labelledby="search-label">
-    <label><span id="search-label">Search records</span><input id="search" type="search" autocomplete="off" /></label>
-    <label><span id="status-label">Media status</span><select id="status"></select></label>
+  <section id="toolbar" class="toolbar" aria-labelledby="search-label">
+    <label><span id="search-label">Search posts</span><input id="search" type="search" autocomplete="off" /></label>
+    <label><span id="status-label">Media</span><select id="status"></select></label>
     <label><span id="sort-label">Sort</span><select id="sort"></select></label>
-    <label class="check"><input id="thread" type="checkbox" /><span id="thread-label">Thread view</span></label>
+    <label class="check"><input id="thread" type="checkbox" /><span id="thread-label">Group by thread</span></label>
   </section>
   <p id="summary" class="summary" role="status"></p>
   <p id="empty" class="empty" hidden></p>
@@ -160,7 +153,6 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
   const LOCALES = ${JSON.stringify(locales)};
   const RTL = new Set(${JSON.stringify(rtl)});
   const state = { locale: localeFromBrowser(), query: "", status: "all", sort: "newest", thread: false };
-  const rowHeight = 190;
   const overscan = 4;
   const viewport = document.getElementById("records");
   const list = document.getElementById("list");
@@ -192,9 +184,28 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     sha256: null,
     retryable: Boolean(media && media.url)
   };
-  const statusLabel = (status) => {
+  const kindLabel = (kind) => {
     const labels = currentLabels();
-    return status === "captured-bytes" ? labels.captured : status === "remote-reference" ? labels.remote : labels.missing;
+    return kind === "subtitle" ? labels.captions : labels[kind] || kind;
+  };
+  const postCount = (count) => interpolate(
+    count === 1 ? currentLabels().postCountSingular : currentLabels().postCountPlural, { count }
+  );
+  // The post's own time, or the time it was saved when X never gave one.
+  const timeOf = (record) => Date.parse(record.createdAt || "") || Date.parse(record.capturedAt || "") || 0;
+  const timeLabel = (record) => {
+    const time = timeOf(record);
+    if (!time) return "";
+    const at = new Intl.DateTimeFormat(state.locale, { dateStyle: "medium", timeStyle: "short" }).format(time);
+    return Date.parse(record.createdAt || "") ? at : interpolate(currentLabels().savedAt, { at });
+  };
+  const outsideLink = (href, label) => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = label;
+    return link;
   };
   const mediaStatuses = (record) => new Set((record.media || []).map((media) => captureOf(media).status));
   const recordText = (record) => [record.handle, record.displayName, record.text, record.permalink]
@@ -240,7 +251,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     statusSelect.setAttribute("aria-label", labels.status);
     sortSelect.setAttribute("aria-label", labels.sort);
     threadInput.setAttribute("aria-label", labels.thread);
-    viewport.setAttribute("aria-label", labels.title + " · " + labels.records);
+    viewport.setAttribute("aria-label", labels.title);
     populateSelect(localeSelect, LOCALES.map((code) => [code, LABELS[code].name]), state.locale);
     populateSelect(statusSelect, [["all", labels.all], ["captured-bytes", labels.captured], ["remote-reference", labels.remote], ["missing", labels.missing]], state.status);
     populateSelect(sortSelect, [["newest", labels.newest], ["oldest", labels.oldest], ["handle", labels.handle]], state.sort);
@@ -250,12 +261,28 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
   let cachedFilterKey = "";
   let cachedGroups = [];
   let cachedTotalRecords = 0;
+  let cachedKeys = [];
   let lastRenderRangeKey = "";
+  // Heights of the cards drawn so far, by post. The rest use the average of the first batch.
+  const measured = new Map();
+  let typicalHeight = 150;
+  let calibrated = false;
+  let printing = false;
+  const heightAt = (index) => measured.get(cachedKeys[index]) || typicalHeight;
+  const heightBetween = (from, to) => {
+    let sum = 0;
+    for (let index = from; index < to; index += 1) sum += heightAt(index);
+    return sum;
+  };
   function getFilteredGroups() {
     const key = state.query + "\\0" + state.status + "\\0" + state.sort + "\\0" + String(state.thread);
     if (key === cachedFilterKey) return { groups: cachedGroups, totalRecords: cachedTotalRecords };
     cachedFilterKey = key;
     cachedGroups = filteredRecords();
+    cachedKeys = cachedGroups.map((group) => {
+      const first = group.find((entry) => !entry.__aviaryGap);
+      return (state.thread ? "thread:" : "post:") + (first ? recordKey(first) : "");
+    });
     cachedTotalRecords = cachedGroups.reduce((sum, group) => sum + group.filter((entry) => !entry.__aviaryGap).length, 0);
     lastRenderRangeKey = "";
     return { groups: cachedGroups, totalRecords: cachedTotalRecords };
@@ -269,8 +296,8 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     });
     filtered.sort((left, right) => {
       if (state.sort === "handle") return String(left.handle || "").localeCompare(String(right.handle || ""));
-      const leftDate = Date.parse(left.capturedAt || "") || 0;
-      const rightDate = Date.parse(right.capturedAt || "") || 0;
+      const leftDate = timeOf(left);
+      const rightDate = timeOf(right);
       return state.sort === "newest" ? rightDate - leftDate : leftDate - rightDate;
     });
     if (!state.thread) return filtered.map((record) => [record]);
@@ -314,14 +341,13 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     const labels = currentLabels();
     const media = group.filter((entry) => !entry.__aviaryGap).flatMap((record) => record.media || []);
     if (media.length === 0) return;
-    const section = document.createElement("section");
+    const section = document.createElement("div");
     section.className = "media";
-    section.append(text("h3", labels.media));
     media.slice(0, 24).forEach((entry) => {
       const capture = captureOf(entry);
+      const kind = kindLabel(entry.kind);
       const item = document.createElement("div");
       item.className = "media-item status-" + capture.status;
-      item.append(text("strong", entry.kind + " · " + statusLabel(capture.status)));
       const safePackagePath =
         typeof capture.packagePath === "string" &&
         /^[a-z0-9._-]+(?:\\/[a-z0-9._-]+)*$/i.test(capture.packagePath) &&
@@ -330,11 +356,13 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
           : "";
       if (capture.status === "captured-bytes" && safePackagePath) {
         if (entry.kind === "photo" || entry.kind === "thumbnail" || /^image\\//i.test(entry.type || "")) {
+          const link = outsideLink(safePackagePath, "");
           const image = document.createElement("img");
           image.src = safePackagePath;
           image.loading = "lazy";
-          image.alt = entry.altText || entry.kind;
-          item.append(image);
+          image.alt = entry.altText || kind;
+          link.append(image);
+          item.append(link);
         } else if (entry.kind === "video" || /^video\\//i.test(entry.type || "")) {
           const video = document.createElement("video");
           video.controls = true;
@@ -348,31 +376,18 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
           audio.preload = "metadata";
           audio.src = safePackagePath;
           item.append(audio);
+        } else {
+          const track = entry.label || entry.language;
+          item.append(outsideLink(safePackagePath, track ? kind + " (" + track + ")" : kind));
         }
-        const link = document.createElement("a");
-        link.href = safePackagePath;
-        link.textContent = labels.captured;
-        item.append(link);
-      } else if (capture.status === "remote-reference" && /^https?:\\/\\//i.test(capture.sourceUrl || "")) {
-        const link = document.createElement("a");
-        link.href = capture.sourceUrl;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = labels.openSource;
-        item.append(link);
       } else {
-        item.append(text("span", labels.missing));
+        item.classList.add("note");
+        item.append(text("span", interpolate(labels.fileNotSaved, { kind })));
+        if (/^https?:\\/\\//i.test(capture.sourceUrl || "")) item.append(outsideLink(capture.sourceUrl, labels.openOriginal));
       }
-      const details = [
-        capture.capturedAt || "",
-        capture.byteLength === null || capture.byteLength === undefined ? "" : capture.byteLength + " " + labels.bytes,
-        capture.sha256 ? labels.checksum + " " + capture.sha256 : ""
-      ].filter(Boolean).join(" · ");
-      if (details) item.append(text("small", details));
-      if (capture.status === "remote-reference" && capture.sourceUrl) item.append(text("small", labels.source + ": " + capture.sourceUrl, "source"));
       section.append(item);
     });
-    if (media.length > 24) section.append(text("small", "+" + (media.length - 24) + " " + labels.media));
+    if (media.length > 24) section.append(text("small", "+" + (media.length - 24)));
     card.append(section);
   }
   function appendCard(group) {
@@ -382,12 +397,17 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     card.className = "record-card";
     const heading = document.createElement("div");
     heading.className = "record-heading";
-    heading.append(text("h2", record.displayName || (record.handle ? "@" + record.handle : "Unknown")));
-    if (record.handle) heading.append(text("span", "@" + record.handle, "handle"));
-    if (posts.length > 1) heading.append(text("span", posts.length + " " + currentLabels().threadPosts, "thread-count"));
+    heading.append(text("h2", record.displayName || (record.handle ? "@" + record.handle : currentLabels().unknownAuthor)));
+    if (record.displayName && record.handle) heading.append(text("span", "@" + record.handle, "handle"));
+    if (posts.length > 1) heading.append(text("span", postCount(posts.length), "thread-count"));
     if (posts.some((entry) => entry.__differentAuthor)) heading.append(text("span", currentLabels().conversation, "thread-conversation"));
     if (group.some((entry) => entry.__aviaryGap)) heading.append(text("span", currentLabels().gap, "thread-gap-count"));
-    heading.append(text("time", record.capturedAt || "", "date"));
+    const when = timeOf(record);
+    if (when) {
+      const time = text("time", timeLabel(record), "date");
+      time.dateTime = new Date(when).toISOString();
+      heading.append(time);
+    }
     card.append(heading);
     let run = [];
     const flushRun = () => {
@@ -397,7 +417,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
       } else {
         const details = document.createElement("details");
         details.className = "author-run";
-        const author = run[0].displayName || (run[0].handle ? "@" + run[0].handle : "Unknown");
+        const author = run[0].displayName || (run[0].handle ? "@" + run[0].handle : currentLabels().unknownAuthor);
         details.append(text("summary", interpolate(currentLabels().authorRun, { count: run.length, author })));
         run.forEach((entry) => appendPost(details, entry));
         card.append(details);
@@ -411,7 +431,11 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
         gap.className = "thread-gap";
         gap.append(text("strong", currentLabels().gap));
         gap.append(text("small", currentLabels().gapDetail));
-        if (entry.missingId) gap.append(text("code", entry.missingId));
+        if (/^\\d+$/.test(entry.missingId || "")) {
+          gap.append(outsideLink("https://x.com/i/status/" + entry.missingId, currentLabels().viewOnX));
+        } else if (entry.missingId) {
+          gap.append(text("code", entry.missingId));
+        }
         card.append(gap);
         return;
       }
@@ -422,12 +446,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     flushRun();
     appendMedia(card, group);
     if (record.permalink && /^https?:\\/\\//i.test(record.permalink)) {
-      const link = document.createElement("a");
-      link.href = record.permalink;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = record.permalink;
-      card.append(link);
+      card.append(outsideLink(record.permalink, currentLabels().viewOnX));
     }
     return card;
   }
@@ -437,8 +456,8 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     if (sort === "handle") {
       return String(leftPosts[0]?.handle || "").localeCompare(String(rightPosts[0]?.handle || ""));
     }
-    const leftTimes = leftPosts.map((entry) => Date.parse(entry.capturedAt || "") || 0).filter((t) => t > 0);
-    const rightTimes = rightPosts.map((entry) => Date.parse(entry.capturedAt || "") || 0).filter((t) => t > 0);
+    const leftTimes = leftPosts.map(timeOf).filter((t) => t > 0);
+    const rightTimes = rightPosts.map(timeOf).filter((t) => t > 0);
     const leftTime = sort === "newest"
       ? (leftTimes.length ? Math.max(...leftTimes) : 0)
       : (leftTimes.length ? Math.min(...leftTimes) : Number.MAX_SAFE_INTEGER);
@@ -448,6 +467,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     return sort === "newest" ? rightTime - leftTime : leftTime - rightTime;
   }
   function appendPost(card, entry) {
+    if (!String(entry.text || "").trim()) return;
     const body = document.createElement("p");
     body.className = "body";
     body.dir = "auto";
@@ -463,10 +483,12 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
   function render() {
     const { groups, totalRecords } = getFilteredGroups();
     const labels = currentLabels();
-    summary.textContent = totalRecords + " " + labels.records + " · " + groups.length + " " + labels.shown + (state.status === "all" ? "" : " · " + statusLabel(state.status));
+    summary.textContent = totalRecords === RECORDS.length
+      ? postCount(totalRecords)
+      : interpolate(labels.shownOf, { shown: totalRecords, total: RECORDS.length });
     empty.hidden = groups.length !== 0;
     viewport.hidden = groups.length === 0;
-    empty.textContent = labels.noResults;
+    empty.textContent = RECORDS.length === 0 ? labels.empty : labels.noResults;
     if (groups.length === 0) {
       if (lastRenderRangeKey !== "empty") {
         lastRenderRangeKey = "empty";
@@ -476,15 +498,41 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
       }
       return;
     }
-    const start = Math.max(0, Math.floor(viewport.scrollTop / rowHeight) - overscan);
-    const end = Math.min(groups.length, Math.ceil((viewport.scrollTop + viewport.clientHeight) / rowHeight) + overscan);
+    // The first card on screen, and how far into it the reader has scrolled.
+    let first = 0;
+    let before = 0;
+    while (first < groups.length - 1 && before + heightAt(first) <= viewport.scrollTop) {
+      before += heightAt(first);
+      first += 1;
+    }
+    const into = viewport.scrollTop - before;
+    // The list grows to fit its posts, so before the first draw it has no height to go by.
+    const bottom = viewport.scrollTop + Math.max(viewport.clientHeight, Math.min(window.innerHeight, 900));
+    let last = first;
+    for (let reach = before; last < groups.length && reach < bottom; last += 1) reach += heightAt(last);
+    const start = printing ? 0 : Math.max(0, first - overscan);
+    const end = printing ? groups.length : Math.min(groups.length, last + overscan);
     const rangeKey = cachedFilterKey + "\\0" + state.locale + "\\0" + start + ":" + end;
     if (rangeKey === lastRenderRangeKey) return;
     lastRenderRangeKey = rangeKey;
-    topSpacer.style.height = start * rowHeight + "px";
-    bottomSpacer.style.height = Math.max(0, (groups.length - end) * rowHeight) + "px";
     clear(list);
     for (let index = start; index < end; index += 1) list.append(appendCard(groups[index]));
+    Array.from(list.children).forEach((card, offset) => measured.set(cachedKeys[start + offset], card.offsetHeight));
+    if (!calibrated) {
+      calibrated = true;
+      typicalHeight = Math.max(60, heightBetween(start, end) / (end - start));
+    }
+    topSpacer.style.height = heightBetween(0, start) + "px";
+    bottomSpacer.style.height = heightBetween(end, groups.length) + "px";
+    // Cards above were estimates until now. Keep the same line of text under the reader's eye.
+    const settled = heightBetween(0, first) + into;
+    if (first > 0 && Math.abs(settled - viewport.scrollTop) > 1) viewport.scrollTop = settled;
+  }
+  function redraw() {
+    measured.clear();
+    calibrated = false;
+    lastRenderRangeKey = "";
+    render();
   }
   queryInput.addEventListener("input", () => { state.query = queryInput.value; viewport.scrollTop = 0; render(); });
   statusSelect.addEventListener("change", () => { state.status = statusSelect.value; viewport.scrollTop = 0; render(); });
@@ -492,85 +540,100 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
   threadInput.addEventListener("change", () => { state.thread = threadInput.checked; viewport.scrollTop = 0; render(); });
   localeSelect.addEventListener("change", () => { state.locale = localeSelect.value; applyLabels(); });
   viewport.addEventListener("scroll", render, { passive: true });
+  window.addEventListener("resize", redraw, { passive: true });
+  // Paper has no scroll position, so a printed copy holds every post.
+  window.addEventListener("beforeprint", () => { printing = true; redraw(); });
+  window.addEventListener("afterprint", () => { printing = false; redraw(); });
+  viewport.tabIndex = 0;
+  document.getElementById("toolbar").hidden = RECORDS.length === 0;
+  summary.hidden = RECORDS.length === 0;
   applyLabels();
 })();`;
 }
 
 const VIEWER_STYLES = `
-:root { --bg: #080d12; --surface: #0e151c; --raised: #16212a; --border: #30414d; --text: #f0f4f6; --muted: #a1afb9; --accent: #4dd3d0; --status-captured: #35c759; --status-remote: #f0b44d; --status-missing: #f15c6d; --gap-bg: #211d15; --gap-border: #8d6c36; --gap-text: #f0b44d; --gap-muted: #c4a878; --conversation: #d6a7ff; color-scheme: dark; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+:root { --bg: #0b0e13; --surface: #141920; --raised: #1a212b; --field: #141920; --border: #2f3842; --control: #64748a; --text: #eff3f4; --muted: #9aa7b4; --accent: #4dd3d0; --gap-bg: #211d15; --gap-border: #8d6c36; --gap-text: #f0b44d; --gap-muted: #c4a878; --conversation: #d6a7ff; color-scheme: dark; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f4f7f9; --surface: #ffffff; --raised: #eef3f6; --field: #ffffff; --border: #c3d0d8; --control: #7c8f9a; --text: #0f1419; --muted: #4b5a66; --accent: #006c72; --gap-bg: #fcf4e3; --gap-border: #9a6d1f; --gap-text: #7a4b00; --gap-muted: #5e4414; --conversation: #6a2ca0; color-scheme: light; }
+}
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; background: var(--bg); font-size: 15px; line-height: 1.55; }
-main { width: min(100%, 1200px); margin: 0 auto; padding: 22px; }
-.hero { display: flex; gap: 16px; align-items: start; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 14px; }
-h1 { margin: 0; font-size: clamp(1.45rem, 4vw, 2rem); line-height: 1.2; }
-.hero p { color: var(--muted); margin: 5px 0 0; max-width: 64ch; }
+[hidden] { display: none !important; }
+body { margin: 0; min-width: 320px; background: var(--bg); font-size: 1rem; line-height: 1.55; }
+main { width: min(100%, 60rem); height: 100vh; height: 100dvh; min-height: 640px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; }
+.hero { display: flex; gap: 16px; align-items: start; justify-content: space-between; }
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; }
+.hero p { color: var(--muted); margin: 4px 0 0; max-width: 64ch; font-size: .9375rem; }
 label { display: grid; gap: 6px; color: var(--muted); font-size: .875rem; }
-select, input { min-height: 42px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--text); padding: 8px 10px; font-family: inherit; font-size: .9375rem; transition: border-color 150ms ease, background-color 150ms ease; }
+select, input { min-height: 44px; border: 1px solid var(--control); border-radius: 8px; background: var(--field); color: var(--text); padding: 8px 10px; font-family: inherit; font-size: 1rem; transition: border-color 150ms ease; }
 select:hover, input:hover { border-color: var(--accent); }
-.locale { min-width: 130px; }
-.toolbar { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(2, minmax(130px, 1fr)) auto; gap: 10px; padding: 16px 0; }
-.check { display: flex; align-items: end; gap: 8px; min-height: 42px; padding-bottom: 10px; white-space: nowrap; cursor: pointer; }
-.check input { min-height: 20px; width: 20px; accent-color: var(--accent); cursor: pointer; }
-.summary { color: var(--muted); margin: 0 0 10px; }
-.empty { padding: 32px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); text-align: center; }
-.records { height: min(70vh, 720px); min-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); contain: strict; }
-.canvas { min-height: 100%; }
-.record-card { min-height: 160px; margin: 0; padding: 16px 18px; border: 0; border-bottom: 1px solid var(--border); background: transparent; overflow-wrap: anywhere; }
-.record-heading { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.locale { flex: none; min-width: 130px; }
+.toolbar { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(2, minmax(150px, 1fr)) auto; align-items: end; gap: 12px; padding: 20px 0 14px; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; cursor: pointer; color: var(--text); font-size: .9375rem; }
+.check input { min-height: 20px; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.summary { color: var(--muted); margin: 0 0 8px; font-size: .875rem; }
+.empty { margin: 0; padding: 40px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--muted); text-align: center; }
+.toolbar[hidden] ~ .empty { margin-top: 20px; }
+.records { flex: 0 1 auto; min-height: 0; overflow: auto; overflow-anchor: none; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); contain: content; }
+.record-card { margin: 0; padding: 16px 20px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.record-card:last-child { border-bottom-color: transparent; }
+.record-heading { display: flex; align-items: baseline; gap: 2px 8px; flex-wrap: wrap; }
 h2 { font-size: 1rem; margin: 0; }
-.handle, .date, small { color: var(--muted); font-size: .8125rem; }
+.handle, .date, small { color: var(--muted); font-size: .875rem; }
 .date { margin-inline-start: auto; }
-.thread-count { color: var(--accent); font-size: .8125rem; }
-.thread-gap-count { color: var(--gap-text); font-size: .8125rem; }
-.thread-conversation { color: var(--conversation); font-size: .8125rem; }
-.body { white-space: pre-wrap; line-height: 1.55; margin: 12px 0 0; max-width: 72ch; }
+.thread-count { color: var(--accent); font-size: .875rem; }
+.thread-gap-count { color: var(--gap-text); font-size: .875rem; }
+.thread-conversation { color: var(--conversation); font-size: .875rem; }
+.record-heading h2, .handle { unicode-bidi: plaintext; }
+.date { unicode-bidi: isolate; }
+.body { white-space: pre-wrap; margin: 8px 0 0; }
 .different-author { border-inline-start: 2px solid var(--accent); padding-inline-start: 10px; }
 .author-run { margin-top: 12px; border-block: 1px solid var(--border); padding: 8px 0; }
-.author-run summary { cursor: pointer; color: var(--accent); font-size: .9rem; }
+.author-run summary { cursor: pointer; color: var(--accent); font-size: .9375rem; }
 .author-run summary:hover { text-decoration: underline; }
-.thread-gap { display: grid; gap: 3px; margin: 12px 0; padding: 10px; border: 1px dashed var(--gap-border); border-radius: 8px; background: var(--gap-bg); color: var(--gap-text); }
+.thread-gap { display: grid; gap: 3px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--gap-border); border-radius: 8px; background: var(--gap-bg); color: var(--gap-text); }
 .thread-gap small { color: var(--gap-muted); }
 .thread-gap code { color: var(--text); font-size: .8125rem; overflow-wrap: anywhere; }
-.media { display: grid; gap: 8px; margin-top: 12px; }
-.media h3 { margin: 0; font-size: .85rem; }
-.media-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px; border-inline-start: 2px solid var(--border); border-radius: 6px; background: var(--raised); }
-.media-item img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; grid-row: span 2; }
-.media-item video, .media-item audio { max-width: 100%; height: auto; grid-column: 1 / -1; border-radius: 6px; }
-.media-item a { color: var(--accent); overflow-wrap: anywhere; }
-.media-item small { grid-column: 1 / -1; }
-.status-captured-bytes { border-inline-start: 3px solid var(--status-captured); }
-.status-remote-reference { border-inline-start: 3px solid var(--status-remote); }
-.status-missing { border-inline-start: 3px solid var(--status-missing); }
-.record-card > a { display: inline-block; margin-top: 10px; font-size: .875rem; overflow-wrap: anywhere; }
+.thread-gap a { justify-self: start; font-size: .875rem; }
+.media { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.media-item { max-width: 100%; }
+.media-item a { color: var(--accent); }
+.media-item img { display: block; width: 200px; max-width: 100%; height: 150px; object-fit: cover; border-radius: 8px; background: var(--raised); }
+.media-item video, .media-item audio { max-width: 100%; height: auto; display: block; border-radius: 8px; }
+.media-item video { width: 480px; aspect-ratio: 16 / 9; background: #000000; }
+.media-item audio { width: 400px; }
+.media-item.note { display: flex; flex-wrap: wrap; gap: 0 8px; flex: 1 1 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--muted); font-size: .875rem; }
+.record-card > a { display: inline-block; margin-top: 12px; font-size: .875rem; }
 a { color: var(--accent); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
-a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-color-scheme: light) {
-  :root { --bg: #edf3f6; --surface: #fafcfd; --raised: #e5edf1; --border: #7c8f9a; --text: #0f181f; --muted: #4e5e69; --accent: #006c72; --status-captured: #18794e; --status-remote: #9a6d1f; --status-missing: #b42336; --gap-bg: #fcf4e3; --gap-border: #9a6d1f; --gap-text: #7a4b00; --gap-muted: #5e4414; --conversation: #6a2ca0; color-scheme: light; }
-}
+a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, video:focus-visible, audio:focus-visible, .records:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.records:focus-visible { outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   select, input { transition: none; }
 }
 @media (forced-colors: active) {
-  :root { --bg: Canvas; --surface: Canvas; --raised: Canvas; --border: CanvasText; --text: CanvasText; --muted: CanvasText; --accent: LinkText; --status-captured: CanvasText; --status-remote: CanvasText; --status-missing: CanvasText; --gap-bg: Canvas; --gap-border: CanvasText; --gap-text: CanvasText; --gap-muted: CanvasText; --conversation: CanvasText; }
-  select, input { background: Field; color: FieldText; border: 1px solid ButtonBorder; }
-  a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid Highlight; }
+  :root { --bg: Canvas; --surface: Canvas; --raised: Canvas; --field: Field; --border: CanvasText; --control: ButtonBorder; --text: CanvasText; --muted: CanvasText; --accent: LinkText; --gap-bg: Canvas; --gap-border: CanvasText; --gap-text: CanvasText; --gap-muted: CanvasText; --conversation: CanvasText; }
+  select, input { color: FieldText; }
+  a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, video:focus-visible, audio:focus-visible, .records:focus-visible { outline: 2px solid Highlight; }
 }
-@media (max-width: 620px) {
-  main { padding: 12px; }
-  .hero { display: grid; }
+@media (max-width: 720px) {
+  main { padding: 16px 12px; }
   .toolbar { grid-template-columns: 1fr 1fr; }
   .toolbar label:first-child { grid-column: 1 / -1; }
-  .check { align-items: center; padding: 0; }
-  .records { min-height: 360px; }
-  .media-item { grid-template-columns: 1fr; }
-  .media-item img { width: 100%; height: 150px; grid-row: auto; }
+  .record-card { padding: 14px; }
+  .date { flex-basis: 100%; margin-inline-start: 0; }
+  .media-item img { width: 100%; }
+  .media-item:has(img) { flex: 1 1 40%; }
+}
+@media (max-width: 340px) {
+  .hero { display: grid; }
 }
 @media print {
-  body { background: #ffffff; color: #000000; }
+  :root { --bg: #ffffff; --surface: #ffffff; --raised: #ffffff; --border: #cccccc; --text: #000000; --muted: #333333; --accent: #004c50; color-scheme: light; }
+  main { height: auto; padding: 0; display: block; }
   .toolbar, .locale { display: none; }
-  .records { height: auto; overflow: visible; border: 0; contain: none; }
+  .records { overflow: visible; border: 0; contain: none; }
   .record-card { break-inside: avoid; }
+  .record-card > a::after { content: " (" attr(href) ")"; }
 }
 `;
 

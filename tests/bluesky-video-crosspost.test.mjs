@@ -210,7 +210,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
       attachment: { url: "https://video.twimg.com/big.mp4", filename: "big.mp4", kind: "video" }
     });
     assert.equal(sizeRes.ok, false);
-    assert.match(sizeRes.error ?? "", /50 MiB/i);
+    assert.match(sizeRes.error ?? "", /50 MB/i);
 
     // 4. HTTP 409 already-processed duplicate video succeeds immediately without polling
     let polledOn409 = false;
@@ -367,7 +367,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
       attachment: { url: "https://pbs.twimg.com/media/big.jpg", filename: "big.jpg", kind: "video" }
     });
     assert.equal(oversizedImgRes.ok, false);
-    assert.match(oversizedImgRes.error ?? "", /10 MiB/i);
+    assert.match(oversizedImgRes.error ?? "", /10 MB/i);
 
     // 9. videoMaxWaitMs clamps hanging getJobStatus request instead of hanging for 30s
     globalThis.fetch = async (url, init) => {

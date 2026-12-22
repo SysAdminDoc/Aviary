@@ -422,7 +422,7 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       };
     });
     assert.equal(viewerOut.hasPhotoImg, true, "captured photo without entry.type must still render <img>");
-    assert.ok(viewerOut.regionLabel && viewerOut.regionLabel.includes("records"));
+    assert.ok(viewerOut.regionLabel && viewerOut.regionLabel === "Aviary archive");
   } finally {
     await browser.close();
   }

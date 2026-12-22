@@ -192,7 +192,7 @@ truthful WARC resource and is left out of CDXJ rather than receiving an invented
 the WARC and index members uncompressed because replay depends on their exact byte offsets, so it can
 be larger than a normal export ZIP. The archive includes title, description, modified time, and the
 first page URL and capture date when available. Authored post time is shown separately from capture
-time. The archive is assembled in a local worker, with a 256 MiB estimate guard and a cancel action,
+time. The archive is assembled in a local worker, with a 256 MB estimate guard and a cancel action,
 then downloaded locally.
 
 The optional **Aviary-only WACZ proof** action creates an anonymous ECDSA-P384-SHA256 identity on

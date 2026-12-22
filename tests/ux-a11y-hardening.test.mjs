@@ -39,8 +39,8 @@ test("Export Viewer removes aria-live from scrolling container and Static Archiv
   const postEntry = entries.find((e) => e.filename.startsWith("posts/"));
   assert.ok(postEntry, "expected a post page entry");
   const postHtml = new TextDecoder().decode(postEntry.data);
-  assert.ok(postHtml.includes("<h1>@alice</h1>"), "static archive post page must contain semantic <h1>");
-  assert.ok(postHtml.includes('<nav aria-label="Archive navigation">'), "back link must sit in labeled <nav>");
+  assert.ok(postHtml.includes("<h1><bdi>Alice</bdi></h1>"), "static archive post page must contain semantic <h1>");
+  assert.ok(postHtml.includes('<nav class="back" aria-label="Archive navigation">'), "back link must sit in labeled <nav>");
   assert.ok(postHtml.includes(":focus-visible"), "static archive styles must define :focus-visible outlines");
 });
 

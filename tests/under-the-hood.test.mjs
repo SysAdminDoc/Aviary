@@ -58,7 +58,7 @@ test("Under the Hood parser accepts reportJson wrappers and rejects malformed or
   assert.ok(parseUnderTheHoodJson("not json").errors.length > 0);
   const oversized = parseUnderTheHoodJson("x".repeat(MAX_UNDER_THE_HOOD_BYTES + 1));
   assert.equal(oversized.report, null);
-  assert.match(oversized.errors[0], /2 MiB/);
+  assert.match(oversized.errors[0], /2 MB/);
 });
 
 test("Under the Hood comparison reports month-over-month label changes", async () => {

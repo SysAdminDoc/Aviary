@@ -127,7 +127,7 @@ export function parseUnderTheHoodJson(
 
   if (typeof payload === "string") {
     if (new TextEncoder().encode(payload).byteLength > MAX_UNDER_THE_HOOD_BYTES) {
-      return { report: null, warnings, errors: ["The Under the Hood file is larger than 2 MiB."] };
+      return { report: null, warnings, errors: ["The Under the Hood file is larger than 2 MB."] };
     }
     try {
       root = JSON.parse(payload) as unknown;

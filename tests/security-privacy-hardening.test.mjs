@@ -187,7 +187,7 @@ test("readZipSource enforces maxTotalUncompressedBytes on STORE entries even whe
     }
   };
   assert.ok(entryCount * chunkSize > ZIP_LIMITS.maxTotalUncompressedBytes);
-  await assert.rejects(() => readZipSource(source), /100 MiB/i);
+  await assert.rejects(() => readZipSource(source), /100 MB/i);
 });
 
 test("external targets reject unsafe URL schemes and escape Notion heading injection", async () => {

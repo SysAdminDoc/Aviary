@@ -1010,7 +1010,7 @@ function ruleSyntaxGuide(ctx: PanelContext): HTMLElement {
   const list = ctx.el("dl", "av-syntax-list");
   const entries: Array<[string, string]> = [
     [ctx.t("Fields"), "text, handle, media, verified, link"],
-    [ctx.t("Tests"), "contains, is, starts, ends, matches"],
+    [ctx.t("Ways to match"), "contains, is, starts, ends, matches"],
     [ctx.t("Combine"), "and, or, not"],
     [ctx.t("Fade instead of hide"), "dim: text contains giveaway"],
     [ctx.t("Name a rule"), "[Weekend sales] text contains sale"],

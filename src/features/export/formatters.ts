@@ -10,24 +10,29 @@ import {
   type ExportAudienceSelection
 } from "./audience.ts";
 import { languageAttribute, normalizePostLanguage } from "./language.ts";
+import {
+  DOCUMENT_STYLES,
+  documentCopy,
+  fillCopy,
+  mediaKindLabel,
+  postCountLabel,
+  postTime,
+  type DocumentCopy
+} from "./document-page.ts";
+import { formatSize } from "../../platform/size.ts";
+import { documentTime } from "./document-format.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { translateText } from "../../platform/i18n.ts";
 
 const TEXT_ENCODER = new TextEncoder();
 
 const STANDALONE_SNAPSHOT_COPY = {
-  title: "Aviary standalone snapshot",
-  audienceOmitted: "omitted by share-export audience settings.",
-  bytesNotCaptured: "media bytes weren't captured.",
-  typeNotEligible: "media type isn't eligible for inline embedding.",
-  byteLimitOmitted: "{kind} ({bytes} bytes): omitted to stay within the snapshot byte limit.",
-  unknownAuthor: "Unknown",
-  postCountSingular: "{count} post",
-  postCountPlural: "{count} posts",
-  excludedByAudience: "{count} excluded by audience settings",
-  mediaInlined: "{count} media inlined ({bytes} bytes)",
-  mediaOmitted: "{count} media omitted",
-  generatedAt: "Generated {at}"
+  title: "Aviary snapshot",
+  exportTitle: "Aviary export",
+  audienceOmitted: "{kind}: held back by the audience setting.",
+  typeNotEligible: "{kind}: this type of file can't be shown here.",
+  byteLimitOmitted: "{kind}: too big to include here ({size}).",
+  mediaOmitted: "Media not included: {count}"
 } as const;
 
 export const STANDALONE_SNAPSHOT_MAX_INLINE_BYTES = 16 * 1024 * 1024;
@@ -88,28 +93,41 @@ export interface StandaloneHtmlSnapshotResult {
   inlinedBytes: number;
 }
 
-export function formatExport(format: ExportFormat, records: ExportRecord[]): ExportArtifact {
+export interface FormatExportOptions {
+  /** Language of the words Aviary adds around the posts. Defaults to English. */
+  locale?: string;
+  /** Declared once per package so its files agree on when they were made. */
+  generatedAt?: Date;
+}
+
+export function formatExport(
+  format: ExportFormat,
+  records: ExportRecord[],
+  options: FormatExportOptions = {}
+): ExportArtifact {
+  const generatedAt = options.generatedAt ?? new Date();
+  const locale = options.locale ?? "en";
   switch (format) {
     case "json":
-      return jsonArtifact(records);
+      return jsonArtifact(records, generatedAt);
     case "csv":
       return csvArtifact(records);
     case "html":
-      return htmlArtifact(records);
+      return htmlArtifact(records, locale, generatedAt);
     case "markdown":
-      return markdownArtifact(records);
+      return markdownArtifact(records, locale, generatedAt);
     case "xlsx":
       return formatXlsx(records);
     default:
-      return jsonArtifact(records);
+      return jsonArtifact(records, generatedAt);
   }
 }
 
-function jsonArtifact(records: ExportRecord[]): ExportArtifact {
+function jsonArtifact(records: ExportRecord[], generatedAt: Date): ExportArtifact {
   const json = JSON.stringify(
     {
       generator: "Aviary",
-      generatedAt: new Date().toISOString(),
+      generatedAt: generatedAt.toISOString(),
       count: records.length,
       records: serializeExportRecords(records),
       threads: reconstructThreads(records).map((thread) => ({
@@ -177,130 +195,183 @@ function csvArtifact(records: ExportRecord[]): ExportArtifact {
   };
 }
 
-function htmlArtifact(records: ExportRecord[]): ExportArtifact {
-  const rows = records
-    .map((record) => {
-      const media = record.media
-        .map((entry) => {
-          const capture = describeMediaCapture(entry, record.capturedAt);
-          const href = capture.packagePath
-            ? safeRelativeHref(capture.packagePath)
-            : safeHref(capture.sourceUrl);
-          const label = `${entry.kind} · ${capture.status}`;
-          const link = href
-            ? `<a href="${escapeHtml(href)}" rel="noopener noreferrer">${escapeHtml(label)}</a>`
-            : escapeHtml(label);
-          const details = [
-            capture.capturedAt ? `captured ${capture.capturedAt}` : "capture time unknown",
-            capture.byteLength === null ? "bytes unknown" : `${capture.byteLength} bytes`,
-            capture.sha256 ? `sha256 ${capture.sha256}` : "checksum unknown"
-          ].join(" · ");
-          const source = capture.sourceUrl && capture.status !== "captured-bytes"
-            ? ` <small>source: ${escapeHtml(capture.sourceUrl)}</small>`
-            : "";
-          return `<li data-capture-status="${escapeHtml(capture.status)}">${link} <small>${escapeHtml(details)}</small>${source}</li>`;
-        })
-        .join("");
-      const permalinkHref = record.permalink ? safeHref(record.permalink) : "";
-      const permalink = permalinkHref
-        ? `<a href="${escapeHtml(permalinkHref)}" rel="noopener noreferrer">${escapeHtml(permalinkHref)}</a>`
-        : "";
-      const mediaList = media ? `\n  <ul>${media}</ul>` : "";
-      const footer = permalink ? `\n  <footer>${permalink}</footer>` : "";
-      return `<article class="record" data-audience="${normalizeAudience(record.audience)}">
-  <header>
-    <strong>${escapeHtml(record.displayName ?? record.handle ?? "Unknown")}</strong>
-    ${record.handle ? `<span class="handle">@${escapeHtml(record.handle)}</span>` : ""}
-    <time datetime="${escapeHtml(record.capturedAt)}">${escapeHtml(record.capturedAt)}</time>
-  </header>
-  <p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text).replace(/\n/g, "<br>")}</bdi></p>${mediaList}${footer}
-</article>`;
-    })
+function htmlArtifact(records: ExportRecord[], locale: string, generatedAt: Date): ExportArtifact {
+  const copy = documentCopy(locale);
+  const title = translateText(locale, STANDALONE_SNAPSHOT_COPY.exportTitle);
+  const articles = records
+    .map((record) => postArticle(
+      record,
+      record.media.map((entry) => packagedMedia(entry, record, copy)).filter(Boolean).join("\n  "),
+      locale,
+      copy
+    ))
     .join("\n");
-
-  const html = `<!doctype html>
-<html lang="en" dir="ltr"><head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Aviary export</title>
-<style>
-:root { --bg: #0b0e13; --surface: #141920; --border: #2f3842; --text: #eff3f4; --muted: #9aa7b4; --accent: #4dd3d0; color-scheme: dark; }
-@media (prefers-color-scheme: light) {
-  :root { --bg: #f4f7f9; --surface: #ffffff; --border: #9eb0ba; --text: #0f1419; --muted: #4b5a66; --accent: #006c72; color-scheme: light; }
-}
-* { box-sizing: border-box; }
-body { font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 24px; margin: 0; }
-main { max-width: 48rem; margin: 0 auto; }
-h1 { margin: 0 0 6px; font-size: 1.5rem; line-height: 1.25; }
-.summary { color: var(--muted); font-size: 0.9rem; margin: 0 0 12px; }
-article { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 16px 18px; margin-bottom: 16px; }
-header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
-.handle { color: var(--muted); font-size: 0.9rem; }
-time { margin-inline-start: auto; color: var(--muted); font-size: 0.82rem; }
-article p { margin: 0 0 10px; overflow-wrap: anywhere; max-width: 72ch; }
-ul { padding-inline-start: 18px; margin: 10px 0 0; }
-li { margin-bottom: 4px; overflow-wrap: anywhere; }
-li small { color: var(--muted); }
-footer { margin-top: 10px; font-size: 0.85rem; }
-a { color: var(--accent); overflow-wrap: anywhere; text-underline-offset: 3px; }
-a:hover { text-decoration-thickness: 2px; }
-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 600px) { body { padding: 16px; } article { padding: 14px; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-@media (forced-colors: active) {
-  :root { --bg: Canvas; --surface: Canvas; --border: CanvasText; --text: CanvasText; --muted: CanvasText; --accent: LinkText; }
-  a:focus-visible { outline: 2px solid Highlight; }
-}
-@media print {
-  body { background: #ffffff; color: #000000; padding: 0; }
-  article { break-inside: avoid; border-color: #cccccc; background: #ffffff; }
-}
-</style>
-</head><body><main>
-<h1>Aviary export</h1>
-<p class="summary">${records.length} records, generated ${new Date().toISOString()}.</p>
-<p class="summary">Media status is explicit: captured bytes use package-relative links; remote references are not fetched until a link is activated.</p>
-${rows}
-</main></body></html>`;
+  const summary = [
+    postCountLabel(copy, records.length),
+    fillCopy(copy.exportedAt, { at: documentTime(generatedAt, locale) })
+  ].join(" · ");
 
   return {
     filename: "tweets.html",
     contentType: "text/html",
-    data: TEXT_ENCODER.encode(html)
+    data: TEXT_ENCODER.encode(documentPage({ title, summary, articles, locale }))
   };
 }
 
-function markdownArtifact(records: ExportRecord[]): ExportArtifact {
+/**
+ * One media entry in the package's HTML page.
+ *
+ * A saved picture is shown from the package's own `media/` folder. Anything else is one plain
+ * sentence and a link that does nothing until it's followed. The capture status, size and checksum
+ * stay on the element for tools; `manifest.json` lists them for people who need them.
+ */
+function packagedMedia(entry: ExportMedia, record: ExportRecord, copy: DocumentCopy): string {
+  const capture = describeMediaCapture(entry, record.capturedAt);
+  const facts = [
+    `data-capture-status="${escapeHtml(capture.status)}"`,
+    capture.byteLength === null ? "" : `data-bytes="${capture.byteLength}"`,
+    capture.sha256 ? `data-sha256="${escapeHtml(capture.sha256)}"` : ""
+  ].filter(Boolean).join(" ");
+  const kind = mediaKindLabel(copy, entry.kind);
+  const local = capture.packagePath ? safeRelativePath(capture.packagePath) : "";
+  if (local) {
+    const src = escapeHtml(local);
+    if (entry.kind === "video") {
+      return `<figure ${facts}><video controls preload="metadata" src="${src}"></video></figure>`;
+    }
+    if (entry.kind === "audio") {
+      return `<figure ${facts}><audio controls preload="metadata" src="${src}"></audio></figure>`;
+    }
+    if (entry.kind === "subtitle") {
+      const track = entry.label ?? entry.language;
+      return `<p class="meta" ${facts}><a href="${src}">${escapeHtml(track ? `${kind} (${track})` : kind)}</a></p>`;
+    }
+    const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
+    return `<figure ${facts}><a href="${src}"><img src="${src}" alt="${escapeHtml(entry.altText || kind)}" loading="lazy"></a>${caption}</figure>`;
+  }
+  return mediaNote(fillCopy(copy.fileNotSaved, { kind }), capture.sourceUrl, copy, facts);
+}
+
+/** A file that isn't on the page, why, and where it came from when that's known. */
+function mediaNote(message: string, source: string, copy: DocumentCopy, attributes = ""): string {
+  const href = safeHref(source);
+  const link = href
+    ? ` <a href="${escapeHtml(href)}" rel="noopener noreferrer">${escapeHtml(copy.openOriginal)}</a>`
+    : "";
+  return `<p class="media-note"${attributes ? ` ${attributes}` : ""}>${escapeHtml(message)}${link}</p>`;
+}
+
+function postArticle(record: ExportRecord, media: string, locale: string, copy: DocumentCopy): string {
+  const when = postTime(record, locale, copy);
+  const permalink = record.permalink ? safeHref(record.permalink) : "";
+  const name = record.displayName ?? (record.handle ? `@${record.handle}` : copy.unknownAuthor);
+  return [
+    `<article class="record" data-audience="${normalizeAudience(record.audience)}">`,
+    "  <header>",
+    `    <strong>${escapeHtml(name)}</strong>`,
+    record.displayName && record.handle ? `    <span class="handle">@${escapeHtml(record.handle)}</span>` : "",
+    when ? `    <time datetime="${escapeHtml(when.iso)}">${escapeHtml(when.label)}</time>` : "",
+    "  </header>",
+    record.text.trim()
+      ? `  <p class="post-text"${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text)}</bdi></p>`
+      : "",
+    media ? `  ${media}` : "",
+    permalink
+      ? `  <footer><a href="${escapeHtml(permalink)}" rel="noopener noreferrer">${escapeHtml(copy.viewOnX)}</a></footer>`
+      : "",
+    "</article>"
+  ].filter(Boolean).join("\n");
+}
+
+function documentPage(page: {
+  title: string;
+  summary: string;
+  articles: string;
+  locale: string;
+  policy?: string;
+}): string {
+  const policy = page.policy
+    ? `<meta http-equiv="Content-Security-Policy" content="${page.policy}" />\n`
+    : "";
+  return `<!doctype html>
+<html lang="${escapeHtml(page.locale)}" dir="${localeDirection(page.locale)}"><head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+${policy}<title>${escapeHtml(page.title)}</title>
+<style>
+${DOCUMENT_STYLES}
+</style>
+</head><body><main>
+<h1>${escapeHtml(page.title)}</h1>
+<p class="meta">${escapeHtml(page.summary)}</p>
+${page.articles}
+</main></body></html>`;
+}
+
+function markdownArtifact(records: ExportRecord[], locale: string, generatedAt: Date): ExportArtifact {
+  const copy = documentCopy(locale);
   const sections = records.map((record) => {
-    const header = `## ${record.displayName ?? record.handle ?? "Unknown"} (@${record.handle ?? "anon"}) · ${record.capturedAt}`;
-    const language = normalizePostLanguage(record.language);
-    const frontmatter = `---\nlanguage: ${language ?? "null"}\n---`;
-    const body = record.text.split("\n").map((line) => `> ${line}`).join("\n");
-    const media =
-      record.media.length === 0
-        ? ""
-        : `\n\n${record.media.map((entry) => {
-            const capture = describeMediaCapture(entry, record.capturedAt);
-            const safeTarget = capture.packagePath
-              ? safeRelativePath(capture.packagePath)
-              : safeHref(capture.sourceUrl);
-            const label = `${entry.kind} · ${capture.status}`;
-            const link = safeTarget ? `[${label}](${escapeMarkdownUrl(safeTarget)})` : label;
-            const details = `captured ${capture.capturedAt ?? "unknown"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
-            return `- ${link} (${details})`;
-          }).join("\n")}`;
-    const safePermalink = record.permalink ? safeHref(record.permalink) : "";
-    const permalink = safePermalink ? `\n\n${safePermalink}` : "";
-    return `${frontmatter}\n\n${header}\n\nAudience: ${normalizeAudience(record.audience)}\n\n${body}${media}${permalink}`;
+    const when = postTime(record, locale, copy);
+    const permalink = record.permalink ? safeHref(record.permalink) : "";
+    const byline = [
+      when?.label ?? "",
+      permalink ? `[${copy.viewOnX}](${escapeMarkdownUrl(permalink)})` : ""
+    ].filter(Boolean).join(" · ");
+    // Facts for tools, in a comment a Markdown reader doesn't show. They used to sit between two
+    // `---` lines, which Markdown reads as a heading: every post opened with a large "language: en".
+    const facts = `<!-- language: ${normalizePostLanguage(record.language) ?? "null"}; audience: ${normalizeAudience(record.audience)} -->`;
+    const body = record.text.trim() ? record.text.split("\n").map((line) => `> ${line}`).join("\n") : "";
+    return [
+      `## ${markdownAuthor(record, copy)}`,
+      byline,
+      facts,
+      body,
+      ...record.media.map((entry) => markdownMedia(entry, record, copy))
+    ].filter(Boolean).join("\n\n");
   });
 
-  const md = `# Aviary export\n\nGenerated ${new Date().toISOString()} · ${records.length} records. Media links marked remote-reference are not fetched automatically.\n\n${sections.join("\n\n---\n\n")}\n`;
+  const title = translateText(locale, STANDALONE_SNAPSHOT_COPY.exportTitle);
+  const summary = [
+    postCountLabel(copy, records.length),
+    fillCopy(copy.exportedAt, { at: documentTime(generatedAt, locale) })
+  ].join(" · ");
+  const md = `${[`# ${title}`, summary, sections.join("\n\n---\n\n")].filter(Boolean).join("\n\n")}\n`;
 
   return {
     filename: "tweets.md",
     contentType: "text/markdown",
     data: TEXT_ENCODER.encode(md)
   };
+}
+
+function markdownAuthor(record: ExportRecord, copy: DocumentCopy): string {
+  const name = record.displayName?.replace(/\s+/g, " ").trim();
+  if (!record.handle) return name || copy.unknownAuthor;
+  return name ? `${name} (@${record.handle})` : `@${record.handle}`;
+}
+
+function markdownMedia(entry: ExportMedia, record: ExportRecord, copy: DocumentCopy): string {
+  const capture = describeMediaCapture(entry, record.capturedAt);
+  const kind = mediaKindLabel(copy, entry.kind);
+  const facts = `<!-- ${[
+    capture.status,
+    capture.byteLength === null ? "" : `${capture.byteLength} bytes`,
+    capture.sha256 ? `sha256 ${capture.sha256}` : ""
+  ].filter(Boolean).join("; ")} -->`;
+  const local = capture.packagePath ? safeRelativePath(capture.packagePath) : "";
+  if (local) {
+    const target = escapeMarkdownUrl(local);
+    const isPicture = entry.kind === "photo" || entry.kind === "thumbnail";
+    const label = escapeMarkdownLabel((isPicture ? entry.altText : entry.label ?? entry.language) || kind);
+    return `${isPicture ? "!" : ""}[${label}](${target}) ${facts}`;
+  }
+  const source = safeHref(capture.sourceUrl);
+  const link = source ? ` [${copy.openOriginal}](${escapeMarkdownUrl(source)})` : "";
+  return `${fillCopy(copy.fileNotSaved, { kind })}${link} ${facts}`;
+}
+
+function escapeMarkdownLabel(value: string): string {
+  return value.replace(/\s+/g, " ").trim().replace(/[\\[\]]/g, "\\$&");
 }
 
 function escapeHtml(value: string): string {
@@ -399,234 +470,73 @@ export function formatStandaloneHtmlSnapshot(
       : Math.min(maxInlineMediaBytes, STANDALONE_SNAPSHOT_MAX_ITEM_BYTES);
   const locale = options.locale && options.locale !== "auto" ? options.locale : "en";
   const t = (text: string): string => translateText(locale, text);
-  const dir = localeDirection(locale);
-  const generatedAt = (options.generatedAt ?? new Date()).toISOString();
+  const copy = documentCopy(locale);
   const title = options.title?.trim() || t(STANDALONE_SNAPSHOT_COPY.title);
 
   let inlinedMedia = 0;
   let omittedMedia = 0;
   let inlinedBytes = 0;
 
+  const embedMedia = (entry: ExportMedia): string => {
+    const kind = mediaKindLabel(copy, entry.kind);
+    const omit = (message: string, source: string): string => {
+      omittedMedia += 1;
+      return mediaNote(fillCopy(message, { kind }), source, copy);
+    };
+    if (entry.attribution) {
+      const mediaAudience = normalizeAudience(entry.attribution.audience);
+      if (
+        (mediaAudience === "protected" && !selection.includeProtected) ||
+        (mediaAudience === "unknown" && !selection.includeUnknown)
+      ) {
+        return omit(t(STANDALONE_SNAPSHOT_COPY.audienceOmitted), "");
+      }
+    }
+    const source = entry.url || entry.sourceUrl || "";
+    if (!(entry.bytes instanceof Uint8Array) || entry.bytes.byteLength === 0) {
+      return omit(copy.fileNotSaved, source);
+    }
+    const mime = resolveSafeInlineMime(entry);
+    if (!mime) return omit(t(STANDALONE_SNAPSHOT_COPY.typeNotEligible), source);
+    const byteLength = entry.bytes.byteLength;
+    if (byteLength > maxItemBytes || inlinedBytes + byteLength > maxInlineMediaBytes) {
+      const size = formatSize(byteLength, locale);
+      return omit(fillCopy(t(STANDALONE_SNAPSHOT_COPY.byteLimitOmitted), { kind, size }), source);
+    }
+
+    inlinedBytes += byteLength;
+    inlinedMedia += 1;
+    const dataUri = `data:${mime};base64,${bytesToBase64(entry.bytes)}`;
+    if (mime.startsWith("video/")) {
+      return `<figure><video controls preload="metadata" src="${dataUri}"></video></figure>`;
+    }
+    if (mime.startsWith("audio/")) {
+      return `<figure><audio controls preload="metadata" src="${dataUri}"></audio></figure>`;
+    }
+    const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
+    return `<figure><img src="${dataUri}" alt="${escapeHtml(entry.altText || kind)}" />${caption}</figure>`;
+  };
+
   const articles = visible
-    .map((record) => {
-      const mediaHtml = record.media
-        .map((entry) => {
-          if (entry.attribution) {
-            const mediaAudience = normalizeAudience(entry.attribution.audience);
-            if (
-              (mediaAudience === "protected" && !selection.includeProtected) ||
-              (mediaAudience === "unknown" && !selection.includeUnknown)
-            ) {
-              omittedMedia += 1;
-              return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: ${escapeHtml(t(STANDALONE_SNAPSHOT_COPY.audienceOmitted))}</figcaption></figure>`;
-            }
-          }
-          const safeRemote = safeHref(entry.url || entry.sourceUrl || "");
-          const remoteLink = safeRemote
-            ? ` <a href="${escapeHtml(safeRemote)}" rel="noopener noreferrer">${escapeHtml(safeRemote)}</a>`
-            : "";
-
-          if (!(entry.bytes instanceof Uint8Array) || entry.bytes.byteLength === 0) {
-            omittedMedia += 1;
-            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: ${escapeHtml(t(STANDALONE_SNAPSHOT_COPY.bytesNotCaptured))}${remoteLink}</figcaption></figure>`;
-          }
-
-          const mime = resolveSafeInlineMime(entry);
-          if (!mime) {
-            omittedMedia += 1;
-            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: ${escapeHtml(t(STANDALONE_SNAPSHOT_COPY.typeNotEligible))}${remoteLink}</figcaption></figure>`;
-          }
-
-          if (
-            entry.bytes.byteLength > maxItemBytes ||
-            inlinedBytes + entry.bytes.byteLength > maxInlineMediaBytes
-          ) {
-            omittedMedia += 1;
-            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(
-              t(STANDALONE_SNAPSHOT_COPY.byteLimitOmitted)
-                .replace("{kind}", () => entry.kind)
-                .replace("{bytes}", () => String(entry.bytes!.byteLength))
-            )}${remoteLink}</figcaption></figure>`;
-          }
-
-          inlinedBytes += entry.bytes.byteLength;
-          inlinedMedia += 1;
-          const dataUri = `data:${mime};base64,${bytesToBase64(entry.bytes)}`;
-          const alt = escapeHtml(entry.altText ?? "");
-          if (mime.startsWith("video/")) {
-            return `<figure class="av-snap-media"><video controls preload="metadata" src="${dataUri}"></video></figure>`;
-          }
-          if (mime.startsWith("audio/")) {
-            return `<figure class="av-snap-media"><audio controls preload="metadata" src="${dataUri}"></audio></figure>`;
-          }
-          const caption = entry.altText
-            ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>`
-            : "";
-          return `<figure class="av-snap-media"><img src="${dataUri}" alt="${alt}" />${caption}</figure>`;
-        })
-        .join("\n");
-
-      const permalinkHref = record.permalink ? safeHref(record.permalink) : "";
-      const permalink = permalinkHref
-        ? `<a href="${escapeHtml(permalinkHref)}" rel="noopener noreferrer">${escapeHtml(permalinkHref)}</a>`
-        : "";
-      const displayTime = record.createdAt ?? record.capturedAt;
-      const authorName = record.displayName ?? record.handle ?? t(STANDALONE_SNAPSHOT_COPY.unknownAuthor);
-
-      return `<article class="record" data-audience="${normalizeAudience(record.audience)}">
-  <header>
-    <strong>${escapeHtml(authorName)}</strong>
-    ${record.handle ? `<span class="handle">@${escapeHtml(record.handle)}</span>` : ""}
-    <time datetime="${escapeHtml(displayTime)}">${escapeHtml(displayTime)}</time>
-  </header>
-  <p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text).replace(/\n/g, "<br>")}</bdi></p>
-  ${mediaHtml}
-  ${permalink ? `<footer>${permalink}</footer>` : ""}
-</article>`;
-    })
+    .map((record) => postArticle(record, record.media.map(embedMedia).join("\n  "), locale, copy))
     .join("\n");
 
-  const postCountText = (
-    visible.length === 1
-      ? t(STANDALONE_SNAPSHOT_COPY.postCountSingular)
-      : t(STANDALONE_SNAPSHOT_COPY.postCountPlural)
-  ).replace("{count}", () => String(visible.length));
-  const summaryParts = [
-    postCountText,
-    excludedRecords > 0
-      ? t(STANDALONE_SNAPSHOT_COPY.excludedByAudience).replace("{count}", () => String(excludedRecords))
-      : "",
-    t(STANDALONE_SNAPSHOT_COPY.mediaInlined)
-      .replace("{count}", () => String(inlinedMedia))
-      .replace("{bytes}", () => String(inlinedBytes)),
-    omittedMedia > 0
-      ? t(STANDALONE_SNAPSHOT_COPY.mediaOmitted).replace("{count}", () => String(omittedMedia))
-      : "",
-    t(STANDALONE_SNAPSHOT_COPY.generatedAt).replace("{at}", () => generatedAt)
+  const summary = [
+    postCountLabel(copy, visible.length),
+    excludedRecords > 0 ? fillCopy(copy.heldBackByAudience, { count: excludedRecords }) : "",
+    omittedMedia > 0 ? fillCopy(t(STANDALONE_SNAPSHOT_COPY.mediaOmitted), { count: omittedMedia }) : "",
+    fillCopy(copy.exportedAt, { at: documentTime(options.generatedAt ?? new Date(), locale) })
   ]
     .filter(Boolean)
     .join(" · ");
 
-  const html = `<!doctype html>
-<html lang="${escapeHtml(locale)}" dir="${dir}"><head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';" />
-<title>${escapeHtml(title)}</title>
-<style>
-:root {
-  --bg: #0b0e13;
-  --surface: #141920;
-  --surface-note: #1a212b;
-  --border: #2f3842;
-  --text: #eff3f4;
-  --muted: #9aa7b4;
-  --accent: #4dd3d0;
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f4f7f9;
-    --surface: #ffffff;
-    --surface-note: #eef3f6;
-    --border: #9eb0ba;
-    --text: #0f1419;
-    --muted: #4b5a66;
-    --accent: #006c72;
-    color-scheme: light;
-  }
-}
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  padding: 24px;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 15px;
-  line-height: 1.55;
-  background: var(--bg);
-  color: var(--text);
-}
-main { max-width: 48rem; margin: 0 auto; }
-h1 { margin: 0 0 6px; font-size: 1.5rem; line-height: 1.25; }
-.av-snap-summary { margin: 0 0 20px; color: var(--muted); font-size: 0.9rem; }
-article.record {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  padding: 16px;
-  margin-bottom: 16px;
-}
-header {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.handle, time { color: var(--muted); font-size: 0.9rem; }
-time { margin-inline-start: auto; font-size: 0.82rem; }
-p { margin: 0 0 12px; white-space: normal; overflow-wrap: anywhere; }
-article.record p { max-width: 72ch; }
-figure.av-snap-media { margin: 12px 0; }
-figure.av-snap-media img,
-figure.av-snap-media video,
-figure.av-snap-media audio {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: 8px;
-}
-figure.av-snap-media audio { width: 100%; }
-figure.av-snap-media figcaption {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-figure.av-snap-media-note {
-  margin: 12px 0;
-  padding: 10px 12px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-  background: var(--surface-note);
-  color: var(--muted);
-  font-size: 0.88rem;
-}
-footer { margin-top: 8px; font-size: 0.85rem; }
-a { color: var(--accent); overflow-wrap: anywhere; text-underline-offset: 3px; }
-a:hover { text-decoration-thickness: 2px; }
-a:focus-visible, video:focus-visible, audio:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-@media (max-width: 600px) {
-  body { padding: 16px; }
-  article.record { padding: 14px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
-}
-@media (forced-colors: active) {
-  :root {
-    --bg: Canvas;
-    --surface: Canvas;
-    --surface-note: Canvas;
-    --border: CanvasText;
-    --text: CanvasText;
-    --muted: CanvasText;
-    --accent: LinkText;
-  }
-  a:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid Highlight; }
-}
-@media print {
-  body { background: #ffffff; color: #000000; padding: 0; }
-  article.record { break-inside: avoid; border-color: #cccccc; background: #ffffff; }
-}
-</style>
-</head><body><main>
-<h1>${escapeHtml(title)}</h1>
-<p class="av-snap-summary">${escapeHtml(summaryParts)}</p>
-${articles}
-</main></body></html>`;
+  const html = documentPage({
+    title,
+    summary,
+    articles,
+    locale,
+    policy: "default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none';"
+  });
 
   return {
     artifact: {
@@ -640,10 +550,6 @@ ${articles}
     omittedMedia,
     inlinedBytes
   };
-}
-
-function safeRelativeHref(value: string): string {
-  return safeRelativePath(value);
 }
 
 function escapeMarkdownUrl(value: string): string {
