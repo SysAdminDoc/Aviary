@@ -9,6 +9,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   if (ctx.options.getUnderTheHoodStatus && ctx.options.importUnderTheHood) {
     const status = ctx.options.getUnderTheHoodStatus();
     const intro = ctx.el("div", "av-row av-row-stack av-under-the-hood");
+    intro.dataset.avLabel = "X Under the Hood";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("X Under the Hood")),
@@ -20,7 +21,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     );
     const file = document.createElement("input");
     file.type = "file";
-    file.className = "av-text-input";
+    file.className = "av-file-input";
     file.accept = ".json,application/json";
     file.setAttribute("aria-label", ctx.t("Import X Under the Hood JSON"));
     file.addEventListener("change", () => {
@@ -49,6 +50,9 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         .catch((error: unknown) => {
           ctx.options.onError("Under the Hood import failed", error);
           ctx.setStatus("Under the Hood report could not be read.");
+        })
+        .finally(() => {
+          file.value = "";
         });
     });
     intro.append(copy, file);
@@ -159,7 +163,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     semanticToggle.checked = ctx.state.unifiedSemantic;
     semanticToggle.setAttribute("aria-label", ctx.t("Semantic ranking"));
     const semanticCopy = ctx.el("span", "av-row-description", ctx.t("Semantic ranking"));
-    const semanticRow = ctx.el("label", "av-inline-controls");
+    const semanticRow = ctx.el("label", "av-inline-toggle");
     semanticRow.append(semanticToggle, semanticCopy);
     const results = ctx.el("div", "av-search-results");
     results.setAttribute("aria-live", "polite");
@@ -283,9 +287,17 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         const kindSelect = document.createElement("select");
         kindSelect.className = "av-select av-media-review-kind";
         kindSelect.setAttribute("aria-label", ctx.t("Media kind"));
+        const kindLabel = (kind: string): string => {
+          if (kind === "photo") return ctx.t("Photo");
+          if (kind === "video") return ctx.t("Video");
+          if (kind === "thumbnail") return ctx.t("Thumbnail");
+          if (kind === "audio") return ctx.t("Audio");
+          if (kind === "subtitle") return ctx.t("Caption");
+          return kind;
+        };
         const kindChoices: Array<[string, string]> = [
           ["all", ctx.t("Every kind")],
-          ...preview.kinds.map((kind): [string, string] => [kind, kind])
+          ...preview.kinds.map((kind): [string, string] => [kind, kindLabel(kind)])
         ];
         for (const [value, label] of kindChoices) {
           const option = document.createElement("option");
@@ -372,7 +384,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             )
           );
         }
-        review.append(kindSelect, selectAllLabel, summary, list);
+        review.append(kindSelect, selectAllLabel, summary);
+        if (preview.items.length > 0) review.append(list);
         if (preview.unavailable.length > 0) review.append(skipped);
         review.append(actions);
         refreshSummary();
@@ -500,6 +513,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     );
 
     const bookmarkRow = ctx.el("div", "av-row av-row-stack");
+    bookmarkRow.dataset.avLabel = "Find local bookmarks";
     const bookmarkCopy = ctx.el("span", "av-row-copy");
     bookmarkCopy.append(
       ctx.el("span", "av-row-label", ctx.t("Find local bookmarks")),
@@ -644,6 +658,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         saveButton.type = "button";
         saveButton.addEventListener("click", () => {
           saveButton.disabled = true;
+          saveButton.setAttribute("aria-busy", "true");
           void ctx.options
             .updateBookmark!(entry.id, {
               tags: ctx.splitBookmarkTags(tags.value),
@@ -659,12 +674,14 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               ctx.options.onError("Bookmark update failed", error);
               ctx.setStatus("Could not update bookmark.");
               saveButton.disabled = false;
+              saveButton.removeAttribute("aria-busy");
             });
         });
         const remove = ctx.el("button", "av-button av-button-secondary", ctx.t("Remove")) as HTMLButtonElement;
         remove.type = "button";
         remove.addEventListener("click", () => {
           remove.disabled = true;
+          remove.setAttribute("aria-busy", "true");
           void ctx.options
             .removeBookmark!(entry.id)
             .then((removed) => {
@@ -675,6 +692,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               ctx.options.onError("Bookmark removal failed", error);
               ctx.setStatus("Could not remove bookmark.");
               remove.disabled = false;
+              remove.removeAttribute("aria-busy");
             });
         });
         controls.append(saveButton, remove);

@@ -232,25 +232,40 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
       );
     }
     if (ctx.options.createProfile) {
-      rows.push(
-        ctx.textInputRow(
-          "New profile",
-          "Create an empty offline profile before switching accounts or importing another archive.",
-          "",
-          async (label) => {
-            try {
-              const result = await ctx.options.createProfile!(label);
-              if (!result.ok) throw new Error(result.error ?? "Profile could not be created");
-              ctx.setStatus("Profile created. Reloading…");
-            } catch (error) {
-              ctx.options.onError("Profile creation failed", error);
-              ctx.setStatus("Profile creation failed.");
-            }
-          },
-          "action",
-          "Apply"
-        )
+      const profileRow = ctx.textInputRow(
+        "New profile",
+        "Create an empty offline profile before switching accounts or importing another archive.",
+        "",
+        async (label) => {
+          try {
+            const result = await ctx.options.createProfile!(label);
+            if (!result.ok) throw new Error(result.error ?? "Profile could not be created");
+            ctx.setStatus("Profile created. Reloading…");
+          } catch (error) {
+            ctx.options.onError("Profile creation failed", error);
+            ctx.setStatus("Profile creation failed.");
+          }
+        },
+        "action",
+        "Apply"
       );
+      const profileInput = profileRow.querySelector<HTMLInputElement>("input");
+      if (profileInput) {
+        profileInput.required = true;
+        const syncProfileName = (): void => {
+          profileInput.setCustomValidity(
+            profileInput.value.trim().length > 0 ? "" : ctx.t("Enter a profile name.")
+          );
+        };
+        syncProfileName();
+        profileInput.addEventListener("input", () => {
+          syncProfileName();
+          if (profileInput.getAttribute("aria-invalid") === "true") {
+            ctx.syncFieldValidity(profileInput);
+          }
+        });
+      }
+      rows.push(profileRow);
     }
   }
   rows.push(...buildBisectRows(ctx));
@@ -516,6 +531,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.listAria2Active && ctx.options.cancelAria2) {
     const row = ctx.el("div", "av-row av-row-stack");
+    row.dataset.avLabel = "Aria2 active downloads";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Aria2 active downloads")),
@@ -523,6 +539,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
     );
     const list = ctx.el("div", "av-search-results");
     list.setAttribute("aria-live", "polite");
+    list.append(ctx.el("div", "av-row-description", ctx.t("Select Refresh to check active Aria2 transfers.")));
     const refreshBtn = ctx.el("button", "av-button av-button-secondary", ctx.t("Refresh")) as HTMLButtonElement;
     refreshBtn.type = "button";
     const refresh = async (): Promise<void> => {
@@ -531,12 +548,15 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       try {
         const active = await ctx.options.listAria2Active!();
         list.replaceChildren();
+        list.removeAttribute("role");
         if (active.length === 0) {
           list.append(ctx.el("div", "av-row-description", ctx.t("No active downloads.")));
           return;
         }
+        list.setAttribute("role", "list");
         for (const job of active) {
           const item = ctx.el("div", "av-search-hit");
+          item.setAttribute("role", "listitem");
           const total = job.totalLength > 0 ? `${Math.round((job.completedLength / job.totalLength) * 100)}%` : "?";
           item.append(
             ctx.el("span", "av-row-label", `${job.path || job.gid} · ${total}`),
@@ -547,6 +567,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           cancel.addEventListener("click", () => {
             void (async () => {
               cancel.disabled = true;
+              cancel.setAttribute("aria-busy", "true");
               try {
                 const result = await ctx.options.cancelAria2!(job.gid);
                 if (result.ok) {
@@ -566,6 +587,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                 ctx.setStatus("Aria2 cancel failed.");
               } finally {
                 cancel.disabled = false;
+                cancel.removeAttribute("aria-busy");
               }
             })();
           });
@@ -738,6 +760,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.crosspost) {
     const threadRow = ctx.el("label", "av-row av-inline-toggle");
+    threadRow.dataset.avLabel = "Crosspost as thread";
     const copy = ctx.el("span", "av-row-copy");
     const threadLabel = ctx.el("span", "av-row-label", ctx.t("Crosspost as thread"));
     threadLabel.id = "av-crosspost-thread-label";
@@ -1043,6 +1066,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.semanticSearchQuery) {
     const row = ctx.el("div", "av-row av-row-stack");
+    row.dataset.avLabel = "Semantic search";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Semantic search")),
@@ -1060,8 +1084,15 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
     countStatus.setAttribute("role", "status");
     countStatus.setAttribute("aria-live", "polite");
     const results = ctx.el("div", "av-search-results");
+    results.append(ctx.el("div", "av-row-description", ctx.t("Type a phrase to search captured posts by meaning.")));
     let pending: number | undefined;
     let searchSequence = 0;
+    ctx.registerCleanup(() => {
+      if (pending !== undefined) {
+        clearTimeout(pending);
+        pending = undefined;
+      }
+    });
     input.addEventListener("input", () => {
       if (pending !== undefined) clearTimeout(pending);
       const sequence = ++searchSequence;
@@ -1069,7 +1100,9 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       if (query.length === 0) {
         countStatus.textContent = "";
         results.removeAttribute("role");
-        results.replaceChildren();
+        results.replaceChildren(
+          ctx.el("div", "av-row-description", ctx.t("Type a phrase to search captured posts by meaning."))
+        );
         pending = undefined;
         return;
       }
@@ -1205,8 +1238,10 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         ctx.el("span", "av-row-description", ctx.t("Drawn from the audit log; only failed integration calls show up."))
       );
       const list = ctx.el("div", "av-search-results");
+      list.setAttribute("role", "list");
       for (const error of errors.slice(0, 8)) {
         const item = ctx.el("div", "av-search-hit");
+        item.setAttribute("role", "listitem");
         item.append(
           ctx.el("span", "av-row-label", `${error.kind} · ${error.at}`),
           ctx.el("span", "av-row-description", error.message.slice(0, 200))
@@ -1349,6 +1384,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.previewLibraryRestore && ctx.options.restoreLibraryBackup) {
     const fileRow = ctx.el("div", "av-row av-row-stack");
+    fileRow.dataset.avLabel = "Choose a library backup";
     const fileCopy = ctx.el("span", "av-row-copy");
     fileCopy.append(
       ctx.el("span", "av-row-label", ctx.t("Choose a library backup")),
@@ -1360,7 +1396,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
     );
     const fileInput = document.createElement("input");
     fileInput.type = "file";
-    fileInput.className = "av-text-input";
+    fileInput.className = "av-file-input";
     fileInput.accept = ".json,application/json";
     fileInput.setAttribute("aria-label", ctx.t("Choose a library backup"));
     fileInput.addEventListener("change", () => {
@@ -1386,6 +1422,9 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
           ctx.state.pendingLibraryBackupPreview = null;
           ctx.options.onError("Could not read library backup", error);
           ctx.setStatus("Could not read library backup.");
+        })
+        .finally(() => {
+          fileInput.value = "";
         });
     });
     fileRow.append(fileCopy, fileInput);

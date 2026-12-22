@@ -42,7 +42,9 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
         .map((entry) => entry.trim().toLowerCase())
         .filter((entry) => entry.length > 0);
       const valid = parsed.length > 0 && parsed.every((entry) => supportedFormats.has(entry));
-      formatsInput.setCustomValidity(valid ? "" : ctx.t("Enter a valid value."));
+      formatsInput.setCustomValidity(
+        valid ? "" : ctx.t("Use comma-separated values from: json, csv, html, markdown, xlsx.")
+      );
       ctx.syncFieldValidity(formatsInput);
     });
   }
@@ -204,18 +206,18 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
           if (result.records === 0) {
             ctx.setStatus("No posts found on this view. Scroll the timeline to load some, then export again.");
           } else if (files > 1) {
-            ctx.setStatusCopy("Exported {records} records across {files} ZIPs → {filename}", {
+            ctx.setStatusCopy("Exported {records} records across {files} ZIPs → {filename}.", {
               records: result.records,
               files,
               filename: result.filename
             });
           } else if (result.records === 1) {
-            ctx.setStatusCopy("Exported {records} record → {filename}", {
+            ctx.setStatusCopy("Exported {records} record → {filename}.", {
               records: result.records,
               filename: result.filename
             });
           } else {
-            ctx.setStatusCopy("Exported {records} records → {filename}", {
+            ctx.setStatusCopy("Exported {records} records → {filename}.", {
               records: result.records,
               filename: result.filename
             });
@@ -410,6 +412,7 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
   const actions = ctx.el("div", "av-preservation-actions");
   actions.setAttribute("role", "group");
   actions.setAttribute("aria-label", ctx.t("Preservation archive actions"));
+  const emptyArchive = estimate !== undefined && estimate.records === 0;
   const archiveButtons: HTMLButtonElement[] = [];
   const run = async (
     button: HTMLButtonElement,
@@ -424,12 +427,14 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
       await operation();
     } finally {
       button.removeAttribute("aria-busy");
-      archiveButtons.forEach((candidate) => { candidate.disabled = false; });
+      archiveButtons.forEach((candidate) => { candidate.disabled = emptyArchive; });
     }
   };
 
   if (ctx.options.downloadWarc) {
     const warc = ctx.button("WARC", "av-button av-button-secondary");
+    warc.type = "button";
+    warc.disabled = emptyArchive;
     archiveButtons.push(warc);
     warc.addEventListener("click", () => {
       void run(warc, "Building WARC archive…", async () => {
@@ -447,6 +452,8 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
 
   if (ctx.options.downloadWacz) {
     const wacz = ctx.button("WACZ", "av-button av-button-primary");
+    wacz.type = "button";
+    wacz.disabled = emptyArchive;
     archiveButtons.push(wacz);
     let waczController: AbortController | undefined;
     const cancelWacz = ctx.button("Cancel", "av-button av-button-secondary");
@@ -501,6 +508,7 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
   replay.href = "https://replayweb.page/";
   replay.target = "_blank";
   replay.rel = "noopener noreferrer";
+  replay.setAttribute("aria-label", ctx.t("Open replayweb.page (opens in a new tab)"));
   actions.append(replay);
   row.append(copy, actions);
   return row;
@@ -565,6 +573,7 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
     actions.replaceChildren();
     if (signing.state === "invalid" && ctx.options.replaceWaczSigningKey) {
       const replace = ctx.button("Replace keypair", "av-button av-button-secondary");
+      replace.type = "button";
       actionButtons.push(replace);
       replace.addEventListener("click", () => {
         void run(replace, "Creating a new signing identity…", async () => {
@@ -585,6 +594,7 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
 
     if (ctx.options.downloadSignedWacz) {
       const signed = ctx.button("Aviary-only WACZ proof", "av-button av-button-primary");
+      signed.type = "button";
       actionButtons.push(signed);
       signed.addEventListener("click", () => {
         void run(signed, "Creating Aviary-only WACZ proof…", async () => {
@@ -626,6 +636,7 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
 
     if (ctx.options.exportWaczSigningKey) {
       const exportKey = ctx.button("Export keypair", "av-button av-button-secondary");
+      exportKey.type = "button";
       actionButtons.push(exportKey);
       exportKey.addEventListener("click", () => {
         void run(exportKey, "Preparing signing keypair…", async () => {

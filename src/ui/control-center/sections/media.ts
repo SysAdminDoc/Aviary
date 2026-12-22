@@ -287,6 +287,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.exportMediaHistory) {
     const row = ctx.el("div", "av-row av-row-stack av-media-history-export");
+    row.dataset.avLabel = "Export download history";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Export download history")),
@@ -301,9 +302,35 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     to.type = "date";
     to.className = "av-text-input";
     to.setAttribute("aria-label", ctx.t("History end date"));
+    const rangeError = ctx.el("span", "av-field-error");
+    rangeError.id = "av-media-history-range-error";
+    rangeError.hidden = true;
+    const validateRange = (): boolean => {
+      const invalid = Boolean(from.value && to.value && from.value > to.value);
+      if (invalid) {
+        to.setAttribute("aria-invalid", "true");
+        to.setAttribute("aria-describedby", rangeError.id);
+        rangeError.textContent = ctx.t("End date must be on or after start date.");
+        rangeError.hidden = false;
+        return false;
+      }
+      to.removeAttribute("aria-invalid");
+      to.removeAttribute("aria-describedby");
+      rangeError.textContent = "";
+      rangeError.hidden = true;
+      return true;
+    };
+    from.addEventListener("input", validateRange);
+    to.addEventListener("input", validateRange);
     const exportButton = ctx.button("Export range", "av-button av-button-secondary");
+    exportButton.type = "button";
     exportButton.addEventListener("click", () => {
+      if (!validateRange()) {
+        to.focus({ preventScroll: true });
+        return;
+      }
       exportButton.disabled = true;
+      exportButton.setAttribute("aria-busy", "true");
       void ctx.options.exportMediaHistory!({ from: from.value || null, to: to.value || null })
         .then((result) => {
           ctx.setStatusCopy("History exported: {records} records in {files} files.", {
@@ -317,10 +344,11 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
         })
         .finally(() => {
           exportButton.disabled = false;
+          exportButton.removeAttribute("aria-busy");
         });
     });
     controls.append(from, to, exportButton);
-    row.append(copy, controls);
+    row.append(copy, controls, rangeError);
     rows.push(row);
   }
 
@@ -375,31 +403,37 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     label: string,
     description: string,
     action: () => { ok: boolean; error?: string },
-    success: string
+    success: string,
+    disabled = false
   ): void => {
-    rows.push(
-      ctx.actionRow(
-        label,
-        description,
-        async () => {
-          const result = action();
-          if (!result.ok) {
-            throw new Error(result.error ?? `${label} failed`);
-          }
-          ctx.render();
-          ctx.setStatus(success);
-        },
-        "The batch did not take that instruction. It may have already finished. Reopen this section to see its current state."
-      )
+    const actionEl = ctx.actionRow(
+      label,
+      description,
+      async () => {
+        const result = action();
+        if (!result.ok) {
+          throw new Error(result.error ?? `${label} failed`);
+        }
+        ctx.render();
+        ctx.setStatus(success);
+      },
+      "The batch did not take that instruction. It may have already finished. Reopen this section to see its current state."
     );
+    if (disabled) {
+      const button = actionEl.querySelector<HTMLButtonElement>("button");
+      if (button) button.disabled = true;
+    }
+    rows.push(actionEl);
   };
 
+  const batchStatus = status?.batch?.status;
   if (ctx.options.pauseMediaBatch) {
     mediaControlAction(
       "Pause media batch",
       "Stop starting new downloads; the current downloads finish and the queue remains resumable.",
       ctx.options.pauseMediaBatch,
-      "Media batch paused."
+      "Media batch paused.",
+      status !== undefined && batchStatus !== "running"
     );
   }
   if (ctx.options.resumeMediaBatch) {
@@ -407,7 +441,8 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
       "Resume media batch",
       "Continue the active batch from its durable queue.",
       ctx.options.resumeMediaBatch,
-      "Media batch resumed."
+      "Media batch resumed.",
+      status !== undefined && batchStatus !== "paused"
     );
   }
   if (ctx.options.cancelMediaBatch) {
@@ -415,7 +450,8 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
       "Cancel media batch",
       "Stop scheduling new downloads and leave unfinished queue entries available for recovery.",
       ctx.options.cancelMediaBatch,
-      "Media batch cancelling."
+      "Media batch cancelling.",
+      status !== undefined && batchStatus !== "running" && batchStatus !== "paused"
     );
   }
   if (ctx.options.resumePendingMediaJobs) {

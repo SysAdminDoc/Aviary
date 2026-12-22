@@ -228,6 +228,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.importArchive) {
     const row = ctx.el("div", "av-row av-row-stack");
+    row.dataset.avLabel = "Import official X archive";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Import official X archive")),
@@ -337,6 +338,12 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     // Searching a large imported archive walks every record; running that per keystroke
     // froze the panel while typing.
     let searchTimer: ReturnType<typeof setTimeout> | undefined;
+    ctx.registerCleanup(() => {
+      if (searchTimer !== undefined) {
+        clearTimeout(searchTimer);
+        searchTimer = undefined;
+      }
+    });
     input.addEventListener("input", () => {
       if (searchTimer !== undefined) {
         clearTimeout(searchTimer);
@@ -409,7 +416,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearCleanupQueue) {
     rows.push(
-      ctx.actionRow("Clear cleanup queue", "Drop every queued item without touching account data.", async () => {
+      ctx.confirmActionRow("Clear cleanup queue", "Drop every queued item without touching account data.", async () => {
         try {
           await ctx.options.clearCleanupQueue!();
           await ctx.save("Cleanup queue cleared.");

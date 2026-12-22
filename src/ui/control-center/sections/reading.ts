@@ -377,6 +377,12 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
         if (input) {
           input.required = true;
           input.pattern = "^([01]\\d|2[0-3]):[0-5]\\d$";
+          const validateTime = (): void => {
+            const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.value.trim());
+            input.setCustomValidity(valid ? "" : ctx.t("Use 24-hour HH:MM time (00:00 to 23:59)."));
+            ctx.syncFieldValidity(input);
+          };
+          input.addEventListener("input", validateTime);
         }
         return startRow;
       })(),
@@ -394,6 +400,12 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
         if (input) {
           input.required = true;
           input.pattern = "^([01]\\d|2[0-3]):[0-5]\\d$";
+          const validateTime = (): void => {
+            const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.value.trim());
+            input.setCustomValidity(valid ? "" : ctx.t("Use 24-hour HH:MM time (00:00 to 23:59)."));
+            ctx.syncFieldValidity(input);
+          };
+          input.addEventListener("input", validateTime);
         }
         return endRow;
       })(),
@@ -1057,9 +1069,13 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
 
   const actions = ctx.el("div", "av-rule-set-actions");
   const exportButton = ctx.button("Export .txt", "av-button av-button-secondary");
+  exportButton.type = "button";
   const previewButton = ctx.button("Preview", "av-button av-button-secondary");
+  previewButton.type = "button";
   const addButton = ctx.button("Add rules", "av-button av-button-primary");
+  addButton.type = "button";
   const replaceButton = ctx.button("Replace rules", "av-button av-button-secondary");
+  replaceButton.type = "button";
   const previewCopy = ctx.el("div", "av-rule-set-preview", ctx.t("Paste rules to see both import choices."));
   previewCopy.setAttribute("role", "status");
   previewCopy.setAttribute("aria-live", "polite");
@@ -1115,6 +1131,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
   exportButton.addEventListener("click", () => {
     if (ctx.guardDraft()) return;
     exportButton.disabled = true;
+    exportButton.setAttribute("aria-busy", "true");
     void ctx.options
       .exportFilterRules!()
       .then((result) => {
@@ -1129,6 +1146,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
       })
       .finally(() => {
         exportButton.disabled = false;
+        exportButton.removeAttribute("aria-busy");
       });
   });
 
@@ -1151,6 +1169,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
   const apply = (mode: "add" | "replace", button: HTMLButtonElement): void => {
     if (ctx.guardDraft()) return;
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     void ctx.options
       .applyFilterRuleImport!(textarea.value, mode)
       .then((plan) => {
@@ -1179,6 +1198,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
       })
       .finally(() => {
         button.disabled = false;
+        button.removeAttribute("aria-busy");
       });
   };
 
@@ -1193,6 +1213,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
   };
   ctx.registerCleanup(clearReplaceTimer);
   const replaceCancelButton = ctx.button("Cancel", "av-button av-button-secondary");
+  replaceCancelButton.type = "button";
   replaceCancelButton.hidden = true;
   const disarmReplace = (focusButton = false): void => {
     clearReplaceTimer();
@@ -1406,6 +1427,7 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
     restore.type = "button";
     restore.addEventListener("click", () => {
       restore.disabled = true;
+      restore.setAttribute("aria-busy", "true");
       void ctx.options
         .unhidePost?.(entry.key)
         .then((restored) => {
@@ -1416,6 +1438,7 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
           ctx.options.onError("Could not restore the post", error);
           ctx.setStatus("Could not restore the post.");
           restore.disabled = false;
+          restore.removeAttribute("aria-busy");
         });
     });
     row.append(copy, restore);

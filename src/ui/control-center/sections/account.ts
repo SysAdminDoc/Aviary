@@ -106,14 +106,18 @@ function attachCleanupNumberValidation(
   row.append(err);
   input.addEventListener("input", () => {
     const valid = input.checkValidity();
+    const existing = (input.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .filter((token) => token.length > 0 && token !== err.id);
     if (valid) {
       input.removeAttribute("aria-invalid");
-      input.removeAttribute("aria-describedby");
+      if (existing.length > 0) input.setAttribute("aria-describedby", existing.join(" "));
+      else input.removeAttribute("aria-describedby");
       err.textContent = "";
       err.hidden = true;
     } else {
       input.setAttribute("aria-invalid", "true");
-      input.setAttribute("aria-describedby", err.id);
+      input.setAttribute("aria-describedby", [...existing, err.id].join(" "));
       err.textContent = ctx.localizedCopy("Enter a whole number between {min} and {max}.", { min: 0, max });
       err.hidden = false;
     }

@@ -55,17 +55,18 @@ export function buildPresetRows(ctx: PanelContext): HTMLElement[] {
     apply.addEventListener("click", () => {
       if (ctx.guardDraft()) return;
       apply.disabled = true;
+      apply.setAttribute("aria-busy", "true");
       void ctx.options
         .applyPreset!(preset.id)
         .then((result) => {
           ctx.render();
           if (result.applied) {
-            ctx.setStatusCopy("Preset applied: {preset} ({changes})", {
+            ctx.setStatusCopy("Preset applied: {preset} ({changes}).", {
               preset: ctx.t(preset.label),
               changes: result.changes.length
             });
           } else {
-            ctx.setStatusCopy("Preset already applied: {preset}", { preset: ctx.t(preset.label) });
+            ctx.setStatusCopy("Preset already applied: {preset}.", { preset: ctx.t(preset.label) });
           }
         })
         .catch((error: unknown) => {
@@ -74,6 +75,7 @@ export function buildPresetRows(ctx: PanelContext): HTMLElement[] {
         })
         .finally(() => {
           apply.disabled = false;
+          apply.removeAttribute("aria-busy");
         });
     });
     row.append(cardHeader);
