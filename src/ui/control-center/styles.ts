@@ -1593,7 +1593,23 @@ input[type="checkbox"] {
 .av-cleanup-advanced-body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
   padding: 0 12px 12px;
+}
+
+.av-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  margin-inline-start: 6px;
+  border: 1px solid var(--av-border, rgb(47, 51, 54));
+  border-radius: 999px;
+  background: var(--av-surface-raised, rgb(22, 32, 42));
+  color: var(--av-text, rgb(239, 243, 244));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  vertical-align: middle;
 }
 
 .av-cleanup-advanced-body .av-row {
@@ -1688,7 +1704,11 @@ input[type="checkbox"] {
   }
 
   .av-button,
-  .av-select {
+  .av-select,
+  .av-nav-item,
+  .av-nav-group-toggle,
+  .av-search-input,
+  .av-cleanup-number {
     min-height: 44px;
   }
 
@@ -1755,6 +1775,8 @@ input[type="checkbox"] {
   .av-row,
   .av-button,
   .av-select,
+  .av-chip,
+  .av-pill,
   .av-preset-card,
   .av-start-note,
   .av-start-task,

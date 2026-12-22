@@ -249,8 +249,6 @@ function relabelReplyControls(root: ParentNode | Element, ctx: FeatureContext): 
       reply.setAttribute(LABEL_ATTR, reply.getAttribute("aria-label") ?? "");
     }
     reply.setAttribute("aria-label", label);
-    // The same wording on hover, so a sighted reader gets what a screen reader is told.
-    reply.title = label;
   }
 }
 
@@ -263,7 +261,6 @@ function restoreReplyControls(): void {
       reply.setAttribute("aria-label", original);
     }
     reply.removeAttribute(LABEL_ATTR);
-    reply.removeAttribute("title");
   }
 }
 

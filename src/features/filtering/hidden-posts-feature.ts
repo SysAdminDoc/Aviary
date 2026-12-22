@@ -856,4 +856,20 @@ const TOAST_CSS = `
   transition: none;
   transform: none;
 }
+
+@media (forced-colors: active) {
+  .av-toast {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .av-toast-undo {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-toast-undo:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 `;

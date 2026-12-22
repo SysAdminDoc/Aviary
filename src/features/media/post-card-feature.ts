@@ -103,7 +103,14 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
       : Array.from(root.querySelectorAll('article[data-testid="tweet"]'));
 
   for (const article of articles) {
-    if (article.getAttribute(PROCESSED_ATTR) === "1") continue;
+    if (article.getAttribute(PROCESSED_ATTR) === "1") {
+      const existing = article.querySelector<HTMLButtonElement>(`[${BUTTON_ATTR}]`);
+      if (existing) {
+        existing.textContent = ft(ctx, "Card");
+        existing.setAttribute("aria-label", ft(ctx, "Post image card actions"));
+      }
+      continue;
+    }
     const bar = postActionBar(article);
     if (!bar) continue;
     article.setAttribute(PROCESSED_ATTR, "1");
@@ -268,7 +275,8 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   const viewportHeight = globalThis.innerHeight || 600;
   const menuWidth = menuRect.width || 200;
   const menuHeight = menuRect.height || 88;
-  menu.style.left = `${Math.max(12, Math.min(rect.left, viewportWidth - menuWidth - 12))}px`;
+  const rawLeft = menu.dir === "rtl" ? rect.right - menuWidth : rect.left;
+  menu.style.left = `${Math.max(12, Math.min(rawLeft, viewportWidth - menuWidth - 12))}px`;
   const fitsBelow = rect.bottom + 6 + menuHeight <= viewportHeight - 12;
   const top = fitsBelow
     ? rect.bottom + 6
@@ -345,6 +353,11 @@ function ensureStyle(): void {
     .av-card-menu-item:disabled {
       opacity: 0.45;
       cursor: not-allowed;
+    }
+    @media (pointer: coarse) {
+      .av-card-trigger, .av-card-menu-item {
+        min-height: 44px;
+      }
     }
     @media (forced-colors: active) {
       .av-card-trigger, .av-card-menu {

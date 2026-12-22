@@ -11,8 +11,24 @@ import {
 } from "./audience.ts";
 import { languageAttribute, normalizePostLanguage } from "./language.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
+import { translateText } from "../../platform/i18n.ts";
 
 const TEXT_ENCODER = new TextEncoder();
+
+const STANDALONE_SNAPSHOT_COPY = {
+  title: "Aviary standalone snapshot",
+  audienceOmitted: "omitted by share-export audience settings.",
+  bytesNotCaptured: "media bytes were not captured.",
+  typeNotEligible: "media type is not eligible for inline embedding.",
+  byteLimitOmitted: "{kind} ({bytes} bytes): omitted to stay within the snapshot byte limit.",
+  unknownAuthor: "Unknown",
+  postCountSingular: "{count} post",
+  postCountPlural: "{count} posts",
+  excludedByAudience: "{count} excluded by audience settings",
+  mediaInlined: "{count} media inlined ({bytes} bytes)",
+  mediaOmitted: "{count} media omitted",
+  generatedAt: "Generated {at}"
+} as const;
 
 export const STANDALONE_SNAPSHOT_MAX_INLINE_BYTES = 16 * 1024 * 1024;
 export const STANDALONE_SNAPSHOT_MAX_ITEM_BYTES = 4 * 1024 * 1024;
@@ -192,7 +208,7 @@ function htmlArtifact(records: ExportRecord[]): ExportArtifact {
       return `<article class="record" data-audience="${normalizeAudience(record.audience)}">
   <header>
     <strong>${escapeHtml(record.displayName ?? record.handle ?? "Unknown")}</strong>
-    <span class="handle">@${escapeHtml(record.handle ?? "")}</span>
+    ${record.handle ? `<span class="handle">@${escapeHtml(record.handle)}</span>` : ""}
     <time datetime="${escapeHtml(record.capturedAt)}">${escapeHtml(record.capturedAt)}</time>
   </header>
   <p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text).replace(/\n/g, "<br>")}</bdi></p>
@@ -368,9 +384,10 @@ export function formatStandaloneHtmlSnapshot(
       ? Math.max(0, Math.min(maxInlineMediaBytes, Math.trunc(rawMaxItem)))
       : Math.min(maxInlineMediaBytes, STANDALONE_SNAPSHOT_MAX_ITEM_BYTES);
   const locale = options.locale && options.locale !== "auto" ? options.locale : "en";
+  const t = (text: string): string => translateText(locale, text);
   const dir = localeDirection(locale);
   const generatedAt = (options.generatedAt ?? new Date()).toISOString();
-  const title = options.title?.trim() || "Aviary standalone snapshot";
+  const title = options.title?.trim() || t(STANDALONE_SNAPSHOT_COPY.title);
 
   let inlinedMedia = 0;
   let omittedMedia = 0;
@@ -387,7 +404,7 @@ export function formatStandaloneHtmlSnapshot(
               (mediaAudience === "unknown" && !selection.includeUnknown)
             ) {
               omittedMedia += 1;
-              return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: omitted by share-export audience settings.</figcaption></figure>`;
+              return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: ${escapeHtml(t(STANDALONE_SNAPSHOT_COPY.audienceOmitted))}</figcaption></figure>`;
             }
           }
           const safeRemote = safeHref(entry.url || entry.sourceUrl || "");
@@ -397,13 +414,13 @@ export function formatStandaloneHtmlSnapshot(
 
           if (!(entry.bytes instanceof Uint8Array) || entry.bytes.byteLength === 0) {
             omittedMedia += 1;
-            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: media bytes were not captured.${remoteLink}</figcaption></figure>`;
+            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: ${escapeHtml(t(STANDALONE_SNAPSHOT_COPY.bytesNotCaptured))}${remoteLink}</figcaption></figure>`;
           }
 
           const mime = resolveSafeInlineMime(entry);
           if (!mime) {
             omittedMedia += 1;
-            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: media type is not eligible for inline embedding.${remoteLink}</figcaption></figure>`;
+            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)}: ${escapeHtml(t(STANDALONE_SNAPSHOT_COPY.typeNotEligible))}${remoteLink}</figcaption></figure>`;
           }
 
           if (
@@ -411,7 +428,11 @@ export function formatStandaloneHtmlSnapshot(
             inlinedBytes + entry.bytes.byteLength > maxInlineMediaBytes
           ) {
             omittedMedia += 1;
-            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(entry.kind)} (${entry.bytes.byteLength} bytes): omitted to stay within the snapshot byte limit.${remoteLink}</figcaption></figure>`;
+            return `<figure class="av-snap-media-note"><figcaption>${escapeHtml(
+              t(STANDALONE_SNAPSHOT_COPY.byteLimitOmitted)
+                .replace("{kind}", () => entry.kind)
+                .replace("{bytes}", () => String(entry.bytes!.byteLength))
+            )}${remoteLink}</figcaption></figure>`;
           }
 
           inlinedBytes += entry.bytes.byteLength;
@@ -436,11 +457,12 @@ export function formatStandaloneHtmlSnapshot(
         ? `<a href="${escapeHtml(permalinkHref)}" rel="noopener noreferrer">${escapeHtml(permalinkHref)}</a>`
         : "";
       const displayTime = record.createdAt ?? record.capturedAt;
+      const authorName = record.displayName ?? record.handle ?? t(STANDALONE_SNAPSHOT_COPY.unknownAuthor);
 
       return `<article class="record" data-audience="${normalizeAudience(record.audience)}">
   <header>
-    <strong>${escapeHtml(record.displayName ?? record.handle ?? "Unknown")}</strong>
-    <span class="handle">@${escapeHtml(record.handle ?? "")}</span>
+    <strong>${escapeHtml(authorName)}</strong>
+    ${record.handle ? `<span class="handle">@${escapeHtml(record.handle)}</span>` : ""}
     <time datetime="${escapeHtml(displayTime)}">${escapeHtml(displayTime)}</time>
   </header>
   <p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text).replace(/\n/g, "<br>")}</bdi></p>
@@ -450,12 +472,23 @@ export function formatStandaloneHtmlSnapshot(
     })
     .join("\n");
 
+  const postCountText = (
+    visible.length === 1
+      ? t(STANDALONE_SNAPSHOT_COPY.postCountSingular)
+      : t(STANDALONE_SNAPSHOT_COPY.postCountPlural)
+  ).replace("{count}", () => String(visible.length));
   const summaryParts = [
-    `${visible.length} ${visible.length === 1 ? "post" : "posts"}`,
-    excludedRecords > 0 ? `${excludedRecords} excluded by audience settings` : "",
-    `${inlinedMedia} media inlined (${inlinedBytes} bytes)`,
-    omittedMedia > 0 ? `${omittedMedia} media omitted` : "",
-    `generated ${generatedAt}`
+    postCountText,
+    excludedRecords > 0
+      ? t(STANDALONE_SNAPSHOT_COPY.excludedByAudience).replace("{count}", () => String(excludedRecords))
+      : "",
+    t(STANDALONE_SNAPSHOT_COPY.mediaInlined)
+      .replace("{count}", () => String(inlinedMedia))
+      .replace("{bytes}", () => String(inlinedBytes)),
+    omittedMedia > 0
+      ? t(STANDALONE_SNAPSHOT_COPY.mediaOmitted).replace("{count}", () => String(omittedMedia))
+      : "",
+    t(STANDALONE_SNAPSHOT_COPY.generatedAt).replace("{at}", () => generatedAt)
   ]
     .filter(Boolean)
     .join(" · ");

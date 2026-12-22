@@ -117,9 +117,38 @@ function scheduleRecheck(ctx: FeatureContext): void {
   timer = setInterval(() => applyFocusMode(ctx), 30_000);
 }
 
+function formatFocusWindow(ctx: FeatureContext): string {
+  return ft(ctx, "{start} to {end}")
+    .replace("{start}", () => ctx.settings.layout.focusStart)
+    .replace("{end}", () => ctx.settings.layout.focusEnd);
+}
+
 function showPanel(ctx: FeatureContext): void {
   ensureStyle();
-  if (document.getElementById(HOST_ID)) {
+  const locale = ctx.settings?.i18n?.locale;
+  const dir =
+    locale && locale !== "auto"
+      ? localeDirection(locale)
+      : document.documentElement.dir || "ltr";
+  const existing = document.getElementById(HOST_ID);
+  if (existing) {
+    existing.dir = dir;
+    const shadow = existing.shadowRoot;
+    if (shadow) {
+      const h2 = shadow.querySelector("h2");
+      if (h2) h2.textContent = ft(ctx, "Outside your reading hours");
+      const intro = shadow.querySelector("p:not(.window)");
+      if (intro) {
+        intro.textContent = ft(
+          ctx,
+          "Aviary is covering the timeline until your next window. Nothing is blocked and nothing left this device."
+        );
+      }
+      const win = shadow.querySelector(".window");
+      if (win) win.textContent = formatFocusWindow(ctx);
+      const btn = shadow.querySelector("button");
+      if (btn) btn.textContent = ft(ctx, "Let me through for five minutes");
+    }
     applyColumnInert(true);
     return;
   }
@@ -130,11 +159,7 @@ function showPanel(ctx: FeatureContext): void {
 
   const host = document.createElement("div");
   host.id = HOST_ID;
-  const locale = ctx.settings?.i18n?.locale;
-  host.dir =
-    locale && locale !== "auto"
-      ? localeDirection(locale)
-      : document.documentElement.dir || "ltr";
+  host.dir = dir;
   const shadow = host.attachShadow({ mode: "open" });
 
   const style = document.createElement("style");
@@ -155,7 +180,7 @@ function showPanel(ctx: FeatureContext): void {
 
   const window_ = document.createElement("p");
   window_.className = "window";
-  window_.textContent = `${ctx.settings.layout.focusStart} to ${ctx.settings.layout.focusEnd}`;
+  window_.textContent = formatFocusWindow(ctx);
 
   const button = document.createElement("button");
   button.type = "button";
@@ -254,6 +279,15 @@ button {
   cursor: pointer;
 }
 button:focus-visible { outline: 2px solid var(--av-accent, #1d9bf0); outline-offset: 2px; }
+@media (pointer: coarse) {
+  button { min-height: 44px; padding: 8px 18px; }
+}
+@media (forced-colors: active) {
+  .card { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  p, .window { color: CanvasText; }
+  button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonBorder; }
+  button:focus-visible { outline: 2px solid Highlight; }
+}
 `;
 
 function teardown(): void {

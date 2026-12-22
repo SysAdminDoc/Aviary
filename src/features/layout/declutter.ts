@@ -628,4 +628,22 @@ html.av-collapse-long-posts [data-av-long-post="collapsed"] {
   outline: 2px solid var(--av-accent, rgb(125, 211, 252));
   outline-offset: 2px;
 }
+
+@media (pointer: coarse) {
+  .av-long-post-toggle {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+}
+
+@media (forced-colors: active) {
+  .av-long-post-toggle {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-long-post-toggle:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 `;

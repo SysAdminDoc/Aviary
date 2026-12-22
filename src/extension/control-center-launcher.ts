@@ -36,17 +36,26 @@ export const controlCenterLauncherFeature: FeatureModule = {
     const style = document.createElement("style");
     style.textContent = `
       :host { all: initial; display: block; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+      :host([data-av-nav-mounted="false"]) {
+        position: fixed;
+        inset-inline-end: 16px;
+        bottom: 16px;
+        z-index: 2147483000;
+      }
       button {
         box-sizing: border-box;
         min-height: 40px;
         max-width: 220px;
-        padding: 0 16px;
+        padding: 8px 16px;
         border: 1px solid rgba(77, 211, 208, 0.55);
         border-radius: 999px;
         background: rgb(20, 32, 42);
         color: #f0f4f6;
-        font: 700 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+        font: 700 14px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
         cursor: pointer;
+      }
+      @media (pointer: coarse) {
+        button { min-height: 44px; }
       }
       button:hover { background: rgb(28, 46, 58); }
       button:focus-visible { outline: 2px solid #4dd3d0; outline-offset: 3px; }
@@ -176,9 +185,13 @@ export const controlCenterLauncherFeature: FeatureModule = {
       host.dataset.avColorMode = detectPageColorMode(ctx.settings);
       const nav = document.querySelector<HTMLElement>(NAV_SELECTOR)?.closest<HTMLElement>("nav");
       if (nav) {
+        host.dataset.avNavMounted = "true";
         if (host.parentElement !== nav) nav.append(host);
-      } else if (!host.isConnected) {
-        document.documentElement.append(host);
+      } else {
+        host.dataset.avNavMounted = "false";
+        if (!host.isConnected) {
+          document.documentElement.append(host);
+        }
       }
     };
     const scheduleMount = (): void => {
@@ -212,11 +225,14 @@ export const controlCenterLauncherFeature: FeatureModule = {
     host.dir = localeDirection(ctx.settings.i18n.locale);
     host.dataset.avSelectorHealth = state;
     button.dataset.avSelectorHealth = state;
-    const baseLabel = ft(ctx, "Aviary settings");
-    button.setAttribute(
-      "aria-label",
-      degraded ? `${baseLabel}: ${ft(ctx, "Selector health")}` : baseLabel
-    );
+    if (host.dataset.avLoadState === "ready") {
+      button.textContent = ft(ctx, "Aviary");
+      const baseLabel = ft(ctx, "Aviary settings");
+      button.setAttribute(
+        "aria-label",
+        degraded ? `${baseLabel}: ${ft(ctx, "Selector health")}` : baseLabel
+      );
+    }
   },
 
   destroy() {

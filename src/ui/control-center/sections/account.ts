@@ -151,8 +151,12 @@ function actionLimitRow(ctx: PanelContext, disabled: boolean): HTMLElement {
 }
 
 function advancedOptions(ctx: PanelContext, disabled: boolean): HTMLElement {
-  const details = ctx.el("details", "av-cleanup-advanced");
+  const details = ctx.el("details", "av-cleanup-advanced") as HTMLDetailsElement;
   details.dataset.avLabel = "Advanced options";
+  details.open = ctx.state.accountCleanupAdvancedOpen;
+  details.addEventListener("toggle", () => {
+    ctx.state.accountCleanupAdvancedOpen = details.open;
+  });
   const summary = ctx.el("summary", "av-cleanup-advanced-summary");
   const copy = ctx.el("span", "av-cleanup-advanced-copy");
   copy.append(
@@ -398,9 +402,16 @@ function actionWorkspace(ctx: PanelContext, input: {
     );
     const details = ctx.el("details", "av-cleanup-archive-outcomes");
     details.append(ctx.el("summary", "av-cleanup-guidance", summaryText));
+    const outcomeLabels: Record<string, string> = {
+      deleted: ctx.t("deleted"),
+      already_gone: ctx.t("already gone"),
+      kept: ctx.t("kept"),
+      skipped: ctx.t("skipped"),
+      failed: ctx.t("failed")
+    };
     const list = ctx.el("ul", "av-cleanup-archive-list");
     for (const [id, outcome] of archiveOutcomeEntries.slice(-200)) {
-      list.append(ctx.el("li", "av-row-description", `${id}: ${outcome}`));
+      list.append(ctx.el("li", "av-row-description", `${id}: ${outcomeLabels[outcome] ?? outcome}`));
     }
     details.append(list);
     workspace.append(details);

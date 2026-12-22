@@ -532,6 +532,7 @@ h2 { font-size: 1rem; margin: 0; }
 .media h3 { margin: 0; font-size: .85rem; }
 .media-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px; border-inline-start: 2px solid var(--border); background: var(--raised); }
 .media-item img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; grid-row: span 2; }
+.media-item video, .media-item audio { max-width: 100%; height: auto; grid-column: 1 / -1; }
 .media-item a { color: var(--accent); overflow-wrap: anywhere; }
 .media-item small { grid-column: 1 / -1; }
 .status-captured-bytes { border-inline-start: 3px solid #35c759; }

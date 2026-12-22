@@ -182,7 +182,6 @@ function observeUpwardExit(): void {
     }
   }
   if (changed) {
-    store.flush();
     scheduleFlush();
     renderSeparator(activeContext, true);
   }
@@ -275,7 +274,7 @@ function buildSeparator(
   const separator = document.createElement("div");
   separator.className = "av-reading-separator";
   separator.setAttribute(SEPARATOR_ATTR, "1");
-  separator.setAttribute("role", "separator");
+  separator.setAttribute("role", "region");
   separator.setAttribute("aria-label", ft(ctx, "New since you last looked"));
   const label = document.createElement("span");
   label.textContent = ft(ctx, "New since you last looked");
@@ -373,6 +372,31 @@ function ensureStyle(): void {
 .av-reading-mark-button:hover,
 .av-reading-mark-button:focus-visible {
   background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.av-reading-mark-button:focus-visible {
+  outline: 2px solid var(--av-accent, #1d9bf0);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .av-reading-mark-button {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+}
+@media (forced-colors: active) {
+  .av-reading-separator {
+    background: Canvas;
+    color: CanvasText;
+    border-block: 1px solid CanvasText;
+  }
+  .av-reading-mark-button {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-reading-mark-button:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 html.av-reduce-motion .av-reading-mark-button { transition: none; }
 `;

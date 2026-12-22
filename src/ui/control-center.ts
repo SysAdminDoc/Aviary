@@ -772,7 +772,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     accountCleanupArchiveBeforeDelete: savedAccountCleanup?.archiveBeforeDelete ?? true,
     accountCleanupKeepRules: savedAccountCleanup?.keepRules
       ? { ...savedAccountCleanup.keepRules }
-      : defaultAccountCleanupKeepRules()
+      : defaultAccountCleanupKeepRules(),
+    accountCleanupAdvancedOpen: false
   };
   const draftSettings = cloneSettings(options.settings);
   const panelOptions: ControlCenterOptions = { ...options, settings: draftSettings };
@@ -1692,7 +1693,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       const empty = el("div", "av-empty");
       empty.append(
         el("p", "av-empty-title", t("Nothing matches that search.")),
-        el("p", "av-empty-hint", t("Try a shorter word, or pick a section on the left."))
+        el("p", "av-empty-hint", t("Try a shorter word, or pick a section from the navigation list."))
       );
       return [empty];
     }
@@ -2063,7 +2064,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     const rows = [
       dataRow(
         "Selector health",
-        `${health.state === "healthy" ? "Healthy" : "Degraded"} · ${health.route} · ${health.requiredMatched}/${health.required} required · ${health.optionalMatched}/${health.optional} optional`
+        `${health.state === "healthy" ? t("Healthy") : t("Degraded")} · ${health.route} · ${health.requiredMatched}/${health.required} ${t("required")} · ${health.optionalMatched}/${health.optional} ${t("optional")}`
       ),
       dataRow(
         "Selector matches",
@@ -2074,7 +2075,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       ),
       dataRow(
         "Missing required surfaces",
-        health.missingRequired.length > 0 ? health.missingRequired.join(", ") : "None"
+        health.missingRequired.length > 0 ? health.missingRequired.join(", ") : t("None")
       )
     ];
     if (health.missingRequired.length > 0 && options.copySelectorBreakReport) {
@@ -2118,7 +2119,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         "Ad observations",
         ads.lastObservedAt && ads.lastRoute
           ? `${ads.lastRoute} · ${ads.lastObservedAt}`
-          : "None"
+          : t("None")
       ),
       dataRow(
         "Ad marker counts",

@@ -92,6 +92,7 @@ export const aiCommandMenuFeature: FeatureModule = {
 };
 
 function clearDecorations(): void {
+  aiRequestInFlight = false;
   closeAiReview?.(false);
   closeAiReview = undefined;
   closeOpenMenu();
@@ -158,6 +159,7 @@ let openMenuNode: HTMLElement | undefined;
 let openMenuKeydown: ((event: KeyboardEvent) => void) | undefined;
 let openMenuTrigger: HTMLElement | undefined;
 let closeAiReview: ((approved: boolean) => void) | undefined;
+let aiRequestInFlight = false;
 let menuSequence = 0;
 
 function closeOpenMenu(restoreFocus = true): void {
@@ -227,6 +229,11 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
       event.preventDefault();
       const prompt = command.promptTemplate(text);
       if (aiEnabled) {
+        if (aiRequestInFlight) {
+          showFeatureToast(ft(ctx, "An AI request is already running. Wait for it to finish."), { ctx });
+          closeOpenMenu();
+          return;
+        }
         if (ctx.integrationUsage) {
           const disclosure = buildAiDisclosure(
             ctx.settings.integrations.ai,
@@ -240,8 +247,18 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
             return;
           }
         }
+        aiRequestInFlight = true;
+        const triggerButton = trigger instanceof HTMLButtonElement ? trigger : null;
+        if (triggerButton) {
+          triggerButton.disabled = true;
+          triggerButton.setAttribute("aria-busy", "true");
+        }
         item.disabled = true;
         setOptionLabel(item, `${ft(ctx, command.label)} · ${ft(ctx, "running…")}`);
+        showFeatureToast(
+          ft(ctx, "Running {command}…").replace("{command}", () => ft(ctx, command.label)),
+          { ctx }
+        );
         try {
           const result = await runAiPrompt(
             ctx.settings.integrations.ai,
@@ -280,6 +297,11 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
           ctx.diagnostics.warn("AI provider call failed");
           showFeatureToast(`${ft(ctx, command.label)}: ${message}`, { tone: "error", ctx });
         } finally {
+          aiRequestInFlight = false;
+          if (triggerButton) {
+            triggerButton.disabled = false;
+            triggerButton.removeAttribute("aria-busy");
+          }
           item.disabled = false;
           setOptionLabel(item, `${ft(ctx, command.label)} · ${ft(ctx, "Run with provider")}`);
           closeOpenMenu();
@@ -409,7 +431,9 @@ function showAiRequestReview(
   addDetail("Request bytes", String(disclosure.requestBytes));
   addDetail(
     "Daily usage",
-    `${disclosure.dailyUsedBytes} / ${disclosure.dailyLimitBytes > 0 ? disclosure.dailyLimitBytes : ft(ctx, "unlimited")} bytes`
+    ft(ctx, "{used} / {limit} bytes")
+      .replace("{used}", () => String(disclosure.dailyUsedBytes))
+      .replace("{limit}", () => String(disclosure.dailyLimitBytes))
   );
   addDetail(
     "Retained data",
@@ -650,6 +674,12 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
   background: color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 12%, transparent);
 }
 
+.av-ai-option:focus-visible,
+.av-ai-review-button:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline-offset: 2px;
+}
+
 .av-ai-review {
   position: fixed;
   inset: 0;
@@ -726,5 +756,32 @@ article[data-testid="tweet"]:focus-within .av-ai-trigger,
 .av-ai-review-button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+@media (forced-colors: active) {
+  .av-ai-trigger,
+  .av-ai-menu,
+  .av-ai-review {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .av-ai-trigger,
+  .av-ai-option,
+  .av-ai-review-button {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-ai-review-send:not(:disabled) {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .av-ai-trigger:focus-visible,
+  .av-ai-option:focus-visible,
+  .av-ai-review-button:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 `;

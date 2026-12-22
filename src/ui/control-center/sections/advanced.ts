@@ -522,7 +522,12 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       ctx.el("span", "av-row-description", ctx.t("Refresh to list in-flight transfers; tap Cancel to abort one."))
     );
     const list = ctx.el("div", "av-search-results");
+    list.setAttribute("aria-live", "polite");
+    const refreshBtn = ctx.el("button", "av-button av-button-secondary", ctx.t("Refresh")) as HTMLButtonElement;
+    refreshBtn.type = "button";
     const refresh = async (): Promise<void> => {
+      refreshBtn.disabled = true;
+      refreshBtn.setAttribute("aria-busy", "true");
       try {
         const active = await ctx.options.listAria2Active!();
         list.replaceChildren();
@@ -570,10 +575,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       } catch (error) {
         ctx.options.onError("Aria2 sweep failed", error);
         ctx.setStatus("Aria2 sweep failed.");
+      } finally {
+        refreshBtn.disabled = false;
+        refreshBtn.removeAttribute("aria-busy");
       }
     };
-    const refreshBtn = ctx.el("button", "av-button av-button-secondary", ctx.t("Refresh")) as HTMLButtonElement;
-    refreshBtn.type = "button";
     refreshBtn.addEventListener("click", () => void refresh());
     row.append(copy, refreshBtn, list);
     rows.push(row);
@@ -1069,6 +1075,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       }
       pending = setTimeout(() => {
         pending = undefined;
+        countStatus.textContent = ctx.t("Searching…");
         void ctx.options
           .semanticSearchQuery!(query)
           .then((hits) => {
@@ -1108,10 +1115,14 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               results.removeAttribute("role");
               results.replaceChildren();
               countStatus.textContent = "";
-              const errNode = ctx.el("div", "av-field-error", ctx.t("Action failed."));
+              const errNode = ctx.el(
+                "div",
+                "av-field-error",
+                ctx.t("Semantic search failed. Check the endpoint, key, and model in Connections.")
+              );
               errNode.setAttribute("role", "alert");
               results.append(errNode);
-              ctx.setStatus("Action failed.");
+              ctx.setStatus("Semantic search failed.");
             }
           });
       }, 220) as unknown as number;

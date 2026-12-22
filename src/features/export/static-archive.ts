@@ -219,18 +219,25 @@ const STYLES = `
 * { box-sizing: border-box; }
 body { margin: 0; padding: 24px; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { max-width: 44rem; margin: 0 auto; }
-a { color: inherit; }
+a { color: inherit; overflow-wrap: anywhere; }
 a:focus-visible, button:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 h1 { font-size: 1.5rem; margin: 0 0 4px; }
 .meta { font-size: 0.85rem; opacity: 0.75; }
 ul.posts { list-style: none; margin: 24px 0 0; padding: 0; }
 ul.posts li { border-top: 1px solid var(--edge); padding: 12px 0; }
 article { border: 1px solid var(--edge); border-radius: 10px; padding: 16px; margin: 24px 0; }
+article p:not(.meta) { white-space: pre-wrap; overflow-wrap: anywhere; }
 figure { margin: 16px 0; }
 figure img, figure video { max-width: 100%; height: auto; border-radius: 8px; }
 .missing { border: 1px dashed var(--edge); border-radius: 8px; padding: 12px; font-size: 0.9rem; opacity: 0.8; }
 nav.thread { border-top: 1px solid var(--edge); margin-top: 16px; padding-top: 12px; font-size: 0.9rem; }
 nav.thread ul { list-style: none; margin: 4px 0 0; padding: 0; }
+@media (forced-colors: active) {
+  body, article, .missing, nav.thread { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .meta, .missing { opacity: 1; color: CanvasText; }
+  a { color: LinkText; }
+  a:focus-visible, button:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid Highlight; }
+}
 `.trim();
 
 function head(pageTitle: string, canonical: string | null, depth: number, locale = "en"): string {

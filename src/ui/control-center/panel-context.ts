@@ -44,6 +44,7 @@ export interface PanelState {
   accountCleanupMaxActions: number;
   accountCleanupArchiveBeforeDelete: boolean;
   accountCleanupKeepRules: AccountCleanupKeepRules;
+  accountCleanupAdvancedOpen: boolean;
 }
 
 export interface PanelContext {

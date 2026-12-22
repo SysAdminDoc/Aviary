@@ -29,6 +29,7 @@
  */
 import { chromium } from "playwright";
 import { build } from "esbuild";
+import { rmSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -41,6 +42,13 @@ const LITERAL_RE = /^\s+\w+: "((?:[^"\\]|\\.)*)",?$/gm;
 const abs = (p) => path.resolve(root, p).replace(/\\/g, "/");
 
 const temp = await mkdtemp(path.join(tmpdir(), "aviary-i18n-"));
+process.on("exit", () => {
+  try {
+    rmSync(temp, { recursive: true, force: true });
+  } catch {
+    // Ignore cleanup errors on exit.
+  }
+});
 
 /** Two stub sets differing only in data, so interpolated values differ between renders. */
 function stubs(variant) {
@@ -315,11 +323,15 @@ const handle = mountControlCenter({
 }
 
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 900, height: 1000 } });
-
-const a = await renderStrings(page, "a");
-const b = await renderStrings(page, "b");
-await browser.close();
+let a;
+let b;
+try {
+  const page = await browser.newPage({ viewport: { width: 900, height: 1000 } });
+  a = await renderStrings(page, "a");
+  b = await renderStrings(page, "b");
+} finally {
+  await browser.close();
+}
 
 const inB = new Set(b.strings);
 const endonyms = new Set(a.locales);
@@ -352,7 +364,12 @@ const nativeLiterals = harvestNativeLiterals(nativeSource);
 // resolved from the catalog at generation time; harvest that map so they reach this manifest.
 const viewerSource = await readFile(path.join(root, "src/features/export/viewer.ts"), "utf8");
 const staticArchiveSource = await readFile(path.join(root, "src/features/export/static-archive.ts"), "utf8");
-const viewerLiterals = [...harvestCopyMap(viewerSource, "const VIEWER_COPY = {"), ...harvestCopyMap(staticArchiveSource, "const STATIC_ARCHIVE_COPY = {")];
+const formattersSource = await readFile(path.join(root, "src/features/export/formatters.ts"), "utf8");
+const viewerLiterals = [
+  ...harvestCopyMap(viewerSource, "const VIEWER_COPY = {"),
+  ...harvestCopyMap(staticArchiveSource, "const STATIC_ARCHIVE_COPY = {"),
+  ...harvestCopyMap(formattersSource, "const STANDALONE_SNAPSHOT_COPY = {")
+];
 
 /**
  * Collects every string literal inside a `setStatus(...)`, `setStatusCopy(...)`, or `save(...)` call.

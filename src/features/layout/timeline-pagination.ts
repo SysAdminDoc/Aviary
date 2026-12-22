@@ -217,4 +217,27 @@ const PAGINATION_CSS = `
 .av-timeline-more-button:focus-visible {
   opacity: 1;
 }
+
+.av-timeline-more-button:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .av-timeline-more-button {
+    min-height: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .av-timeline-more-button {
+    opacity: 1;
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-timeline-more-button:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
 `;

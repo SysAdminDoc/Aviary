@@ -66,6 +66,7 @@ export const quickMuteFeature: FeatureModule = {
 
   apply(ctx, root, addedNodes) {
     if (!ctx.settings.filter.quickMuteAction || !surfaceMatches(ctx)) {
+      lifecycleGeneration += 1;
       clearDecorations();
       return;
     }
@@ -544,7 +545,7 @@ function showMuteToast(ctx: FeatureContext, record: UndoRecord): void {
   if (!card || !text || !undoBtn) return;
 
   const preview = record.phrase.length > 36 ? `${record.phrase.slice(0, 35)}...` : record.phrase;
-  text.textContent = ft(ctx, "Muted {phrase}.").replace("{phrase}", `"${preview}"`);
+  text.textContent = ft(ctx, "Muted {phrase}.").replace("{phrase}", () => `"${preview}"`);
   undoBtn.textContent = ft(ctx, "Undo");
   undoBtn.hidden = false;
   undoBtn.disabled = false;
@@ -839,7 +840,7 @@ const TOAST_CSS = `
   position: fixed;
   inset: auto;
   inset-inline-end: 16px;
-  bottom: 76px;
+  bottom: 136px;
   margin: 0;
   display: flex;
   align-items: center;
@@ -912,5 +913,21 @@ const TOAST_CSS = `
 :host([data-av-motion="reduce"]) .av-mute-toast {
   transition: none;
   transform: none;
+}
+
+@media (forced-colors: active) {
+  .av-mute-toast {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .av-mute-toast-undo {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+  }
+  .av-mute-toast-undo:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }
 `;

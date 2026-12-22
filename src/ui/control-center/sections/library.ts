@@ -211,6 +211,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       const runSelection = (): void => {
         const chosen = [...selection];
         const query = ctx.state.libraryQuery.trim();
+        const hadFocus = review.contains(document.activeElement);
         review.hidden = true;
         review.replaceChildren();
         ctx.setStatusCopy("Downloading {count} selected files.", { count: chosen.length });
@@ -239,10 +240,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           .finally(() => {
             selection.clear();
             download.disabled = false;
+            if (hadFocus && download.isConnected) {
+              download.focus({ preventScroll: true });
+            }
           });
       };
 
-      const openReview = (): void => {
+      const openReview = (shouldFocus = true): void => {
         try {
           const preview = ctx.options.previewCapturedMediaBatch?.(ctx.state.libraryQuery.trim(), filterKind);
           review.replaceChildren();
@@ -290,7 +294,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         }
         kindSelect.addEventListener("change", () => {
           filterKind = kindSelect.value as typeof filterKind;
-          openReview();
+          openReview(false);
+          review.querySelector<HTMLSelectElement>(".av-media-review-kind")?.focus({ preventScroll: true });
         });
 
         const selectAll = document.createElement("input");
@@ -370,7 +375,9 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         review.append(actions);
         refreshSummary();
         review.hidden = false;
-        (confirm.disabled ? cancel : confirm).focus({ preventScroll: true });
+        if (shouldFocus) {
+          (confirm.disabled ? cancel : confirm).focus({ preventScroll: true });
+        }
         } catch (error: unknown) {
           closeReview();
           ctx.options.onError("Captured media preview failed", error);

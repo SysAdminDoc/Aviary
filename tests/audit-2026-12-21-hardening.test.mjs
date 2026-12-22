@@ -584,3 +584,82 @@ test("handleFromProfileHref resolves absolute URLs and filters reserved X paths"
   assert.equal(handleFromProfileHref("/home"), null);
   assert.equal(handleFromProfileHref("/intent/user?screen_name=alice"), null);
 });
+
+test("Standalone HTML snapshot localizes all UI copy in non-English/RTL locales, omits bare @ on missing handles, and inlines video/audio", async () => {
+  const { formatStandaloneHtmlSnapshot } = await importSourceModule("src/features/export/formatters.ts");
+
+  const record = {
+    tweetId: "1900000000000000940",
+    author: null,
+    displayName: null,
+    handle: null,
+    text: "Line 1\nLine 2",
+    createdAt: "2026-12-21T00:00:00.000Z",
+    permalink: "https://x.com/i/status/1900000000000000940",
+    capturedAt: "2026-12-21T00:00:00.000Z",
+    source: "graphql",
+    audience: "public",
+    media: [
+      {
+        kind: "video",
+        url: "https://video.twimg.com/ext_tw_video/1/vid.mp4",
+        type: "video/mp4",
+        bytes: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
+        byteLength: 8,
+        captureStatus: "captured-bytes"
+      },
+      {
+        kind: "audio",
+        url: "https://video.twimg.com/ext_tw_video/1/aud.mp3",
+        type: "audio/mpeg",
+        bytes: new Uint8Array([73, 68, 51, 3]),
+        byteLength: 4,
+        captureStatus: "captured-bytes"
+      }
+    ]
+  };
+
+  const de = formatStandaloneHtmlSnapshot([record], { locale: "de", generatedAt: new Date("2026-12-21T00:00:00.000Z") });
+  const deHtml = new TextDecoder().decode(de.artifact.data);
+  assert.ok(deHtml.includes('lang="de" dir="ltr"'));
+  assert.ok(deHtml.includes("Eigenständiger Aviary-Schnappschuss"));
+  assert.ok(deHtml.includes("Unbekannt"));
+  assert.equal(deHtml.includes('<span class="handle">@</span>'), false, "must not emit a bare @ handle");
+  assert.ok(deHtml.includes('<video controls preload="metadata" src="data:video/mp4;base64,'));
+  assert.ok(deHtml.includes('<audio controls preload="metadata" src="data:audio/mpeg;base64,'));
+
+  const ar = formatStandaloneHtmlSnapshot([record], { locale: "ar", generatedAt: new Date("2026-12-21T00:00:00.000Z") });
+  const arHtml = new TextDecoder().decode(ar.artifact.data);
+  assert.ok(arHtml.includes('lang="ar" dir="rtl"'));
+  assert.ok(arHtml.includes("لقطة Aviary المستقلة"));
+});
+
+test("Static Archive preserves line breaks and Export Viewer constrains video/audio width", async () => {
+  const { buildStaticArchive } = await importSourceModule("src/features/export/static-archive.ts");
+  const { buildExportViewer } = await importSourceModule("src/features/export/viewer.ts");
+
+  const entries = buildStaticArchive(
+    [
+      {
+        tweetId: "1900000000000000941",
+        handle: "alice",
+        text: "First paragraph\n\nSecond paragraph",
+        createdAt: "2026-12-21T00:00:00.000Z",
+        capturedAt: "2026-12-21T00:00:00.000Z",
+        permalink: "https://x.com/alice/status/1900000000000000941",
+        source: "graphql",
+        audience: "public",
+        media: []
+      }
+    ],
+    { generatedAt: new Date("2026-12-21T00:00:00.000Z") }
+  );
+  const postEntry = entries.find((entry) => entry.filename.startsWith("posts/"));
+  assert.ok(postEntry);
+  const postHtml = new TextDecoder().decode(postEntry.data);
+  assert.ok(postHtml.includes("white-space: pre-wrap; overflow-wrap: anywhere;"));
+  assert.ok(postHtml.includes("@media (forced-colors: active)"));
+
+  const viewerHtml = new TextDecoder().decode(buildExportViewer([]));
+  assert.ok(viewerHtml.includes(".media-item video, .media-item audio { max-width: 100%; height: auto;"));
+});

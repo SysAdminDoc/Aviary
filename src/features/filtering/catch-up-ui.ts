@@ -55,10 +55,14 @@ const WINDOW_OPTIONS: Array<[number, string]> = [
   [13, "Beyond 12 hours"]
 ];
 
+let activeInertCleanup: (() => void) | undefined;
+
 export function openCatchUpDigest(
   ctx: FeatureContext,
   entries: readonly CatchUpRecord[]
 ): { count: number } {
+  activeInertCleanup?.();
+  activeInertCleanup = undefined;
   document.getElementById(DIALOG_ID)?.remove();
   ensureStyle();
   const dialog = document.createElement("dialog");
@@ -131,13 +135,14 @@ export function openCatchUpDigest(
       sibling.setAttribute("inert", "");
       inerted.push(sibling);
     }
-    dialog.addEventListener(
-      "close",
-      () => {
-        for (const sibling of inerted) sibling.removeAttribute("inert");
-      },
-      { once: true }
-    );
+    const restoreInert = (): void => {
+      for (const sibling of inerted) sibling.removeAttribute("inert");
+      if (activeInertCleanup === restoreInert) {
+        activeInertCleanup = undefined;
+      }
+    };
+    activeInertCleanup = restoreInert;
+    dialog.addEventListener("close", restoreInert, { once: true });
     header.querySelector<HTMLButtonElement>(".av-catch-up-close")?.focus();
   }
   const digest = buildCatchUpDigest(entries, state);
@@ -152,6 +157,8 @@ export function openCatchUpDigest(
  * rendered, which is the contract every feature is held to.
  */
 export function closeCatchUpDigest(): void {
+  activeInertCleanup?.();
+  activeInertCleanup = undefined;
   document.getElementById(DIALOG_ID)?.remove();
   document.getElementById(STYLE_ID)?.remove();
 }
@@ -340,19 +347,17 @@ function recordRow(ctx: FeatureContext, record: CatchUpRecord): HTMLElement {
   if (record.media.length > 0) {
     const media = element("div", "", "av-catch-up-media");
     for (const item of record.media) {
-      const preview = button(
-        item.kind === "photo"
-          ? ft(ctx, "Photo")
-          : item.kind === "video"
-            ? ft(ctx, "Video")
-            : item.kind === "audio"
-              ? ft(ctx, "Audio")
-              : item.kind === "subtitle"
-                ? ft(ctx, "Captions")
-                : ft(ctx, "Thumb"),
-        "av-catch-up-media-preview"
-      );
-      preview.setAttribute("aria-label", `${ft(ctx, "Load preview")}: ${item.kind}`);
+      const kindLabel = item.kind === "photo"
+        ? ft(ctx, "Photo")
+        : item.kind === "video"
+          ? ft(ctx, "Video")
+          : item.kind === "audio"
+            ? ft(ctx, "Audio")
+            : item.kind === "subtitle"
+              ? ft(ctx, "Captions")
+              : ft(ctx, "Thumb");
+      const preview = button(kindLabel, "av-catch-up-media-preview");
+      preview.setAttribute("aria-label", `${ft(ctx, "Load preview")}: ${kindLabel}`);
       preview.addEventListener("click", () => {
         if (item.kind === "video") {
           const video = document.createElement("video");
@@ -386,7 +391,9 @@ function recordRow(ctx: FeatureContext, record: CatchUpRecord): HTMLElement {
         }
         const image = document.createElement("img");
         image.src = item.url;
-        image.alt = item.altText ?? `${item.kind} from the post`;
+        image.alt =
+          item.altText ??
+          ft(ctx, "{kind} from the post").replace("{kind}", () => kindLabel);
         image.loading = "lazy";
         image.referrerPolicy = "no-referrer";
         image.tabIndex = -1;
@@ -557,8 +564,9 @@ function ensureStyle(): void {
 .av-catch-up-time { color: var(--av-muted, #8693a0); font-size: 13px; }
 .av-catch-up-text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--av-text, #d9e0e6); }
 .av-catch-up-reason { margin: 8px 0 0; color: var(--av-warn, #f5c36a); font-size: 13px; }
-.av-catch-up-media { display: flex; gap: 8px; margin-top: 12px; }
+.av-catch-up-media { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .av-catch-up-media img, .av-catch-up-media-preview { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: var(--av-surface-raised, #202a34); }
+.av-catch-up-media video, .av-catch-up-media audio { display: block; max-width: 100%; max-height: 360px; border-radius: 8px; }
 .av-catch-up-media-preview { border: 1px solid var(--av-border, rgba(148, 163, 184, .24)); color: var(--av-muted, #aeb9c3); cursor: pointer; font-size: 12px; }
 .av-catch-up-actions { margin-top: 10px; }
 .av-catch-up-link { color: var(--av-accent, #71e2d2); text-decoration: none; font-size: 13px; }
@@ -573,6 +581,9 @@ function ensureStyle(): void {
 .av-catch-up-empty strong { color: var(--av-text, #e8edf1); font-size: 18px; }
 .av-catch-up-empty p { margin: 0; }
 .av-catch-up-end { margin: 22px 0 0; text-align: center; color: var(--av-muted, #8693a0); font-size: 13px; }
+@media (pointer: coarse) {
+  .av-catch-up-close, .av-catch-up-filter, .av-catch-up-select, .av-catch-up-check { min-height: 44px; }
+}
 @media (max-width: 640px) {
   .av-catch-up-dialog { width: 100vw; height: 100vh; border: 0; border-radius: 0; }
   .av-catch-up-header, .av-catch-up-controls, .av-catch-up-filters { padding-inline: 18px; }

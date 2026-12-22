@@ -194,7 +194,8 @@ function openPalette(trigger: HTMLElement, ctx: FeatureContext): void {
       option.addEventListener("click", (event) => {
         event.stopPropagation();
         event.preventDefault();
-        if (insertSnippet(snippet, trigger)) {
+        const inserted = insertSnippet(snippet, trigger);
+        if (inserted) {
           ctx.diagnostics.info("Snippet inserted", { length: snippet.length });
           void ctx.auditLog.record("snippet.insert", { length: snippet.length });
         } else {
@@ -206,7 +207,7 @@ function openPalette(trigger: HTMLElement, ctx: FeatureContext): void {
             ctx
           });
         }
-        closePalettes();
+        closePalettes(!inserted);
       });
       popover.append(option);
     }
@@ -312,10 +313,24 @@ function positionPopover(popover: HTMLElement, trigger: HTMLElement): void {
   popover.style.position = "fixed";
   popover.style.maxWidth = "320px";
   const viewportWidth = globalThis.innerWidth || 0;
-  const popoverWidth = popover.getBoundingClientRect().width || 320;
-  const maxLeft = viewportWidth > 0 ? Math.max(12, viewportWidth - popoverWidth - 12) : rect.left;
-  popover.style.left = `${Math.max(12, Math.min(rect.left, maxLeft))}px`;
-  popover.style.bottom = `${Math.max(12, window.innerHeight - rect.top + 8)}px`;
+  const viewportHeight = globalThis.innerHeight || 0;
+  const box = popover.getBoundingClientRect();
+  const popoverWidth = box.width || 320;
+  const popoverHeight = box.height || 180;
+  const isRtl = popover.dir === "rtl" || document.documentElement.dir === "rtl";
+  const rawLeft = isRtl ? rect.right - popoverWidth : rect.left;
+  const maxLeft = viewportWidth > 0 ? Math.max(12, viewportWidth - popoverWidth - 12) : rawLeft;
+  popover.style.left = `${Math.max(12, Math.min(rawLeft, maxLeft))}px`;
+
+  const spaceAbove = rect.top - 12;
+  const spaceBelow = viewportHeight > 0 ? viewportHeight - rect.bottom - 12 : popoverHeight;
+  if (viewportHeight > 0 && spaceAbove < Math.min(popoverHeight, 220) && spaceBelow > spaceAbove) {
+    popover.style.bottom = "auto";
+    popover.style.top = `${Math.max(12, rect.bottom + 8)}px`;
+  } else {
+    popover.style.top = "auto";
+    popover.style.bottom = `${Math.max(12, viewportHeight - rect.top + 8)}px`;
+  }
 }
 
 function ensureComposerStyle(): void {
@@ -357,6 +372,8 @@ const COMPOSER_CSS = `
      viewport however far down the composer is. Releasing top is what lets the inline bottom win. */
   top: auto;
   right: auto;
+  max-height: min(320px, calc(100vh - 24px));
+  overflow-y: auto;
   display: grid;
   gap: 4px;
   padding: 8px;

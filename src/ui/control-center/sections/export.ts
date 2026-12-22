@@ -416,6 +416,7 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
     status: string,
     operation: () => Promise<void>
   ): Promise<void> => {
+    if (ctx.guardDraft()) return;
     archiveButtons.forEach((candidate) => { candidate.disabled = true; });
     button.setAttribute("aria-busy", "true");
     ctx.setStatus(status);
