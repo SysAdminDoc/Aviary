@@ -80,7 +80,8 @@
       "resources": [
         "chunks/extension-panel.js",
         "chunks/extension-panel-data.js",
-        "chunks/extension-panel-more.js"
+        "chunks/extension-panel-more.js",
+        "chunks/extension-panel-i18n.js"
       ],
       "matches": [
         "https://x.com/*",

@@ -26,6 +26,7 @@ import {
 import { discoverQueryIds, type QueryRegistry } from "./query-discovery.ts";
 import { reconstructExportOrder, reconstructThreads } from "./thread-reconstruction.ts";
 import { buildExportViewer } from "./viewer.ts";
+import { ALL_LOCALES, loadTranslations } from "../../platform/i18n-load.ts";
 import { buildStaticArchive } from "./static-archive.ts";
 import { serializeActivityStreamsOutbox } from "./activitystreams.ts";
 import { buildZip, type ZipFileEntry } from "./zip-store.ts";
@@ -578,6 +579,8 @@ export async function buildExportZip(
     });
   }
 
+  // The viewer carries its own language picker. Without the catalog it still works, in English.
+  await loadTranslations(ALL_LOCALES).catch(() => undefined);
   const viewer = buildExportViewer(prepared.records, { audience });
   const viewerPath = packagePath(safeFolder, "viewer.html");
   entries.push({ filename: viewerPath, data: viewer });

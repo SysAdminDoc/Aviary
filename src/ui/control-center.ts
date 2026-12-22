@@ -29,6 +29,7 @@ import type {
   RowCommitMode
 } from "./control-center/panel-context.ts";
 import { hasTranslation, localeDirection, translateText } from "../platform/i18n.ts";
+import { loadTranslations, translationsReady } from "../platform/i18n-load.ts";
 import {
   CONTROL_CENTER_SECTION_MANIFEST,
   type ControlCenterSectionId,
@@ -1269,6 +1270,24 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       registerCleanup
     );
 
+  // The extension fetches the translation catalog on demand. This render shows English until it
+  // lands, then paints again; one request per language, so a failed fetch can't loop.
+  let translationsRequestedFor = "";
+  const requestTranslations = (locale: string): void => {
+    if (translationsReady(locale) || translationsRequestedFor === locale) {
+      return;
+    }
+    translationsRequestedFor = locale;
+    loadTranslations(locale).then(
+      () => {
+        if (host.isConnected) render();
+      },
+      () => {
+        setStatus("Couldn't load this language. Reload the page to try again.");
+      }
+    );
+  };
+
   const render = (): void => {
     runRenderCleanups();
     if (!transactionDirty()) {
@@ -1318,6 +1337,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     dirtyControls.clear();
 
     panelLocale = draftSettings.i18n.locale;
+    requestTranslations(panelLocale);
     host.dir = localeDirection(panelLocale);
     resetCoverageTally();
     // Chrome is built once at mount, so a locale change has to repaint it explicitly.

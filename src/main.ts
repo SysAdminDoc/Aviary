@@ -88,6 +88,7 @@ const EXTENSION_PANEL_RESOURCE = "chunks/extension-panel.js";
 
 interface ExtensionPanelModule {
   optionalFeatureModules: typeof optionalFeatureModules;
+  loadTranslations(locale: string): Promise<void>;
   startControlCenter(ctx: FeatureContext): Promise<void>;
   stopControlCenter(ctx: FeatureContext): Promise<void>;
   openControlCenter(options?: { focusSelectorHealth?: boolean }): void;
@@ -393,6 +394,15 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
         throw error;
       });
       const loaded = await panelLoading;
+      if (appDestroyed) return loaded;
+      // Before any feature starts, so its first render is already in the chosen language. A
+      // catalog that won't load costs the translation, never the panel.
+      await loaded.loadTranslations(ctx.settings.i18n.locale).catch((error: unknown) => {
+        ctx.diagnostics.warn("Translations did not load", {
+          locale: ctx.settings.i18n.locale,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
       if (appDestroyed) return loaded;
       panelModule = loaded;
       if (!panelFeaturesRegistered) {

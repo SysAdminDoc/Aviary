@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The settings panel opens lighter in the extension.** About a megabyte of translations used to load with every panel. Now they only load when you pick a language other than English, which cuts the panel's main file from 2.35 MB to 1.38 MB.
+
+### Fixed
+
+- **Delete X activity won't delete a post it couldn't save first.** When "Keep a copy before deleting" was on and the copy failed to save, the post was deleted anyway. The run now skips that post and tells you. If Saved posts is full, the run pauses so you can export or clear some room, and trimming the library never drops a copy of a post you've already deleted from X.
+- **Like and repost limits work in every language X uses.** Counts such as "1,2 Mio.", "1.2万" or "3,4 mil" were read as tiny numbers, so a keep rule could miss a popular post and the low-engagement filter could hide one. If a count can't be read at all, the post is kept.
+- **Accurate totals when a cleanup run finishes.** Resuming a run no longer counts the same kept post twice, and the "couldn't reach" number only shows when posts, replies and reposts are all part of the run, since that's what X's profile count covers.
+
 ## 1.54.3 (2026-12-22)
 
 ### Changed

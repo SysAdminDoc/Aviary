@@ -104,14 +104,15 @@ const DELIVERY_BUDGETS = [
   // web-accessible chunk below.
   { file: "extension-chrome/content.js", maxBytes: 1_210_000 },
   { file: "extension-firefox/content.js", maxBytes: 1_210_000 },
-  // F357 splits the extension panel by destination (`extension-panel-data.js` for Downloads/Saved
-  // posts/Import & export/Delete X activity and `extension-panel-more.js` for the seven More tools
-  // destinations) alongside UTF-8 esbuild output. Together they cut the always-loaded panel chunk
-  // by 25.3% before the new features (2,530 kB -> 1,890 kB) and measure 1,927,409 bytes after
-  // F348/F349/F355/F361/F362/F363/F364/F371. Re-baselined at 2,160,000 (~12.1% headroom).
-  // F438-F448 + dynamic i18n catalog additions: measured 2,271,291 bytes; 2,420,000 keeps ~6.5% headroom.
-  { file: "extension-chrome/chunks/extension-panel.js", maxBytes: 2_420_000 },
-  { file: "extension-firefox/chunks/extension-panel.js", maxBytes: 2_420_000 },
+  // F357 splits the extension panel by destination: `extension-panel-data.js` for Downloads, Saved
+  // posts, Import & export and Delete X activity, `extension-panel-more.js` for the More tools
+  // pages, and `extension-panel-i18n.js` for the translations, which only a language other than
+  // English ever loads. Keep at least 10% headroom on the panel chunk; when it runs out, split
+  // again instead of raising the number.
+  { file: "extension-chrome/chunks/extension-panel.js", maxBytes: 1_560_000 },
+  { file: "extension-firefox/chunks/extension-panel.js", maxBytes: 1_560_000 },
+  { file: "extension-chrome/chunks/extension-panel-i18n.js", maxBytes: 1_200_000 },
+  { file: "extension-firefox/chunks/extension-panel-i18n.js", maxBytes: 1_200_000 },
   { file: "extension-chrome/chunks/extension-panel-data.js", maxBytes: 140_000 },
   { file: "extension-firefox/chunks/extension-panel-data.js", maxBytes: 140_000 },
   { file: "extension-chrome/chunks/extension-panel-more.js", maxBytes: 130_000 },
@@ -298,7 +299,8 @@ async function checkManifests() {
       Array.isArray(resource.resources) &&
       resource.resources.includes("chunks/extension-panel.js") &&
       resource.resources.includes("chunks/extension-panel-data.js") &&
-      resource.resources.includes("chunks/extension-panel-more.js")
+      resource.resources.includes("chunks/extension-panel-more.js") &&
+      resource.resources.includes("chunks/extension-panel-i18n.js")
     );
     if (!panelResource || JSON.stringify(panelResource.matches) !== JSON.stringify(matchLines)) {
       failures.push(`${target}: web-accessible panel chunks must be limited to the three X match patterns`);
@@ -570,6 +572,9 @@ async function checkBundles() {
       if (!panel.includes("startControlCenter") || !panel.includes("optionalFeatureModules")) {
         failures.push(`${target}: panel chunk is missing its named lazy entry points`);
       }
+      if (panel.includes("PANEL_CATALOG_JSON")) {
+        failures.push(`${target}: panel chunk carries the translation catalog instead of loading it on demand`);
+      }
       if (/\beval\s*\(/.test(panel) || /new\s+Function\s*\(/.test(panel)) {
         failures.push(`${target}: panel chunk contains a forbidden dynamic-code primitive`);
       }
@@ -578,7 +583,8 @@ async function checkBundles() {
     }
     for (const [chunkName, marker] of [
       ["extension-panel-data.js", "dataSectionBuilders"],
-      ["extension-panel-more.js", "specialistSectionBuilders"]
+      ["extension-panel-more.js", "specialistSectionBuilders"],
+      ["extension-panel-i18n.js", "panelCatalog"]
     ]) {
       const chunkPath = path.join(root, "dist", target, "chunks", chunkName);
       try {

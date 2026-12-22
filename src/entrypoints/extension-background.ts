@@ -77,7 +77,8 @@ const PANEL_CHUNK_RESOURCE = "chunks/extension-panel.js";
 const PANEL_CHUNK_RESOURCES = new Set<string>([
   PANEL_CHUNK_RESOURCE,
   "chunks/extension-panel-data.js",
-  "chunks/extension-panel-more.js"
+  "chunks/extension-panel-more.js",
+  "chunks/extension-panel-i18n.js"
 ]);
 /** One reconciliation per worker lifetime is enough; a failed pass may be retried by a lifecycle event. */
 let sessionReconciliation: Promise<void> | null = null;

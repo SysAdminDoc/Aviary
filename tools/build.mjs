@@ -47,6 +47,21 @@ const extensionDeferredSectionsPlugin = {
   }
 };
 
+/** Keeps the megabyte of translations out of the panel chunk; English never loads it. */
+const extensionCatalogChunkPlugin = {
+  name: "aviary-extension-catalog-chunk",
+  setup(build) {
+    const replacements = new Map([
+      [path.join(root, "src/platform/i18n-catalog.ts"), path.join(root, "src/extension/i18n-catalog-lazy.ts")],
+      [path.join(root, "src/platform/i18n-load.ts"), path.join(root, "src/extension/i18n-load-lazy.ts")]
+    ]);
+    build.onResolve({ filter: /i18n-(catalog|load)\.ts$/ }, (args) => {
+      const replacement = replacements.get(path.resolve(args.resolveDir, args.path));
+      return replacement ? { path: replacement } : undefined;
+    });
+  }
+};
+
 const extensionI18nRuntimePlugin = {
   name: "aviary-extension-i18n-runtime",
   setup(build) {
@@ -227,7 +242,7 @@ await esbuild.build({
 await writeFile(path.join(dist, "aviary.meta.js"), userscriptBanner(pkg.version));
 
 // Extension JS bundles are byte-identical across Chromium and Firefox; compile once into the
-// primary extension directory (including the ~791 KB i18n panel catalog) and copy the compiled
+// primary extension directory (including the i18n panel catalog chunk) and copy the compiled
 // outputs to Firefox instead of running esbuild twice per bundle.
 const chromeDir = path.join(dist, "extension-chrome");
 const chromeChunksDir = path.join(chromeDir, "chunks");
@@ -259,7 +274,20 @@ await esbuild.build({
   charset: "utf8",
   minify: false,
   legalComments: "inline",
-  plugins: [extensionDeferredSectionsPlugin]
+  plugins: [extensionDeferredSectionsPlugin, extensionCatalogChunkPlugin]
+});
+
+await esbuild.build({
+  entryPoints: [path.join(root, "src/entrypoints/extension-panel-i18n.ts")],
+  outfile: path.join(chromeChunksDir, "extension-panel-i18n.js"),
+  bundle: true,
+  format: "iife",
+  globalName: "AviaryExtensionI18nChunk",
+  target: "es2022",
+  platform: "browser",
+  charset: "utf8",
+  minify: false,
+  legalComments: "inline"
 });
 
 await esbuild.build({
@@ -337,7 +365,8 @@ const SHARED_EXTENSION_BUNDLES = [
   "options.js",
   "chunks/extension-panel.js",
   "chunks/extension-panel-data.js",
-  "chunks/extension-panel-more.js"
+  "chunks/extension-panel-more.js",
+  "chunks/extension-panel-i18n.js"
 ];
 
 for (const target of ["extension-chrome", "extension-firefox"]) {
