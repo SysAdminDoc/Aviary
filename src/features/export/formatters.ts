@@ -205,15 +205,15 @@ function htmlArtifact(records: ExportRecord[]): ExportArtifact {
       const permalink = permalinkHref
         ? `<a href="${escapeHtml(permalinkHref)}" rel="noopener noreferrer">${escapeHtml(permalinkHref)}</a>`
         : "";
+      const mediaList = media ? `\n  <ul>${media}</ul>` : "";
+      const footer = permalink ? `\n  <footer>${permalink}</footer>` : "";
       return `<article class="record" data-audience="${normalizeAudience(record.audience)}">
   <header>
     <strong>${escapeHtml(record.displayName ?? record.handle ?? "Unknown")}</strong>
     ${record.handle ? `<span class="handle">@${escapeHtml(record.handle)}</span>` : ""}
     <time datetime="${escapeHtml(record.capturedAt)}">${escapeHtml(record.capturedAt)}</time>
   </header>
-  <p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text).replace(/\n/g, "<br>")}</bdi></p>
-  <ul>${media}</ul>
-  <footer>${permalink}</footer>
+  <p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text).replace(/\n/g, "<br>")}</bdi></p>${mediaList}${footer}
 </article>`;
     })
     .join("\n");
@@ -224,28 +224,42 @@ function htmlArtifact(records: ExportRecord[]): ExportArtifact {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Aviary export</title>
 <style>
-:root { --bg: #0a0a0a; --surface: #12161b; --border: #2f3336; --text: #e7e9ea; --muted: #9aa4ad; --accent: #4dc7ff; color-scheme: dark; }
+:root { --bg: #0b0e13; --surface: #141920; --border: #2f3842; --text: #eff3f4; --muted: #9aa7b4; --accent: #4dd3d0; color-scheme: dark; }
 @media (prefers-color-scheme: light) {
   :root { --bg: #f4f7f9; --surface: #ffffff; --border: #9eb0ba; --text: #0f1419; --muted: #4b5a66; --accent: #006c72; color-scheme: light; }
 }
-body { font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 24px; margin: 0; }
+* { box-sizing: border-box; }
+body { font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 24px; margin: 0; }
 main { max-width: 48rem; margin: 0 auto; }
-article { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 16px; margin-bottom: 16px; }
-header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
-.handle { color: var(--muted); }
-time { margin-inline-start: auto; color: var(--muted); font-size: 12px; }
-ul { padding-inline-start: 18px; }
-a { color: var(--accent); }
+h1 { margin: 0 0 6px; font-size: 1.5rem; line-height: 1.25; }
+.summary { color: var(--muted); font-size: 0.9rem; margin: 0 0 12px; }
+article { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 16px 18px; margin-bottom: 16px; }
+header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.handle { color: var(--muted); font-size: 0.9rem; }
+time { margin-inline-start: auto; color: var(--muted); font-size: 0.82rem; }
+article p { margin: 0 0 10px; overflow-wrap: anywhere; max-width: 72ch; }
+ul { padding-inline-start: 18px; margin: 10px 0 0; }
+li { margin-bottom: 4px; overflow-wrap: anywhere; }
+li small { color: var(--muted); }
+footer { margin-top: 10px; font-size: 0.85rem; }
+a { color: var(--accent); overflow-wrap: anywhere; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 600px) { body { padding: 16px; } article { padding: 14px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (forced-colors: active) {
   :root { --bg: Canvas; --surface: Canvas; --border: CanvasText; --text: CanvasText; --muted: CanvasText; --accent: LinkText; }
   a:focus-visible { outline: 2px solid Highlight; }
 }
+@media print {
+  body { background: #ffffff; color: #000000; padding: 0; }
+  article { break-inside: avoid; border-color: #cccccc; background: #ffffff; }
+}
 </style>
 </head><body><main>
 <h1>Aviary export</h1>
-<p>${records.length} records, generated ${new Date().toISOString()}.</p>
-<p>Media status is explicit: captured bytes use package-relative links; remote references are not fetched until a link is activated.</p>
+<p class="summary">${records.length} records, generated ${new Date().toISOString()}.</p>
+<p class="summary">Media status is explicit: captured bytes use package-relative links; remote references are not fetched until a link is activated.</p>
 ${rows}
 </main></body></html>`;
 
@@ -507,7 +521,7 @@ export function formatStandaloneHtmlSnapshot(
   --border: #2f3842;
   --text: #eff3f4;
   --muted: #9aa7b4;
-  --accent: #63c5ff;
+  --accent: #4dd3d0;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -515,7 +529,7 @@ export function formatStandaloneHtmlSnapshot(
     --bg: #f4f7f9;
     --surface: #ffffff;
     --surface-note: #eef3f6;
-    --border: #b6c4cf;
+    --border: #9eb0ba;
     --text: #0f1419;
     --muted: #4b5a66;
     --accent: #006c72;
@@ -551,7 +565,7 @@ header {
 }
 .handle, time { color: var(--muted); font-size: 0.9rem; }
 time { margin-inline-start: auto; font-size: 0.82rem; }
-p { margin: 0 0 12px; white-space: normal; word-break: break-word; }
+p { margin: 0 0 12px; white-space: normal; overflow-wrap: anywhere; max-width: 72ch; }
 figure.av-snap-media { margin: 12px 0; }
 figure.av-snap-media img,
 figure.av-snap-media video,
@@ -561,6 +575,7 @@ figure.av-snap-media audio {
   height: auto;
   border-radius: 8px;
 }
+figure.av-snap-media audio { width: 100%; }
 figure.av-snap-media figcaption {
   margin-top: 6px;
   color: var(--muted);
@@ -576,10 +591,18 @@ figure.av-snap-media-note {
   font-size: 0.88rem;
 }
 footer { margin-top: 8px; font-size: 0.85rem; }
-a { color: var(--accent); word-break: break-all; }
+a { color: var(--accent); overflow-wrap: anywhere; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
 a:focus-visible, video:focus-visible, audio:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  body { padding: 16px; }
+  article.record { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
 }
 @media (forced-colors: active) {
   :root {
@@ -591,7 +614,7 @@ a:focus-visible, video:focus-visible, audio:focus-visible {
     --muted: CanvasText;
     --accent: LinkText;
   }
-  a:focus-visible { outline: 2px solid Highlight; }
+  a:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid Highlight; }
 }
 @media print {
   body { background: #ffffff; color: #000000; padding: 0; }

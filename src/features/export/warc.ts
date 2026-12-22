@@ -317,7 +317,7 @@ function renderReplayPage(record: ExportRecord, title: string): string {
     return `<img src="${escaped}" alt="${escapeHtml(entry.altText ?? "Captured post media")}">`;
   }).join("");
   const originalLink = original
-    ? `<a href="${escapeHtml(original)}" rel="noreferrer">Original post</a>`
+    ? `<a class="original-link" href="${escapeHtml(original)}" rel="noreferrer">Original post</a>`
     : "";
   return `<!doctype html>
 <html lang="en" dir="ltr">
@@ -326,12 +326,24 @@ function renderReplayPage(record: ExportRecord, title: string): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
-:root{color-scheme:dark;background:#07080a;color:#f2f4f7;font:16px/1.55 system-ui,sans-serif}
-body{margin:0;padding:clamp(24px,6vw,72px)}main{max-width:680px;margin:auto}
-article{background:#111318;border:1px solid #292d35;border-radius:12px;padding:24px;box-shadow:0 20px 60px #0008}
-header{display:flex;justify-content:space-between;gap:16px;color:#aab2c0;font-size:14px}strong{color:#f2f4f7}
-p{white-space:pre-wrap;font-size:18px}.media{display:grid;gap:10px;margin-top:18px}img,video{width:100%;border-radius:12px;background:#050506}
-a{display:inline-block;margin-top:18px;color:#7dd3fc;text-underline-offset:3px}
+:root{--bg:#0b0e13;--surface:#141920;--media-bg:#080b0f;--border:#2f3842;--text:#eff3f4;--muted:#9aa7b4;--accent:#4dd3d0;color-scheme:dark;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme: light){:root{--bg:#f4f7f9;--surface:#ffffff;--media-bg:#e8eef2;--border:#9eb0ba;--text:#0f1419;--muted:#4b5a66;--accent:#006c72;color-scheme:light}}
+*{box-sizing:border-box}
+body{margin:0;padding:clamp(16px,5vw,56px)}
+main{max-width:44rem;margin:0 auto}
+article{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 24px;box-shadow:0 16px 40px rgba(0,0,0,0.34)}
+@media (prefers-color-scheme: light){article{box-shadow:0 8px 24px rgba(15,20,25,0.08)}}
+header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:13px}
+strong{color:var(--text);font-size:15px}
+p{margin:14px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.55}
+.media{display:grid;gap:10px;margin-top:16px}
+img,video,audio{display:block;width:100%;max-width:100%;border-radius:8px;background:var(--media-bg)}
+a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
+.original-link{display:inline-block;margin-top:16px;font-size:14px}
+a:focus-visible,video:focus-visible,audio:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+@media (forced-colors: active){:root{--bg:Canvas;--surface:Canvas;--media-bg:Canvas;--border:CanvasText;--text:CanvasText;--muted:CanvasText;--accent:LinkText}article{box-shadow:none}a:focus-visible,video:focus-visible,audio:focus-visible{outline:2px solid Highlight}}
+@media print{body{background:#ffffff;color:#000000;padding:0}article{border-color:#cccccc;background:#ffffff;box-shadow:none}}
 </style>
 </head>
 <body><main><article><header><strong>${escapeHtml(record.handle ? `@${record.handle}` : record.displayName ?? "Captured post")}</strong><span><time datetime="${escapeHtml(authoredIso)}">Posted ${escapeHtml(authoredIso)}</time><br><small>Captured ${escapeHtml(capturedIso)}</small></span></header><p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text ?? "")}</bdi></p>${media ? `<div class="media">${media}</div>` : ""}${originalLink}</article></main></body>
