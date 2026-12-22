@@ -48,26 +48,41 @@ export const controlCenterLauncherFeature: FeatureModule = {
         max-width: 220px;
         padding: 8px 16px;
         border: 1px solid rgba(77, 211, 208, 0.55);
-        border-radius: 999px;
+        border-radius: 8px;
         background: rgb(20, 32, 42);
-        color: #f0f4f6;
-        font: 700 14px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: rgb(243, 247, 249);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1.25;
+        text-align: center;
         cursor: pointer;
+        transition: background-color 150ms ease, border-color 150ms ease;
       }
       @media (pointer: coarse) {
         button { min-height: 44px; }
       }
-      button:hover { background: rgb(28, 46, 58); }
-      button:focus-visible { outline: 2px solid #4dd3d0; outline-offset: 3px; }
+      button:hover:not(:disabled) {
+        background: rgb(28, 46, 58);
+        border-color: rgb(77, 211, 208);
+      }
+      button:active:not(:disabled) {
+        background: rgb(14, 26, 36);
+      }
+      button:focus-visible { outline: 2px solid rgb(77, 211, 208); outline-offset: 3px; }
+      button:disabled,
       button[aria-busy="true"] { cursor: progress; opacity: 0.72; }
-      button[data-state="error"] { border-color: #f4212e; color: #ff8e96; }
+      button[data-state="error"] { border-color: rgb(255, 130, 140); color: rgb(255, 160, 168); }
       :host([data-av-color-mode="light"]) button {
         border-color: rgb(0, 108, 114);
         background: rgb(229, 237, 241);
         color: rgb(15, 24, 31);
       }
-      :host([data-av-color-mode="light"]) button:hover {
+      :host([data-av-color-mode="light"]) button:hover:not(:disabled) {
         background: rgb(214, 227, 233);
+      }
+      :host([data-av-color-mode="light"]) button:active:not(:disabled) {
+        background: rgb(200, 216, 224);
       }
       :host([data-av-color-mode="light"]) button:focus-visible {
         outline-color: rgb(0, 108, 114);
@@ -81,8 +96,8 @@ export const controlCenterLauncherFeature: FeatureModule = {
         box-shadow: 0 0 0 3px rgba(179, 28, 44, 0.16);
       }
       button[data-av-selector-health="degraded"] {
-        border-color: #f4212e;
-        box-shadow: 0 0 0 3px rgba(244, 33, 46, 0.14);
+        border-color: rgb(255, 130, 140);
+        box-shadow: 0 0 0 3px rgba(255, 130, 140, 0.18);
       }
       button[data-av-selector-health="degraded"]::after {
         content: "";
@@ -91,8 +106,14 @@ export const controlCenterLauncherFeature: FeatureModule = {
         width: 7px;
         height: 7px;
         margin-inline-start: 8px;
-        border-radius: 50%;
-        background: #f4212e;
+        border-radius: 0;
+        background: rgb(255, 130, 140);
+      }
+      :host([data-av-color-mode="light"]) button[data-av-selector-health="degraded"]::after {
+        background: rgb(179, 28, 44);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        button { transition: none; }
       }
       @media (forced-colors: active) {
         button {
@@ -102,6 +123,16 @@ export const controlCenterLauncherFeature: FeatureModule = {
         }
         button:focus-visible {
           outline: 2px solid Highlight;
+        }
+        button:disabled,
+        button[aria-busy="true"] {
+          opacity: 1;
+          color: GrayText;
+          border-color: GrayText;
+        }
+        button[data-state="error"],
+        button[data-av-selector-health="degraded"] {
+          border-width: 2px;
         }
         button[data-av-selector-health="degraded"]::after {
           background: CanvasText;
@@ -179,10 +210,10 @@ export const controlCenterLauncherFeature: FeatureModule = {
       state.scheduled = false;
       state.rafId = undefined;
       if (state.destroyed) return;
+      host.dataset.avColorMode = detectPageColorMode(ctx.settings);
       if (host.isConnected && host.parentElement?.tagName === "NAV") {
         return;
       }
-      host.dataset.avColorMode = detectPageColorMode(ctx.settings);
       const nav = document.querySelector<HTMLElement>(NAV_SELECTOR)?.closest<HTMLElement>("nav");
       if (nav) {
         host.dataset.avNavMounted = "true";

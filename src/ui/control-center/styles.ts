@@ -2,10 +2,11 @@ export const NAV_LAUNCHER_CSS = `
 :host {
   display: block;
   width: 100%;
-  --av-nav-surface: rgb(12, 18, 24);
-  --av-nav-border: rgb(52, 67, 79);
-  --av-nav-text: rgb(238, 242, 245);
-  --av-nav-accent: rgb(110, 194, 226);
+  --av-nav-surface: rgb(10, 16, 22);
+  --av-nav-border: rgb(43, 56, 67);
+  --av-nav-text: rgb(243, 247, 249);
+  --av-nav-accent: rgb(77, 211, 208);
+  --av-nav-danger: rgb(255, 130, 140);
   color: var(--av-nav-text);
   font-family: inherit;
   font-size: inherit;
@@ -18,7 +19,12 @@ export const NAV_LAUNCHER_CSS = `
   --av-nav-surface: rgb(241, 246, 248);
   --av-nav-border: rgb(176, 192, 201);
   --av-nav-text: rgb(15, 24, 31);
-  --av-nav-accent: rgb(0, 126, 132);
+  --av-nav-accent: rgb(0, 108, 114);
+  --av-nav-danger: rgb(183, 36, 50);
+}
+
+:host([data-av-high-contrast="true"]) {
+  --av-nav-border: color-mix(in srgb, var(--av-nav-text) 56%, transparent);
 }
 
 .av-nav-launcher {
@@ -49,11 +55,11 @@ export const NAV_LAUNCHER_CSS = `
   min-width: 50px;
   min-height: 50px;
   padding: 12px;
-  border-radius: 9px;
+  border-radius: 8px;
   background-color: var(--av-nav-surface);
   color: var(--av-nav-text);
   box-shadow: inset 0 0 0 1px var(--av-nav-border);
-  transition: background-color 110ms ease-out, box-shadow 110ms ease-out;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
 .av-nav-launcher-icon {
@@ -82,6 +88,10 @@ export const NAV_LAUNCHER_CSS = `
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-nav-accent) 56%, var(--av-nav-border));
 }
 
+.av-nav-launcher:active .av-nav-launcher-pill {
+  background-color: color-mix(in srgb, var(--av-nav-accent) 14%, var(--av-nav-surface));
+}
+
 .av-nav-launcher[aria-expanded="true"] .av-nav-launcher-pill {
   background: color-mix(in srgb, var(--av-nav-accent) 11%, var(--av-nav-surface));
   color: var(--av-nav-text);
@@ -98,7 +108,7 @@ export const NAV_LAUNCHER_CSS = `
 }
 
 :host([data-av-selector-health="degraded"]) .av-nav-launcher-pill {
-  color: var(--av-danger, #f4212e);
+  color: var(--av-nav-danger);
 }
 
 :host([data-av-selector-health="degraded"]) .av-nav-launcher-pill::after {
@@ -106,7 +116,7 @@ export const NAV_LAUNCHER_CSS = `
   width: 7px;
   height: 7px;
   margin-inline-start: 8px;
-  border-radius: 50%;
+  border-radius: 0;
   background: currentColor;
 }
 
@@ -159,6 +169,9 @@ export const CONTROL_CENTER_CSS = `
   --av-danger: rgb(255, 130, 140);
   --av-danger-fill: rgb(185, 28, 44);
   --av-danger-fill-hover: rgb(158, 22, 36);
+  --av-on-danger: rgb(255, 255, 255);
+  --av-launcher-surface: rgb(20, 32, 42);
+  --av-launcher-surface-hover: rgb(24, 42, 54);
   --av-warn: rgb(248, 190, 100);
   --av-ok: rgb(92, 219, 168);
   color-scheme: dark;
@@ -203,15 +216,15 @@ export const CONTROL_CENTER_CSS = `
   bottom: 18px;
   min-width: 78px;
   min-height: 42px;
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(29, 155, 240)) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--av-accent) 70%, transparent);
   border-radius: 8px;
   /* Opaque, and deliberately so. This was a translucent accent wash over whatever the page had
      behind it, which worked only because Aviary used to force X dark. With the default now
      "leave X alone", the same wash sat on X's light mode at 1.12:1 against its own near-white
      label, invisible. The launcher is Aviary's own chrome and must not depend on the page.
      Measured in tests/injected-ui-contract.test.mjs by compositing on canvas. */
-  background: rgb(20, 32, 42);
-  color: var(--av-text, rgb(239, 243, 244));
+  background: var(--av-launcher-surface);
+  color: var(--av-text);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
   cursor: pointer;
   font-weight: 700;
@@ -220,7 +233,7 @@ export const CONTROL_CENTER_CSS = `
   font-family: inherit;
   letter-spacing: 0;
   pointer-events: auto;
-  transition: border-color 110ms ease-out;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .av-launcher[hidden] {
@@ -228,8 +241,12 @@ export const CONTROL_CENTER_CSS = `
 }
 
 .av-launcher:hover {
-  border-color: var(--av-accent, rgb(29, 155, 240));
-  background: rgb(24, 42, 54);
+  border-color: var(--av-accent);
+  background: var(--av-launcher-surface-hover);
+}
+
+.av-launcher:active {
+  background: color-mix(in srgb, var(--av-accent) 12%, var(--av-launcher-surface));
 }
 
 :host([data-av-color-mode="light"]) .av-launcher {
@@ -245,8 +262,8 @@ export const CONTROL_CENTER_CSS = `
 }
 
 .av-launcher[data-av-selector-health="degraded"] {
-  border-color: var(--av-danger, #f4212e);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--av-danger, #f4212e) 18%, transparent), 0 12px 34px rgba(0, 0, 0, 0.42);
+  border-color: var(--av-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--av-danger) 18%, transparent), 0 12px 34px rgba(0, 0, 0, 0.42);
 }
 
 :host([data-av-color-mode="light"]) .av-launcher[data-av-selector-health="degraded"] {
@@ -263,9 +280,11 @@ export const CONTROL_CENTER_CSS = `
 .av-nav-item:focus-visible,
 .av-nav-group-toggle:focus-visible,
 .av-start-task:focus-visible,
+a:focus-visible,
+summary:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent);
   outline-offset: 3px;
 }
 
@@ -387,30 +406,43 @@ textarea:focus-visible {
 .av-button {
   padding: 0 12px;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
 
 .av-button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 54%, transparent);
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 10%, var(--av-surface-raised, rgb(22, 24, 28)));
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 54%, transparent);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 10%, var(--av-surface-raised));
+}
+
+.av-button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 18%, var(--av-surface-raised));
+}
+
+.av-button[aria-busy="true"] {
+  cursor: progress;
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 50%, var(--av-border));
 }
 
 .av-button-primary {
-  border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 82%, white 18%);
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 78%, white 8%);
-  color: var(--av-on-accent, rgb(5, 10, 15));
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 82%, white 18%);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 78%, white 8%);
+  color: var(--av-on-accent);
   box-shadow: none;
 }
 
 .av-button-primary:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 68%, white 32%);
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 84%, white 12%);
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 68%, white 32%);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 84%, white 12%);
+}
+
+.av-button-primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 72%, black 12%);
 }
 
 :host([data-av-color-mode="light"]) .av-button-primary:not(:disabled) {
   border-color: var(--av-page-accent, var(--av-accent));
   background: var(--av-page-accent, var(--av-accent));
-  color: var(--av-on-accent, #ffffff);
+  color: var(--av-on-accent);
 }
 
 :host([data-av-color-mode="light"]) .av-button-primary:hover:not(:disabled) {
@@ -419,9 +451,9 @@ textarea:focus-visible {
 }
 
 .av-button-primary:disabled {
-  border-color: var(--av-border, rgb(47, 51, 54));
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 24%, var(--av-surface-raised, rgb(22, 24, 28)));
-  color: var(--av-muted, rgb(132, 139, 145));
+  border-color: var(--av-border);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 24%, var(--av-surface-raised));
+  color: var(--av-muted);
   box-shadow: none;
 }
 
@@ -513,8 +545,8 @@ textarea:focus-visible {
 
 .av-nav::-webkit-scrollbar-thumb,
 .av-content::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--av-muted, rgb(132, 139, 145)) 58%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--av-muted) 58%, transparent);
 }
 
 .av-nav-group {
@@ -566,7 +598,7 @@ textarea:focus-visible {
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg) translate(-1px, -1px);
-  transition: transform 140ms ease;
+  transition: transform 150ms ease;
 }
 
 .av-nav-group-toggle[aria-expanded="true"]::after {
@@ -596,13 +628,14 @@ textarea:focus-visible {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: color-mix(in srgb, var(--av-text, rgb(239, 243, 244)) 70%, var(--av-muted, rgb(132, 139, 145)));
+  color: color-mix(in srgb, var(--av-text) 70%, var(--av-muted));
   font-weight: 600;
   font-size: 14px;
   line-height: 1.2;
   font-family: inherit;
   text-align: start;
   cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .av-nav-item::before {
@@ -611,22 +644,26 @@ textarea:focus-visible {
   inset-block: 8px;
   inset-inline-start: 4px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: 0;
   background: transparent;
 }
 
 .av-nav-item:hover {
-  background: var(--av-surface-raised, rgb(22, 24, 28));
-  color: var(--av-text, rgb(239, 243, 244));
+  background: var(--av-surface-raised);
+  color: var(--av-text);
+}
+
+.av-nav-item:active {
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 14%, var(--av-surface-raised));
 }
 
 .av-nav-item.is-active {
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 10%, var(--av-surface-raised, rgb(22, 24, 28)));
-  color: var(--av-text, rgb(239, 243, 244));
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 10%, var(--av-surface-raised));
+  color: var(--av-text);
 }
 
 .av-nav-item.is-active::before {
-  background: var(--av-page-accent, rgb(77, 199, 255));
+  background: var(--av-page-accent, var(--av-accent));
   box-shadow: none;
 }
 
@@ -750,13 +787,13 @@ textarea:focus-visible {
 
 .av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button {
   border-color: transparent;
-  background: var(--av-page-accent, var(--av-accent, rgb(72, 211, 193)));
+  background: var(--av-page-accent, var(--av-accent, rgb(77, 211, 208)));
   color: var(--av-on-accent, rgb(3, 20, 24));
   font-weight: 780;
 }
 
 .av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent, rgb(72, 211, 193))) 86%, white);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent, rgb(77, 211, 208))) 86%, white);
 }
 
 :host([data-av-color-mode="light"]) .av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button:hover:not(:disabled) {
@@ -805,10 +842,10 @@ textarea:focus-visible {
   display: grid;
   gap: 3px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 32%, var(--av-border, rgb(47, 51, 54)));
-  border-inline-start: 3px solid var(--av-page-accent, rgb(77, 199, 255));
+  border: 1px solid color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 32%, var(--av-border, rgb(47, 51, 54)));
+  border-inline-start: 3px solid var(--av-page-accent, var(--av-accent));
   border-radius: 8px;
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 6%, var(--av-surface-raised, rgb(17, 25, 33)));
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 6%, var(--av-surface-raised, rgb(17, 25, 33)));
 }
 
 .av-start-note-title,
@@ -844,12 +881,16 @@ textarea:focus-visible {
   font-family: inherit;
   text-align: start;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color 150ms ease, background 150ms ease;
 }
 
 .av-start-task:hover {
-  border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 58%, var(--av-border, rgb(47, 51, 54)));
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 8%, var(--av-surface-raised, rgb(17, 25, 33)));
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 58%, var(--av-border, rgb(47, 51, 54)));
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 8%, var(--av-surface-raised, rgb(17, 25, 33)));
+}
+
+.av-start-task:active {
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 14%, var(--av-surface-raised, rgb(17, 25, 33)));
 }
 
 .av-start-task-copy {
@@ -859,7 +900,7 @@ textarea:focus-visible {
 }
 
 .av-start-task-action {
-  color: var(--av-page-accent, rgb(77, 199, 255));
+  color: var(--av-page-accent, var(--av-accent));
   font-size: 12px;
   font-weight: 720;
   line-height: 1.2;
@@ -880,7 +921,7 @@ textarea:focus-visible {
   border-bottom: 1px solid var(--av-border, rgb(47, 51, 54));
   border-radius: 0;
   background: transparent;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background 150ms ease, color 150ms ease;
 }
 
 .av-row:has(> .av-field-error) {
@@ -1031,10 +1072,10 @@ textarea:focus-visible {
   inset-block: 0;
   inset-inline-start: 0;
   width: 3px;
-  background: var(--av-card-accent, var(--av-page-accent, rgb(77, 199, 255)));
+  background: var(--av-card-accent, var(--av-page-accent, var(--av-accent)));
 }
 
-.av-preset-card { --av-card-accent: var(--av-page-accent, rgb(72, 211, 193)); }
+.av-preset-card { --av-card-accent: var(--av-page-accent, var(--av-accent)); }
 
 .av-preset-card .av-row-label {
   color: var(--av-text, rgb(239, 243, 244));
@@ -1055,7 +1096,7 @@ textarea:focus-visible {
   padding: 2px;
   box-sizing: border-box;
   fill: none;
-  stroke: var(--av-card-accent, var(--av-page-accent, rgb(77, 199, 255)));
+  stroke: var(--av-card-accent, var(--av-page-accent, var(--av-accent)));
   stroke-width: 1.65;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -1092,7 +1133,7 @@ textarea:focus-visible {
 
 .av-preset-highlight-value {
   flex: 0 0 auto;
-  color: var(--av-card-accent, var(--av-page-accent, rgb(77, 199, 255)));
+  color: var(--av-card-accent, var(--av-page-accent, var(--av-accent)));
   font-weight: 700;
 }
 
@@ -1115,11 +1156,23 @@ textarea:focus-visible {
 .av-text-input {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
+  border: 1px solid var(--av-border);
   border-radius: 8px;
-  background: var(--av-surface, rgb(15, 20, 25));
-  color: var(--av-text, rgb(239, 243, 244));
+  background: var(--av-surface);
+  color: var(--av-text);
   font: 12px/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  transition: border-color 150ms ease;
+}
+
+.av-textarea:hover:not(:disabled),
+.av-text-input:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 44%, var(--av-border));
+}
+
+.av-textarea:disabled,
+.av-text-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .av-textarea {
@@ -1132,8 +1185,9 @@ textarea:focus-visible {
 }
 
 .av-text-input[aria-invalid="true"],
-.av-textarea[aria-invalid="true"] {
-  border-color: var(--av-danger, rgb(255, 130, 140));
+.av-textarea[aria-invalid="true"],
+.av-cleanup-number[aria-invalid="true"] {
+  border-color: var(--av-danger);
 }
 
 .av-field-error {
@@ -1196,9 +1250,15 @@ textarea:focus-visible {
   gap: 2px;
   padding: 6px 8px;
   border: 0;
-  border-inline-start: 2px solid color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 58%, transparent);
+  border-inline-start: 2px solid color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 58%, transparent);
   border-radius: 0;
-  background: color-mix(in srgb, var(--av-surface-raised, rgb(17, 25, 33)) 66%, transparent);
+  background: color-mix(in srgb, var(--av-surface-raised) 66%, transparent);
+}
+
+.av-search-hit > .av-pill {
+  justify-self: start;
+  margin-inline-start: 0;
+  margin-top: 2px;
 }
 
 .av-bookmark-editor {
@@ -1218,7 +1278,7 @@ textarea:focus-visible {
 }
 
 .av-textarea:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(29, 155, 240));
+  outline: 2px solid var(--av-accent);
   outline-offset: 2px;
 }
 
@@ -1234,13 +1294,28 @@ textarea:focus-visible {
   gap: 6px;
   min-height: 30px;
   padding: 4px 10px;
-  border: 1px solid transparent;
+  border: 1px solid var(--av-border);
   border-radius: 6px;
-  background: var(--av-surface-raised, rgb(17, 25, 33));
-  color: var(--av-text, rgb(239, 243, 244));
+  background: var(--av-surface-raised);
+  color: var(--av-text);
   cursor: pointer;
   font-size: 12px;
   line-height: 1.2;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.av-chip:hover {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 54%, var(--av-border));
+}
+
+.av-chip:has(input:checked) {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 64%, var(--av-border));
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 12%, var(--av-surface-raised));
+}
+
+.av-chip:has(input:focus-visible) {
+  outline: 2px solid var(--av-accent);
+  outline-offset: 2px;
 }
 
 .av-chip input[type="checkbox"] {
@@ -1285,7 +1360,7 @@ textarea:focus-visible {
 input[type="checkbox"] {
   width: 18px;
   height: 18px;
-  accent-color: var(--av-page-accent, var(--av-accent, rgb(29, 155, 240)));
+  accent-color: var(--av-page-accent, var(--av-accent));
 }
 
 .av-toggle-control {
@@ -1307,13 +1382,21 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
+.av-toggle-control > input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+
 .av-toggle {
   position: absolute;
   inset: 0;
-  border: 1px solid color-mix(in srgb, var(--av-border, rgb(47, 51, 54)) 70%, var(--av-text, rgb(239, 243, 244)) 30%);
+  border: 1px solid color-mix(in srgb, var(--av-border) 70%, var(--av-text) 30%);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--av-surface, rgb(15, 20, 25)) 78%, black);
-  transition: border-color 140ms ease, background 140ms ease;
+  background: color-mix(in srgb, var(--av-surface) 78%, black);
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+:host([data-av-color-mode="light"]) .av-toggle {
+  background: color-mix(in srgb, var(--av-border) 42%, var(--av-surface-raised));
 }
 
 .av-toggle::before {
@@ -1323,18 +1406,18 @@ input[type="checkbox"] {
   inset-inline-start: 3px;
   width: 14px;
   height: 14px;
-  border-radius: 3px;
-  background: var(--av-muted, rgb(132, 139, 145));
-  transition: transform 140ms ease, background 140ms ease;
+  border-radius: 4px;
+  background: var(--av-muted);
+  transition: transform 150ms ease, background 150ms ease;
 }
 
 .av-toggle-control > input[type="checkbox"]:checked + .av-toggle {
-  border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 72%, transparent);
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 28%, var(--av-surface, rgb(15, 20, 25)));
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 72%, transparent);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 28%, var(--av-surface));
 }
 
 .av-toggle-control > input[type="checkbox"]:checked + .av-toggle::before {
-  background: var(--av-page-accent, rgb(77, 199, 255));
+  background: var(--av-page-accent, var(--av-accent));
   transform: translateX(16px);
 }
 
@@ -1343,7 +1426,7 @@ input[type="checkbox"] {
 }
 
 .av-toggle-control > input[type="checkbox"]:focus-visible + .av-toggle {
-  outline: 2px solid var(--av-page-accent, rgb(77, 199, 255));
+  outline: 2px solid var(--av-page-accent, var(--av-accent));
   outline-offset: 2px;
 }
 
@@ -1432,18 +1515,33 @@ input[type="checkbox"] {
 .av-select {
   max-width: 178px;
   padding: 0 10px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.av-select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 54%, var(--av-border));
+}
+
+.av-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .av-button-danger {
-  border-color: color-mix(in srgb, var(--av-danger-fill, rgb(185, 28, 44)) 82%, white 18%);
-  background: var(--av-danger-fill, rgb(185, 28, 44));
-  color: #ffffff;
+  border-color: color-mix(in srgb, var(--av-danger-fill) 82%, white 18%);
+  background: var(--av-danger-fill);
+  color: var(--av-on-danger);
 }
 
 .av-button-danger:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--av-danger-fill-hover, rgb(158, 22, 36)) 76%, white 24%);
-  background: var(--av-danger-fill-hover, rgb(158, 22, 36));
-  color: #ffffff;
+  border-color: color-mix(in srgb, var(--av-danger-fill-hover) 76%, white 24%);
+  background: var(--av-danger-fill-hover);
+  color: var(--av-on-danger);
+}
+
+.av-button-danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-danger-fill-hover) 88%, black);
 }
 
 .av-cleanup-workspace,
@@ -1476,15 +1574,20 @@ input[type="checkbox"] {
   gap: 9px;
   min-width: 0;
   padding: 10px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
+  border: 1px solid var(--av-border);
   border-radius: 8px;
-  background: var(--av-surface, rgb(15, 20, 25));
+  background: var(--av-surface);
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.av-cleanup-category:hover:not(:has(input:disabled)) {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 46%, var(--av-border));
 }
 
 .av-cleanup-category:has(input:checked) {
-  border-color: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 64%, transparent);
-  background: color-mix(in srgb, var(--av-page-accent, rgb(77, 199, 255)) 8%, var(--av-surface, rgb(15, 20, 25)));
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 64%, transparent);
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 8%, var(--av-surface));
 }
 
 .av-cleanup-category:has(input:disabled) {
@@ -1518,21 +1621,69 @@ input[type="checkbox"] {
   width: 96px;
   min-height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
+  border: 1px solid var(--av-border);
   border-radius: 8px;
-  background: var(--av-surface-raised, rgb(17, 25, 33));
-  color: var(--av-text, rgb(239, 243, 244));
+  background: var(--av-surface-raised);
+  color: var(--av-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 650;
   line-height: 1.2;
+  transition: border-color 150ms ease;
+}
+
+.av-cleanup-number:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 46%, var(--av-border));
+}
+
+.av-cleanup-number:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .av-cleanup-workspace {
   display: grid;
   gap: 12px;
   padding: 14px;
-  border-color: color-mix(in srgb, var(--av-danger, rgb(244, 33, 46)) 34%, var(--av-border, rgb(47, 51, 54)));
+  border-color: color-mix(in srgb, var(--av-danger) 34%, var(--av-border));
+}
+
+.av-cleanup-irreversible {
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--av-warn);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--av-warn) 10%, var(--av-surface));
+  color: var(--av-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.av-cleanup-selection-hint,
+.av-cleanup-unreachable {
+  color: var(--av-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.av-cleanup-archive-outcomes {
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+
+.av-cleanup-archive-outcomes > summary {
+  color: var(--av-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.av-cleanup-archive-list {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+  max-height: 180px;
+  overflow-y: auto;
+  color: var(--av-muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .av-cleanup-buttons {
@@ -1563,12 +1714,17 @@ input[type="checkbox"] {
 .av-cleanup-advanced-summary {
   min-height: 48px;
   padding: 10px 14px;
-  color: var(--av-text, rgb(239, 243, 244));
+  color: var(--av-text);
   cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.av-cleanup-advanced-summary:hover {
+  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 6%, transparent);
 }
 
 .av-cleanup-advanced-summary:focus-visible {
-  outline: 2px solid var(--av-page-accent, rgb(77, 199, 255));
+  outline: 2px solid var(--av-page-accent, var(--av-accent));
   outline-offset: -3px;
 }
 
@@ -1602,14 +1758,20 @@ input[type="checkbox"] {
   align-items: center;
   padding: 2px 8px;
   margin-inline-start: 6px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
-  border-radius: 999px;
-  background: var(--av-surface-raised, rgb(22, 32, 42));
-  color: var(--av-text, rgb(239, 243, 244));
-  font-size: 11px;
+  border: 1px solid var(--av-border);
+  border-radius: 6px;
+  background: var(--av-surface-raised);
+  color: var(--av-text);
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
   vertical-align: middle;
+}
+
+.av-pill[data-av-unavailable="true"] {
+  border-color: color-mix(in srgb, var(--av-warn) 56%, var(--av-border));
+  background: color-mix(in srgb, var(--av-warn) 14%, var(--av-surface-raised));
+  color: var(--av-warn);
 }
 
 .av-cleanup-advanced-body .av-row {
@@ -1667,31 +1829,31 @@ input[type="checkbox"] {
   content: "";
   width: 7px;
   height: 7px;
-  border-radius: 2px;
-  background: var(--av-ok, rgb(72, 211, 147));
+  border-radius: 0;
+  background: var(--av-ok);
   box-shadow: none;
 }
 
 .av-status[data-state="dirty"] {
-  color: var(--av-warn, rgb(247, 183, 73));
+  color: var(--av-warn);
 }
 
 .av-status[data-state="dirty"]::before {
-  background: var(--av-warn, rgb(247, 183, 73));
+  background: var(--av-warn);
   box-shadow: none;
 }
 
 .av-status[data-state="saving"]::before {
-  background: var(--av-page-accent, rgb(77, 199, 255));
+  background: var(--av-page-accent, var(--av-accent));
   box-shadow: none;
 }
 
 .av-status[data-state="error"] {
-  color: var(--av-danger, rgb(255, 120, 128));
+  color: var(--av-danger);
 }
 
 .av-status[data-state="error"]::before {
-  background: var(--av-danger, rgb(255, 120, 128));
+  background: var(--av-danger);
   box-shadow: none;
 }
 
@@ -1783,6 +1945,12 @@ input[type="checkbox"] {
   .av-nav-group-toggle,
   .av-transaction-bar,
   .av-nav-launcher-pill,
+  .av-cleanup-workspace,
+  .av-cleanup-advanced,
+  .av-cleanup-category,
+  .av-cleanup-irreversible,
+  .av-media-review,
+  .av-search-hit,
   input,
   textarea {
     border: 1px solid ButtonBorder;
@@ -1800,8 +1968,25 @@ input[type="checkbox"] {
     color: ButtonText;
   }
 
+  .av-button:disabled,
+  .av-select:disabled,
+  .av-text-input:disabled,
+  .av-textarea:disabled,
+  .av-cleanup-number:disabled {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
+  }
+
+  .av-text-input[aria-invalid="true"],
+  .av-textarea[aria-invalid="true"],
+  .av-cleanup-number[aria-invalid="true"] {
+    border: 2px dashed Highlight;
+  }
+
   /* A selected destination was distinguished only by its background tint. */
   .av-nav-item[aria-current="page"],
+  .av-nav-item[aria-current="true"],
   .av-nav-item.is-active {
     background: Highlight;
     color: HighlightText;
@@ -1815,6 +2000,9 @@ input[type="checkbox"] {
   .av-nav-item:focus-visible,
   .av-nav-group-toggle:focus-visible,
   .av-start-task:focus-visible,
+  .av-cleanup-advanced-summary:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
   input:focus-visible,
   textarea:focus-visible {
     outline: 2px solid Highlight;
@@ -1823,6 +2011,7 @@ input[type="checkbox"] {
 
   /* Status tone was colour-only; keep the text and let the UA colour it. */
   .av-status {
+    padding: 2px 6px;
     border: 1px solid ButtonBorder;
   }
 

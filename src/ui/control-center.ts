@@ -1064,7 +1064,14 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   };
 
   const statusState = (source: string): "saved" | "dirty" | "saving" | "error" => {
-    if (source === "Saving...") return "saving";
+    if (
+      source === "Saving..." ||
+      source.endsWith("…") ||
+      source.endsWith("...") ||
+      /…\s*\{percent\}%/.test(source)
+    ) {
+      return "saving";
+    }
     if (source === "Unsaved changes" || source.startsWith("Save or revert")) return "dirty";
     if (/could not|failed|error|invalid/i.test(source)) return "error";
     return "saved";
@@ -1551,7 +1558,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       ];
     }
     ensureDeferredGroup(group);
-    return [readonlyRow("Loading", "Loading section…")];
+    const loadingRow = readonlyRow("Loading", "Loading section…");
+    loadingRow.setAttribute("role", "status");
+    loadingRow.setAttribute("aria-busy", "true");
+    return [loadingRow];
   };
 
   const buildNav = (registry: PanelSection[]): HTMLElement => {
@@ -1592,8 +1602,12 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       item.style.setProperty("--av-page-accent", entry.accent);
       const selected = searchQuery.trim().length === 0 && entry.id === activeSectionId;
       item.classList.toggle("is-active", selected);
-      // A rail of buttons is a tablist in behaviour; say so rather than leaving it to guesswork.
-      item.setAttribute("aria-current", selected ? "true" : "false");
+      // Expose aria-current="true" on the active rail item and omit it on inactive items.
+      if (selected) {
+        item.setAttribute("aria-current", "true");
+      } else {
+        item.removeAttribute("aria-current");
+      }
       item.addEventListener("click", () => {
         openSection(entry.id);
       });
@@ -2650,6 +2664,9 @@ function textInputRow(
     });
     row.append(input, errorNode);
   } else {
+    input.addEventListener("input", () => {
+      if (input.getAttribute("aria-invalid") === "true") syncFieldValidity(input);
+    });
     const apply = el("button", "av-button av-button-secondary", t(actionLabel)) as HTMLButtonElement;
     apply.type = "button";
     apply.addEventListener("click", () => {
@@ -2715,6 +2732,9 @@ function secretInputRow(
 
   controls.append(reveal);
   if (mode === "action") {
+    input.addEventListener("input", () => {
+      if (input.getAttribute("aria-invalid") === "true") syncFieldValidity(input);
+    });
     const apply = el("button", "av-button av-button-secondary", t("Apply")) as HTMLButtonElement;
     apply.type = "button";
     apply.addEventListener("click", () => {
@@ -2771,6 +2791,9 @@ function integerInputRow(
     });
     row.append(input, errorNode);
   } else {
+    input.addEventListener("input", () => {
+      if (input.getAttribute("aria-invalid") === "true") syncFieldValidity(input);
+    });
     const apply = el("button", "av-button av-button-secondary", t(actionLabel)) as HTMLButtonElement;
     apply.type = "button";
     apply.addEventListener("click", () => {
@@ -2812,6 +2835,7 @@ function buildActionRow(
   button.addEventListener("click", () => {
     onStart?.(button);
     button.disabled = true;
+    button.setAttribute("aria-busy", "true");
     void Promise.resolve()
       .then(onClick)
       .catch((error: unknown) => {
@@ -2823,6 +2847,7 @@ function buildActionRow(
       })
       .finally(() => {
         button.disabled = false;
+        button.removeAttribute("aria-busy");
         onFinish?.(button);
       });
   });
@@ -2901,6 +2926,7 @@ function buildConfirmActionRow(
     clearDisarmTimer();
     onStart?.(trigger);
     confirm.disabled = true;
+    confirm.setAttribute("aria-busy", "true");
     cancel.disabled = true;
     void Promise.resolve()
       .then(onClick)
@@ -2913,6 +2939,7 @@ function buildConfirmActionRow(
       })
       .finally(() => {
         confirm.disabled = false;
+        confirm.removeAttribute("aria-busy");
         cancel.disabled = false;
         disarm(false);
         onFinish?.(trigger);
@@ -2965,6 +2992,9 @@ function textareaRow(
     });
     row.append(textarea, errorNode);
   } else {
+    textarea.addEventListener("input", () => {
+      if (textarea.getAttribute("aria-invalid") === "true") syncFieldValidity(textarea);
+    });
     const apply = el("button", "av-button av-button-secondary", t(actionLabel)) as HTMLButtonElement;
     apply.type = "button";
     apply.addEventListener("click", () => {

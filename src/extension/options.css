@@ -308,7 +308,7 @@ h3 {
 .state::before {
   width: 6px;
   height: 6px;
-  border-radius: 2px;
+  border-radius: 0;
   background: currentColor;
   content: "";
   opacity: 0.75;
@@ -349,7 +349,7 @@ button {
   font: inherit;
   font-weight: 720;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
 }
 
 button:hover:not(:disabled) {
@@ -361,14 +361,19 @@ button:active:not(:disabled) {
   transform: translateY(0);
 }
 
-button:focus-visible {
+button:focus-visible,
+a:focus-visible {
   outline: 2px solid var(--av-accent);
   outline-offset: 3px;
 }
 
 button:disabled {
-  cursor: default;
-  opacity: 0.42;
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button[aria-busy="true"] {
+  cursor: progress;
 }
 
 button.ghost {
@@ -455,7 +460,7 @@ button.ghost:hover:not(:disabled),
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--av-surface-raised);
   color: var(--av-accent);
   content: counter(quick-step);
@@ -612,6 +617,9 @@ button.ghost:hover:not(:disabled),
   }
 
   .workspace,
+  .topbar,
+  .permission-health,
+  .diagnostics-tools,
   .permission-row,
   .quick-start,
   .quick-start li,
@@ -623,15 +631,26 @@ button.ghost:hover:not(:disabled),
     border-inline-start: 3px solid Highlight;
   }
 
-  .permission-icon,
+  .permission-icon {
+    border: 0;
+    background: Canvas;
+    color: CanvasText;
+  }
+
   button,
   button.ghost,
   #media-grant,
   #helper-grant,
-    .open-x {
+  .open-x {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
+  }
+
+  button:disabled {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
   }
 
   button:focus-visible,
