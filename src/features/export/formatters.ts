@@ -1,5 +1,5 @@
 import type { ExportArtifact, ExportFormat, ExportMedia, ExportRecord } from "./types.ts";
-import { safeExternalHref as safeHref, safeRelativePath, stripInvalidXmlChars } from "./text-safety.ts";
+import { csvCell, safeExternalHref as safeHref, safeRelativePath, stripInvalidXmlChars } from "./text-safety.ts";
 import { describeMediaCapture, serializeExportRecords } from "./assets.ts";
 import { reconstructExportOrder, reconstructThreads } from "./thread-reconstruction.ts";
 import { formatXlsx } from "./xlsx.ts";
@@ -159,25 +159,6 @@ function csvArtifact(records: ExportRecord[]): ExportArtifact {
     contentType: "text/csv",
     data: TEXT_ENCODER.encode(`${lines.join("\n")}\n`)
   };
-}
-
-/**
- * Post text is attacker-controlled and spreadsheets execute any cell that opens with a
- * formula sigil, so `=HYPERLINK(...)` in a post would run when the export is opened.
- * Prefixing with an apostrophe keeps the text intact and forces a literal cell.
- */
-function neutralizeFormula(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-}
-
-function csvCell(value: string): string {
-  if (value === undefined || value === null) {
-    return "";
-  }
-  const safe = neutralizeFormula(value);
-  const needsQuotes = /[,"\r\n]/.test(safe);
-  const escaped = safe.replace(/"/g, '""');
-  return needsQuotes ? `"${escaped}"` : escaped;
 }
 
 function htmlArtifact(records: ExportRecord[]): ExportArtifact {

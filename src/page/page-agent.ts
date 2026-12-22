@@ -509,7 +509,16 @@ let state: AgentState | undefined;
  *   decision: the isolated world stops waiting and reports what it saw, and every control path
  *   still requires the port.
  */
-export function installPageAgent(target: PageAgentTarget, sink?: PageAgentSink): () => void {
+export interface InstallPageAgentOptions {
+  /** Pre-shared bridge session nonce for synchronous userscript sinks. */
+  initialNonce?: string;
+}
+
+export function installPageAgent(
+  target: PageAgentTarget,
+  sink?: PageAgentSink,
+  options?: InstallPageAgentOptions
+): () => void {
   if (state) {
     return () => uninstallPageAgent();
   }
@@ -578,9 +587,14 @@ export function installPageAgent(target: PageAgentTarget, sink?: PageAgentSink):
     handleControlEnvelope(data);
   };
 
+  const initialNonce =
+    typeof options?.initialNonce === "string" && options.initialNonce.length >= 16
+      ? options.initialNonce
+      : undefined;
+
   state = {
     config: { ...INITIAL_CONFIG },
-    peerNonce: undefined,
+    peerNonce: initialNonce,
     controlPort: undefined,
     target,
     originalFetch,

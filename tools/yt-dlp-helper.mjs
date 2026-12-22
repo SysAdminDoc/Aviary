@@ -12,6 +12,8 @@ export const FORMAT_POLICY = "bv*+ba/b";
 export const MERGE_POLICY = "mp4/mkv";
 const MAX_BODY = 16_384;
 const MAX_JOBS = 64;
+const MAX_CONCURRENT_JOBS = 4;
+const RESERVED_FILE_NAMES = /^(?:CON|PRN|AUX|NUL|CLOCK\$|COM[1-9²³¹]|LPT[1-9²³¹])(?:\.|$)/i;
 
 /**
  * Small companion service for the optional browser handoff. It accepts an observed X manifest,
@@ -29,6 +31,7 @@ export function createYtDlpHelper({
     throw new Error("AVIARY_YTDLP_TOKEN must be a shared secret of at least 16 characters.");
   }
   const jobs = new Map();
+  const activeChildren = new Set();
   const server = createServer(async (request, response) => {
     try {
       // A page that rebinds its own hostname to 127.0.0.1 still sends that hostname as Host, so only
@@ -72,12 +75,20 @@ export function createYtDlpHelper({
           writeJson(response, 400, { state: "refused", error: input.error });
           return;
         }
+        let runningCount = 0;
+        for (const existing of jobs.values()) {
+          if (existing.state === "running") runningCount += 1;
+        }
+        if (runningCount >= MAX_CONCURRENT_JOBS) {
+          writeJson(response, 429, { state: "refused", error: "Too many active yt-dlp jobs. Wait for one to finish." });
+          return;
+        }
         const jobId = randomBytes(12).toString("base64url");
         const job = { jobId, state: "running", error: undefined };
         jobs.set(jobId, job);
         trimJobs(jobs);
         writeJson(response, 202, job);
-        void runJob(job, input.value, { outputDir, spawnProcess });
+        void runJob(job, input.value, { outputDir, spawnProcess, activeChildren });
         return;
       }
 
@@ -119,6 +130,14 @@ export function createYtDlpHelper({
       server.listen(port, host);
     }),
     close: () => new Promise((resolve, reject) => {
+      for (const child of activeChildren) {
+        try {
+          child.kill?.();
+        } catch {
+          // Best-effort cleanup of active yt-dlp children on helper shutdown.
+        }
+      }
+      activeChildren.clear();
       server.close((error) => {
         if (error) {
           reject(error);
@@ -177,14 +196,26 @@ export function safeFilename(value) {
   if (normalized.startsWith("/") || /^[A-Za-z]:\//.test(normalized)) return null;
   const segments = normalized.split("/").filter(Boolean);
   if (segments.length === 0 || segments.some((segment) => segment === "." || segment === "..")) return null;
-  const cleaned = segments.map((segment) => segment.replace(/[<>:"/\\|?*]/g, "_").replace(/[. ]+$/g, "")).filter(Boolean);
-  if (cleaned.length !== segments.length || cleaned.some((segment) => segment.startsWith("-"))) {
+  const cleaned = segments.map((segment, index) => {
+    const isLast = index === segments.length - 1;
+    const hasExtToken = isLast && segment.endsWith(".%(ext)s");
+    const stem = hasExtToken ? segment.slice(0, -".%(ext)s".length) : segment;
+    const safeStem = stem
+      .replace(/[<>:"/\\|?*%]/g, "_")
+      .replace(/[. ]+$/g, "");
+    if (!safeStem) return "";
+    return hasExtToken ? `${safeStem}.%(ext)s` : safeStem;
+  }).filter(Boolean);
+  if (
+    cleaned.length !== segments.length ||
+    cleaned.some((segment) => segment.startsWith("-") || RESERVED_FILE_NAMES.test(segment))
+  ) {
     return null;
   }
   return cleaned.join(path.sep);
 }
 
-async function runJob(job, input, { outputDir, spawnProcess }) {
+async function runJob(job, input, { outputDir, spawnProcess, activeChildren }) {
   try {
     await mkdir(outputDir, { recursive: true });
     const child = spawnProcess("yt-dlp", [
@@ -194,16 +225,19 @@ async function runJob(job, input, { outputDir, spawnProcess }) {
       "--output", input.filename,
       input.manifestUrl
     ], { cwd: outputDir, shell: false, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    activeChildren?.add(child);
     child.stdout?.resume?.();
     let stderr = "";
     child.stderr?.on("data", (chunk) => {
       stderr = `${stderr}${String(chunk)}`.slice(-800);
     });
     child.on("error", (error) => {
+      activeChildren?.delete(child);
       job.state = "failed";
       job.error = error instanceof Error ? error.message : String(error);
     });
     child.on("close", (code) => {
+      activeChildren?.delete(child);
       if (job.state === "failed") return;
       if (code === 0) {
         job.state = "completed";
@@ -220,7 +254,12 @@ async function runJob(job, input, { outputDir, spawnProcess }) {
 }
 
 function trimJobs(jobs) {
-  while (jobs.size > MAX_JOBS) jobs.delete(jobs.keys().next().value);
+  for (const [id, entry] of jobs) {
+    if (jobs.size <= MAX_JOBS) break;
+    if (entry.state !== "running") {
+      jobs.delete(id);
+    }
+  }
 }
 
 function authorized(request, token) {

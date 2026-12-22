@@ -7,6 +7,7 @@ import {
   type MediaFingerprintKind
 } from "../export/assets.ts";
 import type { ExportMedia, ExportRecord, MediaCaptureReduction } from "../export/types.ts";
+import { isActiveDocumentMime } from "../export/text-safety.ts";
 import {
   addUriToAria2,
   Aria2History,
@@ -272,7 +273,9 @@ export async function captureExportRecordMedia(
         // WARC record. The exception is a poster capture: the entry's declared type describes the
         // video that was left out, and the bytes on disk are a still.
         type: reduced.reencodedType ??
-          (posterOnly || !entry.type?.includes("/") ? captured.contentType : entry.type),
+          (posterOnly || !entry.type?.includes("/")
+            ? (isActiveDocumentMime(captured.contentType) ? "application/octet-stream" : captured.contentType)
+            : (isActiveDocumentMime(entry.type) ? "application/octet-stream" : entry.type)),
         captureStatus: "captured-bytes",
         ...(reduced.reduction ? { reduction: reduced.reduction } : {})
       };

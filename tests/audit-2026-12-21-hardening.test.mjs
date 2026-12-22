@@ -1,0 +1,427 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { test } from "node:test";
+import { allowOutbound } from "./helpers/network-policy.mjs";
+import { importSourceModule } from "./helpers/source-import.mjs";
+
+await allowOutbound();
+
+const helperTool = await import(new URL("../tools/yt-dlp-helper.mjs", import.meta.url));
+
+test("userscript page bridge delivers initial TanStack Router SSR payloads without nonce drop", async () => {
+  const { createPageBridge } = await importSourceModule("src/platform/page-bridge.ts");
+  const { Diagnostics } = await importSourceModule("src/platform/diagnostics.ts");
+
+  const listeners = new Map();
+  const ssrTweetPayload = JSON.stringify({
+    data: {
+      tweetResult: {
+        result: {
+          rest_id: "1900000000000000901",
+          core: { user_results: { result: { rest_id: "44001", legacy: { screen_name: "ssr_author" } } } },
+          legacy: {
+            full_text: "SSR initial video post",
+            extended_entities: {
+              media: [
+                {
+                  id_str: "901001",
+                  type: "video",
+                  media_url_https: "https://pbs.twimg.com/ext_tw_video_thumb/901001/pu/img/thumb.jpg",
+                  video_info: {
+                    variants: [
+                      {
+                        bitrate: 2176000,
+                        content_type: "video/mp4",
+                        url: "https://video.twimg.com/ext_tw_video/901001/pu/vid/1280x720/clip.mp4"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  });
+
+  const fakeWindow = {
+    location: { origin: "https://x.com" },
+    fetch: async () => new Response("ok"),
+    postMessage(data, _origin, ports) {
+      const set = listeners.get("message");
+      if (!set) return;
+      for (const fn of [...set]) {
+        fn({ data, source: fakeWindow, origin: "https://x.com", ports: ports ?? [] });
+      }
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    $R: {
+      tsr: [
+        { kind: 0, requestId: 1, name: "TweetDetail", key: "q1{}" },
+        { kind: 1, requestId: 1, key: "q1{}", result: { kind: 0, value: ssrTweetPayload } }
+      ]
+    }
+  };
+
+  const prevUnsafe = globalThis.unsafeWindow;
+  const prevLocation = globalThis.location;
+  globalThis.unsafeWindow = fakeWindow;
+  Object.defineProperty(globalThis, "location", { value: { origin: "https://x.com" }, configurable: true });
+
+  let bridge;
+  try {
+    bridge = createPageBridge({ source: "userscript", diagnostics: new Diagnostics() });
+    const replayed = [];
+    const handler = (payload) => {
+      replayed.push(payload);
+    };
+    bridge.onMediaMetadata(handler);
+    bridge.offMediaMetadata(handler);
+    assert.ok(replayed.length >= 1, "initial $R.tsr payload must reach userscript bridge mediaMetadataReplay");
+    assert.ok(replayed.some((item) => item.tweetId === "1900000000000000901"));
+  } finally {
+    bridge?.destroy();
+    if (prevUnsafe === undefined) delete globalThis.unsafeWindow;
+    else globalThis.unsafeWindow = prevUnsafe;
+    if (prevLocation === undefined) delete globalThis.location;
+    else Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true });
+  }
+});
+
+test("quick-mute and rule-import preserve fromFuture keys and cross-tab settings baseline", async () => {
+  const { applyQuickMuteAddAtomic, applyQuickMuteUndoAtomic } = await importSourceModule(
+    "src/features/filtering/quick-mute.ts"
+  );
+  const { applyFilterRuleImportAtomic } = await importSourceModule("src/features/filtering/rule-import.ts");
+  const {
+    applyKnownSettingsPatch,
+    cloneSettings,
+    DEFAULT_SETTINGS,
+    diffKnownSettings,
+    normalizeSettings,
+    readSettingsEnvelope,
+    SETTINGS_KEY,
+    SETTINGS_SCHEMA_VERSION
+  } = await importSourceModule("src/platform/settings.ts");
+
+  const backing = new Map();
+  const futurePayload = {
+    ...cloneSettings(DEFAULT_SETTINGS),
+    schemaVersion: SETTINGS_SCHEMA_VERSION + 5,
+    futureExperimentFlag: { keepMe: true }
+  };
+  backing.set(SETTINGS_KEY, futurePayload);
+
+  const storage = {
+    async get(key, fallback) {
+      return backing.has(key) ? structuredClone(backing.get(key)) : fallback;
+    },
+    async set(key, value) {
+      backing.set(key, structuredClone(value));
+    },
+    async remove(key) {
+      backing.delete(key);
+    },
+    async clear() {
+      backing.clear();
+    }
+  };
+
+  // Simulate main.ts's serialized mutateSettings + lastSavedSettings tracking.
+  const tabASettings = cloneSettings(DEFAULT_SETTINGS);
+  let lastSavedSettings = cloneSettings(DEFAULT_SETTINGS);
+  const mutateSettings = async (mutator) => {
+    const current = await storage.get(SETTINGS_KEY, undefined);
+    const envelope = readSettingsEnvelope(current);
+    const decision = mutator(cloneSettings(envelope.settings));
+    if (!decision.next) return decision.result;
+    const normalizedNext = normalizeSettings(cloneSettings(decision.next));
+    const delta = diffKnownSettings(envelope.settings, normalizedNext);
+    const payloadToStore =
+      envelope.fromFuture && envelope.future
+        ? applyKnownSettingsPatch(envelope.future, delta)
+        : normalizedNext;
+    await storage.set(SETTINGS_KEY, payloadToStore);
+    if (decision.sync) {
+      decision.sync(tabASettings, normalizedNext);
+      decision.sync(lastSavedSettings, normalizedNext);
+    }
+    return decision.result;
+  };
+  const saveSettings = async () => {
+    const normalized = normalizeSettings(cloneSettings(tabASettings));
+    const patch = diffKnownSettings(lastSavedSettings, normalized);
+    const current = await storage.get(SETTINGS_KEY, undefined);
+    const envelope = readSettingsEnvelope(current);
+    const nextPayload =
+      envelope.fromFuture && envelope.future
+        ? applyKnownSettingsPatch(envelope.future, patch)
+        : normalizeSettings(applyKnownSettingsPatch(envelope.settings, patch));
+    await storage.set(SETTINGS_KEY, nextPayload);
+    lastSavedSettings = cloneSettings(normalized);
+  };
+
+  const ctxA = { settings: tabASettings, storage, saveSettings, mutateSettings };
+  const added = await applyQuickMuteAddAtomic(ctxA, 'hide: text contains "spam"');
+  assert.deepEqual(added, { ok: true, enabledFilter: true });
+  assert.deepEqual(backing.get(SETTINGS_KEY).futureExperimentFlag, { keepMe: true });
+
+  // Tab B concurrently adds another rule to storage.
+  const storedAfterA = structuredClone(backing.get(SETTINGS_KEY));
+  storedAfterA.filter.rules.push('hide: text contains "from-tab-b"');
+  backing.set(SETTINGS_KEY, storedAfterA);
+
+  // Tab A now toggles an unrelated setting and saves: Tab B's rule must NOT be overwritten.
+  tabASettings.appearance.denseMode = true;
+  await saveSettings();
+  assert.deepEqual(backing.get(SETTINGS_KEY).filter.rules, [
+    'hide: text contains "spam"',
+    'hide: text contains "from-tab-b"'
+  ]);
+  assert.deepEqual(backing.get(SETTINGS_KEY).futureExperimentFlag, { keepMe: true });
+
+  // Rule import and Undo also preserve fromFuture keys.
+  const imported = await applyFilterRuleImportAtomic(ctxA, 'hide: text contains "imported"', "add");
+  assert.equal(imported.errors.length, 0);
+  assert.deepEqual(backing.get(SETTINGS_KEY).futureExperimentFlag, { keepMe: true });
+  assert.ok(backing.get(SETTINGS_KEY).filter.rules.includes('hide: text contains "imported"'));
+
+  await applyQuickMuteUndoAtomic(ctxA, 'hide: text contains "spam"', true);
+  assert.deepEqual(backing.get(SETTINGS_KEY).futureExperimentFlag, { keepMe: true });
+  assert.equal(backing.get(SETTINGS_KEY).filter.rules.includes('hide: text contains "spam"'), false);
+  assert.equal(backing.get(SETTINGS_KEY).filter.enabled, true);
+});
+
+test("ZIP, Static Archive, and media capture refuse active HTML/SVG/JS extensions and MIME types", async () => {
+  const { prepareExportPackage } = await importSourceModule("src/features/export/assets.ts");
+  const { buildStaticArchive } = await importSourceModule("src/features/export/static-archive.ts");
+  const { captureExportRecordMedia } = await importSourceModule("src/features/media/downloader.ts");
+
+  const hostileRecord = {
+    tweetId: "1900000000000000902",
+    author: "Alice",
+    handle: "alice",
+    text: "Hostile media test",
+    createdAt: "2026-12-20T00:00:00.000Z",
+    permalink: "https://x.com/alice/status/1900000000000000902",
+    capturedAt: "2026-12-20T00:00:00.000Z",
+    source: "graphql",
+    audience: "public",
+    media: [
+      {
+        kind: "photo",
+        url: "https://pbs.twimg.com/media/payload.html",
+        type: "text/html",
+        bytes: new TextEncoder().encode("<script>alert(1)</script>"),
+        byteLength: 25,
+        captureStatus: "captured-bytes"
+      },
+      {
+        kind: "photo",
+        url: "https://pbs.twimg.com/media/vector.svg",
+        type: "image/svg+xml",
+        bytes: new TextEncoder().encode("<svg onload=alert(1)/>"),
+        byteLength: 22,
+        captureStatus: "captured-bytes"
+      }
+    ]
+  };
+
+  const pkg = prepareExportPackage([hostileRecord], "media");
+  for (const asset of pkg.assets) {
+    assert.equal(/\.(?:html|svg|xml|js)$/i.test(asset.path), false, `unsafe extension in ZIP asset: ${asset.path}`);
+    assert.equal(asset.contentType, "application/octet-stream");
+  }
+
+  const staticEntries = buildStaticArchive([hostileRecord], { generatedAt: new Date("2026-12-20T00:00:00.000Z") });
+  for (const entry of staticEntries) {
+    if (entry.filename.startsWith("media/")) {
+      assert.equal(/\.(?:html|svg|xml|js)$/i.test(entry.filename), false, `unsafe static media: ${entry.filename}`);
+    }
+  }
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response("<html>interstitial</html>", {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8" }
+    });
+  try {
+    const captured = await captureExportRecordMedia({
+      ...hostileRecord,
+      media: [{ kind: "photo", url: "https://pbs.twimg.com/media/pic.jpg", type: "jpg" }]
+    });
+    assert.equal(captured.media[0].type, "application/octet-stream");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("buildMediaHistoryExportArtifacts neutralizes spreadsheet formula injection in CSV", async () => {
+  const { buildMediaHistoryExportArtifacts } = await importSourceModule("src/features/media/history.ts");
+  const artifacts = buildMediaHistoryExportArtifacts({
+    entries: [
+      {
+        identityHash: "a".repeat(64),
+        at: "2026-12-20T00:00:00.000Z",
+        quality: {
+          label: "original",
+          width: 100,
+          height: 100,
+          bitrate: null,
+          mime: "=HYPERLINK(\"https://evil.example\",\"click\")",
+          codec: "+cmd|'/C calc'!A0",
+          codecSource: null,
+          playbackProven: false
+        }
+      }
+    ],
+    matches: { exact: 0, sameAsset: 0, visual: 0 },
+    lastMatch: null
+  });
+  const csv = artifacts.find((entry) => entry.filename.endsWith(".csv"));
+  assert.ok(csv, "CSV artifact should be generated");
+  const csvText = new TextDecoder().decode(csv.data);
+  assert.ok(csvText.includes("'=HYPERLINK("), "CSV mime starting with = must be neutralized");
+  assert.ok(csvText.includes("'+cmd|"), "CSV codec starting with + must be neutralized");
+});
+
+test("crosspost attachment validation blocks trailing-dot FQDN loopback and first-party hosts", async () => {
+  const { crosspost } = await importSourceModule("src/features/integrations/crosspost.ts");
+  const { cloneSettings, DEFAULT_SETTINGS } = await importSourceModule("src/platform/settings.ts");
+  const fetched = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetched.push(String(url));
+    return new Response("unexpected", { status: 200 });
+  };
+  try {
+    const integrations = cloneSettings(DEFAULT_SETTINGS).integrations;
+    integrations.mastodon = {
+      enabled: true,
+      instance: "https://mastodon.example",
+      token: "tok",
+      visibility: "public"
+    };
+    for (const blockedUrl of [
+      "https://localhost./img.png",
+      "https://x.com./img.png",
+      "https://api.x.com./img.png",
+      "https://twitter.com./img.png",
+      "https://printer.local./img.png"
+    ]) {
+      const result = await crosspost(integrations, {
+        target: "mastodon",
+        text: "hello",
+        attachment: { url: blockedUrl, kind: "photo" }
+      });
+      assert.equal(result.ok, false, `expected ${blockedUrl} to be rejected`);
+      assert.match(result.error ?? "", /host is not allowed/i);
+    }
+    assert.equal(fetched.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("CatchUpStore.clear() prevents queued flush() from resurrecting cleared records", async () => {
+  const { CatchUpStore, CATCH_UP_KEY } = await importSourceModule("src/features/filtering/catch-up.ts");
+  const backing = new Map();
+  let releaseFirstGet;
+  let blockFirstGet = true;
+  const storage = {
+    async get(key, fallback) {
+      if (blockFirstGet && key === CATCH_UP_KEY) {
+        blockFirstGet = false;
+        await new Promise((resolve) => { releaseFirstGet = resolve; });
+      }
+      return backing.has(key) ? structuredClone(backing.get(key)) : fallback;
+    },
+    async set(key, value) { backing.set(key, structuredClone(value)); },
+    async remove(key) { backing.delete(key); },
+    async clear() { backing.clear(); }
+  };
+
+  const store = new CatchUpStore(storage);
+  store.upsert({
+    tweetId: "1900000000000000904",
+    handle: "alice",
+    displayName: "Alice",
+    text: "Should stay cleared",
+    permalink: "https://x.com/alice/status/1900000000000000904",
+    articleUrl: null,
+    capturedAt: new Date().toISOString(),
+    seenAt: Date.now(),
+    surface: "home",
+    category: "all",
+    filterReason: null,
+    media: [],
+    metrics: { replies: 0, reposts: 0, likes: 0, views: 0 }
+  });
+  store.flush(Date.now());
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const clearing = store.clear();
+  releaseFirstGet?.();
+  await clearing;
+  await store.settled();
+
+  const stored = backing.get(CATCH_UP_KEY);
+  assert.deepEqual(stored?.entries ?? [], []);
+});
+
+test("yt-dlp helper sanitizes % templates, rejects Windows reserved names, caps concurrency, and kills children on close", async () => {
+  assert.equal(helperTool.safeFilename("alice_123.%(ext)s"), "alice_123.%(ext)s");
+  assert.equal(helperTool.safeFilename("alice_%(title)s_123.%(ext)s"), "alice__(title)s_123.%(ext)s");
+  assert.equal(helperTool.safeFilename("CON.%(ext)s"), null);
+  assert.equal(helperTool.safeFilename("NUL.mp4"), null);
+  assert.equal(helperTool.safeFilename("sub/PRN.mp4"), null);
+
+  const spawned = [];
+  const token = "audit-helper-secret-token-0123456789";
+  const helper = helperTool.createYtDlpHelper({
+    token,
+    port: 0,
+    spawnProcess() {
+      const child = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.killed = false;
+      child.kill = () => { child.killed = true; };
+      spawned.push(child);
+      return child;
+    }
+  });
+  const addr = await helper.listen();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const req = {
+    manifestUrl: "https://video.twimg.com/ext_tw_video/1/pl/manifest.m3u8",
+    filename: "alice_123.%(ext)s",
+    formatPolicy: helperTool.FORMAT_POLICY
+  };
+  try {
+    for (let i = 0; i < 4; i += 1) {
+      const res = await fetch(`${baseUrl}/v1/jobs`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(req)
+      });
+      assert.equal(res.status, 202);
+    }
+    const fifth = await fetch(`${baseUrl}/v1/jobs`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(req)
+    });
+    assert.equal(fifth.status, 429);
+  } finally {
+    await helper.close();
+  }
+  assert.equal(spawned.length, 4);
+  assert.ok(spawned.every((child) => child.killed), "helper.close() must terminate active child processes");
+});

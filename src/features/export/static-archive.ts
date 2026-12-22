@@ -6,6 +6,7 @@ import {
   parseExportDate,
   safeExternalHref,
   safeFileSlug,
+  safeMediaExtension,
   safeRelativePath,
   stripInvalidXmlChars
 } from "./text-safety.ts";
@@ -192,7 +193,8 @@ export function buildStaticArchive(
 
 function mediaName(tweetId: string, media: ExportMedia): string {
   const source = media.url || media.sourceUrl || "";
-  const extension = /\.([A-Za-z0-9]{2,5})(?:[?#]|$)/.exec(source)?.[1]?.toLowerCase() ?? "bin";
+  const rawExt = /\.([A-Za-z0-9]{2,5})(?:[?#]|$)/.exec(source)?.[1] ?? "";
+  const extension = safeMediaExtension(rawExt, "bin");
   return `${safeFileSlug(tweetId)}-${media.kind}.${extension}`;
 }
 

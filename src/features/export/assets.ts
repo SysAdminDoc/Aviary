@@ -1,7 +1,7 @@
 import type { ExportMedia, ExportRecord, MediaCaptureStatus } from "./types.ts";
 import { normalizePostLanguage } from "./language.ts";
 import { normalizeAudience } from "./audience.ts";
-import { parseExportDate } from "./text-safety.ts";
+import { isActiveDocumentMime, parseExportDate, safeMediaExtension } from "./text-safety.ts";
 
 export interface ExportMediaManifest {
   status: MediaCaptureStatus;
@@ -468,24 +468,32 @@ function joinPackagePath(root: string, path: string): string {
 
 function mediaExtension(media: ExportMedia): string {
   const type = cleanText(media.type).toLowerCase();
-  const fromType = type.includes("/") ? type.split("/").at(-1) ?? "" : type;
+  if (isActiveDocumentMime(type)) return "bin";
+  const fromType = type.includes("/") ? type.split(";", 1)[0]?.split("/").at(-1) ?? "" : type;
   const fromUrl = /[.?](?:format=)?([a-z0-9]{2,5})(?:[?#]|$)/i.exec(media.url)?.[1]?.toLowerCase() ?? "";
-  const candidate = fromType || fromUrl || defaultMediaExtension(media.kind);
-  if (candidate.includes("ttml") || candidate.includes("dfxp")) return "ttml";
-  if (candidate === "jpeg") return "jpg";
-  return /^[a-z0-9]{2,5}$/.test(candidate) ? candidate : defaultMediaExtension(media.kind);
+  const fallback = defaultMediaExtension(media.kind);
+  const safeFromType = fromType ? safeMediaExtension(fromType, "") : "";
+  if (safeFromType) return safeFromType;
+  const safeFromUrl = fromUrl ? safeMediaExtension(fromUrl, "") : "";
+  if (safeFromUrl) return safeFromUrl;
+  return fallback;
 }
 
 function mediaContentType(media: ExportMedia, extension: string): string {
   const declared = cleanText(media.type);
+  if (isActiveDocumentMime(declared)) return "application/octet-stream";
   if (declared.includes("/")) return declared;
   if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
   if (extension === "png") return "image/png";
   if (extension === "webp") return "image/webp";
+  if (extension === "gif") return "image/gif";
+  if (extension === "avif") return "image/avif";
   if (extension === "mp4") return "video/mp4";
+  if (extension === "webm") return "video/webm";
   if (extension === "m4a") return "audio/mp4";
   if (extension === "mp3") return "audio/mpeg";
   if (extension === "ogg" || extension === "opus") return "audio/ogg";
+  if (extension === "wav") return "audio/wav";
   if (extension === "vtt") return "text/vtt";
   if (extension === "srt") return "text/srt";
   if (extension === "ttml") return "application/ttml+xml";

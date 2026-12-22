@@ -1,7 +1,7 @@
 import type { StorageGateway } from "../../platform/storage.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
-import { escapeXmlText, safeExternalHref } from "../export/text-safety.ts";
+import { csvCell, escapeXmlText, safeExternalHref } from "../export/text-safety.ts";
 
 export const BOOKMARKS_KEY = "aviary.library.bookmarks.v1";
 export const BOOKMARKS_LIMIT = 5000;
@@ -698,12 +698,6 @@ function bookmarkTitle(entry: BookmarkRecord): string {
   const text = entry.text.replace(/\s+/g, " ").trim();
   if (text) return text.length > 200 ? `${text.slice(0, 199)}…` : text;
   return entry.handle ? `@${entry.handle} on X` : "Post on X";
-}
-
-function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  const escaped = safe.replace(/"/g, '""');
-  return /[",\r\n]/.test(safe) ? `"${escaped}"` : escaped;
 }
 
 function fileStamp(value: string): string {

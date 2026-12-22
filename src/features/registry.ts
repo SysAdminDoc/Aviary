@@ -45,6 +45,18 @@ export interface FeatureContext {
    */
   registry?: FeatureRegistry;
   saveSettings(): Promise<void>;
+  /**
+   * Atomically mutates persisted settings against the latest stored envelope inside the settings
+   * lock and save queue, keeping `lastSavedSettings` and forward-compatible (`fromFuture`) keys
+   * intact across concurrent tabs.
+   */
+  mutateSettings?<T>(
+    mutator: (latest: AviarySettings) => {
+      next?: AviarySettings;
+      result: T;
+      sync?: (target: AviarySettings, committed: AviarySettings) => void;
+    }
+  ): Promise<T>;
   /** Request a serialized apply pass. Live boot contexts return its completion promise. */
   requestApply(): void | Promise<void>;
   /** Extension-only hook used by the document-start launcher to fetch the panel chunk. */

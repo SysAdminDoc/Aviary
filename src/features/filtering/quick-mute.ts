@@ -1,6 +1,9 @@
 import {
+  applyKnownSettingsPatch,
   cloneSettings,
+  diffKnownSettings,
   normalizeSettings,
+  readSettingsEnvelope,
   SETTINGS_KEY,
   type AviarySettings
 } from "../../platform/settings.ts";
@@ -19,6 +22,13 @@ export interface QuickMuteStoreContext {
   settings: AviarySettings;
   storage?: StorageGateway;
   saveSettings: () => Promise<void>;
+  mutateSettings?: <T>(
+    mutator: (latest: AviarySettings) => {
+      next?: AviarySettings;
+      result: T;
+      sync?: (target: AviarySettings, committed: AviarySettings) => void;
+    }
+  ) => Promise<T>;
 }
 
 export type QuickMuteAddOutcome =
@@ -79,12 +89,35 @@ export async function applyQuickMuteAddAtomic(
 ): Promise<QuickMuteAddOutcome> {
   const normalizedCandidate = rule.trim().toLowerCase();
 
+  const syncFilterState = (target: AviarySettings, committed: AviarySettings): void => {
+    target.filter.rules = [...committed.filter.rules];
+    target.filter.enabled = committed.filter.enabled;
+  };
+
+  if (ctx.mutateSettings) {
+    return ctx.mutateSettings<QuickMuteAddOutcome>((latest) => {
+      if (latest.filter.rules.some((entry) => entry.trim().toLowerCase() === normalizedCandidate)) {
+        return { result: { ok: false, reason: "duplicate" } as const };
+      }
+      if (latest.filter.rules.length >= QUICK_MUTE_MAX_RULES) {
+        return { result: { ok: false, reason: "limit" } as const };
+      }
+      const next = cloneSettings(latest);
+      const enabledFilter = !next.filter.enabled;
+      next.filter.rules = [...next.filter.rules, rule];
+      if (enabledFilter) {
+        next.filter.enabled = true;
+      }
+      return { next, result: { ok: true, enabledFilter } as const, sync: syncFilterState };
+    });
+  }
+
   if (ctx.storage) {
     const storage = ctx.storage;
     return withStorageLock(SETTINGS_KEY, async (fence) => {
-      const latest = normalizeSettings(
-        await storage.get<AviarySettings>(SETTINGS_KEY, cloneSettings(ctx.settings))
-      );
+      const current = await storage.get<unknown>(SETTINGS_KEY, cloneSettings(ctx.settings));
+      const envelope = readSettingsEnvelope(current);
+      const latest = envelope.settings;
       if (latest.filter.rules.some((entry) => entry.trim().toLowerCase() === normalizedCandidate)) {
         return { ok: false, reason: "duplicate" } as const;
       }
@@ -99,9 +132,12 @@ export async function applyQuickMuteAddAtomic(
         next.filter.enabled = true;
       }
       const normalized = normalizeSettings(next);
-      await storage.set(SETTINGS_KEY, normalized, fence);
-      ctx.settings.filter.rules = [...normalized.filter.rules];
-      ctx.settings.filter.enabled = normalized.filter.enabled;
+      const payload =
+        envelope.fromFuture && envelope.future
+          ? applyKnownSettingsPatch(envelope.future, diffKnownSettings(latest, normalized))
+          : normalized;
+      await storage.set(SETTINGS_KEY, payload, fence);
+      syncFilterState(ctx.settings, normalized);
       return { ok: true, enabledFilter } as const;
     });
   }
@@ -138,12 +174,32 @@ export async function applyQuickMuteUndoAtomic(
   rule: string,
   enabledFilter: boolean
 ): Promise<void> {
+  const syncFilterState = (target: AviarySettings, committed: AviarySettings): void => {
+    target.filter.rules = [...committed.filter.rules];
+    target.filter.enabled = committed.filter.enabled;
+  };
+
+  if (ctx.mutateSettings) {
+    await ctx.mutateSettings((latest) => {
+      const next = cloneSettings(latest);
+      const removeIdx = next.filter.rules.lastIndexOf(rule);
+      if (removeIdx !== -1) {
+        next.filter.rules.splice(removeIdx, 1);
+      }
+      if (enabledFilter && next.filter.rules.length === 0) {
+        next.filter.enabled = false;
+      }
+      return { next, result: undefined, sync: syncFilterState };
+    });
+    return;
+  }
+
   if (ctx.storage) {
     const storage = ctx.storage;
     await withStorageLock(SETTINGS_KEY, async (fence) => {
-      const latest = normalizeSettings(
-        await storage.get<AviarySettings>(SETTINGS_KEY, cloneSettings(ctx.settings))
-      );
+      const current = await storage.get<unknown>(SETTINGS_KEY, cloneSettings(ctx.settings));
+      const envelope = readSettingsEnvelope(current);
+      const latest = envelope.settings;
       const next = cloneSettings(latest);
       const removeIdx = next.filter.rules.lastIndexOf(rule);
       if (removeIdx !== -1) {
@@ -153,9 +209,12 @@ export async function applyQuickMuteUndoAtomic(
         next.filter.enabled = false;
       }
       const normalized = normalizeSettings(next);
-      await storage.set(SETTINGS_KEY, normalized, fence);
-      ctx.settings.filter.rules = [...normalized.filter.rules];
-      ctx.settings.filter.enabled = normalized.filter.enabled;
+      const payload =
+        envelope.fromFuture && envelope.future
+          ? applyKnownSettingsPatch(envelope.future, diffKnownSettings(latest, normalized))
+          : normalized;
+      await storage.set(SETTINGS_KEY, payload, fence);
+      syncFilterState(ctx.settings, normalized);
     });
     return;
   }

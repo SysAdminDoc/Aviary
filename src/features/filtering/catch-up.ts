@@ -163,11 +163,15 @@ export class CatchUpStore {
     this.#tail = this.#tail
       .then(async () => {
         try {
+          if (this.#clearGeneration !== generation) return;
           const merged = await mutateStored<unknown>(
             this.#storage,
             CATCH_UP_KEY,
             { version: 1, entries: [] } satisfies StoredCatchUp,
             (stored) => {
+              if (this.#clearGeneration !== generation) {
+                return stored;
+              }
               const combined = parseStored(stored, now, this.#limit);
               for (const [id, entry] of pending) {
                 const existing = combined.get(id);
@@ -210,7 +214,11 @@ export class CatchUpStore {
     this.#inFlight.clear();
     this.#dirty = false;
     this.#loaded = true;
-    await replaceStored(this.#storage, CATCH_UP_KEY, { version: 1, entries: [] } satisfies StoredCatchUp);
+    const run = this.#tail.then(() =>
+      replaceStored(this.#storage, CATCH_UP_KEY, { version: 1, entries: [] } satisfies StoredCatchUp)
+    );
+    this.#tail = run.then(() => undefined, () => undefined);
+    await run;
   }
 }
 

@@ -1,6 +1,9 @@
 import {
+  applyKnownSettingsPatch,
   cloneSettings,
+  diffKnownSettings,
   normalizeSettings,
+  readSettingsEnvelope,
   SETTINGS_KEY,
   type AviarySettings
 } from "../../platform/settings.ts";
@@ -15,6 +18,13 @@ import {
 export interface RuleImportContext {
   settings: AviarySettings;
   storage: StorageGateway;
+  mutateSettings?: <T>(
+    mutator: (latest: AviarySettings) => {
+      next?: AviarySettings;
+      result: T;
+      sync?: (target: AviarySettings, committed: AviarySettings) => void;
+    }
+  ) => Promise<T>;
 }
 
 /**
@@ -26,18 +36,36 @@ export async function applyFilterRuleImportAtomic(
   payload: string,
   mode: RuleSetImportMode
 ): Promise<RuleSetImportPlan> {
+  const syncRules = (target: AviarySettings, committed: AviarySettings): void => {
+    target.filter.rules = [...committed.filter.rules];
+  };
+
+  if (ctx.mutateSettings) {
+    return ctx.mutateSettings((latest) => {
+      const plan = previewRuleSetImport(payload, latest.filter.rules)[mode];
+      if (plan.errors.length > 0) return { result: plan };
+      const next = cloneSettings(latest);
+      next.filter.rules = [...plan.lines];
+      return { next, result: plan, sync: syncRules };
+    });
+  }
+
   return withStorageLock(SETTINGS_KEY, async (fence) => {
-    const latest = normalizeSettings(
-      await ctx.storage.get<AviarySettings>(SETTINGS_KEY, cloneSettings(ctx.settings))
-    );
+    const current = await ctx.storage.get<unknown>(SETTINGS_KEY, cloneSettings(ctx.settings));
+    const envelope = readSettingsEnvelope(current);
+    const latest = envelope.settings;
     const plan = previewRuleSetImport(payload, latest.filter.rules)[mode];
     if (plan.errors.length > 0) return plan;
 
     const next = cloneSettings(latest);
     next.filter.rules = [...plan.lines];
     const normalized = normalizeSettings(next);
-    await ctx.storage.set(SETTINGS_KEY, normalized, fence);
-    ctx.settings.filter.rules = [...normalized.filter.rules];
+    const toStore =
+      envelope.fromFuture && envelope.future
+        ? applyKnownSettingsPatch(envelope.future, diffKnownSettings(latest, normalized))
+        : normalized;
+    await ctx.storage.set(SETTINGS_KEY, toStore, fence);
+    syncRules(ctx.settings, normalized);
     return plan;
   });
 }

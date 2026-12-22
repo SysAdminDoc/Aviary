@@ -352,7 +352,7 @@ export function createPageBridge(options: {
       status = "unavailable";
       reason = "no-page-scope";
     } else {
-      uninstallAgent = installPageAgent(target, dispatch);
+      uninstallAgent = installPageAgent(target, dispatch, { initialNonce: sessionNonce });
       let activeChannel = openControlChannel(dispatch);
       send = (envelope) => {
         if (activeChannel) {

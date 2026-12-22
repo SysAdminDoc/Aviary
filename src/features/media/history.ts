@@ -8,6 +8,7 @@ import {
   type MediaFingerprint,
   type MediaFingerprintKind
 } from "../export/assets.ts";
+import { csvCell } from "../export/text-safety.ts";
 import {
   isDownloadQualityReceipt,
   normalizeDownloadQuality,
@@ -546,11 +547,6 @@ function normalizeDateInput(value: string | null | undefined, endOfDay: boolean)
     throw new RangeError("History date is invalid.");
   }
   return { ms: date.getTime(), label: trimmed.replaceAll("-", "") };
-}
-
-function csvCell(value: string): string {
-  const safe = value.replaceAll("\"", "\"\"");
-  return /[",\n\r]/.test(safe) ? `"${safe}"` : safe;
 }
 
 function readReservations(

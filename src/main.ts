@@ -71,7 +71,7 @@ import {
 import { createStorageGateway, setStorageErrorSink } from "./platform/storage.ts";
 import { createDurableStorageGateway, DURABLE_STORAGE_KEYS } from "./platform/durable-storage.ts";
 import { createProfileStorageGateway, ProfileManager } from "./platform/profile.ts";
-import { mutateStored } from "./platform/storage-lock.ts";
+import { mutateStored, withStorageLock } from "./platform/storage-lock.ts";
 import { createTrustedHtmlPolicy } from "./platform/trusted-types.ts";
 import { IntegrationUsageLedger } from "./features/integrations/usage.ts";
 import { requestExtensionAdRuleSync } from "./extension/ad-rule.ts";
@@ -577,6 +577,54 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
         lastSavedSettings = cloneSettings(normalized);
         await reconcileExtensionAdRule(options.source, networkShieldActive(settings), diagnostics);
         diagnostics.info("Settings saved", { key: SETTINGS_KEY });
+      });
+      saveTail = run.then(() => undefined, () => undefined);
+      return run;
+    },
+    mutateSettings<T>(
+      mutator: (latest: AviarySettings) => {
+        next?: AviarySettings;
+        result: T;
+        sync?: (target: AviarySettings, committed: AviarySettings) => void;
+      }
+    ): Promise<T> {
+      const run = saveTail.then(async () => {
+        let outcome!: T;
+        let committed: AviarySettings | undefined;
+        let syncFn: ((target: AviarySettings, committed: AviarySettings) => void) | undefined;
+        await withStorageLock(SETTINGS_KEY, async (fence) => {
+          const current = await storage.get<unknown>(SETTINGS_KEY, undefined);
+          const envelope =
+            current === undefined
+              ? { settings: cloneSettings(DEFAULT_SETTINGS), fromFuture: false, future: undefined }
+              : readSettingsEnvelope(current);
+          const decision = mutator(cloneSettings(envelope.settings));
+          outcome = decision.result;
+          if (!decision.next) {
+            return;
+          }
+          const normalizedNext = normalizeSettings(cloneSettings(decision.next));
+          const delta = diffKnownSettings(envelope.settings, normalizedNext);
+          const payloadToStore =
+            envelope.fromFuture && envelope.future
+              ? applyKnownSettingsPatch(envelope.future, delta)
+              : normalizedNext;
+          await storage.set(SETTINGS_KEY, payloadToStore, fence);
+          committed = normalizedNext;
+          syncFn = decision.sync;
+          if (syncFn) {
+            syncFn(settings, normalizedNext);
+            syncFn(lastSavedSettings, normalizedNext);
+          } else if (Object.keys(delta).length > 0) {
+            applyKnownSettingsPatch(settings, delta);
+            applyKnownSettingsPatch(lastSavedSettings, delta);
+          }
+        });
+        if (committed) {
+          await reconcileExtensionAdRule(options.source, networkShieldActive(settings), diagnostics);
+          diagnostics.info("Settings saved", { key: SETTINGS_KEY });
+        }
+        return outcome;
       });
       saveTail = run.then(() => undefined, () => undefined);
       return run;

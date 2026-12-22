@@ -132,3 +132,64 @@ export function compareRecordIds(left: string | null, right: string | null): num
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
+
+/**
+ * Post text and filenames can be attacker-controlled and spreadsheets execute any cell starting
+ * with a formula sigil (`=`, `+`, `-`, `@`, tab, CR). Prefixing with a single apostrophe keeps
+ * the text intact and forces spreadsheets to treat it as literal text.
+ */
+export function csvCell(value: string): string {
+  if (value === undefined || value === null) return "";
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const escaped = safe.replaceAll('"', '""');
+  return /[",\r\n]/.test(safe) ? `"${escaped}"` : escaped;
+}
+
+const SAFE_MEDIA_EXTENSIONS = new Set([
+  "jpg",
+  "png",
+  "webp",
+  "gif",
+  "avif",
+  "mp4",
+  "webm",
+  "m4a",
+  "mp3",
+  "ogg",
+  "opus",
+  "wav",
+  "vtt",
+  "srt",
+  "ttml"
+]);
+
+const ACTIVE_DOCUMENT_MIMES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "image/svg+xml",
+  "text/xml",
+  "application/xml",
+  "text/javascript",
+  "application/javascript",
+  "application/x-javascript",
+  "text/ecmascript",
+  "application/ecmascript"
+]);
+
+/** Returns true when a MIME type represents active/scriptable content unsafe to serve as media. */
+export function isActiveDocumentMime(rawMime: string | null | undefined): boolean {
+  if (typeof rawMime !== "string") return false;
+  const base = rawMime.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return ACTIVE_DOCUMENT_MIMES.has(base) || base.endsWith("+xml");
+}
+
+/**
+ * Maps an untrusted media extension candidate to an allowlisted non-executable extension,
+ * preventing `.html`, `.svg`, `.xml`, or `.js` files from entering local `file://` archives.
+ */
+export function safeMediaExtension(candidate: string, fallback: string): string {
+  const normalized = candidate.trim().toLowerCase();
+  if (normalized.includes("ttml") || normalized.includes("dfxp")) return "ttml";
+  if (normalized === "jpeg") return "jpg";
+  return SAFE_MEDIA_EXTENSIONS.has(normalized) ? normalized : fallback;
+}
