@@ -1478,7 +1478,7 @@ export const PANEL_STRINGS: string[] = [
   "Sponsored posts, promoted trends and pre-rolls are hidden.",
   "Photos and videos get a download control that only acts when you click it.",
   "Noir theme, original image quality, and the reading marker start on by default.",
-  "Open Aviary from X's left navigation to change any of it.",
+  "Open Aviary from the last row of X's left navigation to change any of it.",
   "Got it",
   "Your local library is already past the storage cap you set. Nothing was deleted.",
   "This capture takes your local library past the storage cap you set. Nothing was deleted.",
