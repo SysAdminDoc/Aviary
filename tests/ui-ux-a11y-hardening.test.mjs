@@ -76,7 +76,7 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       globalName: "UiHardening",
       platform: "browser",
       target: "es2022",
-      define: { __AVIARY_VERSION__: JSON.stringify("1.54.1") }
+      define: { __AVIARY_VERSION__: JSON.stringify("1.54.2") }
     });
     bundleCode = built.outputFiles[0].text;
   } finally {
