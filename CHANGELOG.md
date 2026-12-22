@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Refreshed devDependencies and verified Node 26.15.1 LTS compatibility (F450).** Updated exact pins to `tsgo` (`typescript@7.1.2`), `@typescript-eslint/{eslint-plugin,parser}@8.77.0`, and `globals@17.15.1` (0 `npm audit` vulnerabilities), re-baselined `tools/preflight.mjs` delivery budgets for F438 through F448 plus dynamic i18n growth, and verified `npm run verify:fast` (1,411/1,411 tests) and `tests/native-typecheck.test.mjs` on both Node `24.24.0` and Node `26.15.1` LTS.
+
 ### Added
 
 - **One-click "Mute word from post" popover action in post chrome (F444).** Added an opt-in "Mute word button on posts" toggle (`filter.quickMuteAction`) in Content filters that mounts a Mute trigger in post action bars on filtered surfaces, opens a Popover API dialog with one-click word/hashtag chips from the post text and a custom-phrase form, appends a validated `hide: text contains "<phrase>"` rule atomically across tabs via `withStorageLock`, supports serialized Undo via Shadow DOM toast, passes dark and light `axe-core` contrast/a11y checks (including 44x44px coarse-pointer targets), and tears down cleanly.

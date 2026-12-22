@@ -29,7 +29,7 @@ const compilerArgs = [
 test("typecheck uses stable TypeScript 7 while lint keeps the TypeScript 6 parser", async () => {
   const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   assert.match(packageJson.scripts.typecheck, /\btsc\b/);
-  assert.equal(packageJson.devDependencies.tsgo, "npm:typescript@7.0.2");
+  assert.equal(packageJson.devDependencies.tsgo, "npm:typescript@7.1.2");
   assert.equal(packageJson.devDependencies.typescript, "npm:@typescript/typescript6@6.0.2");
   assert.equal(packageJson.devDependencies["@typescript/native-preview"], undefined);
 });

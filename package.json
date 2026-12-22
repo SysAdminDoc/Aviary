@@ -37,13 +37,13 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@typescript-eslint/eslint-plugin": "8.76.0",
-    "@typescript-eslint/parser": "8.76.0",
+    "@typescript-eslint/eslint-plugin": "8.77.0",
+    "@typescript-eslint/parser": "8.77.0",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "playwright": "1.66.1",
-    "tsgo": "npm:typescript@7.0.2",
+    "tsgo": "npm:typescript@7.1.2",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }

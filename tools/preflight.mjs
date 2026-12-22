@@ -93,7 +93,11 @@ const DELIVERY_BUDGETS = [
   // non-English translations readable in the artifact itself. Measured 2,616,565 bytes including
   // F348/F349/F355/F361/F362/F363/F364/F371 and the working-tree consent code; 2,920,000 keeps
   // ~11.6% headroom.
-  { file: "aviary.user.js", maxBytes: 2_920_000 },
+  // F438-F448 + dynamic i18n across 10 locales (TanStack SSR capture, repost/authorId/ZIP dates,
+  // x-web declutter, loopback/stall diagnostics, quick-mute popover, vanished-post indicator,
+  // Bluesky video upload, For You lock + long-post collapse, Account Cleanup hardening):
+  // measured 3,103,940 bytes including working-tree consent; 3,280,000 keeps ~5.7% headroom.
+  { file: "aviary.user.js", maxBytes: 3_280_000 },
   { file: "aviary.meta.js", maxBytes: 4_000 },
   // F298 keeps the document-start bootstrap below half of the previous 2.42 MB ceiling. The
   // panel, archive, WACZ worker, viewer, and translated catalog live in the separately budgeted
@@ -105,14 +109,16 @@ const DELIVERY_BUDGETS = [
   // destinations) alongside UTF-8 esbuild output. Together they cut the always-loaded panel chunk
   // by 25.3% before the new features (2,530 kB -> 1,890 kB) and measure 1,927,409 bytes after
   // F348/F349/F355/F361/F362/F363/F364/F371. Re-baselined at 2,160,000 (~12.1% headroom).
-  { file: "extension-chrome/chunks/extension-panel.js", maxBytes: 2_160_000 },
-  { file: "extension-firefox/chunks/extension-panel.js", maxBytes: 2_160_000 },
+  // F438-F448 + dynamic i18n catalog additions: measured 2,271,291 bytes; 2,420,000 keeps ~6.5% headroom.
+  { file: "extension-chrome/chunks/extension-panel.js", maxBytes: 2_420_000 },
+  { file: "extension-firefox/chunks/extension-panel.js", maxBytes: 2_420_000 },
   { file: "extension-chrome/chunks/extension-panel-data.js", maxBytes: 140_000 },
   { file: "extension-firefox/chunks/extension-panel-data.js", maxBytes: 140_000 },
   { file: "extension-chrome/chunks/extension-panel-more.js", maxBytes: 130_000 },
   { file: "extension-firefox/chunks/extension-panel-more.js", maxBytes: 130_000 },
-  { file: "extension-chrome/page.js", maxBytes: 28_000 },
-  { file: "extension-firefox/page.js", maxBytes: 28_000 },
+  // F438 TanStack Router SSR passive observer adds ~1.6 kB (measured 29,573 bytes; 32,000 ceiling).
+  { file: "extension-chrome/page.js", maxBytes: 32_000 },
+  { file: "extension-firefox/page.js", maxBytes: 32_000 },
   { file: "extension-chrome/background.js", maxBytes: 120_000 },
   { file: "extension-firefox/background.js", maxBytes: 120_000 },
   { file: "extension-chrome/options.js", maxBytes: 165_000 },
