@@ -12,7 +12,27 @@ Passive GraphQL capture can produce better evidence than a full private-page scr
 bounded post description. Any contributed fixture must be minimized and scrubbed before it enters
 the repository.
 
+## F439: Ship Firefox `data_collection_permissions` and per-integration consent gates to `main`
+
+Mozilla requires `browser_specific_settings.gecko.data_collection_permissions` on AMO for all new and updated add-on submissions in 2026 (`extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/`). Uncommitted local WIP (`src/features/integrations/data-consent.ts`, `tools/data-consent-map.mjs`, `tests/data-consent.test.mjs`, `tests/smoke/firefox-web-ext-lint.smoke.mjs`, and consent hunks in `manifest.firefox.json`, `extension-options.ts`, and integration modules) is intentionally held unstaged in the main checkout per the repo notes, and unlisted AMO signing also requires replacing the placeholder Gecko ID `aviary@example.local` with a permanent add-on ID.
+
+Recommendation: Pick the permanent Gecko add-on ID, review the uncommitted consent WIP in the working tree, and land it as its own dedicated commit so Firefox builds pass `web-ext lint` and AMO signing cleanly.
+
+## F449: Raise Chromium floor from 111 to 136+
+
+Chrome Stable reached `159` and Firefox ESR is `153.9.0esr` as of 2026-12-21, making Popover API (Chrome 114/FF 125), `@scope` (Chrome 118/FF 146), `RegExp.escape()` (Chrome 136/FF 134), and Invoker Commands `commandfor` (Chrome 135/FF 144) all Baseline. Raising `minimum_chrome_version` in `src/extension/manifest.chrome.json` and `src/extension/browser-floors.ts` drops Chrome 111–135 users, which is a platform-support policy call requiring human sign-off.
+
+Recommendation: Raise `CHROME_FLOOR` to `"136"` at the next minor release unless frozen Chromium 111–135 enterprise forks must remain supported, then delete the now-redundant Popover and `RegExp.escape` fallback branches.
+
+## External live-environment verification (2026-12-22)
+
+Unit tests, source contracts, Playwright visual/reflow/a11y suites, and clean-worktree preflight all pass, but this environment has no live signed-in `x.com` rebuilt-client browser session, live `yt-dlp` binary, live external endpoints (Aria2, Bluesky, Mastodon, Anthropic/OpenAI), or manual NVDA/VoiceOver screen-reader pass (`src/platform/x-dom-adapter.ts`, `tools/yt-dlp-helper.mjs`, `src/features/integrations/`, `src/ui/control-center.ts`).
+
+Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check before cutting `v1.55.0`.
+
 ## F375: Release v1.55.0 waits on the CRX signing key
+
+Status on 2026-12-22: the key is still missing. Main has moved to 1.54.3 (`1009023`) with 1.54.1, 1.54.2 and 1.54.3 never released, so v1.54.0 is still what every install path serves, the raw userscript on `main` included, and v1.54.0 predates X's rebuilt client. A clean detached worktree of `1009023` passed typecheck, lint, build and preflight, plus 244 focused tests. The full unit suite, visual and smoke lanes haven't run on it. The README and install guide now link to `/releases/latest`, because their v1.54.3 links were 404s. The next release number has to be above 1.54.3.
 
 Main is ready to ship the fixes for X's rebuilt web client (v1.54.0 doesn't work on it). On 2026-12-16 a clean detached worktree of `480373b` passed `npm run preflight` with no waiver. The full unit suite ran 1,289 tests with one failure (stale README facts, fixed in `71c5114` and rechecked), and lint and typecheck were clean. `npm run verify:release` (visual and smoke lanes) hasn't run on it yet. `tools/release-local.mjs --publish` can't run, because the self-hosted CRX key it signs with, `%LOCALAPPDATA%\Aviary\Aviary-selfhost.pem`, is gone from this PC. The whole `%LOCALAPPDATA%\Aviary` folder (key and `release-state`) is missing, and it isn't in `D:\Backup`, `C:\_claude-backups`, the Recycle Bin, the vault or the local secret store. v1.54.0's CRX was signed with fingerprint `sha256:2de3339c3f038b7d57e1fdcb014a7f0adb3972a4299164e5fc6f26b8136249d5` on 2026-09-23, so the key went missing after that. The repo notes say that identity must not be replaced. The Chromium manifest has no `key` or `update_url`, so the ZIP and userscript installs don't depend on it. Only CRX installs do, and a new key gives them a different extension id with empty storage.
 
@@ -112,7 +132,7 @@ measured against that date, and X shipped a media redesign on 2026-08-11/08-13 t
 contains. A single refreshed pair (Home plus a conversation route) would let every measurement in
 this file be re-run, and would likely settle several of them.
 
-Re-entry condition: the operator follows "Refreshing the capture set" in CLAUDE.md. Then re-run each
+Re-entry condition: the operator follows "Refreshing the capture set" in the repo notes. Then re-run each
 measurement, record it with the new date, and move whatever the capture now supports back into
 ROADMAP.md. The waiver in `captures.json` expires 2026-09-30, after which preflight fails rather
 than warns, deliberately, so the deadline is real.
@@ -471,7 +491,7 @@ F306 changed what the failure costs, not whether it happens. The fixtures are ge
 stale schema no longer means stale files in the tree, and regenerating them deliberately does not
 move the date. The observation itself is still 111 days old.
 
-Nothing here can be fixed from this machine. The capture half of the procedure in CLAUDE.md needs a
+Nothing here can be fixed from this machine. The capture half of the procedure in the repo notes needs a
 signed-in X session, which is the same blocker as F134 and F201.
 
 Re-entry condition: take it in the same operator capture session as F134 and F201 rather than
@@ -479,3 +499,38 @@ booking a third. Take the captures, measure them into `dom-schema.json`, set
 `derivedFrom.capturedOn`, then re-run every "measured: N hits" claim in this file against them and
 record the new date, including the claims that stay blocked. Delete the decoded pages afterwards.
 Do it before 2026-09-30, not at a release.
+
+
+## F372: Verify account cleanup on the rebuilt client (disposable test account required)
+
+Blocker: Exercising undo-repost and delete confirmations (`unretweetConfirm`, `confirmationSheetConfirm`) and `/i/history` / reposts routes performs destructive actions on a live X account and must not run against the owner's personal Brave profile.
+Recommendation: Run one controlled like, repost, and post through cleanup on a disposable test X account in the headless probe, stamp any missing confirmation sheet ids in `src/platform/x-dom-adapter.ts`, and pin the observed sheet markup in adapter unit tests.
+
+## F373: Hide tab title badge on the rebuilt client (product decision)
+
+Blocker: Product-level trade-off. X's rebuilt client re-adds its unread count via its own `<title>` observer; fighting it froze Notifications, so `title-badge.ts` yields after three fast re-assertions.
+Recommendation: Leave it yielding unless users ask; intercepting X's title writes in MAIN world risks reintroducing the Notifications freeze for a minor cosmetic gain.
+
+## F374: Re-check the network shield's matchers on the rebuilt client (live promoted-post capture required)
+
+Blocker: Requires a live signed-in X probe scrolling until a promoted post appears with request logging enabled to observe whether impression beacons moved to `api.x.com`.
+Recommendation: Record the observed promoted-impression host and path in a live signed-in probe, update `src/extension/ad-rule.ts` and `isAdRequestUrl` in `src/page/page-agent.ts`, and pin with a `tests/page-agent.test.mjs` case.
+
+## F431 (remainder): Offline pinning of `tests/smoke/firefox-web-ext-lint.smoke.mjs`
+
+Blocker: `tests/smoke/firefox-web-ext-lint.smoke.mjs` belongs to the uncommitted Firefox data-consent WIP (untracked on `main`), where its header explicitly documents running `npx web-ext@10.6.0` instead of adding hundreds of transitive devDependencies.
+Recommendation: When landing the Firefox data-consent branch, decide whether to keep the pinned `npx web-ext@10.6.0` online smoke lane or pin `addons-linter` in a separate lockfiled dev tool cache for offline release gates.
+
+## Unaudited live-external verification passes (2026-12-18 audit)
+
+- Live authenticated `x.com` session on X's 2026-12-16 rebuilt web client (F372, F374, carousel vs grid container F358, Following Recent sort toggle).
+- Live real-binary/live-network end-to-end verification of `tools/yt-dlp-helper.mjs` against an installed `yt-dlp` binary, real Aria2/Bluesky/Mastodon/Anthropic/OpenAI/embedding servers, and manual NVDA/VoiceOver assistive-technology walkthroughs.
+
+
+## Account Cleanup archive-pass status-page keep-rules and cold-load profile count wait (2026-12-21)
+
+The `archiveOutcomes` 5,000-entry bound and `archiveDeletedCount` accounting shipped in this session. What remains blocked is extending status-page keep-rule readers (`keepPinned`, `minLikes`, `minReposts`) and adding a cold-load wait for `profilePostCountBefore` on X's rebuilt December 2026 client.
+
+- **Blocker:** Requires a live signed-in capture of a rebuilt-X status page and profile header to verify exact metric and pinned-badge selectors without guessing.
+- **Where:** `src/features/account-cleanup/dom.ts`, `src/features/account-cleanup/runner.ts`
+- **Recommendation:** Capture one signed-in rebuilt-X focal status page (with likes, reposts, and a pinned profile header) via `npm run capture:decode`, record the verified selectors in `_decoded/dom-schema.json`, and wire status-page keep-rule extraction + bounded cold-load wait for `readProfilePostCount`.
