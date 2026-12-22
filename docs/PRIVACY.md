@@ -168,6 +168,7 @@ bounded roster under one manager key.
 | `aviary.aria2.history.v1` | Queued/completed Aria2 gids and media metadata | Avoid requeueing the same media URL. |
 | `aviary.snapshots.v1` | Captured follower/following snapshots | Compare snapshots over time; **Clear all snapshots** removes them. |
 | `aviary.library.bookmarks.v1` | Local bookmarks, tags, folders, reminders, notes, captured source and operation metadata | Search/edit the local library; mirrored records contain only posts X sent while you scrolled past them; individual bookmarks or **Clear local bookmarks** remove them. |
+| `aviary.library.vanishedIndex.v1` | Bounded list of status ids currently marked unavailable on X | Short-circuit live status-page visits without scanning every bookmark and export checkpoint; capped at 5,000 ids and rebuilt from local bookmarks and checkpoints if cleared or absent in an older backup. |
 | `aviary.library.underTheHood.v1` | Normalized monthly summaries from JSON reports the user downloaded from X, including reporting periods, aggregate label names, counts, and explanations | Read X's own summary locally, compare stored months, include it in library backups, or export the normalized copy. Aviary never adds ranking weights or infers a production score. |
 | `aviary.userNotes.v1` | Private account notes | Decorate matching posts; **Clear all account notes** removes them. |
 | `aviary.cleanupQueue.v1` | Review candidates from local Library cleanup previews | Review-only queue; **Clear cleanup queue** removes it. This store never triggers an X action. |
