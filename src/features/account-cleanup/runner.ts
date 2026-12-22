@@ -1,6 +1,7 @@
 import type { StorageGateway } from "../../platform/storage.ts";
 import { mutateStored, withStorageLock } from "../../platform/storage-lock.ts";
 import {
+  ACCOUNT_CLEANUP_COUNTED_LIMIT,
   ACCOUNT_CLEANUP_KEY,
   ACCOUNT_CLEANUP_PACING,
   ACCOUNT_CLEANUP_TIMING,
@@ -44,7 +45,7 @@ import {
   type AccountCleanupActionOutcome,
   type AccountCleanupTarget
 } from "./dom.ts";
-import { BookmarkStore } from "../library/bookmarks.ts";
+import { BookmarkStore, CLEANUP_COPY_TAG, type CleanupCopyResult } from "../library/bookmarks.ts";
 
 export interface AccountCleanupRunnerEvent {
   type: "status" | "progress" | "action" | "navigation" | "complete" | "blocked" | "error";
@@ -71,7 +72,11 @@ export interface AccountCleanupRunnerDependencies {
     rules: AccountCleanupKeepRules,
     nowMs: number
   ) => string | null;
-  captureBeforeDelete: (target: AccountCleanupTarget, signal?: AbortSignal) => Promise<boolean>;
+  /** Anything but "saved" (or true) means there is no copy, and the post must not be deleted. */
+  captureBeforeDelete: (
+    target: AccountCleanupTarget,
+    signal?: AbortSignal
+  ) => Promise<CleanupCopyResult | boolean>;
 }
 
 interface AccountCleanupRunnerOptions {
@@ -532,13 +537,17 @@ export class AccountCleanupRunner {
 
     if (
       run.settings.mode === "cleanup" &&
-      run.plan.includes("posts") &&
+      PROFILE_COUNT_CATEGORIES.every((category) => run!.plan.includes(category)) &&
       run.profilePostCountAfter !== null
     ) {
-      const keptTotal = (run.stats.posts.kept ?? 0) + (run.stats.replies.kept ?? 0);
+      // Kept and skipped posts are still on the profile, and the run did reach them.
+      const reached = PROFILE_COUNT_CATEGORIES.reduce(
+        (total, category) => total + run!.stats[category].kept + run!.stats[category].skipped,
+        0
+      );
       const archiveDeleted = run.archiveDeletedCount
         ?? Object.values(run.archiveOutcomes).filter((v) => v === "deleted").length;
-      run.unreachablePostCount = Math.max(0, run.profilePostCountAfter - keptTotal - archiveDeleted);
+      run.unreachablePostCount = Math.max(0, run.profilePostCountAfter - reached - archiveDeleted);
     }
 
     run.status = "complete";
@@ -629,7 +638,7 @@ export class AccountCleanupRunner {
         if (run.archiveNavigatedId === statusId) {
           run.archiveNavigatedId = null;
           recordAccountCleanupArchiveOutcome(run, statusId, "skipped");
-          run.stats.posts.skipped += 1;
+          this.#countOnce(run, "posts", "skipped", statusId);
           run.archiveIndex += 1;
           run.phase = "archive_scanning";
           run.reason = statusId;
@@ -729,7 +738,7 @@ export class AccountCleanupRunner {
         );
         if (keepReason) {
           recordAccountCleanupArchiveOutcome(run, statusId, "kept");
-          run.stats.posts.kept += 1;
+          this.#countOnce(run, "posts", "kept", statusId);
           run.archiveConsecutiveFailures = 0;
           run.archiveIndex += 1;
           await this.#save(run);
@@ -753,20 +762,16 @@ export class AccountCleanupRunner {
             })
           );
         } else {
-          let backupFailed = false;
-          if (run.settings.archiveBeforeDelete) {
-            try {
-              const saved = await this.#dependencies.captureBeforeDelete(target, signal);
-              if (!saved) backupFailed = true;
-            } catch (error) {
-              if (isAbortError(error) || signal.aborted) throwIfAborted(signal);
-              backupFailed = true;
-            }
-            throwIfAborted(signal);
+          const copy = run.settings.archiveBeforeDelete
+            ? await this.#captureCopy(target, signal)
+            : "saved";
+          if (copy === "full") {
+            await this.#blockRun("library_full");
+            return "blocked";
           }
-          if (backupFailed) {
+          if (copy === "failed") {
             recordAccountCleanupArchiveOutcome(run, statusId, "skipped");
-            run.stats.posts.skipped += 1;
+            this.#countOnce(run, "posts", "skipped", statusId);
             run.archiveIndex += 1;
             await this.#save(run);
             this.#emit(
@@ -798,7 +803,7 @@ export class AccountCleanupRunner {
             } else if (outcome.status === "skipped") {
               outcomeLabel = "skipped";
               recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
-              run.stats.posts.skipped += 1;
+              this.#countOnce(run, "posts", "skipped", statusId);
               run.archiveConsecutiveFailures = 0;
             } else {
               outcomeLabel = "failed";
@@ -938,9 +943,7 @@ export class AccountCleanupRunner {
       if (keepReason) {
         processed.add(target.id);
         run.processed[category] = boundedIds(processed);
-        if (run.categoryVerificationPasses === 0) {
-          run.stats[category].kept += 1;
-        }
+        this.#countOnce(run, category, "kept", target.id);
         scrollsSinceAction = 0;
         await this.#save(run);
         this.#emit(
@@ -1007,18 +1010,15 @@ export class AccountCleanupRunner {
       throwIfAborted(signal);
 
       if (target.kind === "delete" && run.settings.archiveBeforeDelete && target.control.isConnected !== false) {
-        let captured = false;
-        try {
-          captured = await this.#dependencies.captureBeforeDelete(target, signal);
-        } catch (error) {
-          if (isAbortError(error) || signal.aborted) throwIfAborted(signal);
-          captured = false;
+        const copy = await this.#captureCopy(target, signal);
+        if (copy === "full") {
+          await this.#blockRun("library_full");
+          return "blocked";
         }
-        throwIfAborted(signal);
-        if (!captured) {
+        if (copy === "failed") {
           processed.add(target.id);
           run.processed[category] = boundedIds(processed);
-          run.stats[category].skipped += 1;
+          this.#countOnce(run, category, "skipped", target.id);
           scrollsSinceAction = 0;
           await this.#save(run);
           this.#emit(
@@ -1095,7 +1095,7 @@ export class AccountCleanupRunner {
       if (outcome.status === "skipped") {
         processed.add(target.id);
         run.processed[category] = boundedIds(processed);
-        run.stats[category].skipped += 1;
+        this.#countOnce(run, category, "skipped", target.id);
         run.pageRecoveryAttempts = 0;
         scrollsSinceAction = 0;
         await this.#save(run);
@@ -1162,6 +1162,36 @@ export class AccountCleanupRunner {
         : cleanupCopy("No more {categoryLower} found.", { categoryLower: category })
     );
     return "complete";
+  }
+
+  async #captureCopy(target: AccountCleanupTarget, signal: AbortSignal): Promise<CleanupCopyResult> {
+    let result: CleanupCopyResult | boolean;
+    try {
+      result = await this.#dependencies.captureBeforeDelete(target, signal);
+    } catch (error) {
+      if (isAbortError(error) || signal.aborted) throwIfAborted(signal);
+      result = "failed";
+    }
+    throwIfAborted(signal);
+    if (typeof result === "boolean") return result ? "saved" : "failed";
+    return result;
+  }
+
+  /**
+   * Counts a kept or skipped item once per run. The verification pass walks the same list again
+   * from the top, and counting its second look inflated the total enough to hide posts the
+   * timeline never reached.
+   */
+  #countOnce(
+    run: AccountCleanupRun,
+    category: AccountCleanupCategory,
+    outcome: "kept" | "skipped",
+    id: string
+  ): void {
+    const key = `${category}:${outcome}:${id}`;
+    if (run.countedIds.includes(key)) return;
+    run.countedIds = [...run.countedIds, key].slice(-ACCOUNT_CLEANUP_COUNTED_LIMIT);
+    run.stats[category][outcome] += 1;
   }
 
   #recordLikeRateWindowAction(run: AccountCleanupRun): void {
@@ -1349,6 +1379,12 @@ export class AccountCleanupRunner {
   }
 }
 
+/**
+ * What X's profile header counts as "posts". It covers replies and reposts too, so a run that left
+ * those alone can't tell a leftover post from a reply it was never asked to delete.
+ */
+const PROFILE_COUNT_CATEGORIES = ["posts", "replies", "reposts"] as const;
+
 function boundedIds(ids: Set<string>): string[] {
   return [...ids].slice(-5_000);
 }
@@ -1383,6 +1419,8 @@ function blockMessage(reason: string): AccountCleanupCopy {
       return cleanupCopy("Sign in to X, then resume.");
     case "repeated_action_failures":
       return cleanupCopy("X did not apply the action after five automatic page reloads. Resume to try again.");
+    case "library_full":
+      return cleanupCopy("Saved posts is full, so there's no room for a copy. Export and clear some saved posts, then resume.");
     case "unexpected_error":
       return cleanupCopy("An unexpected error stopped the account cleanup.");
     default:
@@ -1415,7 +1453,7 @@ function commandResult(ok: boolean, reason: string | undefined): AccountCleanupC
 export async function archiveCleanupTarget(
   store: BookmarkStore,
   target: AccountCleanupTarget
-): Promise<boolean> {
+): Promise<CleanupCopyResult> {
   const record = extractAccountCleanupRecord(target);
   await store.load();
   const existing = store.findByTweetId(record.tweetId);
@@ -1426,15 +1464,13 @@ export async function archiveCleanupTarget(
   }
   const freshNoteParts = noteParts.filter((part) => !(existing?.notes ?? "").includes(part));
   const mergedNotes = [existing?.notes, freshNoteParts.join("\n")].filter(Boolean).join("\n").trim();
-  const tags = [...new Set([...(existing?.tags ?? []), "deleted-by-cleanup"])];
-  await store.upsert({
+  return store.saveCleanupCopy({
     tweetId: record.tweetId,
     handle: record.handle,
     text: record.text,
     url: record.permalink,
     folder: existing?.folder ?? "Deleted by cleanup",
-    tags,
+    tags: [...new Set([...(existing?.tags ?? []), CLEANUP_COPY_TAG])],
     notes: mergedNotes
   });
-  return store.findByTweetId(record.tweetId) !== null;
 }

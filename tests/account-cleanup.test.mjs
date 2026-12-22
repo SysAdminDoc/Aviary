@@ -1202,6 +1202,106 @@ test("archive-before-delete captures posts tagged Deleted by cleanup before clic
   assert.equal(savedStore.findByTweetId("1002"), null);
 });
 
+/** Runs a posts cleanup over two posts against a real library, with whatever storage is given. */
+async function runPostsWithLibrary(bookmarks, targets) {
+  const performed = [];
+  const events = [];
+  const assigned = [];
+  const storage = memoryStorage();
+  let visible = targets;
+  const runner = new source.AccountCleanupRunner({
+    storage,
+    documentObject: {},
+    windowObject: {},
+    locationObject: { pathname: "/alice", assign: (url) => assigned.push(url) },
+    sessionStorageObject: sessionStorageStub(),
+    dependencies: {
+      getActiveHandle: () => "alice",
+      waitForValue: async (read) => read(),
+      isChallengePresent: () => false,
+      findTargets: () => visible,
+      captureBeforeDelete: (target) => source.archiveCleanupTarget(bookmarks, target),
+      performTarget: async (target) => {
+        performed.push(target.id);
+        visible = visible.filter((item) => item.id !== target.id);
+        return { status: "success" };
+      },
+      scrollForMore: async () => ({ changed: false, visible: visible.length }),
+      sleep: async () => {}
+    },
+    onEvent: (event) => events.push(event)
+  });
+  await runner.start("cleanup", "alice", { categories: selected("posts"), pacing: "brisk", maxActions: 0 });
+  const run = await waitForRun(runner, (state) => assigned.length > 0 || state.status === "blocked");
+  runner.teardown();
+  return { performed, events, run };
+}
+
+/** The smallest library BookmarkStore allows. */
+const LIBRARY_LIMIT = 64;
+
+const savedPosts = (count, from = Date.parse("2026-01-01T00:00:00.000Z")) =>
+  Array.from({ length: count }, (_, index) => ({
+    tweetId: `19000000000000001${String(index).padStart(2, "0")}`,
+    handle: "bob",
+    text: `saved ${index}`,
+    url: null,
+    capturedAt: new Date(from + index * 1_000).toISOString(),
+    sourceOperation: "Bookmarks"
+  }));
+
+const ownPost = (id) => ({ category: "posts", kind: "delete", article: {}, control: {}, author: "alice", id });
+
+test("a copy the browser refuses to store stops the delete it was made for", async () => {
+  const { BookmarkStore } = await importSourceModule("src/features/library/bookmarks.ts");
+  const refusing = memoryStorage();
+  refusing.set = async () => {
+    throw new Error("QuotaExceededError");
+  };
+  const { performed, run } = await runPostsWithLibrary(new BookmarkStore(refusing), [
+    ownPost("1900000000000000001"),
+    ownPost("1900000000000000002")
+  ]);
+  assert.deepEqual(performed, [], "nothing may be deleted while its copy exists only in memory");
+  assert.equal(run.stats.posts.skipped, 2);
+});
+
+test("a full library pauses the cleanup instead of trading saved posts for copies", async () => {
+  const { BookmarkStore, BOOKMARKS_KEY } = await importSourceModule("src/features/library/bookmarks.ts");
+  const library = memoryStorage();
+  const bookmarks = new BookmarkStore(library, LIBRARY_LIMIT);
+  await bookmarks.mirror(savedPosts(LIBRARY_LIMIT - 1));
+  const { performed, run, events } = await runPostsWithLibrary(bookmarks, [
+    ownPost("1900000000000000012"),
+    ownPost("1900000000000000013")
+  ]);
+  assert.deepEqual(performed, ["1900000000000000012"], "the one free slot is used, then it stops");
+  assert.equal(run.status, "blocked");
+  assert.equal(run.reason, "library_full");
+  assert.match(events.at(-1).message, /Saved posts is full/);
+  const kept = library.raw.get(BOOKMARKS_KEY).entries.map((entry) => entry.tweetId);
+  assert.equal(kept.length, LIBRARY_LIMIT);
+  assert.ok(savedPosts(LIBRARY_LIMIT - 1).every((post) => kept.includes(post.tweetId)));
+});
+
+test("a library over its limit drops ordinary bookmarks before copies of deleted posts", async () => {
+  const { BookmarkStore, CLEANUP_COPY_TAG } = await importSourceModule("src/features/library/bookmarks.ts");
+  const store = new BookmarkStore(memoryStorage(), LIBRARY_LIMIT);
+  assert.equal(
+    await store.saveCleanupCopy({ tweetId: "1900000000000000021", text: "gone from X", tags: [CLEANUP_COPY_TAG] }),
+    "saved"
+  );
+  // Newer than the copy, so trimming by age alone would drop the copy first.
+  await store.mirror(savedPosts(LIBRARY_LIMIT + 5, Date.now() + 60_000));
+  const kept = store.list().map((entry) => entry.tweetId);
+  assert.equal(kept.length, LIBRARY_LIMIT);
+  assert.ok(kept.includes("1900000000000000021"));
+  await store.upsert({ tweetId: "1900000000000000022", text: "one more" });
+  const after = store.list().map((entry) => entry.tweetId);
+  assert.equal(after.length, LIBRARY_LIMIT);
+  assert.ok(after.includes("1900000000000000021") && after.includes("1900000000000000022"));
+});
+
 test("keep-rules protect pinned, recent, and high-engagement posts without ever deleting them", async () => {
   const nowMs = Date.parse("2026-12-18T12:00:00.000Z");
   const oldDateMs = Date.parse("2026-01-01T12:00:00.000Z");

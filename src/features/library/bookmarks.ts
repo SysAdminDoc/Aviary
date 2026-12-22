@@ -26,6 +26,12 @@ export function isUnavailableBookmark(entry: BookmarkRecord): boolean {
 
 export type BookmarkSource = "manual" | "captured";
 
+/** Marks the copy Delete X activity keeps of a post it is about to delete. */
+export const CLEANUP_COPY_TAG = "deleted-by-cleanup";
+
+/** `full` means saving the copy would have pushed another saved post out of the library. */
+export type CleanupCopyResult = "saved" | "full" | "failed";
+
 export interface BookmarkRecord {
   id: string;
   tweetId: string | null;
@@ -118,29 +124,53 @@ export class BookmarkStore {
       return existing;
     }
 
-    const entry: BookmarkRecord = {
-      id: newBookmarkId(this.#sequence += 1),
-      tweetId,
-      handle: normalizeHandle(input.handle),
-      text: normalizeText(input.text),
-      url: normalizeUrl(input.url),
-      tags: dedupeTags(input.tags ?? []),
-      folder: normalizeFolder(input.folder),
-      remindAt: normalizeReminder(input.remindAt),
-      notes: normalizeNotes(input.notes),
-      capturedAt: now,
-      updatedAt: now,
-      source: "manual",
-      sourceOperation: null,
-      lastSeenUnavailableAt: null
-    };
+    const entry = this.#newManualEntry(input, now);
 
     this.#state.entries.push(entry);
-    while (this.#state.entries.length > this.#limit) {
-      this.#state.entries.shift();
-    }
+    this.#state.entries = trimToLimit(this.#state.entries, this.#limit, new Set([entry.id]));
     await this.#persist({ added: [entry], removed: [] });
     return entry;
+  }
+
+  /**
+   * Keeps the copy of a post that is about to be deleted, and says whether it really landed.
+   *
+   * Every other write here is best effort, which is right for a bookmark the user can save again
+   * and wrong for this one: a swallowed write failure left the post in memory only, the caller
+   * saw it there, and the original was deleted with nothing on disk. This one reports the failure
+   * and never makes room by dropping something else the user saved.
+   */
+  async saveCleanupCopy(input: BookmarkInput): Promise<CleanupCopyResult> {
+    await this.load();
+    const tweetId = normalizeId(input.tweetId);
+    if (!tweetId) return "failed";
+    const now = new Date().toISOString();
+    let full = false;
+    try {
+      const merged = await mutateStored<BookmarksState>(
+        this.#storage,
+        BOOKMARKS_KEY,
+        { entries: [] },
+        (stored) => {
+          const entries = readBookmarks(stored);
+          const existing = entries.find((entry) => entry.tweetId === tweetId);
+          if (existing) {
+            applyInput(existing, input);
+            existing.updatedAt = now;
+            return { entries };
+          }
+          full = entries.length >= this.#limit;
+          if (full) return { entries };
+          entries.push(this.#newManualEntry(input, now));
+          return { entries };
+        }
+      );
+      this.#state = { entries: readBookmarks(merged) };
+    } catch {
+      return "failed";
+    }
+    if (full) return "full";
+    return this.#state.entries.some((entry) => entry.tweetId === tweetId) ? "saved" : "failed";
   }
 
   async update(id: string, input: BookmarkInput): Promise<BookmarkRecord | null> {
@@ -214,7 +244,7 @@ export class BookmarkStore {
             byTweetId.set(entry.tweetId!, entry);
           }
           entries.sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
-          return { entries: entries.slice(-this.#limit) };
+          return { entries: trimToLimit(entries, this.#limit) };
         }
       );
       this.#state = { entries: readBookmarks(merged) };
@@ -380,6 +410,25 @@ export class BookmarkStore {
     }
   }
 
+  #newManualEntry(input: BookmarkInput, now: string): BookmarkRecord {
+    return {
+      id: newBookmarkId(this.#sequence += 1),
+      tweetId: normalizeId(input.tweetId),
+      handle: normalizeHandle(input.handle),
+      text: normalizeText(input.text),
+      url: normalizeUrl(input.url),
+      tags: dedupeTags(input.tags ?? []),
+      folder: normalizeFolder(input.folder),
+      remindAt: normalizeReminder(input.remindAt),
+      notes: normalizeNotes(input.notes),
+      capturedAt: now,
+      updatedAt: now,
+      source: "manual",
+      sourceOperation: null,
+      lastSeenUnavailableAt: null
+    };
+  }
+
   /**
    * Folds this tab's library into what is stored, under a cross-tab lock.
    *
@@ -413,7 +462,9 @@ export class BookmarkStore {
           const ordered = [...byId.values()].sort((left, right) =>
             left.capturedAt < right.capturedAt ? -1 : left.capturedAt > right.capturedAt ? 1 : 0
           );
-          return { entries: ordered.slice(-this.#limit) };
+          return {
+            entries: trimToLimit(ordered, this.#limit, new Set(delta.added.map((entry) => entry.id)))
+          };
         }
       );
       this.#state = { entries: readBookmarks(merged) };
@@ -421,6 +472,33 @@ export class BookmarkStore {
       // best effort
     }
   }
+}
+
+/**
+ * Drops the oldest entries past the limit, sparing copies of deleted posts for as long as anything
+ * else can go. A mirrored bookmark can be captured again; the copy of a post that no longer exists
+ * on X is the only one there is.
+ */
+function trimToLimit(
+  entries: BookmarkRecord[],
+  limit: number,
+  justAdded: ReadonlySet<string> = new Set()
+): BookmarkRecord[] {
+  let excess = entries.length - limit;
+  if (excess <= 0) return entries;
+  const dropped = new Set<string>();
+  const drop = (eligible: (entry: BookmarkRecord) => boolean): void => {
+    for (const entry of entries) {
+      if (excess <= 0) return;
+      if (dropped.has(entry.id) || !eligible(entry)) continue;
+      dropped.add(entry.id);
+      excess -= 1;
+    }
+  };
+  drop((entry) => !justAdded.has(entry.id) && !entry.tags.includes(CLEANUP_COPY_TAG));
+  drop((entry) => !justAdded.has(entry.id));
+  drop(() => true);
+  return entries.filter((entry) => !dropped.has(entry.id));
 }
 
 function dedupeTags(input: readonly string[]): string[] {

@@ -265,6 +265,8 @@ function commandFailureMessage(reason: string | undefined | null): AccountCleanu
       return cleanupCopy("Resume this deletion from the X tab that started it.");
     case "repeated_action_failures":
       return cleanupCopy("X did not apply the action after five automatic page reloads. Resume to try again.");
+    case "library_full":
+      return cleanupCopy("Saved posts is full, so there's no room for a copy. Export and clear some saved posts, then resume.");
     case "unexpected_error":
       return cleanupCopy("An unexpected error stopped the deletion.");
     default:

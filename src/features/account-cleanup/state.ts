@@ -9,6 +9,9 @@ export const ACCOUNT_CLEANUP_CATEGORIES = [
   "posts"
 ] as const;
 
+/** How many kept and skipped items one run remembers having counted. */
+export const ACCOUNT_CLEANUP_COUNTED_LIMIT = 10_000;
+
 export type AccountCleanupCategory = (typeof ACCOUNT_CLEANUP_CATEGORIES)[number];
 export type AccountCleanupMode = "preview" | "cleanup";
 export type AccountCleanupPacing = "careful" | "balanced" | "brisk";
@@ -210,6 +213,8 @@ export interface AccountCleanupRun {
   archiveDeletedCount?: number;
   /** Status IDs deleted across timeline and archive passes (preserved across verification reloads). */
   deletedIds: string[];
+  /** `category:outcome:id` for every kept or skipped item already in `stats`. */
+  countedIds: string[];
 }
 
 export interface AccountCleanupStatus {
@@ -476,6 +481,11 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
   const rawArchiveDeletedCount = countRawArchiveDeletions(source.archiveOutcomes);
   const archiveOutcomes = normalizeArchiveOutcomes(source.archiveOutcomes);
   const deletedIds = normalizeArchiveIds(source.deletedIds).slice(-10_000);
+  const countedIds = Array.isArray(source.countedIds)
+    ? source.countedIds
+        .filter((key): key is string => typeof key === "string" && /^[a-z]+:(?:kept|skipped):\d+$/.test(key))
+        .slice(-ACCOUNT_CLEANUP_COUNTED_LIMIT)
+    : [];
   const profilePostCountBefore = optionalCount(source.profilePostCountBefore);
   const profilePostCountAfter = optionalCount(source.profilePostCountAfter);
   const unreachablePostCount = optionalCount(source.unreachablePostCount);
@@ -538,7 +548,8 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
     archiveDeletedCount: typeof source.archiveDeletedCount === "number" && Number.isFinite(source.archiveDeletedCount)
       ? clampInteger(source.archiveDeletedCount, 0, 10_000_000, rawArchiveDeletedCount)
       : rawArchiveDeletedCount,
-    deletedIds
+    deletedIds,
+    countedIds
   };
 }
 
@@ -591,7 +602,8 @@ export function createAccountCleanupRun(input: {
     archiveConsecutiveFailures: 0,
     archiveOutcomes: {},
     archiveDeletedCount: 0,
-    deletedIds: []
+    deletedIds: [],
+    countedIds: []
   };
 }
 

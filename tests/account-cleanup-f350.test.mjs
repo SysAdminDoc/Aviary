@@ -142,7 +142,11 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       });
 
       const cats = defaultAccountCleanupCategories();
+      // X's profile count covers replies and reposts too, so only a run over all three can say
+      // that what is left was out of reach.
       cats.posts = true;
+      cats.replies = true;
+      cats.reposts = true;
       await runner1.start("cleanup", "alice", {
         categories: cats,
         pacing: "brisk",
@@ -150,10 +154,13 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
         archiveBeforeDelete: false,
         keepRules: defaultAccountCleanupKeepRules()
       });
-      await new Promise((r) => setTimeout(r, 30));
-      // First pass triggers verification reload -> resume to finish verification pass
-      await runner1.resume({ automatic: true });
-      await new Promise((r) => setTimeout(r, 30));
+      // Each category navigates once and reloads once to verify, so resume until it settles.
+      for (let i = 0; i < 12; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+        const st = await runner1.load();
+        if (st?.status === "complete") break;
+        await runner1.resume({ automatic: true });
+      }
       const finalRun1 = await runner1.load();
       const completeEvent1 = events1.find((e) => e.type === "complete");
 
@@ -260,6 +267,66 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       await new Promise((r) => setTimeout(r, 30));
       const finalRun3 = await runner3.load();
 
+      // 4c. A posts-only pass can't call the replies it left alone unreachable, and a kept post
+      //     seen again by the verification pass is still one kept post
+      const store4 = makeMemoryStorage();
+      const session4 = makeSession();
+      let pathname4 = "/alice";
+      const keptPost = {
+        category: "posts",
+        kind: "delete",
+        article: document.querySelector('article[data-testid="tweet"]'),
+        control: document.querySelector('[data-testid="caret"]'),
+        author: "alice",
+        id: "1900000000000000031"
+      };
+      const latePost = { ...keptPost, id: "1900000000000000032" };
+      let postsVisible = [keptPost];
+      let reloads4 = 0;
+      const runner4 = new AccountCleanupRunner({
+        storage: store4,
+        sessionStorageObject: session4,
+        locationObject: {
+          get pathname() { return pathname4; },
+          assign(url) {
+            pathname4 = new URL(url).pathname;
+            reloads4 += 1;
+            // The first verification reload turns up a post the first pass missed.
+            if (reloads4 === 1) postsVisible = [latePost, keptPost];
+          }
+        },
+        dependencies: {
+          getActiveHandle: () => "alice",
+          isChallengePresent: () => false,
+          readProfilePostCount: () => 500,
+          evaluateKeepRules: (target) => (target.id === keptPost.id ? "likes" : null),
+          findTargets: () => postsVisible,
+          performTarget: async (target) => {
+            postsVisible = postsVisible.filter((item) => item.id !== target.id);
+            return { status: "success" };
+          },
+          scrollForMore: async () => ({ changed: false }),
+          sleep: async () => {},
+          waitForValue: async (fn) => fn()
+        }
+      });
+      const postsOnly = defaultAccountCleanupCategories();
+      postsOnly.posts = true;
+      await runner4.start("cleanup", "alice", {
+        categories: postsOnly,
+        pacing: "brisk",
+        maxActions: 0,
+        archiveBeforeDelete: false,
+        keepRules: defaultAccountCleanupKeepRules()
+      });
+      for (let i = 0; i < 12; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+        const st = await runner4.load();
+        if (st?.status === "complete") break;
+        await runner4.resume({ automatic: true });
+      }
+      const finalRun4 = await runner4.load();
+
       // 5. Missing status DOM check vs transient 429 error-detail
       document.querySelector('[data-testid="primaryColumn"]').innerHTML = '<div data-testid="error-detail">Something went wrong. Try reloading.</div>';
       const transientErrorNotMissing = isStatusPageMissing(document);
@@ -322,6 +389,12 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
         sleepCount: sleepDurations.length,
         archiveOutcomes: finalRun2.archiveOutcomes,
         repliesOnlyUnreachable: finalRun3.unreachablePostCount,
+        postsOnly: {
+          status: finalRun4.status,
+          unreachable: finalRun4.unreachablePostCount,
+          kept: finalRun4.stats.posts.kept,
+          completed: finalRun4.stats.posts.completed
+        },
         transientErrorNotMissing,
         missingDetected,
         unreachableText,
@@ -362,6 +435,7 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       "1900000000000000024": "failed"
     });
     assert.equal(out.repliesOnlyUnreachable, null);
+    assert.deepEqual(out.postsOnly, { status: "complete", unreachable: null, kept: 1, completed: 1 });
     assert.equal(out.transientErrorNotMissing, false);
     assert.equal(out.missingDetected, true);
     assert.match(out.unreachableText, /300.*unreachable/i);
