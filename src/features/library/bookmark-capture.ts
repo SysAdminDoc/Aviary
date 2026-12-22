@@ -58,7 +58,10 @@ export function parseCapturedBookmarks(
         found.set(candidate.tweetId, candidate);
       }
     }
-    for (const child of Object.values(record)) {
+    for (const [key, child] of Object.entries(record)) {
+      if (key === "quoted_status_result" || key === "quoted_status") {
+        continue;
+      }
       // Tweet text can contain large entity objects. Traversing the object is bounded above, and
       // ignoring primitive values keeps the parser focused on the response tree itself.
       if (child !== null && typeof child === "object") {

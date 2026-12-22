@@ -1,5 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
-import { normalizeHandle } from "../../platform/handles.ts";
+import { handleFromProfileHref, normalizeHandle } from "../../platform/handles.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
@@ -270,14 +270,9 @@ function readHandle(article: Element): string | null {
   // so a relative-only selector reads every author as unknown when tested against them.
   const links = userName?.querySelectorAll("a[href]") ?? [];
   for (const link of Array.from(links)) {
-    const href = (link.getAttribute("href") ?? "").replace(
-      /^https?:\/\/(?:www\.|mobile\.|pro\.)?(?:x|twitter)\.com/i,
-      ""
-    );
-    const match = /^\/([A-Za-z0-9_]{1,15})(?:[/?#]|$)/.exec(href);
-    const candidate = match?.[1];
+    const candidate = handleFromProfileHref(link.getAttribute("href"));
     if (candidate) {
-      return normalizeHandle(candidate);
+      return candidate;
     }
   }
   return null;

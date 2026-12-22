@@ -20,3 +20,43 @@ export function normalizeHandle(
   const candidate = options.lowercase === false ? bounded : bounded.toLowerCase();
   return /^[A-Za-z0-9_]+$/.test(candidate) ? candidate : null;
 }
+
+const RESERVED_X_PATHS = new Set([
+  "i",
+  "home",
+  "explore",
+  "search",
+  "notifications",
+  "messages",
+  "settings",
+  "compose",
+  "intent",
+  "hashtag",
+  "tos",
+  "privacy",
+  "login",
+  "logout",
+  "signup",
+  "share"
+]);
+
+/**
+ * Extracts a valid X account handle from a relative or absolute profile link while filtering out
+ * reserved first-party route segments (`/i/`, `/home`, `/search`, `/intent`, etc.).
+ */
+export function handleFromProfileHref(
+  href: string | null | undefined,
+  options: { lowercase?: boolean } = {}
+): string | null {
+  if (typeof href !== "string") return null;
+  const withoutOrigin = href.replace(
+    /^https?:\/\/(?:www\.|mobile\.|pro\.)?(?:x|twitter)\.com/i,
+    ""
+  );
+  const match = /^\/([A-Za-z0-9_]{1,15})(?:[/?#]|$)/.exec(withoutOrigin);
+  const candidate = match?.[1];
+  if (!candidate || RESERVED_X_PATHS.has(candidate.toLowerCase())) {
+    return null;
+  }
+  return normalizeHandle(candidate, { lowercase: options.lowercase ?? true });
+}

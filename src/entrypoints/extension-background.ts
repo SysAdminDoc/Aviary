@@ -746,6 +746,57 @@ function rememberTerminalBeforeTracking(
   }
 }
 
+async function queryTrackedFallback(
+  search: NonNullable<NonNullable<typeof globalThis.chrome>["downloads"]>["search"],
+  reportId: number,
+  depth = 0
+): Promise<DownloadQueryResponse | undefined> {
+  if (!search || depth >= 4) {
+    return { ok: true, id: reportId, state: "in_progress" };
+  }
+  const active = await findTrackedDownloadByReportId(reportId);
+  if (!active || active.downloadId === reportId) {
+    return undefined;
+  }
+  const records = await search({ id: active.downloadId });
+  const record = records.find((item) => item.id === active.downloadId);
+  if (!record) {
+    await clearTrackedDownload(active.downloadId);
+    return { ok: true, id: reportId, state: "missing" };
+  }
+  if (record.state === "complete") {
+    await reconcileDownload(active.downloadId, "complete");
+    return {
+      ok: true,
+      id: reportId,
+      state: "complete",
+      ...(hasKnownQuality(active.pending.quality) ? { quality: active.pending.quality } : {})
+    };
+  }
+  if (record.state === "interrupted") {
+    await reconcileDownload(active.downloadId, "interrupted", record.error);
+    const terminal = await readTerminalReceipt(reportId);
+    if (terminal) {
+      return {
+        ok: true,
+        id: reportId,
+        state: terminal.state,
+        ...(terminal.error ? { error: terminal.error } : {}),
+        ...(hasKnownQuality(terminal.quality) ? { quality: terminal.quality } : {})
+      };
+    }
+    const nextFallback = await queryTrackedFallback(search, reportId, depth + 1);
+    if (nextFallback) return nextFallback;
+    return {
+      ok: true,
+      id: reportId,
+      state: "interrupted",
+      ...(record.error ? { error: record.error } : {})
+    };
+  }
+  return { ok: true, id: reportId, state: "in_progress" };
+}
+
 /** Reads Chrome/Firefox's retained record without relying on the worker's memory. */
 async function queryDownload(downloadId: number): Promise<DownloadQueryResponse> {
   const retainedReceipt = await readTerminalReceipt(downloadId);
@@ -765,9 +816,12 @@ async function queryDownload(downloadId: number): Promise<DownloadQueryResponse>
     // rather than guessing and creating a duplicate transfer.
     return { ok: false, id: downloadId, error: "downloads.search is unavailable" };
   }
-  const records = await downloads.search({ id: downloadId });
+  const search = downloads.search.bind(downloads);
+  const records = await search({ id: downloadId });
   const record = records.find((item) => item.id === downloadId);
   if (!record) {
+    const fallbackStatus = await queryTrackedFallback(search, downloadId);
+    if (fallbackStatus) return fallbackStatus;
     await clearTrackedDownload(downloadId);
     return { ok: true, id: downloadId, state: "missing" };
   }
@@ -788,16 +842,15 @@ async function queryDownload(downloadId: number): Promise<DownloadQueryResponse>
       return {
         ok: true,
         id: downloadId,
-      state: terminal.state,
-      ...(terminal.error ? { error: terminal.error } : {}),
-      ...(hasKnownQuality(terminal.quality) ? { quality: terminal.quality } : {})
+        state: terminal.state,
+        ...(terminal.error ? { error: terminal.error } : {}),
+        ...(hasKnownQuality(terminal.quality) ? { quality: terminal.quality } : {})
       };
     }
-    // The background fallback keeps reporting the original id. Once it has started, the retained
-    // queue entry must keep waiting on that id instead of launching a duplicate primary request.
-    if (await hasTrackedReport(downloadId)) {
-      return { ok: true, id: downloadId, state: "in_progress" };
-    }
+    // The background fallback keeps reporting the original id. Query and reconcile the active
+    // fallback download id directly so a missed onChanged event cannot wedge the caller forever.
+    const fallbackStatus = await queryTrackedFallback(search, downloadId);
+    if (fallbackStatus) return fallbackStatus;
     return {
       ok: true,
       id: downloadId,
@@ -1013,16 +1066,27 @@ async function waitForTracking(downloadId: number): Promise<void> {
   }
 }
 
-async function hasTrackedReport(reportId: number): Promise<boolean> {
-  for (const pending of trackedDownloads.values()) {
-    if (pending.reportId === reportId) return true;
+async function findTrackedDownloadByReportId(
+  reportId: number
+): Promise<{ downloadId: number; pending: TrackedDownload } | undefined> {
+  for (const [id, pending] of trackedDownloads.entries()) {
+    if (pending.reportId === reportId) {
+      return { downloadId: id, pending };
+    }
   }
   try {
     const stored = await readStoredDownloadTracking();
-    return Object.values(stored).some((pending) => pending.reportId === reportId);
+    for (const [key, pending] of Object.entries(stored)) {
+      const id = Number(key);
+      if (Number.isSafeInteger(id) && pending.reportId === reportId) {
+        trackedDownloads.set(id, pending);
+        return { downloadId: id, pending };
+      }
+    }
   } catch {
-    return false;
+    // Fall through cleanly when storage is unavailable.
   }
+  return undefined;
 }
 
 async function readTrackedDownload(downloadId: number): Promise<TrackedDownload | undefined> {

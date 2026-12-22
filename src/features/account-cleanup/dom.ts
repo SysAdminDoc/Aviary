@@ -333,7 +333,7 @@ export function classifyAccountCleanupBlock(
 
   const primary = documentObject.querySelector('[data-testid="primaryColumn"]');
   if (primary && !primary.querySelector('article[data-testid="tweet"]')) {
-    const text = primary.textContent ?? "";
+    const text = primaryTextExcludingProfileIdentity(primary);
     if (ACCOUNT_LOCKED_RE.test(text)) return "account_locked";
     if (RATE_LIMIT_WALL_RE.test(text)) return "rate_limited";
   }
@@ -378,11 +378,20 @@ export function accountCleanupSleep(milliseconds: number, signal?: AbortSignal):
       reject(abortError());
       return;
     }
-    const timer = globalThis.setTimeout(resolve, milliseconds);
-    signal?.addEventListener("abort", () => {
-      globalThis.clearTimeout(timer);
+    let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+    const onAbort = (): void => {
+      if (timer !== undefined) {
+        globalThis.clearTimeout(timer);
+        timer = undefined;
+      }
       reject(abortError());
-    }, { once: true });
+    };
+    timer = globalThis.setTimeout(() => {
+      timer = undefined;
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -808,8 +817,18 @@ export function findStatusPageDeleteTarget(
   return null;
 }
 
+function primaryTextExcludingProfileIdentity(primary: Element): string {
+  const clone = primary.cloneNode(true) as Element;
+  for (const excluded of Array.from(
+    clone.querySelectorAll('[data-testid="UserDescription"], [data-testid="UserName"], [data-testid="UserProfileHeader_Items"]')
+  )) {
+    excluded.remove();
+  }
+  return clone.textContent ?? "";
+}
+
 /** Detects X's "post deleted / doesn't exist" placeholder on a status page (never transient 429 errors). */
-export function isStatusPageMissing(documentObject: Document = document): boolean {
+export function isStatusPageMissing(documentObject: Document = document, statusId?: string): boolean {
   if (!documentObject || typeof documentObject.querySelector !== "function") return false;
   const errorDetail = documentObject.querySelector('[data-testid="error-detail"]');
   if (errorDetail) {
@@ -817,8 +836,25 @@ export function isStatusPageMissing(documentObject: Document = document): boolea
   }
   const primary = documentObject.querySelector('[data-testid="primaryColumn"]');
   if (!primary) return false;
-  if (primary.querySelector('article[data-testid="tweet"]')) return false;
-  return STATUS_MISSING_RE.test(primary.textContent ?? "");
+  const articles = Array.from(primary.querySelectorAll('article[data-testid="tweet"]'));
+  if (articles.length === 0) {
+    return STATUS_MISSING_RE.test(primaryTextExcludingProfileIdentity(primary));
+  }
+  if (!statusId) {
+    return false;
+  }
+  // In a conversation thread where a parent or reply tweet is still live, the focal deleted post
+  // renders as a non-article tombstone inside primaryColumn (e.g. emptyState or tombstone cell).
+  const emptyState = primary.querySelector('[data-testid="emptyState"]');
+  if (emptyState && !emptyState.closest('article[data-testid="tweet"]')) {
+    return STATUS_MISSING_RE.test(emptyState.textContent ?? "");
+  }
+  const cells = Array.from(primary.querySelectorAll('[data-testid="cellInnerDiv"]'));
+  for (const cell of cells) {
+    if (cell.querySelector('article[data-testid="tweet"]')) continue;
+    if (STATUS_MISSING_RE.test(cell.textContent ?? "")) return true;
+  }
+  return false;
 }
 
 function abortError(): DOMException {

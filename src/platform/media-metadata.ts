@@ -311,7 +311,7 @@ function readTweetContext(
     tweetId,
     authorHandle: author.handle ?? (sameTweet ? inherited.authorHandle : null),
     authorId: author.id ?? (sameTweet ? inherited.authorId : null),
-    repostTweetId: inherited.repostTweetId
+    repostTweetId: inherited.tweetId === null || sameTweet ? inherited.repostTweetId : null
   };
 }
 

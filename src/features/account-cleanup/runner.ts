@@ -684,6 +684,7 @@ export class AccountCleanupRunner {
       if (probe?.kind === "missing") {
         recordAccountCleanupArchiveOutcome(run, statusId, "already_gone");
         deletedSet.add(statusId);
+        run.deletedIds = [...deletedSet].slice(-10_000);
         skipSet.add(statusId);
         run.archiveConsecutiveFailures = 0;
         run.archiveIndex += 1;
@@ -1244,6 +1245,7 @@ export class AccountCleanupRunner {
     );
     await this.#dependencies.sleep(waitMs, signal);
     run.phase = "recovering";
+    run.navigatedCategory = category;
     await this.#save(run);
     throwIfAborted(signal);
     this.#emit(

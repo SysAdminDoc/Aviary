@@ -45,7 +45,11 @@ export function readPostIdentity(article: Element): { handle: string | null; twe
   const own = postStatusPath(article);
   if (own) return { handle: handleFromHref(own), tweetId: tweetIdFromHref(own) };
   for (const link of Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'))) {
-    if (link.closest('div[role="link"][tabindex="0"]') !== null) {
+    if (
+      link.closest(
+        'div[role="link"][tabindex="0"], [data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]'
+      ) !== null
+    ) {
       continue;
     }
     const href = link.getAttribute("href");

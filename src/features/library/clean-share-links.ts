@@ -2,6 +2,7 @@ import type { FeatureModule } from "../registry.ts";
 
 const PROCESSED_ATTR = "data-av-share-clean";
 const ORIGINAL_HREF = "avOriginalHref";
+const CLEANED_HREF = "avCleanedHref";
 
 /**
  * Parameters that identify who shared a link and where from, and carry no routing meaning.
@@ -67,10 +68,13 @@ function restoreProcessedLinks(): void {
       document.querySelectorAll<HTMLAnchorElement>(`a[${PROCESSED_ATTR}]`)
     )) {
       const original = anchor.dataset[ORIGINAL_HREF];
-      if (original !== undefined) {
+      const cleaned = anchor.dataset[CLEANED_HREF];
+      // Only restore the saved original URL if React has not recycled this anchor to a new post.
+      if (original !== undefined && (cleaned === undefined || anchor.getAttribute("href") === cleaned)) {
         anchor.setAttribute("href", original);
-        delete anchor.dataset[ORIGINAL_HREF];
       }
+      delete anchor.dataset[ORIGINAL_HREF];
+      delete anchor.dataset[CLEANED_HREF];
       anchor.removeAttribute(PROCESSED_ATTR);
     }
 }
@@ -82,21 +86,27 @@ function scan(root: ParentNode | Element): void {
       : Array.from(root.querySelectorAll<HTMLAnchorElement>("a[href]"));
 
   for (const anchor of anchors) {
-    if (anchor.getAttribute(PROCESSED_ATTR) === "1") {
-      continue;
-    }
     const href = anchor.getAttribute("href");
     if (!href) {
       continue;
     }
+    if (anchor.getAttribute(PROCESSED_ATTR) === "1") {
+      const known = anchor.dataset[CLEANED_HREF];
+      if (known === href) {
+        continue;
+      }
+      // React recycled this anchor to a new href; clear stale metadata before re-evaluating.
+      delete anchor.dataset[ORIGINAL_HREF];
+      delete anchor.dataset[CLEANED_HREF];
+    }
     const cleaned = cleanUrl(href);
     anchor.setAttribute(PROCESSED_ATTR, "1");
     if (cleaned === null || cleaned === href) {
+      anchor.dataset[CLEANED_HREF] = href;
       continue;
     }
-    if (anchor.dataset[ORIGINAL_HREF] === undefined) {
-      anchor.dataset[ORIGINAL_HREF] = href;
-    }
+    anchor.dataset[ORIGINAL_HREF] = href;
+    anchor.dataset[CLEANED_HREF] = cleaned;
     anchor.setAttribute("href", cleaned);
   }
 }

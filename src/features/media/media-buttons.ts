@@ -380,6 +380,7 @@ function unsubscribeFromMediaMetadata(): void {
   if (mediaMetadataHandler) subscribedBridge?.offMediaMetadata(mediaMetadataHandler);
   graphqlHandler = undefined;
   mediaMetadataHandler = undefined;
+  subscribedBridge = undefined;
 }
 
 function applyToggleClass(ctx: FeatureContext): void {
@@ -1431,7 +1432,10 @@ async function performMediaDownload(
   onStarted?: () => void,
   allowQualityUpgrade = false
 ): Promise<MediaDownloadOutcome> {
-  if (!downloader || !queue || !history) {
+  const activeDownloader = downloader;
+  const activeQueue = queue;
+  const activeHistory = history;
+  if (!activeDownloader || !activeQueue || !activeHistory) {
     throw new Error("Media downloader is not ready.");
   }
   // `index` and `total` stay article-wide: they describe the position of the asset in the post
@@ -1466,91 +1470,94 @@ async function performMediaDownload(
   };
   let historyMatch: MediaMatchKind | null = null;
   let reservationToken: string | null = null;
-  if (ctx.settings.media.downloadHistory && !allowQualityUpgrade) {
-    historyMatch = history.findMatch(fingerprint, false);
+  let job: ReturnType<typeof activeQueue.enqueue> | undefined;
+  try {
+    if (ctx.settings.media.downloadHistory && !allowQualityUpgrade) {
+      historyMatch = activeHistory.findMatch(fingerprint, false);
+      if (historyMatch) {
+        const reservation = await activeHistory.reserve(fingerprint, false);
+        historyMatch = reservation.match;
+        reservationToken = reservation.token;
+      } else {
+        fingerprint = await fingerprintMediaDownload({
+          kind: media.kind,
+          url: target.url,
+          ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
+          mediaId: target.mediaId,
+          includePerceptual: ctx.settings.media.perceptualDedup
+        });
+        const reservation = await activeHistory.reserve(
+          fingerprint,
+          ctx.settings.media.perceptualDedup
+        );
+        historyMatch = reservation.match;
+        reservationToken = reservation.token;
+      }
+    }
+
     if (historyMatch) {
-      const reservation = await history.reserve(fingerprint, false);
-      historyMatch = reservation.match;
-      reservationToken = reservation.token;
-    } else {
-      fingerprint = await fingerprintMediaDownload({
-        kind: media.kind,
+      await activeHistory.noteMatch(historyMatch);
+      const duplicate = activeQueue.enqueue({
         url: target.url,
         ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
-        mediaId: target.mediaId,
-        includePerceptual: ctx.settings.media.perceptualDedup
+        quality: target.quality,
+        filename,
+        kind: media.kind,
+        mediaId: target.mediaId
       });
-      const reservation = await history.reserve(
-        fingerprint,
-        ctx.settings.media.perceptualDedup
-      );
-      historyMatch = reservation.match;
-      reservationToken = reservation.token;
+      activeQueue.mark(duplicate.id, "duplicate");
+      ctx.diagnostics.info("Media skipped because its fingerprint is already in history", {
+        matchKind: historyMatch
+      });
+      void ctx.auditLog.record("media.download.duplicate", { matchKind: historyMatch });
+      return { status: "history-duplicate", degraded: false, matchKind: historyMatch };
     }
-  }
 
-  if (historyMatch) {
-    await history.noteMatch(historyMatch);
-    const duplicate = queue.enqueue({
+    job = activeQueue.enqueue({
       url: target.url,
       ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
       quality: target.quality,
       filename,
       kind: media.kind,
-      mediaId: target.mediaId
+      mediaId: target.mediaId,
+      ...(sidecar ? { sidecar } : {})
     });
-    queue.mark(duplicate.id, "duplicate");
-    ctx.diagnostics.info("Media skipped because its fingerprint is already in history", {
-      matchKind: historyMatch
-    });
-    void ctx.auditLog.record("media.download.duplicate", { matchKind: historyMatch });
-    return { status: "history-duplicate", degraded: false, matchKind: historyMatch };
-  }
-
-  const job = queue.enqueue({
-    url: target.url,
-    ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
-    quality: target.quality,
-    filename,
-    kind: media.kind,
-    mediaId: target.mediaId,
-    ...(sidecar ? { sidecar } : {})
-  });
-  queue.mark(job.id, "running");
-  const completeConfirmedSave = async (
-    via: string,
-    quality: DownloadQualityReceipt = target.quality
-  ): Promise<void> => {
-    queue!.mark(job.id, "completed");
-    queue!.setQuality(job.id, quality);
-    await rememberLastDownload(ctx.storage, {
-      url: target.url,
-      filename,
-      kind: media.kind
-    });
-    if (ctx.settings.media.downloadHistory) {
-      if (reservationToken) {
-        await history!.commit(reservationToken, fingerprint, quality);
-        reservationToken = null;
-      } else {
-        await history!.record(fingerprint, quality);
+    const activeJob = job;
+    activeQueue.mark(activeJob.id, "running");
+    const completeConfirmedSave = async (
+      via: string,
+      quality: DownloadQualityReceipt = target.quality
+    ): Promise<void> => {
+      activeQueue.mark(activeJob.id, "completed");
+      activeQueue.setQuality(activeJob.id, quality);
+      await rememberLastDownload(ctx.storage, {
+        url: target.url,
+        filename,
+        kind: media.kind
+      });
+      if (ctx.settings.media.downloadHistory) {
+        if (reservationToken) {
+          await activeHistory.commit(reservationToken, fingerprint, quality);
+          reservationToken = null;
+        } else {
+          await activeHistory.record(fingerprint, quality);
+        }
       }
-    }
-    saveSidecarOrWarn(ctx, sidecar, filename);
-    ctx.diagnostics.info("Media saved", { filename, kind: media.kind });
-    void ctx.auditLog.record("media.download", { filename, kind: media.kind, via });
-  };
-  const failInterruptedSave = async (): Promise<void> => {
-    if (reservationToken) {
-      await history!.release(reservationToken);
-      reservationToken = null;
-    }
-    queue!.mark(job.id, "failed", "the browser interrupted this transfer");
-    ctx.diagnostics.warn("Media transfer was interrupted", { filename, kind: media.kind });
-    void ctx.auditLog.record("media.download.failed", { filename, kind: media.kind });
-  };
-  try {
-    const result = await downloader({
+      saveSidecarOrWarn(ctx, sidecar, filename);
+      ctx.diagnostics.info("Media saved", { filename, kind: media.kind });
+      void ctx.auditLog.record("media.download", { filename, kind: media.kind, via });
+    };
+    const failInterruptedSave = async (): Promise<void> => {
+      if (reservationToken) {
+        await activeHistory.release(reservationToken);
+        reservationToken = null;
+      }
+      activeQueue.mark(activeJob.id, "failed", "the browser interrupted this transfer");
+      ctx.diagnostics.warn("Media transfer was interrupted", { filename, kind: media.kind });
+      void ctx.auditLog.record("media.download.failed", { filename, kind: media.kind });
+    };
+
+    const result = await activeDownloader({
       url: target.url,
       ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
       quality: target.quality,
@@ -1558,8 +1565,11 @@ async function performMediaDownload(
       filename
     });
     if (result.deduplicated) {
-      if (reservationToken) await history.release(reservationToken);
-      queue.mark(job.id, "duplicate");
+      if (reservationToken) {
+        await activeHistory.release(reservationToken);
+        reservationToken = null;
+      }
+      activeQueue.mark(activeJob.id, "duplicate");
       ctx.diagnostics.info("Media skipped: already queued in Aria2 history", {
         url: target.url
       });
@@ -1571,10 +1581,10 @@ async function performMediaDownload(
 
     if (result.degraded) {
       if (reservationToken) {
-        await history.release(reservationToken);
+        await activeHistory.release(reservationToken);
         reservationToken = null;
       }
-      queue.mark(job.id, "opened", "the browser opened this URL; a saved file was not confirmed");
+      activeQueue.mark(activeJob.id, "opened", "the browser opened this URL; a saved file was not confirmed");
       ctx.diagnostics.info("Media opened without a confirmed save", {
         filename,
         kind: media.kind,
@@ -1593,7 +1603,7 @@ async function performMediaDownload(
     // duplicate-history entry that then refused the retry.
     if (result.pending && result.downloadId !== undefined) {
       const downloadId = result.downloadId;
-      queue.trackDownload(job.id, downloadId);
+      activeQueue.trackDownload(activeJob.id, downloadId);
       onStarted?.();
       const terminalResult = downloadWatcher.terminal(downloadId);
       const terminal = await downloadWatcher.wait(downloadId, DOWNLOAD_BUTTON_TIMEOUT_MS, {
@@ -1635,11 +1645,13 @@ async function performMediaDownload(
     return { status: "completed", degraded: false };
   } catch (error) {
     if (reservationToken) {
-      await history.release(reservationToken);
+      await activeHistory.release(reservationToken);
       reservationToken = null;
     }
     const needsPermission = error instanceof DownloadPermissionError;
-    queue.mark(job.id, "failed", String((error as Error)?.message ?? error));
+    if (job) {
+      activeQueue.mark(job.id, "failed", String((error as Error)?.message ?? error));
+    }
     ctx.diagnostics.error("Media download failed", errorDetails(error));
     void ctx.auditLog.record("media.download.failed", {
       filename,

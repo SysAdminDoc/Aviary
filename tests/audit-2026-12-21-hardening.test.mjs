@@ -425,3 +425,162 @@ test("yt-dlp helper sanitizes % templates, rejects Windows reserved names, caps 
   assert.equal(spawned.length, 4);
   assert.ok(spawned.every((child) => child.killed), "helper.close() must terminate active child processes");
 });
+
+test("MediaMetadataCache does not leak repostTweetId into nested quoted_status_result", async () => {
+  const { MediaMetadataCache } = await importSourceModule("src/platform/media-metadata.ts");
+  const cache = new MediaMetadataCache();
+  cache.ingest({
+    url: "https://api.x.com/graphql/q1/HomeTimeline",
+    operation: "HomeTimeline",
+    status: 200,
+    bytes: 500,
+    at: "2026-12-21T00:00:00.000Z",
+    body: JSON.stringify({
+      data: {
+        entry: {
+          rest_id: "1900000000000000910",
+          legacy: {
+            retweeted_status_result: {
+              result: {
+                rest_id: "1900000000000000911",
+                core: { user_results: { result: { rest_id: "5001", legacy: { screen_name: "orig_author" } } } },
+                legacy: {
+                  extended_entities: {
+                    media: [
+                      {
+                        id_str: "91101",
+                        type: "photo",
+                        media_url_https: "https://pbs.twimg.com/media/AviaryFixtureOrig.jpg"
+                      }
+                    ]
+                  }
+                },
+                quoted_status_result: {
+                  result: {
+                    rest_id: "1900000000000000912",
+                    core: { user_results: { result: { rest_id: "5002", legacy: { screen_name: "quoted_author" } } } },
+                    legacy: {
+                      extended_entities: {
+                        media: [
+                          {
+                            id_str: "91201",
+                            type: "photo",
+                            media_url_https: "https://pbs.twimg.com/media/AviaryFixtureQuoted.jpg"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    })
+  });
+
+  const repostLookup = cache.find("1900000000000000910", null, null, true);
+  assert.ok(repostLookup, "repost lookup should resolve uniquely to original tweet media");
+  assert.equal(repostLookup.tweetId, "1900000000000000911");
+  assert.equal(repostLookup.authorHandle, "orig_author");
+
+  const quotedLookup = cache.find("1900000000000000912", null, null, true);
+  assert.ok(quotedLookup);
+  assert.equal(quotedLookup.repostTweetId ?? null, null);
+});
+
+test("parseCapturedBookmarks ignores quoted_status_result so quoted tweets are not mirrored as bookmarks", async () => {
+  const { parseCapturedBookmarks } = await importSourceModule("src/features/library/bookmark-capture.ts");
+  const bookmarks = parseCapturedBookmarks(
+    JSON.stringify({
+      data: {
+        bookmark_timeline_v2: {
+          timeline: {
+            instructions: [
+              {
+                entries: [
+                  {
+                    content: {
+                      itemContent: {
+                        tweet_results: {
+                          result: {
+                            rest_id: "1900000000000000920",
+                            core: { user_results: { result: { legacy: { screen_name: "saved_author" } } } },
+                            legacy: { full_text: "Bookmarked post" },
+                            quoted_status_result: {
+                              result: {
+                                rest_id: "1900000000000000921",
+                                core: { user_results: { result: { legacy: { screen_name: "quoted_author" } } } },
+                                legacy: { full_text: "Quoted post that was NOT bookmarked" }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }),
+    "Bookmarks",
+    "2026-12-21T00:00:00.000Z"
+  );
+  assert.deepEqual(
+    bookmarks.map((item) => item.tweetId),
+    ["1900000000000000920"]
+  );
+});
+
+test("ArchiveImportJobStore rolls back cleanly when persist fails during staging", async () => {
+  const { ArchiveImportJobStore, ARCHIVE_IMPORT_JOBS_KEY } = await importSourceModule(
+    "src/features/library/archive-import-jobs.ts"
+  );
+  const backing = new Map();
+  const storage = {
+    async get(key, fallback) { return backing.has(key) ? structuredClone(backing.get(key)) : fallback; },
+    async set(key, value) {
+      if (key === ARCHIVE_IMPORT_JOBS_KEY) {
+        throw new Error("QuotaExceededError");
+      }
+      backing.set(key, structuredClone(value));
+    },
+    async remove(key) { backing.delete(key); },
+    async clear() { backing.clear(); }
+  };
+
+  const store = new ArchiveImportJobStore(storage);
+  await assert.rejects(
+    () => store.start("archive.zip", new TextEncoder().encode("PK\x05\x06" + "\0".repeat(18)), "zip"),
+    /QuotaExceededError/
+  );
+  assert.deepEqual(store.list(), []);
+  assert.equal(backing.size, 0, "staged source manifest and chunks must be released on persist failure");
+});
+
+test("accountCleanupSleep removes its abort listener when the timer completes normally", async () => {
+  const { accountCleanupSleep } = await importSourceModule("src/features/account-cleanup/dom.ts");
+  let addCalls = 0;
+  let removeCalls = 0;
+  const fakeSignal = {
+    aborted: false,
+    addEventListener(_type, _fn) { addCalls += 1; },
+    removeEventListener(_type, _fn) { removeCalls += 1; }
+  };
+  await accountCleanupSleep(5, fakeSignal);
+  assert.equal(addCalls, 1);
+  assert.equal(removeCalls, 1);
+});
+
+test("handleFromProfileHref resolves absolute URLs and filters reserved X paths", async () => {
+  const { handleFromProfileHref } = await importSourceModule("src/platform/handles.ts");
+  assert.equal(handleFromProfileHref("/Alice_99", { lowercase: false }), "Alice_99");
+  assert.equal(handleFromProfileHref("https://x.com/Bob_123/status/1900000000000000930"), "bob_123");
+  assert.equal(handleFromProfileHref("/i/bookmarks"), null);
+  assert.equal(handleFromProfileHref("/home"), null);
+  assert.equal(handleFromProfileHref("/intent/user?screen_name=alice"), null);
+});

@@ -186,10 +186,16 @@ export async function runMediaBatch(
         identity,
         permalink: postPermalink(identity),
         refreshTarget: () => {
-          const refreshed = extractTweet(tweet.article, {
+          const candidates = extractTweet(tweet.article, {
             preferOriginalImages: ctx.settings.media.preferOriginalImages,
             mediaMetadata: getCapturedMediaMetadata
-          }).media[index];
+          }).media;
+          const refreshed = candidates.find(
+            (candidate) =>
+              candidate.kind === media.kind &&
+              candidate.source === media.source &&
+              (media.kind !== "subtitle" || candidate.subtitle?.track.url === media.subtitle?.track.url)
+          );
           return refreshed ? resolveTarget(refreshed) : null;
         }
       });
@@ -760,7 +766,9 @@ function refreshTaskTarget(
   queue: ReturnType<typeof getMediaQueue>
 ): boolean {
   const refreshedTarget = task.refreshTarget?.();
-  if (!refreshedTarget || sameTarget(task.target, refreshedTarget)) return false;
+  if (!refreshedTarget || refreshedTarget.ext !== task.target.ext || sameTarget(task.target, refreshedTarget)) {
+    return false;
+  }
   task.target = refreshedTarget;
   if (job) {
     queue?.updateTarget(job.id, {

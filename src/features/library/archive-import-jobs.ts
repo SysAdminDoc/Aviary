@@ -198,9 +198,21 @@ export class ArchiveImportJobStore {
         }
         await this.#storage.set(archiveSourceChunkKey(job.jobId, index), encodeBase64(chunk));
       }
-      this.#state.jobs[job.jobId] = job;
-      await this.#trim();
-      await this.#persist();
+      const nextJobs: Record<string, ArchiveImportJob> = { ...this.#state.jobs, [job.jobId]: job };
+      const sorted = Object.values(nextJobs).sort(compareJobs);
+      const evicted = sorted.slice(0, Math.max(0, sorted.length - MAX_RETAINED_JOBS));
+      for (const old of evicted) {
+        delete nextJobs[old.jobId];
+      }
+      const nextState: ArchiveImportState = {
+        sequence: this.#state.sequence,
+        jobs: nextJobs
+      };
+      await replaceStored(this.#storage, ARCHIVE_IMPORT_JOBS_KEY, nextState);
+      this.#state = nextState;
+      for (const old of evicted) {
+        await this.#releaseSource(old.jobId);
+      }
     } catch (error) {
       await this.#releaseSource(job.jobId, chunkCount);
       throw error;
@@ -477,15 +489,6 @@ export class ArchiveImportJobStore {
    */
   async #persist(): Promise<void> {
     await replaceStored(this.#storage, ARCHIVE_IMPORT_JOBS_KEY, this.#state);
-  }
-
-  async #trim(): Promise<void> {
-    const jobs = Object.values(this.#state.jobs).sort(compareJobs);
-    for (const job of jobs.slice(0, Math.max(0, jobs.length - MAX_RETAINED_JOBS))) {
-      delete this.#state.jobs[job.jobId];
-      // The payload outlives the record unless it is removed with it.
-      await this.#releaseSource(job.jobId);
-    }
   }
 }
 

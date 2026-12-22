@@ -1,5 +1,6 @@
 import { normalizeImageUrl, tweetIdFromHref, type NormalizedImage } from "./urls.ts";
 import type { CapturedMediaMetadata } from "./media-metadata.ts";
+import { handleFromProfileHref } from "../../platform/handles.ts";
 import { POST_TIME_SELECTOR, postStatusId, snowflakeTime } from "../../platform/x-dom-adapter.ts";
 import {
   extractVideo,
@@ -126,12 +127,16 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
         Boolean(capturedPhoto?.authorHandle) &&
         (isRepostArticle || Boolean(capturedPhoto?.repostTweetId) || !resolved.owner.handle);
       const resolvedPhotoAuthorId = resolved.owner.authorId ?? capturedPhoto?.authorId ?? null;
+      const unwrappedRepostPhoto =
+        resolved.owner.scope === "post" && Boolean(capturedPhoto?.repostTweetId) && Boolean(capturedPhoto?.tweetId);
       const photoOwner: MediaOwner = {
         ...resolved.owner,
         tweetId:
-          resolved.owner.scope === "post" && capturedPhoto?.repostTweetId && capturedPhoto.tweetId
+          resolved.owner.scope === "quote" && !resolved.owner.tweetId && capturedPhoto?.tweetId
             ? capturedPhoto.tweetId
-            : resolved.owner.tweetId,
+            : unwrappedRepostPhoto
+              ? capturedPhoto!.tweetId!
+              : resolved.owner.tweetId,
         handle: preferCapturedAuthor
           ? capturedPhoto!.authorHandle!
           : resolved.owner.handle ?? capturedPhoto?.authorHandle ?? null,
@@ -141,12 +146,15 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
         if (capturedPhoto?.authorId && !own.authorId) own.authorId = capturedPhoto.authorId;
         if (preferCapturedAuthor && capturedPhoto?.authorHandle) own.handle = capturedPhoto.authorHandle;
       }
+      const photoPostDate = unwrappedRepostPhoto
+        ? (snowflakeTime(photoOwner.tweetId!) ?? resolved.postDate)
+        : (resolved.postDate ?? (photoOwner.tweetId ? snowflakeTime(photoOwner.tweetId) : null));
       media.push({
         kind: "photo",
         source: img,
         image: normalized,
         owner: photoOwner,
-        ownerPostDate: resolved.postDate
+        ownerPostDate: photoPostDate
       });
     }
   }
@@ -433,10 +441,8 @@ function readHandle(article: Element, skipNested = true): string | null {
     if (skipNested && boundaryFor(article, userName)) {
       continue;
     }
-    for (const link of Array.from(userName.querySelectorAll('a[href^="/"]'))) {
-      const href = link.getAttribute("href") ?? "";
-      const match = /^\/([A-Za-z0-9_]{1,15})(?:[/?#]|$)/.exec(href);
-      const candidate = match?.[1];
+    for (const link of Array.from(userName.querySelectorAll("a[href]"))) {
+      const candidate = handleFromProfileHref(link.getAttribute("href"), { lowercase: false });
       if (candidate) {
         return candidate;
       }
