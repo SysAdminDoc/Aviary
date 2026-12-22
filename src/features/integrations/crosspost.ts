@@ -553,7 +553,9 @@ async function uploadMastodonMedia(
 }
 
 function isPrivateOrDisallowedHost(host: string): boolean {
-  const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  const bare = (host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host)
+    .toLowerCase()
+    .replace(/\.+$/, "");
   if (
     bare === "localhost" ||
     bare.endsWith(".localhost") ||
