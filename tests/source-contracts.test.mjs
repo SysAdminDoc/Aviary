@@ -300,7 +300,7 @@ test("Control Center section files reach the panel only through their context", 
   const SHARED_HELPERS = [
     "actionRow", "toggleRow", "selectRow", "readonlyRow", "dataRow", "textInputRow",
     "secretInputRow", "integerInputRow", "textareaRow", "surfaceRow", "setStatus", "setStatusCopy",
-    "save", "render", "formatCopy", "localizedCopy", "t", "el", "button", "presetIcon"
+    "save", "saveCopy", "render", "formatCopy", "localizedCopy", "t", "el", "button", "presetIcon"
   ];
 
   const offenders = [];
@@ -766,10 +766,12 @@ test("every status string the panel shows is a finished sentence", async () => {
     const text = await readFile(file, "utf8");
     const relative = path.relative(root, file);
 
-    for (const match of text.matchAll(/\bctx\.(save|setStatus)\(/g)) {
+    for (const match of text.matchAll(/\bctx\.(save|saveCopy|setStatus)\(/g)) {
+      const helperName = match[1];
       let index = match.index + match[0].length;
       let depth = 1;
       const args = [];
+      let inFirstArg = true;
       while (index < text.length && depth > 0) {
         const char = text[index];
         if (char === '"' || char === "'" || char === "`") {
@@ -785,7 +787,11 @@ test("every status string the panel shows is a finished sentence", async () => {
             value += text[index];
             index += 1;
           }
-          args.push({ value, quote });
+          if (helperName !== "saveCopy" || inFirstArg) {
+            args.push({ value, quote });
+          }
+        } else if (char === "," && depth === 1) {
+          inFirstArg = false;
         } else if (char === "(" || char === "[" || char === "{") {
           depth += 1;
         } else if (char === ")" || char === "]" || char === "}") {

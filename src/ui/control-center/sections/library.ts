@@ -58,12 +58,20 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       maintenanceRows.push(
         ctx.dataRow(
           "Latest Under the Hood report",
-          `${status.latest.period} · ${status.latest.postCount} eligible posts · ${status.latest.postLabelCount} labeled posts · ${status.latest.accountLabelDayCount} account label-days`
+          ctx.localizedCopy(
+            "{period} · {posts} eligible posts · {labeled} labeled posts · {days} account label-days",
+            {
+              period: status.latest.period,
+              posts: status.latest.postCount,
+              labeled: status.latest.postLabelCount,
+              days: status.latest.accountLabelDayCount
+            }
+          )
         )
       );
       const labels = [
-        ...status.latest.postLabels.map((label) => `post: ${label}`),
-        ...status.latest.accountLabels.map((label) => `account: ${label}`)
+        ...status.latest.postLabels.map((label) => ctx.localizedCopy("post: {label}", { label })),
+        ...status.latest.accountLabels.map((label) => ctx.localizedCopy("account: {label}", { label }))
       ];
       maintenanceRows.push(
         ctx.dataRow(
@@ -79,15 +87,25 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       const comparison = status.comparison;
       const signed = (value: number): string => (value > 0 ? `+${value}` : String(value));
       const labelChanges = [
-        ...comparison.addedPostLabels.map((label) => `new post: ${label}`),
-        ...comparison.removedPostLabels.map((label) => `removed post: ${label}`),
-        ...comparison.addedAccountLabels.map((label) => `new account: ${label}`),
-        ...comparison.removedAccountLabels.map((label) => `removed account: ${label}`)
+        ...comparison.addedPostLabels.map((label) => ctx.localizedCopy("new post: {label}", { label })),
+        ...comparison.removedPostLabels.map((label) => ctx.localizedCopy("removed post: {label}", { label })),
+        ...comparison.addedAccountLabels.map((label) => ctx.localizedCopy("new account: {label}", { label })),
+        ...comparison.removedAccountLabels.map((label) => ctx.localizedCopy("removed account: {label}", { label }))
       ];
+      const baseSummary = ctx.localizedCopy(
+        "{earlier} → {later} · posts {postsDelta} · labeled posts {labeledDelta} · account label-days {daysDelta}",
+        {
+          earlier: comparison.earlier,
+          later: comparison.later,
+          postsDelta: signed(comparison.postCountDelta),
+          labeledDelta: signed(comparison.postLabelCountDelta),
+          daysDelta: signed(comparison.accountLabelDayCountDelta)
+        }
+      );
       maintenanceRows.push(
         ctx.dataRow(
           "Month-over-month",
-          `${comparison.earlier} → ${comparison.later} · posts ${signed(comparison.postCountDelta)} · labeled posts ${signed(comparison.postLabelCountDelta)} · account label-days ${signed(comparison.accountLabelDayCountDelta)}${labelChanges.length > 0 ? ` · ${labelChanges.join(" · ")}` : ""}`
+          labelChanges.length > 0 ? `${baseSummary} · ${labelChanges.join(" · ")}` : baseSummary
         )
       );
     } else if (status.reportCount > 0) {
@@ -200,10 +218,18 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           .runCapturedMediaBatch!(query, filterKind, chosen)
           .then((result) => {
             updateMediaCount();
-            ctx.setStatus(
+            ctx.setStatusCopy(
               result.cancelled
-                ? `Batch cancelled: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.duplicate} dup / ${result.failed} failed (of ${result.total}).`
-                : `Batch finished: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.duplicate} dup / ${result.failed} failed (of ${result.total}).`
+                ? "Batch cancelled: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total})."
+                : "Batch finished: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total}).",
+              {
+                downloaded: result.downloaded,
+                started: result.started,
+                opened: result.opened,
+                duplicate: result.duplicate,
+                failed: result.failed,
+                total: result.total
+              }
             );
           })
           .catch((error: unknown) => {
@@ -938,7 +964,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             await restore();
             throw error;
           }
-          await ctx.save(`${seen.size} account note${seen.size === 1 ? "" : "s"} saved.`);
+          await ctx.saveCopy(
+            seen.size === 1 ? "{count} account note saved." : "{count} account notes saved.",
+            { count: seen.size }
+          );
           return restore;
         }
       )
@@ -969,7 +998,11 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           .map((line) => line.trim())
           .filter((line) => line.length > 0)
           .slice(0, 100);
-        await ctx.save(`${ctx.options.settings.composer.snippets.length} snippet${ctx.options.settings.composer.snippets.length === 1 ? "" : "s"} saved.`);
+        const snippetCount = ctx.options.settings.composer.snippets.length;
+        await ctx.saveCopy(
+          snippetCount === 1 ? "{count} snippet saved." : "{count} snippets saved.",
+          { count: snippetCount }
+        );
       }
     )
   );

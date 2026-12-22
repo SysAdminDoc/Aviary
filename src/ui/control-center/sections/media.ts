@@ -170,10 +170,18 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
           try {
             const result = await ctx.options.runMediaBatch!();
             ctx.render();
-            ctx.setStatus(
+            ctx.setStatusCopy(
               result.cancelled
-                ? `Batch cancelled: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.duplicate} dup / ${result.failed} failed (of ${result.total}).`
-                : `Batch finished: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.duplicate} dup / ${result.failed} failed (of ${result.total}).`
+                ? "Batch cancelled: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total})."
+                : "Batch finished: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total}).",
+              {
+                downloaded: result.downloaded,
+                started: result.started,
+                opened: result.opened,
+                duplicate: result.duplicate,
+                failed: result.failed,
+                total: result.total
+              }
             );
           } catch (error) {
             ctx.options.onError("Batch download failed", error);
@@ -189,14 +197,36 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.dataRow(
         "Download status",
-        `${status.running} running / ${status.queued ?? 0} queued / ${status.paused ?? 0} paused / ${status.completed} done / ${status.opened ?? 0} opened / ${status.duplicate} dup / ${status.failed} failed`
+        ctx.localizedCopy(
+          "{running} running / {queued} queued / {paused} paused / {completed} done / {opened} opened / {duplicate} dup / {failed} failed",
+          {
+            running: status.running,
+            queued: status.queued ?? 0,
+            paused: status.paused ?? 0,
+            completed: status.completed,
+            opened: status.opened ?? 0,
+            duplicate: status.duplicate,
+            failed: status.failed
+          }
+        )
       )
     );
     if (status.batch) {
       rows.push(
         ctx.dataRow(
           "Active media batch",
-          `${status.batch.status} · ${status.batch.downloaded} saved / ${status.batch.started} running / ${status.batch.opened} opened / ${status.batch.duplicate} dup / ${status.batch.failed} failed of ${status.batch.total}`
+          ctx.localizedCopy(
+            "{status} · {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed of {total}",
+            {
+              status: status.batch.status,
+              downloaded: status.batch.downloaded,
+              started: status.batch.started,
+              opened: status.batch.opened,
+              duplicate: status.batch.duplicate,
+              failed: status.batch.failed,
+              total: status.batch.total
+            }
+          )
         )
       );
     }
@@ -204,14 +234,26 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.dataRow(
         "Duplicate matches",
-        `${status.historyMatches.exact} exact / ${status.historyMatches.identity} same X asset / ${status.historyMatches.perceptual} visual`
+        ctx.localizedCopy("{exact} exact / {identity} same X asset / {perceptual} visual", {
+          exact: status.historyMatches.exact,
+          identity: status.historyMatches.identity,
+          perceptual: status.historyMatches.perceptual
+        })
       )
     );
     if (status.qualityReceipts) {
       rows.push(
         ctx.dataRow(
           "Quality receipts",
-          `${status.qualityReceipts.original} original / ${status.qualityReceipts.bestDirect} best direct / ${status.qualityReceipts.fallback} fallback / ${status.qualityReceipts.unknown} unknown`
+          ctx.localizedCopy(
+            "{original} original / {bestDirect} best direct / {fallback} fallback / {unknown} unknown",
+            {
+              original: status.qualityReceipts.original,
+              bestDirect: status.qualityReceipts.bestDirect,
+              fallback: status.qualityReceipts.fallback,
+              unknown: status.qualityReceipts.unknown
+            }
+          )
         )
       );
     }
@@ -381,10 +423,16 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
       ctx.actionRow("Resume queued media", "Recover paused or queued downloads from an earlier session.", async () => {
         const result = await ctx.options.resumePendingMediaJobs!();
         ctx.render();
-        ctx.setStatus(
+        ctx.setStatusCopy(
           result.cancelled
-            ? `Queued media recovery cancelled after ${result.downloaded} saved, ${result.started} still running, and ${result.opened} opened.`
-            : `Queued media recovery finished: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.failed} failed.`
+            ? "Queued media recovery cancelled after {downloaded} saved, {started} still running, and {opened} opened."
+            : "Queued media recovery finished: {downloaded} saved / {started} running / {opened} opened / {failed} failed.",
+          {
+            downloaded: result.downloaded,
+            started: result.started,
+            opened: result.opened,
+            failed: result.failed
+          }
         );
       },
       "The queued downloads could not be resumed. Grant download access on the Aviary permissions page, then try again.")
@@ -395,11 +443,19 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
       ctx.actionRow("Retry failed media", "Retry every failed or cancelled media job in the durable queue.", async () => {
         const result = await ctx.options.retryFailedMediaJobs!();
         ctx.render();
-        ctx.setStatus(
-          result.total === 0
-            ? "No failed media jobs to retry."
-            : `Media retry finished: ${result.downloaded} saved / ${result.started} running / ${result.opened} opened / ${result.failed} failed.`
-        );
+        if (result.total === 0) {
+          ctx.setStatus("No failed media jobs to retry.");
+        } else {
+          ctx.setStatusCopy(
+            "Media retry finished: {downloaded} saved / {started} running / {opened} opened / {failed} failed.",
+            {
+              downloaded: result.downloaded,
+              started: result.started,
+              opened: result.opened,
+              failed: result.failed
+            }
+          );
+        }
       },
       "The failed downloads could not be retried. Grant download access on the Aviary permissions page, then try again.")
     );

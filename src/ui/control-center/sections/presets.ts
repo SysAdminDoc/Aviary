@@ -92,7 +92,7 @@ export function buildPresetRows(ctx: PanelContext): HTMLElement[] {
         async (value) => {
           ctx.options.settings.i18n.locale = value;
           const entry = ctx.options.listLocales?.().find((locale) => locale.code === value);
-          await ctx.save(`Locale set to ${entry?.label ?? value}`);
+          await ctx.saveCopy("Locale set to {locale}.", { locale: entry?.label ?? value });
         },
         "Translates the panel and sets reading direction, right-to-left for Arabic and Hebrew. Privacy & diagnostics shows how much of the chosen locale is filled in; anything missing stays English.",
         false

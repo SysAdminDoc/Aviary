@@ -129,8 +129,13 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
       ctx.dataRow(
         "Saved warnings",
         saved.total === 0
-          ? "None"
-          : `${saved.total} kept · ${saved.errors} ${saved.errors === 1 ? ctx.t("error") : ctx.t("errors")} · newest ${saved.newestAt ?? "unknown"}`
+          ? ctx.t("None")
+          : ctx.localizedCopy("{total} kept · {errors} {errorLabel} · newest {newest}", {
+              total: saved.total,
+              errors: saved.errors,
+              errorLabel: saved.errors === 1 ? ctx.t("error") : ctx.t("errors"),
+              newest: saved.newestAt ?? ctx.t("unknown")
+            })
       )
     );
     if (ctx.options.clearSavedDiagnostics && saved.total > 0) {
@@ -499,7 +504,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           if (result.ok) {
             ctx.setStatus("Aria2 reachable.");
           } else {
-            ctx.setStatusCopy("Aria2 unreachable: {error}", { error: result.error ?? "unknown error" });
+            ctx.setStatusCopy("Aria2 unreachable: {error}", { error: result.error ?? ctx.t("unknown error") });
           }
         } catch (error) {
           ctx.options.onError("Aria2 connection test failed", error);
@@ -544,7 +549,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                   await refresh();
                 } else {
                   ctx.setStatusCopy("Aria2 cancel failed: {error}", {
-                    error: result.error ?? "unknown error"
+                    error: result.error ?? ctx.t("unknown error")
                   });
                 }
               } catch (error) {
@@ -751,7 +756,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               url: result.url ? ` ${result.url}` : ""
             });
           } else {
-            ctx.setStatusCopy("Bluesky failed: {error}", { error: result.error ?? "unknown error" });
+            ctx.setStatusCopy("Bluesky failed: {error}", { error: result.error ?? ctx.t("unknown error") });
           }
         } catch (error) {
           ctx.options.onError("Bluesky crosspost failed", error);
@@ -769,7 +774,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               url: result.url ? ` ${result.url}` : ""
             });
           } else {
-            ctx.setStatusCopy("Mastodon failed: {error}", { error: result.error ?? "unknown error" });
+            ctx.setStatusCopy("Mastodon failed: {error}", { error: result.error ?? ctx.t("unknown error") });
           }
         } catch (error) {
           ctx.options.onError("Mastodon crosspost failed", error);
@@ -804,7 +809,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       async (value) => {
         if (value === "anthropic" || value === "openai" || value === "openai-compatible") {
           integrations.ai.provider = value;
-          await ctx.save(`AI provider set to ${value}`);
+          await ctx.saveCopy("AI provider set to {provider}.", { provider: value });
         }
       }
     )
@@ -859,7 +864,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       ),
       ctx.dataRow(
         "AI usage today",
-        `${usage.ai.requests} requests · ${ctx.formatBytes(usage.ai.bytes)} / ${usage.ai.dailyLimitBytes > 0 ? ctx.formatBytes(usage.ai.dailyLimitBytes) : ctx.t("blocked (budget is 0)")}`
+        ctx.localizedCopy("{requests} requests · {bytes} / {limit}", {
+          requests: usage.ai.requests,
+          bytes: ctx.formatBytes(usage.ai.bytes),
+          limit: usage.ai.dailyLimitBytes > 0 ? ctx.formatBytes(usage.ai.dailyLimitBytes) : ctx.t("blocked (budget is 0)")
+        })
       ),
       ctx.integerInputRow(
         "AI max request bytes",
@@ -943,7 +952,12 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       ),
       ctx.dataRow(
         "Embedding usage today",
-        `${usage.embedding.requests} requests · ${usage.embedding.records} records · ${ctx.formatBytes(usage.embedding.bytes)} / ${usage.embedding.dailyLimitBytes > 0 ? ctx.formatBytes(usage.embedding.dailyLimitBytes) : ctx.t("blocked (budget is 0)")}`
+        ctx.localizedCopy("{requests} requests · {records} records · {bytes} / {limit}", {
+          requests: usage.embedding.requests,
+          records: usage.embedding.records,
+          bytes: ctx.formatBytes(usage.embedding.bytes),
+          limit: usage.embedding.dailyLimitBytes > 0 ? ctx.formatBytes(usage.embedding.dailyLimitBytes) : ctx.t("blocked (budget is 0)")
+        })
       ),
       ctx.integerInputRow(
         "Embedding max record bytes",
@@ -999,7 +1013,9 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
             }
             // The index is capped, so say when the cap actually bit rather than letting the
             // total quietly stop growing.
-            const trimmed = result.dropped > 0 ? ` · oldest ${result.dropped} dropped` : "";
+            const trimmed = result.dropped > 0
+              ? ` · ${ctx.localizedCopy("oldest {dropped} dropped", { dropped: result.dropped })}`
+              : "";
             ctx.setStatusCopy(
               "Indexed: +{added} new · skipped {skipped} · errors {errors} · total {total}{trimmed}.",
               {
@@ -1072,7 +1088,15 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               const item = ctx.el("div", "av-search-hit");
               item.setAttribute("role", "listitem");
               item.append(
-                ctx.el("span", "av-row-label", `@${hit.handle ?? "anon"} · ${hit.tweetId ?? "unknown"} · score ${hit.score.toFixed(3)}`),
+                ctx.el(
+                  "span",
+                  "av-row-label",
+                  ctx.localizedCopy("@{handle} · {id} · score {score}", {
+                    handle: hit.handle ?? "anon",
+                    id: hit.tweetId ?? ctx.t("unknown"),
+                    score: hit.score.toFixed(3)
+                  })
+                ),
                 ctx.el("span", "av-row-description", hit.text.slice(0, 200))
               );
               results.append(item);
@@ -1244,7 +1268,9 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
               ctx.render();
               // Show what the warning actually said — a bare count tells the user nothing.
               const [first, ...rest] = report.warnings;
-              const extra = rest.length > 0 ? ` (+${rest.length} more)` : "";
+              const extra = rest.length > 0
+                ? ` ${ctx.localizedCopy("(+{count} more)", { count: rest.length })}`
+                : "";
               ctx.setStatusCopy("Settings imported. {warning}", {
                 warning: first ? `${first}${extra}` : ""
               });

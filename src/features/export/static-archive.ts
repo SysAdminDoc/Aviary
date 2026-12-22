@@ -26,7 +26,17 @@ const STATIC_ARCHIVE_COPY = {
   threadNavigation: "Thread navigation",
   thread: "Thread",
   reply: "Reply",
-  captions: "Captions"
+  captions: "Captions",
+  postCountSingular: "{count} post",
+  postCountPlural: "{count} posts",
+  heldBackByAudience: "{count} held back by the audience setting",
+  generated: "generated",
+  inReplyTo: "In reply to",
+  inReplyToMissing: "In reply to {id}, which is not in this archive.",
+  bytesNotCaptured: "The bytes were not captured, so only the address was kept.",
+  noBytesOrAddress: "No bytes and no address were kept for this item.",
+  mediaNotStored: "{kind} not stored.",
+  noText: "(no text)"
 } as const;
 
 type StaticArchiveCopy = Record<keyof typeof STATIC_ARCHIVE_COPY, string>;
@@ -172,7 +182,7 @@ export function buildStaticArchive(
 
   entries.push({
     filename: "feed.xml",
-    data: ENCODER.encode(rssFeed(ordered, slugs, title, description, generatedAt, options.feedLink)),
+    data: ENCODER.encode(rssFeed(ordered, slugs, title, description, generatedAt, options.feedLink, copy)),
     date: generatedAt
   });
 
@@ -257,13 +267,21 @@ function indexPage(
       const when = authoredAt(record);
       return [
         "  <li>",
-        `    <a href="${escapeAttribute(href)}">${escapeText(summarize(record.text))}</a>`,
+        `    <a href="${escapeAttribute(href)}">${escapeText(summarize(record.text, 100, copy.noText))}</a>`,
         `    <p class="meta">${escapeText(record.handle ? `@${record.handle}` : copy.unknownAuthor)}` +
           `${when ? ` · <time datetime="${escapeAttribute(when.toISOString())}">${escapeText(when.toISOString().slice(0, 10))}</time>` : ""}</p>`,
         "  </li>"
       ].join("\n");
     })
     .join("\n");
+
+  const postCountLabel = (records.length === 1 ? copy.postCountSingular : copy.postCountPlural).replace(
+    "{count}",
+    () => String(records.length)
+  );
+  const heldBackLabel = heldBack > 0
+    ? `, ${copy.heldBackByAudience.replace("{count}", () => String(heldBack))}`
+    : "";
 
   return [
     head(title, null, 0, locale),
@@ -272,9 +290,9 @@ function indexPage(
     // The held-back count is stated rather than left as a difference between this page and the
     // package manifest. An index that says "0 posts" beside a manifest that counts one is an
     // archive arguing with itself.
-    `<p class="meta">${records.length} ${records.length === 1 ? "post" : "posts"}` +
-      `${heldBack > 0 ? escapeText(`, ${heldBack} held back by the audience setting`) : ""} · ` +
-      `generated <time datetime="${escapeAttribute(generatedAt.toISOString())}">${escapeText(generatedAt.toISOString())}</time> · ` +
+    `<p class="meta">${escapeText(postCountLabel)}` +
+      `${heldBackLabel ? escapeText(heldBackLabel) : ""} · ` +
+      `${escapeText(copy.generated)} <time datetime="${escapeAttribute(generatedAt.toISOString())}">${escapeText(generatedAt.toISOString())}</time> · ` +
       `<a href="feed.xml">${escapeText(copy.rssFeed)}</a></p>`,
     '<ul class="posts">',
     items,
@@ -301,19 +319,19 @@ function postPage(
   if (record.parentId) {
     threadLinks.push(
       parent
-        ? `    <li>In reply to <a href="${escapeAttribute(`../${parent}`)}">${escapeText(record.parentId)}</a></li>`
+        ? `    <li>${escapeText(copy.inReplyTo)} <a href="${escapeAttribute(`../${parent}`)}">${escapeText(record.parentId)}</a></li>`
         // A parent outside the archive is said so rather than linked to a page that is not there.
-        : `    <li>In reply to ${escapeText(record.parentId)}, which is not in this archive.</li>`
+        : `    <li>${escapeText(copy.inReplyToMissing.replace("{id}", () => record.parentId!))}</li>`
     );
   }
   for (const reply of replies) {
     threadLinks.push(
-      `    <li>${escapeText(copy.reply)}: <a href="${escapeAttribute(`../${slugs.get(reply.tweetId!)!}`)}">${escapeText(summarize(reply.text))}</a></li>`
+      `    <li>${escapeText(copy.reply)}: <a href="${escapeAttribute(`../${slugs.get(reply.tweetId!)!}`)}">${escapeText(summarize(reply.text, 100, copy.noText))}</a></li>`
     );
   }
 
   return [
-    head(`${summarize(record.text, 60)} · ${title}`, original || null, 1, locale),
+    head(`${summarize(record.text, 60, copy.noText)} · ${title}`, original || null, 1, locale),
     `<nav aria-label="${escapeAttribute(copy.archiveNavigation)}"><p class="meta"><a href="../index.html">${escapeText(copy.backToArchive)}</a></p></nav>`,
     "<article>",
     `  <h1>${escapeText(record.handle ? `@${record.handle}` : copy.post)}</h1>`,
@@ -356,7 +374,7 @@ function mediaBlock(
     if (media.kind === "video") return `  <figure><video controls preload="none" src="${src}"></video></figure>`;
     if (media.kind === "audio") return `  <figure><audio controls preload="none" src="${src}"></audio></figure>`;
     if (media.kind === "subtitle") {
-      const label = escapeText(media.label ?? media.language ?? "captions");
+      const label = escapeText(media.label ?? media.language ?? copy.captions);
       return `  <figure><p class="meta">${escapeText(copy.captions)} (${label}): <a href="${src}">${escapeText(local)}</a></p></figure>`;
     }
     return `  <figure><img src="${src}" alt="${alt}" loading="lazy"></figure>`;
@@ -365,11 +383,12 @@ function mediaBlock(
   const reason =
     media.captureError ??
     (media.captureStatus === "remote-reference"
-      ? "The bytes were not captured, so only the address was kept."
-      : "No bytes and no address were kept for this item.");
+      ? copy.bytesNotCaptured
+      : copy.noBytesOrAddress);
+  const notStored = copy.mediaNotStored.replace("{kind}", () => media.kind);
   return [
     '  <figure><div class="missing">',
-    `    <p>${escapeText(media.kind)} not stored. ${escapeText(reason)}</p>`,
+    `    <p>${escapeText(notStored)} ${escapeText(reason)}</p>`,
     address ? `    <p class="meta">${escapeText(address)}</p>` : "",
     "  </div></figure>"
   ]
@@ -390,7 +409,8 @@ function rssFeed(
   title: string,
   description: string,
   generatedAt: Date,
-  feedLink: string | undefined
+  feedLink: string | undefined,
+  copy: StaticArchiveCopy
 ): string {
   // A local export has no absolute address, so feedLink is usually absent. Where it is given, the
   // channel and the local pages hang off it; where it is not, the links stay relative to the feed
@@ -404,7 +424,7 @@ function rssFeed(
       const link = safeExternalHref(record.permalink ?? "") || `${base}${slugs.get(record.tweetId!)!}`;
       return [
         "    <item>",
-        `      <title>${escapeXml(summarize(record.text, 80))}</title>`,
+        `      <title>${escapeXml(summarize(record.text, 80, copy.noText))}</title>`,
         link ? `      <link>${escapeXml(link)}</link>` : "",
         `      <guid isPermaLink="false">${escapeXml(record.tweetId!)}</guid>`,
         when ? `      <pubDate>${escapeXml(toRfc822(when))}</pubDate>` : "",
@@ -453,9 +473,9 @@ function authoredAt(record: ExportRecord): Date | null {
   return parseExportDate(record.createdAt);
 }
 
-function summarize(text: string, limit = 100): string {
+function summarize(text: string, limit = 100, fallback = "(no text)"): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length === 0) return "(no text)";
+  if (flat.length === 0) return fallback;
   return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}…`;
 }
 

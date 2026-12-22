@@ -197,11 +197,11 @@ export function buildAppearanceRows(ctx: PanelContext): HTMLElement[] {
           const candidate = lines.join("\n");
           const sanitized = sanitizeCustomCss(candidate);
           ctx.options.settings.appearance.customCss[scope] = sanitized.value;
-          await ctx.save(
-            sanitized.changed && sanitized.value.length === 0
-              ? `${label} rejected unsafe or malformed CSS.`
-              : `${label} saved.`
-          );
+          if (sanitized.changed && sanitized.value.length === 0) {
+            await ctx.saveCopy("{scope} rejected unsafe or malformed CSS.", { scope: ctx.t(label) });
+          } else {
+            await ctx.saveCopy("{scope} saved.", { scope: ctx.t(label) });
+          }
         },
         "Apply",
         "page",
@@ -237,7 +237,19 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
       hooks
         ? ctx.dataRow(
             "Ad protection status",
-            `${hooks.hiddenPlacements} placements removed · ${hooks.blockedAdRequests} logging calls refused${hooks.suppressedVideoAds > 0 ? ` · ${hooks.suppressedVideoAds} pre-rolls suppressed` : ""}`
+            hooks.suppressedVideoAds > 0
+              ? ctx.localizedCopy(
+                  "{hidden} placements removed · {blocked} logging calls refused · {suppressed} pre-rolls suppressed",
+                  {
+                    hidden: hooks.hiddenPlacements,
+                    blocked: hooks.blockedAdRequests,
+                    suppressed: hooks.suppressedVideoAds
+                  }
+                )
+              : ctx.localizedCopy("{hidden} placements removed · {blocked} logging calls refused", {
+                  hidden: hooks.hiddenPlacements,
+                  blocked: hooks.blockedAdRequests
+                })
           )
         : ctx.readonlyRow("Ad protection status", "Protection starts at document load."),
       ctx.toggleRow("Hide right sidebar", "Reduce trends, recommendations, and footer noise.", ctx.options.settings.layout.hideRightSidebar, async (checked) => {
@@ -391,9 +403,11 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
         ctx.options.settings.layout.timelineStopAfter,
         async (value) => {
           ctx.options.settings.layout.timelineStopAfter = value;
-          await ctx.save(
-            value > 0 ? `Timeline stops after ${value} posts.` : "Timeline scrolls without stopping."
-          );
+          if (value > 0) {
+            await ctx.saveCopy("Timeline stops after {count} posts.", { count: value });
+          } else {
+            await ctx.save("Timeline scrolls without stopping.");
+          }
         },
         { min: 0, max: 1000 }
       ),
@@ -825,7 +839,9 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
       ctx.options.settings.filter.keywordRules,
       async (lines) => {
         ctx.options.settings.filter.keywordRules = lines.slice(0, 200);
-        await ctx.save(`Saved ${ctx.options.settings.filter.keywordRules.length} keyword rules.`);
+        await ctx.saveCopy("Saved {count} keyword rules.", {
+          count: ctx.options.settings.filter.keywordRules.length
+        });
       }
     )
   );
@@ -837,7 +853,9 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
       ctx.options.settings.filter.regexRules,
       async (lines) => {
         ctx.options.settings.filter.regexRules = lines.slice(0, 100);
-        await ctx.save(`Saved ${ctx.options.settings.filter.regexRules.length} regex rules.`);
+        await ctx.saveCopy("Saved {count} regex rules.", {
+          count: ctx.options.settings.filter.regexRules.length
+        });
       }
     )
   );
@@ -852,7 +870,9 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
           .map((line) => line.replace(/^@/, "").trim())
           .filter((line) => /^[A-Za-z0-9_]{1,15}$/.test(line))
           .slice(0, 200);
-        await ctx.save(`Saved ${ctx.options.settings.filter.whitelist.length} whitelist handles.`);
+        await ctx.saveCopy("Saved {count} whitelist handles.", {
+          count: ctx.options.settings.filter.whitelist.length
+        });
       }
     )
   );
@@ -956,12 +976,13 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
       ctx.options.settings.filter.engagementMin,
       async (value) => {
         ctx.options.settings.filter.engagementMin = value;
-        await ctx.save(`Engagement floor set to ${value}`);
+        await ctx.saveCopy("Engagement floor set to {value}.", { value });
       },
       { min: 0, max: 1_000_000 }
     )
   );
 
+  ctx.t("GIFs");
   for (const key of FILTER_MEDIA_KEYS) {
     const label = FILTER_MEDIA_LABELS[key];
     const current = ctx.options.settings.filter.mediaTypes[key] === true;
@@ -975,7 +996,10 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
             ...ctx.options.settings.filter.mediaTypes,
             [key]: checked
           };
-          await ctx.save(`${label} filter ${checked ? "on" : "off"}`);
+          await ctx.saveCopy(
+            checked ? "{label} filter on." : "{label} filter off.",
+            { label: ctx.t(label) }
+          );
         }
       )
     );
@@ -988,11 +1012,14 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
       ctx.options.settings.filter.surfaces,
       async (next) => {
         ctx.options.settings.filter.surfaces = next;
-        await ctx.save(
-          next.length > 0
-            ? `Filters active on ${next.length} route${next.length === 1 ? "" : "s"}`
-            : "Filters off on every route."
-        );
+        if (next.length > 0) {
+          await ctx.saveCopy(
+            next.length === 1 ? "Filters active on {count} route." : "Filters active on {count} routes.",
+            { count: next.length }
+          );
+        } else {
+          await ctx.save("Filters off on every route.");
+        }
       }
     )
   );
@@ -1050,7 +1077,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
     if (parseErrors.length > 0) {
       previewCopy.dataset.avState = "error";
       previewCopy.textContent = parseErrors
-        .map((problem) => `line ${problem.line}: ${problem.message}`)
+        .map((problem) => `${ctx.t("line")} ${problem.line}: ${problem.message}`)
         .join(" · ");
       return;
     }
@@ -1219,7 +1246,9 @@ export function buildCatchUpRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.dataRow(
         "Posts available",
-        `${status.records} rendered post${status.records === 1 ? "" : "s"} kept locally for 30 days.`
+        status.records === 1
+          ? ctx.localizedCopy("{count} rendered post kept locally for 30 days.", { count: status.records })
+          : ctx.localizedCopy("{count} rendered posts kept locally for 30 days.", { count: status.records })
       )
     );
   }
@@ -1230,7 +1259,12 @@ export function buildCatchUpRows(ctx: PanelContext): HTMLElement[] {
         "Review a time window, filter by post type, group by author, and open the original post. No requests are made.",
         async () => {
           const result = ctx.options.openCatchUp!();
-          ctx.setStatus(`Catch-up opened with ${result.count} post${result.count === 1 ? "" : "s"}.`);
+          ctx.setStatusCopy(
+            result.count === 1
+              ? "Catch-up opened with {count} post."
+              : "Catch-up opened with {count} posts.",
+            { count: result.count }
+          );
         },
         "The catch-up digest could not be opened. Nothing was lost, so reload the page and try again."
       )
@@ -1306,7 +1340,9 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
       ctx.options.settings.hidden.maxEntries,
       async (value) => {
         ctx.options.settings.hidden.maxEntries = value;
-        await ctx.save(`Hidden post limit set to ${ctx.options.settings.hidden.maxEntries}`);
+        await ctx.saveCopy("Hidden post limit set to {count}.", {
+          count: ctx.options.settings.hidden.maxEntries
+        });
       },
       // The same range the description states and the normalizer clamps to. Without it the panel
       // accepted anything, confirmed it, and let the next reload substitute a different number.
@@ -1323,7 +1359,12 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.dataRow(
       "Hidden posts stored",
-      `${status.total}${status.updatedAt ? ` · updated ${status.updatedAt}` : ""}`
+      status.updatedAt
+        ? ctx.localizedCopy("{total} · updated {time}", {
+            total: status.total,
+            time: status.updatedAt
+          })
+        : String(status.total)
     )
   );
 
@@ -1332,11 +1373,15 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
       ctx.actionRow("Undo last hide", "Restores the most recently hidden post.", async () => {
         try {
           const result = await ctx.options.undoLastHide!();
-          ctx.setStatus(
-            result.restored
-              ? `Restored ${result.handle ? `@${result.handle}` : "the last hidden post"}.`
-              : "Nothing left to restore."
-          );
+          if (result.restored) {
+            if (result.handle) {
+              ctx.setStatusCopy("Restored @{handle}.", { handle: result.handle });
+            } else {
+              ctx.setStatus("Restored the last hidden post.");
+            }
+          } else {
+            ctx.setStatus("Nothing left to restore.");
+          }
           ctx.render();
         } catch (error) {
           ctx.options.onError("Could not undo the last hide", error);
@@ -1350,11 +1395,11 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
     const row = ctx.el("div", "av-row av-row-stack");
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
-      ctx.el("span", "av-row-label", entry.handle ? `@${entry.handle}` : "Unknown account"),
+      ctx.el("span", "av-row-label", entry.handle ? `@${entry.handle}` : ctx.t("Unknown account")),
       ctx.el(
         "span",
         "av-row-description",
-        `${entry.hiddenAt} · ${entry.text.length > 0 ? entry.text : "(no text)"}`
+        `${entry.hiddenAt} · ${entry.text.length > 0 ? entry.text : ctx.t("(no text)")}`
       )
     );
     const restore = ctx.el("button", "av-button av-button-secondary", ctx.t("Restore")) as HTMLButtonElement;

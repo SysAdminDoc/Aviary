@@ -56,6 +56,7 @@ export interface PanelContext {
   readonly setStatus: (message: string) => void;
   readonly setStatusCopy: (source: string, values: Record<string, string | number>) => void;
   readonly save: (message: string) => Promise<void>;
+  readonly saveCopy: (source: string, values: Record<string, string | number>) => Promise<void>;
   readonly render: () => void;
   readonly openSection: (section: ControlCenterSectionId) => void;
   readonly guardDraft: () => boolean;

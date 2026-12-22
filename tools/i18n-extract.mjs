@@ -552,9 +552,9 @@ function harvestStatusLiterals(source) {
     }
   };
 
-  for (const match of source.matchAll(/\b(setStatusCopy|setStatus|save)\(/g)) {
+  for (const match of source.matchAll(/\b(setStatusCopy|saveCopy|setStatus|save)\(/g)) {
     const start = match.index + match[0].length;
-    if (match[1] === "setStatusCopy") collectFirstArgument(start);
+    if (match[1] === "setStatusCopy" || match[1] === "saveCopy") collectFirstArgument(start);
     else collectAllArguments(start);
   }
   for (const match of source.matchAll(/\bactionRow\(/g)) {

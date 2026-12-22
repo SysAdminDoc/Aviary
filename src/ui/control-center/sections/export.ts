@@ -28,7 +28,9 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       if (ctx.options.settings.export.formats.length === 0) {
         ctx.options.settings.export.formats = ["json"];
       }
-      await ctx.save(`Export formats: ${ctx.options.settings.export.formats.join(", ")}`);
+      await ctx.saveCopy("Export formats: {formats}.", {
+        formats: ctx.options.settings.export.formats.join(", ")
+      });
     }
   );
   const formatsInput = formatsRow.querySelector<HTMLInputElement>("input");

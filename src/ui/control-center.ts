@@ -772,6 +772,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   let transactionSaving = false;
   let closeWarned = false;
   let lastDraftMessage = "Saved locally";
+  let lastDraftMessageValues: Record<string, string | number> | null = null;
   let lastChangedLabel: string | null = null;
   /** English source of whatever the status line shows, so a locale change can re-translate it. */
   let lastStatusEnglish = "Saved locally";
@@ -1406,6 +1407,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     setStatus,
     setStatusCopy,
     save: (message) => save(message),
+    saveCopy: (source, values) => saveCopy(source, values),
     render,
     openSection: (section) => openSection(section),
     guardDraft: holdDirtyDraft,
@@ -1700,6 +1702,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const save = async (message: string): Promise<void> => {
     if (stagingDepth > 0 || transactionSaving) {
       lastDraftMessage = message;
+      lastDraftMessageValues = null;
       return;
     }
     const liveBefore = cloneSettings(options.settings);
@@ -1710,6 +1713,33 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       replaceSettings(draftSettings, options.settings);
       render();
       setStatus(message);
+    } catch (error) {
+      replaceSettings(options.settings, liveBefore);
+      replaceSettings(draftSettings, liveBefore);
+      try {
+        options.onError("Control Center could not save settings", error);
+      } catch {
+        // Keep the action recoverable even if diagnostics are unavailable.
+      }
+      render();
+      setStatus("Could not save settings. Try again.");
+    }
+  };
+
+  const saveCopy = async (source: string, values: Record<string, string | number>): Promise<void> => {
+    if (stagingDepth > 0 || transactionSaving) {
+      lastDraftMessage = source;
+      lastDraftMessageValues = { ...values };
+      return;
+    }
+    const liveBefore = cloneSettings(options.settings);
+    setStatus("Saving...");
+    try {
+      replaceSettings(options.settings, draftSettings);
+      await options.onChange();
+      replaceSettings(draftSettings, options.settings);
+      render();
+      setStatusCopy(source, values);
     } catch (error) {
       replaceSettings(options.settings, liveBefore);
       replaceSettings(draftSettings, liveBefore);
@@ -1777,10 +1807,15 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       transactionSaving = false;
       replaceSettings(draftSettings, options.settings);
       render();
-      setStatus(lastDraftMessage);
+      if (lastDraftMessageValues) {
+        setStatusCopy(lastDraftMessage, lastDraftMessageValues);
+      } else {
+        setStatus(lastDraftMessage);
+      }
       focusChangedRow(focusLabel);
       lastChangedLabel = null;
       lastDraftMessage = "Saved locally";
+      lastDraftMessageValues = null;
     } catch (error) {
       replaceSettings(options.settings, liveBefore);
       for (const rollback of rollbacks.reverse()) {
@@ -1813,6 +1848,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     draftCommits.clear();
     lastChangedLabel = null;
     lastDraftMessage = "Saved locally";
+    lastDraftMessageValues = null;
     render();
     setStatus("Saved locally");
     focusChangedRow(focusLabel);
