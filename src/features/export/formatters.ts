@@ -565,7 +565,8 @@ header {
 }
 .handle, time { color: var(--muted); font-size: 0.9rem; }
 time { margin-inline-start: auto; font-size: 0.82rem; }
-p { margin: 0 0 12px; white-space: normal; overflow-wrap: anywhere; max-width: 72ch; }
+p { margin: 0 0 12px; white-space: normal; overflow-wrap: anywhere; }
+article.record p { max-width: 72ch; }
 figure.av-snap-media { margin: 12px 0; }
 figure.av-snap-media img,
 figure.av-snap-media video,

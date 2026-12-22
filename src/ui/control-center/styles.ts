@@ -1658,7 +1658,7 @@ input[type="checkbox"] {
   line-height: 1.45;
 }
 
-.av-cleanup-selection-hint,
+.av-cleanup-guidance.av-cleanup-selection-hint,
 .av-cleanup-unreachable {
   color: var(--av-muted);
   font-size: 12.5px;

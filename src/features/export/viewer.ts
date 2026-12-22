@@ -541,6 +541,7 @@ h2 { font-size: 1rem; margin: 0; }
 .status-captured-bytes { border-inline-start: 3px solid var(--status-captured); }
 .status-remote-reference { border-inline-start: 3px solid var(--status-remote); }
 .status-missing { border-inline-start: 3px solid var(--status-missing); }
+.record-card > a { display: inline-block; margin-top: 10px; font-size: .875rem; overflow-wrap: anywhere; }
 a { color: var(--accent); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
 a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
