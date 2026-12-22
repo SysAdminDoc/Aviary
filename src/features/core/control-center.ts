@@ -274,7 +274,7 @@ export const controlCenterFeature: FeatureModule = {
       },
       async createProfile(label) {
         const profile = await ctx.profile?.create(label);
-        if (!profile) return { ok: false, error: "Profile manager is not loaded" };
+        if (!profile) return { ok: false, error: "Profiles are still loading. Try again." };
         await ctx.profile?.switchTo(profile.id);
         reloadPage();
         return { ok: true };
@@ -457,7 +457,7 @@ export const controlCenterFeature: FeatureModule = {
           return {
             report: null,
             warnings: [],
-            errors: ["Under the Hood storage is not loaded."]
+            errors: ["Aviary is still loading. Try again."]
           };
         }
         const result = await underTheHoodStore.importPayload(payload);
@@ -471,7 +471,7 @@ export const controlCenterFeature: FeatureModule = {
         return result;
       },
       async exportUnderTheHood() {
-        if (!underTheHoodStore) throw new Error("Under the Hood storage is not loaded.");
+        if (!underTheHoodStore) throw new Error("Aviary is still loading. Try again.");
         const artifact = underTheHoodStore.exportArtifact();
         downloadBlob(artifact.data, artifact.filename, artifact.contentType);
         void ctx.auditLog.record("library.under-the-hood.export", {
@@ -1002,7 +1002,7 @@ export const controlCenterFeature: FeatureModule = {
       },
       async resumeArchiveImport(jobId) {
         const jobs = archiveImportJobs;
-        if (!jobs) return { ok: false, error: "Archive import store is not loaded" };
+        if (!jobs) return { ok: false, error: "Aviary is still loading. Try again." };
         const resumed = await jobs.resume(jobId);
         if (!resumed.ok) return resumed;
         return processArchiveImportAction(ctx, jobs, jobId);
@@ -1010,18 +1010,18 @@ export const controlCenterFeature: FeatureModule = {
       async pauseArchiveImport(jobId): Promise<ArchiveImportJobActionResult> {
         return (await archiveImportJobs?.pause(jobId)) ?? {
           ok: false,
-          error: "Archive import store is not loaded"
+          error: "Aviary is still loading. Try again."
         };
       },
       async cancelArchiveImport(jobId): Promise<ArchiveImportJobActionResult> {
         return (await archiveImportJobs?.cancel(jobId)) ?? {
           ok: false,
-          error: "Archive import store is not loaded"
+          error: "Aviary is still loading. Try again."
         };
       },
       async retryArchiveImport(jobId): Promise<ArchiveImportJobActionResult> {
         const jobs = archiveImportJobs;
-        if (!jobs) return { ok: false, error: "Archive import store is not loaded" };
+        if (!jobs) return { ok: false, error: "Aviary is still loading. Try again." };
         const retried = await jobs.retry(jobId);
         if (!retried.ok) return retried;
         return processArchiveImportAction(ctx, jobs, jobId);

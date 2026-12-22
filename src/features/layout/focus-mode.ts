@@ -141,7 +141,7 @@ function showPanel(ctx: FeatureContext): void {
       if (intro) {
         intro.textContent = ft(
           ctx,
-          "Aviary is covering the timeline until your next window. Nothing is blocked and nothing left this device."
+          "Aviary has covered the timeline until your reading hours start again. Nothing is blocked."
         );
       }
       const win = shadow.querySelector(".window");
@@ -175,7 +175,7 @@ function showPanel(ctx: FeatureContext): void {
   const copy = document.createElement("p");
   copy.textContent = ft(
     ctx,
-    "Aviary is covering the timeline until your next window. Nothing is blocked and nothing left this device."
+    "Aviary has covered the timeline until your reading hours start again. Nothing is blocked."
   );
 
   const window_ = document.createElement("p");

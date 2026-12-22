@@ -38,32 +38,32 @@ export const ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS: Record<
 > = {
   bookmarks: {
     label: "Bookmarks",
-    description: "Remove saved posts from X History.",
+    description: "Removes saved posts from X History.",
     route: () => "/i/history",
     acceptedRoutes: () => ["/i/history", "/i/bookmarks"]
   },
   likes: {
     label: "Likes",
-    description: "Remove likes from X History.",
+    description: "Removes likes from X History.",
     route: () => "/i/history/likes",
     acceptedRoutes: (handle) => ["/i/history/likes", `/${handle}/likes`, "/likes"]
   },
   reposts: {
     label: "Reposts",
-    description: "Undo reposts from your Reposts tab.",
+    description: "Undoes reposts from your Reposts tab.",
     route: (handle) => `/${handle}/reposts`,
     acceptedRoutes: (handle) => [`/${handle}/reposts`]
   },
   replies: {
     label: "Replies",
-    description: "Delete replies written by you without touching parent posts.",
+    description: "Deletes replies you wrote and leaves the posts they answer.",
     route: (handle) => `/${handle}/with_replies`,
     acceptedRoutes: (handle) => [`/${handle}/with_replies`],
     redirectRoutes: (handle) => [`/${handle}`]
   },
   posts: {
     label: "Posts",
-    description: "Delete posts and quote posts written by you.",
+    description: "Deletes posts and quote posts you wrote.",
     route: (handle) => `/${handle}`,
     acceptedRoutes: (handle) => [`/${handle}`],
     redirectRoutes: (handle) => [`/${handle}/with_replies`]

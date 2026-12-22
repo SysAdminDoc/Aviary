@@ -413,7 +413,7 @@ export class ArchiveImportJobStore {
 
   async resume(jobId: string): Promise<ArchiveImportJobActionResult> {
     return this.#action(jobId, (job) => {
-      if (job.status !== "paused" && job.status !== "queued") return "Import is not paused";
+      if (job.status !== "paused" && job.status !== "queued") return "This import isn't paused.";
       job.status = "running";
       job.resumeOnBoot = false;
       delete job.error;
@@ -437,7 +437,7 @@ export class ArchiveImportJobStore {
     // field on the record. Ask before promising a retry that would immediately fail.
     const available = (await this.sourceReader(jobId)) !== null;
     return this.#action(jobId, (job) => {
-      if (job.status !== "failed" && job.status !== "cancelled") return "Import is not failed or cancelled";
+      if (job.status !== "failed" && job.status !== "cancelled") return "This import doesn't need a retry.";
       if (!available) return "The original archive source is no longer available";
       job.status = "queued";
       job.resumeOnBoot = true;

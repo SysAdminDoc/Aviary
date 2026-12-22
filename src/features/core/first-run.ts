@@ -140,13 +140,13 @@ function mountNotice(ctx: FeatureContext): void {
   title.textContent = ft(ctx, "Aviary is on");
 
   const intro = document.createElement("div");
-  intro.textContent = ft(ctx, "Aviary starts with its core reading and media defaults enabled. Optional filters and integrations stay off until you turn them on.");
+  intro.textContent = ft(ctx, "The basics are already on. Filters and connections stay off until you want them.");
 
   const list = document.createElement("ul");
   for (const line of [
     ft(ctx, "Sponsored posts, promoted trends and pre-rolls are hidden."),
-    ft(ctx, "Photos and videos get a download control that only acts when you click it."),
-    ft(ctx, "Noir theme, original image quality, and the reading marker start on by default.")
+    ft(ctx, "Photos and videos have a Download button."),
+    ft(ctx, "The Noir theme, original image quality and the reading marker are on too.")
   ]) {
     const item = document.createElement("li");
     item.textContent = line;
@@ -155,7 +155,7 @@ function mountNotice(ctx: FeatureContext): void {
 
   const where = document.createElement("div");
   where.style.marginTop = "8px";
-  where.textContent = ft(ctx, "Open Aviary from the last row of X's left navigation to change any of it.");
+  where.textContent = ft(ctx, "Change any of it from Aviary, at the bottom of X's left menu.");
 
   const actions = document.createElement("div");
   actions.className = "actions";

@@ -296,7 +296,7 @@ function describeCause(ctx: FeatureContext, cause: FilterCause, action: FilterDe
     case "regex":
       return `${ft(ctx, dimmed ? "Dimmed by your pattern" : "Hidden by your pattern")}: ${cause.label}`;
     case "engagement":
-      return `${ft(ctx, "Under your engagement floor")}: ${cause.min} ${metricCopy(
+      return `${ft(ctx, "Under your minimum engagement")}: ${cause.min} ${metricCopy(
         ctx,
         cause.metric
       )}`;

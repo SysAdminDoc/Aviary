@@ -228,7 +228,7 @@ export class IntegrationUsageLedger {
         bytes,
         usedBytes,
         dailyLimitBytes,
-        "Usage could not be saved locally; the provider request was stopped."
+        "Today's usage couldn't be saved, so the request was stopped."
       );
     }
     this.#lastBlocked = null;
@@ -310,7 +310,7 @@ export function buildAiDisclosure(
     characterCount: [...text].length,
     requestBytes,
     estimatedTokens: estimateTokens(text),
-    retained: "Aviary stores usage counters only; the provider's retention follows its policy.",
+    retained: "Aviary only counts usage. What the provider keeps is up to its policy.",
     networkAllowed,
     budgetAllowed: budgetReason === null,
     budgetReason,

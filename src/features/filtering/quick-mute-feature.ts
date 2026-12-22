@@ -365,7 +365,7 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
       } else if (built.reason === "too-long") {
         setError(ft(ctx, "Phrase is too long to add as a quick mute rule."));
       } else {
-        setError(ft(ctx, "Could not build a valid mute rule from that phrase."));
+        setError(ft(ctx, "Couldn't build a valid mute rule from that phrase."));
       }
       input.focus({ preventScroll: true });
       return;
@@ -408,7 +408,7 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
     } catch (error) {
       ctx.diagnostics.error("Could not save quick mute rule", errorDetails(error));
       if (generation === lifecycleGeneration && popover.isConnected) {
-        setError(ft(ctx, "Could not save the mute rule. Try again."));
+        setError(ft(ctx, "Couldn't save the mute rule. Try again."));
         setControlsDisabled(false);
       }
     } finally {
@@ -579,7 +579,7 @@ function showMuteToast(ctx: FeatureContext, record: UndoRecord): void {
         ctx.diagnostics.error("Could not undo quick mute rule", errorDetails(error));
         if (generation !== lifecycleGeneration || myToken !== toastToken) return;
         lastUndo = pending;
-        text.textContent = ft(ctx, "Could not undo the mute rule.");
+        text.textContent = ft(ctx, "Couldn't undo the mute rule.");
         undoBtn.disabled = false;
         toastTimer = setTimeout(() => hideToastCard(card), TOAST_TIMEOUT_MS);
       }

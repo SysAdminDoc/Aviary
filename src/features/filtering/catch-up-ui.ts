@@ -228,7 +228,7 @@ function buildControls(
     [
       ["newest", ft(ctx, "Newest first")],
       ["oldest", ft(ctx, "Oldest first")],
-      ["density", ft(ctx, "Least dense first")],
+      ["density", ft(ctx, "Quick reads first")],
       ["author", ft(ctx, "Group by author")]
     ],
     state.sort
@@ -313,7 +313,7 @@ function renderDigest(
     empty.className = "av-catch-up-empty";
     empty.append(
       element("strong", ft(ctx, "Nothing in this window.")),
-      element("p", ft(ctx, "Catch-up only includes posts Aviary has already rendered. It does not request more from X."))
+      element("p", ft(ctx, "Only posts you've already scrolled past. Nothing more is loaded from X."))
     );
     content.append(empty);
   } else {

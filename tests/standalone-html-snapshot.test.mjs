@@ -194,7 +194,7 @@ test("F451: formatStandaloneHtmlSnapshot enforces share-only audience, fail-clos
   assert.match(html, /&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
   assert.match(html, /src="data:image\/png;base64,/);
   assert.doesNotMatch(html, /data:image\/svg\+xml/);
-  assert.match(html, /not eligible for inline embedding/);
+  assert.match(html, /isn't eligible for inline embedding/);
   assert.match(html, /omitted to stay within the snapshot byte limit/);
   assert.match(html, /media bytes were not captured/);
   assert.match(html, /omitted by share-export audience settings/);

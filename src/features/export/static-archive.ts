@@ -33,8 +33,8 @@ const STATIC_ARCHIVE_COPY = {
   heldBackByAudience: "{count} held back by the audience setting",
   generated: "generated",
   inReplyTo: "In reply to",
-  inReplyToMissing: "In reply to {id}, which is not in this archive.",
-  bytesNotCaptured: "The bytes were not captured, so only the address was kept.",
+  inReplyToMissing: "In reply to {id}, which isn't in this archive.",
+  bytesNotCaptured: "The bytes weren't captured, so only the address was kept.",
   noBytesOrAddress: "No bytes and no address were kept for this item.",
   mediaNotStored: "{kind} not stored.",
   noText: "(no text)"

@@ -102,7 +102,7 @@ export const pageHooksFeature: FeatureModule = {
     if (bridgeStatus === "unavailable") {
       return {
         ok: false,
-        message: bridgeReason || "Aviary cannot reach the page's own network layer."
+        message: bridgeReason || "Aviary can't reach X's requests on this page."
       };
     }
     if (bridgeStatus === "connecting") {

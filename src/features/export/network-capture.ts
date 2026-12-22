@@ -106,7 +106,7 @@ export const networkCaptureFeature: FeatureModule = {
     if (!bridge || bridge.status() === "unavailable") {
       return {
         ok: false,
-        message: bridge?.reason() || "Aviary cannot see X's requests in this browser."
+        message: bridge?.reason() || "Aviary can't see X's requests in this browser."
       };
     }
     if (recentPayloads.length === 0) {

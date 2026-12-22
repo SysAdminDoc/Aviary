@@ -40,11 +40,11 @@ export const PRESETS: PresetDefinition[] = [
   {
     id: "quiet-reader",
     label: "Quiet Reader",
-    description: "Hide trends, row borders and engagement counts, dim premium posts, strip t.co, dense + dim theme.",
+    description: "A compact Dim theme with no trends, counts or divider lines. Premium posts fade back.",
     highlights: [
-      { label: "Hide right sidebar", value: "Enabled" },
-      { label: "Suppress hover previews", value: "Enabled" },
-      { label: "Hide engagement counts", value: "Enabled" },
+      { label: "Hide right sidebar", value: "On" },
+      { label: "Suppress hover previews", value: "On" },
+      { label: "Hide engagement counts", value: "On" },
       { label: "Theme", value: "Dim" }
     ],
     overrides: {
@@ -64,11 +64,11 @@ export const PRESETS: PresetDefinition[] = [
   {
     id: "media-archivist",
     label: "Media Archivist",
-    description: "Original-quality downloads, deterministic filenames, dedup history, stacked media.",
+    description: "Original-quality downloads with steady file names, no repeats, and media stacked one per row.",
     highlights: [
-      { label: "Prefer original quality", value: "Enabled" },
+      { label: "Prefer original quality", value: "On" },
       { label: "Media layout", value: "Stacked" },
-      { label: "Show download buttons", value: "Enabled" }
+      { label: "Show download buttons", value: "On" }
     ],
     overrides: {
       appearance: { theme: "lightsOut" },
@@ -85,10 +85,10 @@ export const PRESETS: PresetDefinition[] = [
   {
     id: "creator",
     label: "Creator",
-    description: "Writer mode, composer snippets, share-button cleanup, sidebar and trends hidden.",
+    description: "Writer mode with the sidebar and trends hidden, and clean links when you share.",
     highlights: [
-      { label: "Writer mode", value: "Enabled" },
-      { label: "Hide trends", value: "Enabled" },
+      { label: "Writer mode", value: "On" },
+      { label: "Hide trends", value: "On" },
       { label: "Media layout", value: "Strict grid" }
     ],
     overrides: {
@@ -101,10 +101,10 @@ export const PRESETS: PresetDefinition[] = [
   {
     id: "researcher",
     label: "Researcher",
-    description: "Export capture on, JSON+CSV+HTML+MD formats, auto-discover query IDs, raw payloads.",
+    description: "Collects posts as you scroll and exports JSON, CSV, HTML and Markdown with X's raw responses.",
     highlights: [
-      { label: "Capture visible posts", value: "Enabled" },
-      { label: "Preserve raw payloads", value: "Enabled" },
+      { label: "Capture visible posts", value: "On" },
+      { label: "Keep X's raw responses", value: "On" },
       { label: "Export formats", value: "JSON, CSV, HTML, Markdown" }
     ],
     overrides: {
@@ -122,11 +122,11 @@ export const PRESETS: PresetDefinition[] = [
   {
     id: "classic",
     label: "Classic",
-    description: "Restore dim, keep sidebar, hide Grok only, no premium filtering.",
+    description: "Close to plain X: the Dim theme and the sidebar, with only Grok hidden.",
     highlights: [
       { label: "Theme", value: "Dim" },
-      { label: "Dense mode", value: "Disabled" },
-      { label: "Hide Grok surfaces", value: "Enabled" }
+      { label: "Dense mode", value: "Off" },
+      { label: "Hide Grok", value: "On" }
     ],
     overrides: {
       appearance: { theme: "dim", denseMode: false },
@@ -141,10 +141,10 @@ export const PRESETS: PresetDefinition[] = [
   {
     id: "minimal",
     label: "Minimal",
-    description: "Maximum declutter: no counts, no borders, no trends, big text safe zones.",
+    description: "As little as possible: no counts, dividers, trends or sidebar, and no premium posts.",
     highlights: [
-      { label: "Hide engagement counts", value: "Enabled" },
-      { label: "Hide right sidebar", value: "Enabled" },
+      { label: "Hide engagement counts", value: "On" },
+      { label: "Hide right sidebar", value: "On" },
       { label: "Theme", value: "Noir" }
     ],
     overrides: {

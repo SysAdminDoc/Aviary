@@ -678,7 +678,7 @@ async function runTasks(
               })
               .catch(async (error) => {
                 if (activeReservation && history) await history.release(activeReservation);
-                if (jobId) queue?.mark(jobId, "failed", "the browser result could not be confirmed");
+                if (jobId) queue?.mark(jobId, "failed", "The browser didn't confirm the download.");
                 ctx.diagnostics.warn("Could not confirm batch media transfer", {
                   filename,
                   error: String((error as Error)?.message ?? error)
@@ -839,7 +839,7 @@ async function runPersistedJobs(
         if (!retained) {
           // A retained id is an extension handoff. If the background cannot answer, do not guess
           // that the file is gone and create a duplicate. Leave it paused for a later retry.
-          queue.mark(job.id, "paused", "The browser download could not be verified; try resume again.");
+          queue.mark(job.id, "paused", "The browser didn't confirm the download. Try Resume again.");
           progress.failed += 1;
           ctx.diagnostics.warn("Could not reconcile retained media transfer", {
             filename: job.filename,
@@ -999,7 +999,7 @@ async function runPersistedJobs(
             })
             .catch(async (error) => {
               if (activeReservation && history) await history.release(activeReservation);
-              queue.mark(jobId, "failed", "the browser result could not be confirmed");
+              queue.mark(jobId, "failed", "The browser didn't confirm the download.");
               ctx.diagnostics.warn("Could not confirm resumed media transfer", {
                 filename: job.filename,
                 error: String((error as Error)?.message ?? error)
@@ -1107,7 +1107,7 @@ function watchRetainedDownload(
       }
     })
     .catch((error) => {
-      queue?.mark(job.id, "failed", "the browser result could not be confirmed");
+      queue?.mark(job.id, "failed", "The browser didn't confirm the download.");
       ctx.diagnostics.warn("Could not confirm retained media transfer", {
         filename: job.filename,
         error: String((error as Error)?.message ?? error)

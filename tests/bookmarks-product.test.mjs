@@ -423,7 +423,7 @@ test("handleless mirrored bookmarks from on or after 2026-07-28 require explicit
     shadow.querySelector(".av-launcher").click();
     shadow.querySelector('[data-av-section="library"]').click();
 
-    const reviewToggle = shadow.querySelector('input[aria-label="Review mirrored bookmarks with no handle"]');
+    const reviewToggle = shadow.querySelector('input[aria-label="Only bookmarks with no handle"]');
     reviewToggle.click();
     await new Promise((resolve) => setTimeout(resolve, 20));
 

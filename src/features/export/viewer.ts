@@ -47,7 +47,7 @@ const VIEWER_COPY = {
   offline: "offline-ready",
   network: "network may be required",
   gap: "Missing captured post",
-  gapDetail: "This parent was not captured locally.",
+  gapDetail: "This parent wasn't captured locally.",
   conversation: "Conversation",
   authorRun: "{count} posts by {author}",
 } as const;

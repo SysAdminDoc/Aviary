@@ -504,7 +504,7 @@ export async function previewLibraryRestore(
     warnings.push(`Backup profile '${backup.profile.id}' differs from the active profile '${options.profileId}'.`);
   }
   if (!backup.includeCredentials && backup.collections.some((collection) => collection.redactedPaths.length > 0)) {
-    warnings.push("Credentials are redacted; the values already saved in this profile will be kept.");
+    warnings.push("This file has no credentials. The ones already saved in this profile will be kept.");
   }
   for (const collection of backup.collections) {
     if (collection.key !== WACZ_SIGNING_KEY || !collection.present) continue;

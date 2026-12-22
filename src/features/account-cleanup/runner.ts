@@ -1024,7 +1024,7 @@ export class AccountCleanupRunner {
           this.#emit(
             "action",
             run,
-            cleanupCopy("One post was skipped because Aviary could not save a local copy first.")
+            cleanupCopy("One post was skipped because Aviary couldn't save a local copy first.")
           );
           continue;
         }
@@ -1099,7 +1099,7 @@ export class AccountCleanupRunner {
         run.pageRecoveryAttempts = 0;
         scrollsSinceAction = 0;
         await this.#save(run);
-        this.#emit("action", run, cleanupCopy("One item was skipped because its expected control was missing."));
+        this.#emit("action", run, cleanupCopy("One item was skipped because its button wasn't there."));
         continue;
       }
 
@@ -1264,7 +1264,7 @@ export class AccountCleanupRunner {
       "status",
       run,
       cleanupCopy(
-        "X did not apply the action twice. Waiting {seconds} seconds before reloading {category} ({attempt}/{max}).",
+        "X didn't apply the action twice. Waiting {seconds} seconds before reloading {category} ({attempt}/{max}).",
         {
           seconds: Math.ceil(waitMs / 1_000),
           category,
@@ -1359,7 +1359,7 @@ export class AccountCleanupRunner {
           await this.#store.load(),
           error instanceof AccountCleanupLockLostError
             ? cleanupCopy("This cleanup moved to another X tab.")
-            : cleanupCopy("The account cleanup lock could not be renewed.")
+            : cleanupCopy("The account cleanup lock couldn't be renewed.")
         );
       });
     }, ACCOUNT_CLEANUP_TIMING.leaseRenewMs);
@@ -1414,11 +1414,11 @@ function blockMessage(reason: string): AccountCleanupCopy {
     case "rate_limited":
       return cleanupCopy("X rate-limited or blocked this page from loading. Wait a few minutes, then resume.");
     case "account_locked":
-      return cleanupCopy("X locked or restricted this account surface. Resolve the notice on X, then resume.");
+      return cleanupCopy("X locked or restricted this part of your account. Resolve the notice on X, then resume.");
     case "login_required":
       return cleanupCopy("Sign in to X, then resume.");
     case "repeated_action_failures":
-      return cleanupCopy("X did not apply the action after five automatic page reloads. Resume to try again.");
+      return cleanupCopy("X didn't apply the action after five automatic page reloads. Resume to try again.");
     case "library_full":
       return cleanupCopy("Saved posts is full, so there's no room for a copy. Export and clear some saved posts, then resume.");
     case "unexpected_error":

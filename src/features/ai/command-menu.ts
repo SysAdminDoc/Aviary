@@ -24,27 +24,27 @@ export const AI_COMMANDS: AiCommand[] = [
   {
     id: "translate",
     label: "Translate",
-    hint: "Translate the selected post to your active locale.",
+    hint: "Puts the post into your language.",
     promptTemplate: (text) => `Translate the following X post. Keep the tone, hashtags, and @mentions intact.\n\n${text}`
   },
   {
     id: "summarize",
     label: "Summarize",
-    hint: "Summarize a thread or long post in 3 bullet points.",
+    hint: "Sums up a thread or long post in 3 bullet points.",
     promptTemplate: (text) =>
       `Summarize the following X post (or thread) in 3 short bullet points. Avoid speculation.\n\n${text}`
   },
   {
     id: "explain",
     label: "Explain",
-    hint: "Explain context, jargon, and references in the post.",
+    hint: "Explains the context, jargon and references in a post.",
     promptTemplate: (text) =>
       `Explain the context behind this X post: define jargon, expand acronyms, and note references that might be unfamiliar.\n\n${text}`
   },
   {
     id: "factcheck",
     label: "Fact-check prompt",
-    hint: "Generate a fact-check prompt for the post (no network call without your key).",
+    hint: "Writes a prompt for checking what the post claims.",
     promptTemplate: (text) =>
       `Treat this X post as a claim. List the verifiable assertions, the kind of source that would confirm each one, and any obvious counterpoints. Do not invent sources.\n\n${text}`
   }
@@ -280,7 +280,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
               showFeatureToast(`${ft(ctx, command.label)}: ${ft(ctx, "result copied to the clipboard.")}`, { ctx });
             } catch {
               ctx.diagnostics.warn("AI result clipboard failed");
-              showFeatureToast(ft(ctx, "The result could not be copied. Your browser blocked clipboard access."), {
+              showFeatureToast(ft(ctx, "The result couldn't be copied. Your browser blocked clipboard access."), {
                 tone: "error",
                 ctx
               });
@@ -288,7 +288,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
           } else {
             ctx.diagnostics.warn("AI provider call failed");
             showFeatureToast(
-              `${ft(ctx, command.label)}: ${result.error ?? ft(ctx, "the provider did not respond")}. ${ft(ctx, "Check the key and model in Connections.")}`,
+              `${ft(ctx, command.label)}: ${result.error ?? ft(ctx, "the provider didn't respond")}. ${ft(ctx, "Check the key and model in Connections.")}`,
               { tone: "error", ctx }
             );
           }
@@ -314,7 +314,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
           showFeatureToast(ft(ctx, "Prompt copied to the clipboard. Paste it into your assistant."), { ctx });
         } catch {
           ctx.diagnostics.warn("AI prompt clipboard failed");
-          showFeatureToast(ft(ctx, "The prompt could not be copied. Your browser blocked clipboard access."), {
+          showFeatureToast(ft(ctx, "The prompt couldn't be copied. Your browser blocked clipboard access."), {
             tone: "error",
             ctx
           });
@@ -437,14 +437,14 @@ function showAiRequestReview(
   );
   addDetail(
     "Retained data",
-    ft(ctx, "Aviary stores usage counters only; the provider's retention follows its policy.")
+    ft(ctx, "Aviary only counts usage. What the provider keeps is up to its policy.")
   );
   addDetail(
     "Network status",
     disclosure.networkAllowed ? ft(ctx, "Allowed") : ft(ctx, "Blocked by local-only mode")
   );
   if (!disclosure.budgetAllowed) {
-    addDetail("Budget status", disclosure.budgetReason ?? ft(ctx, "Budget blocked this request."));
+    addDetail("Budget status", disclosure.budgetReason ?? ft(ctx, "This request is over your limit."));
   }
 
   const actions = document.createElement("div");

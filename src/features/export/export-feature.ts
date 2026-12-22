@@ -499,7 +499,7 @@ async function captureExportMedia(
 }
 
 export async function pauseExportJob(jobId: string): Promise<ExportJobActionResult> {
-  if (!checkpointStore) return { ok: false, error: "Export store is not loaded" };
+  if (!checkpointStore) return { ok: false, error: "Aviary is still loading. Try again." };
   const ok = await checkpointStore.pause(jobId);
   if (ok && activeJobId === jobId) {
     activeJobId = undefined;
@@ -509,7 +509,7 @@ export async function pauseExportJob(jobId: string): Promise<ExportJobActionResu
 }
 
 export async function resumeExportJob(jobId: string): Promise<ExportJobActionResult> {
-  if (!checkpointStore) return { ok: false, error: "Export store is not loaded" };
+  if (!checkpointStore) return { ok: false, error: "Aviary is still loading. Try again." };
   const ok = await checkpointStore.resume(jobId);
   if (ok) {
     activeJobId = jobId;
@@ -519,7 +519,7 @@ export async function resumeExportJob(jobId: string): Promise<ExportJobActionRes
 }
 
 export async function cancelExportJob(jobId: string): Promise<ExportJobActionResult> {
-  if (!checkpointStore) return { ok: false, error: "Export store is not loaded" };
+  if (!checkpointStore) return { ok: false, error: "Aviary is still loading. Try again." };
   const ok = await checkpointStore.cancel(jobId);
   if (activeJobId === jobId) {
     activeJobId = undefined;

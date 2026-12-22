@@ -156,7 +156,7 @@ export async function readYtDlpJob(
   settings: IntegrationSettings["ytDlp"],
   jobId: string
 ): Promise<YtDlpJobStatus> {
-  if (!settings.enabled || !settings.secret) return { state: "refused", error: "The local yt-dlp helper is not configured." };
+  if (!settings.enabled || !settings.secret) return { state: "refused", error: "The yt-dlp helper isn't set up." };
   const endpoint = normalizeYtDlpEndpoint(settings.endpoint);
   if (!endpoint || !/^[A-Za-z0-9_-]{8,80}$/.test(jobId)) return { state: "missing" };
   assertOutboundAllowed("The local yt-dlp status check");

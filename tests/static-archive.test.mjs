@@ -134,7 +134,7 @@ test("a static archive is an index, per-post pages, thread links, media or a sta
   assert.match(reply, /href="\.\.\/posts\/9\.html"/, "a reply must link up to its parent");
   // A parent outside the archive is named rather than linked to a page that is not there.
   const orphan = text(files.get("posts/11.html"));
-  assert.match(orphan, /5, which is not in this archive/);
+  assert.match(orphan, /5, which isn't in this archive/);
   assert.doesNotMatch(orphan, /href="\.\.\/posts\/5\.html"/);
 
   // A javascript: permalink is captured data and must never become an href on a file:// page.

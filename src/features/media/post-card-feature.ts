@@ -183,7 +183,7 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   if (copyBtn.disabled) {
     copyBtn.setAttribute(
       "aria-label",
-      `${ft(ctx, "Copy image card")} (${ft(ctx, "Could not copy the post card. Download PNG instead.")})`
+      `${ft(ctx, "Copy image card")} (${ft(ctx, "Couldn't copy the card. Download the PNG instead.")})`
     );
   }
   copyBtn.addEventListener("click", (event) => {
@@ -200,12 +200,12 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
         if (res.copied) {
           showFeatureToast(
             res.withPermalink
-              ? ft(ctx, "Copied post card image and permalink.")
-              : ft(ctx, "Copied post card image."),
+              ? ft(ctx, "Copied the card and its link.")
+              : ft(ctx, "Copied the card."),
             { tone: "info", ctx }
           );
         } else {
-          showFeatureToast(ft(ctx, "Could not copy the post card. Download PNG instead."), {
+          showFeatureToast(ft(ctx, "Couldn't copy the card. Download the PNG instead."), {
             tone: "error",
             ctx
           });
@@ -231,11 +231,11 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
       .then(
         () => {
           if (generation !== lifecycleGeneration) return;
-          showFeatureToast(ft(ctx, "Downloaded post card PNG."), { tone: "info", ctx });
+          showFeatureToast(ft(ctx, "Card downloaded."), { tone: "info", ctx });
         },
         () => {
           if (generation !== lifecycleGeneration) return;
-          showFeatureToast(ft(ctx, "Could not render post card PNG."), { tone: "error", ctx });
+          showFeatureToast(ft(ctx, "Couldn't make the card."), { tone: "error", ctx });
         }
       )
       .finally(() => {

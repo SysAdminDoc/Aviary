@@ -328,7 +328,7 @@ test("every outcome the AI menu and snippets can reach is copy the user will act
   const OUTCOMES = [
     "result copied to the clipboard.",
     "could not be copied",
-    "the provider did not respond",
+    "the provider didn't respond",
     "Prompt copied to the clipboard",
     "Click into the composer first"
   ];

@@ -301,7 +301,7 @@ test("an unrecognised layout is refused whole, and says what it did find", async
   assert.equal(result.vintage, null);
   assert.equal(result.records.length, 0, "nothing may be imported from a layout nobody recognised");
   assert.equal(result.errors.length, 1);
-  assert.match(result.errors[0], /does not look like an X archive/);
+  assert.match(result.errors[0], /doesn't look like an X archive/);
   assert.match(result.errors[0], /scrollmark\.sqlite3/, "the refusal has to name what it did find");
   assert.match(result.errors[0], /data\/js\/tweets\/YYYY_MM\.js/, "and what it was looking for");
 

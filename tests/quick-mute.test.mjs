@@ -331,7 +331,7 @@ test("F444: opt-in quick mute popover appends validated rule, supports Undo via 
   assert.deepEqual(flow.afterCustom, ['hide: text contains "airdrop and giveaway"']);
   assert.match(flow.dupError, /already/i);
   assert.deepEqual(flow.rollbackCheck.rulesUnchanged, ['hide: text contains "airdrop and giveaway"']);
-  assert.match(flow.rollbackCheck.errorText, /Could not save/i);
+  assert.match(flow.rollbackCheck.errorText, /Couldn't save/i);
   assert.equal(flow.rollbackCheck.submitDisabled, false);
   assert.equal(flow.triggersOnUnfilteredSurface, 0);
   assert.deepEqual(flow.afterDestroy, {

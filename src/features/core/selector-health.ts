@@ -84,7 +84,7 @@ export const selectorHealthFeature: FeatureModule = {
       lastNoticeSignature = noticeSignature;
       if (noticeSignature) {
         showFeatureToast(
-          `${ft(ctx, "Selector health")}: ${ft(ctx, "Missing required surfaces")}`,
+          `${ft(ctx, "Selector health")}: ${ft(ctx, "Required parts missing")}`,
           { tone: "error", ctx }
         );
       } else {

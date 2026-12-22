@@ -132,7 +132,7 @@ export function parseUnderTheHoodJson(
     try {
       root = JSON.parse(payload) as unknown;
     } catch {
-      return { report: null, warnings, errors: ["The Under the Hood file is not valid JSON."] };
+      return { report: null, warnings, errors: ["That file isn't valid JSON."] };
     }
   } else {
     root = payload;
@@ -140,11 +140,11 @@ export function parseUnderTheHoodJson(
 
   const source = unwrapReport(root);
   if (!isRecord(source)) {
-    return { report: null, warnings, errors: ["The file does not contain an X Under the Hood report."] };
+    return { report: null, warnings, errors: ["That file doesn't hold an X Under the Hood report."] };
   }
 
   const period = parsePeriod(source, warnings);
-  if (!period) errors.push("The report does not include a valid UTC reporting period.");
+  if (!period) errors.push("The report doesn't say which month it covers.");
 
   const postCountValue = firstValue(source, ["postCount", "eligiblePostCount", "eligiblePosts"]);
   const postCount = nonNegativeInteger(postCountValue);

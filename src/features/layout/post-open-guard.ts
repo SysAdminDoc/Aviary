@@ -155,7 +155,7 @@ function announceOnce(ctx: FeatureContext): void {
     return;
   }
   announced = true;
-  showFeatureToast(ft(ctx, "Row presses are off. The reply icon opens the post."), { ctx });
+  showFeatureToast(ft(ctx, "Clicking a post is off. Use the reply icon to open it."), { ctx });
 }
 
 /**

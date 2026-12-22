@@ -423,7 +423,7 @@ function installContextDownload(ctx: FeatureContext): void {
   extensionMessageListener = (message, sender, sendResponse) => {
     if (isMediaContextPermissionDeniedMessage(message, sender)) {
       showFeatureToast(
-        ft(ctx, "Download access was not granted. Open Aviary Options to enable browser downloads."),
+        ft(ctx, "Download access wasn't granted. Open Aviary Options to enable browser downloads."),
         { tone: "error", ctx }
       );
       sendResponse({ ok: false, reason: "permission-denied" });
@@ -522,7 +522,7 @@ async function downloadContextTarget(ctx: FeatureContext): Promise<boolean> {
         ctx,
         wantsVideo
           ? "The direct video is still loading. Try again in a moment."
-          : "This image is not available to download."
+          : "This image isn't available to download."
       ),
       { tone: "error", ctx }
     );
@@ -851,7 +851,7 @@ function buildYtDlpSlot(
   send.className = "av-media-helper-button av-media-helper-send";
   send.setAttribute(HELPER_ACTION_ATTR, "send");
   send.textContent = ft(ctx, "Send to yt-dlp");
-  send.setAttribute("aria-label", ft(ctx, "Send the observed adaptive video to local yt-dlp"));
+  send.setAttribute("aria-label", ft(ctx, "Save this video with yt-dlp on your computer"));
   send.dataset.idleLabel = send.textContent;
   send.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -864,7 +864,7 @@ function buildYtDlpSlot(
   copy.className = "av-media-helper-button av-media-helper-copy";
   copy.setAttribute(HELPER_ACTION_ATTR, "copy");
   copy.textContent = ft(ctx, "Copy yt-dlp command");
-  copy.setAttribute("aria-label", ft(ctx, "Copy the yt-dlp command for the observed adaptive video"));
+  copy.setAttribute("aria-label", ft(ctx, "Copy the yt-dlp command for this video"));
   copy.addEventListener("click", (event) => {
     event.stopPropagation();
     event.preventDefault();
@@ -966,7 +966,7 @@ async function sendYtDlp(
       ytDlpFailureToast(
         ctx,
         error instanceof Error ? error.message : undefined,
-        ft(ctx, "The local yt-dlp helper could not be reached.")
+        ft(ctx, "The local yt-dlp helper couldn't be reached.")
       ),
       { tone: "error", ctx }
     );
@@ -985,7 +985,7 @@ function ytDlpFailureToast(
   if (isLoopbackNetworkError(errorText)) {
     return ft(
       ctx,
-      "Local network access (loopback-network) blocked the yt-dlp helper. Allow Local Network Access or grant helper host access in Aviary Options."
+      "Your browser's local network access setting (loopback-network) blocked the yt-dlp helper. Allow it for x.com, or grant helper access in Aviary Options."
     );
   }
   return errorText ?? fallback;
@@ -1025,7 +1025,7 @@ async function copyYtDlpCommand(
     }, 2200);
   } catch (error) {
     ctx.diagnostics.warn("yt-dlp command copy failed", errorDetails(error));
-    showFeatureToast(ft(ctx, "The yt-dlp command could not be copied."), { tone: "error", ctx });
+    showFeatureToast(ft(ctx, "The yt-dlp command couldn't be copied."), { tone: "error", ctx });
   }
 }
 
@@ -1663,12 +1663,12 @@ async function performMediaDownload(
 
 function duplicateMatchTitle(kind: MediaMatchKind, ctx: FeatureContext): string {
   if (kind === "exact") {
-    return ft(ctx, "Skipped because the downloaded bytes match an item in history.");
+    return ft(ctx, "Skipped. You've already saved this file.");
   }
   if (kind === "perceptual") {
-    return ft(ctx, "Skipped because the image looks like an item in history.");
+    return ft(ctx, "Skipped. It looks like one you've already saved.");
   }
-  return ft(ctx, "Skipped because this is the same X media asset at another size.");
+  return ft(ctx, "Skipped. You've already saved this one in another size.");
 }
 
 function showDownloadError(

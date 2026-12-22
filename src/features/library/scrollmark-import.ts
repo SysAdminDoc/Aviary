@@ -120,7 +120,7 @@ export function classifyScrollmarkSource(bytes: Uint8Array): ScrollmarkSourceRep
       reason: "This looks like a single JSON object. A legacy Scrollmark export is an array of rows, and a current one is a ZIP."
     };
   }
-  return { kind: null, reason: "This is not a Scrollmark bundle: it is neither a ZIP nor a JSON array." };
+  return { kind: null, reason: "This isn't a Scrollmark file. It should be a ZIP or a JSON list." };
 }
 
 export interface ScrollmarkImportOptions {
@@ -143,7 +143,7 @@ export async function importScrollmarkBundle(
 ): Promise<ScrollmarkImportResult> {
   const classified = classifyScrollmarkSource(bytes);
   if (classified.kind === null) {
-    return emptyResult(classified.reason ?? "This is not a Scrollmark bundle.");
+    return emptyResult(classified.reason ?? "This isn't a Scrollmark file.");
   }
 
   return classified.kind === "canonical-zip"
@@ -229,7 +229,7 @@ async function importLegacyExport(
 ): Promise<ScrollmarkImportResult> {
   const parsed = safeJson(TEXT_DECODER.decode(bytes));
   if (!Array.isArray(parsed)) {
-    return emptyResult("A legacy Scrollmark export is a JSON array of rows. This file is not one.");
+    return emptyResult("This isn't a Scrollmark export. An older one is a JSON list of rows.");
   }
 
   // The legacy shape carries no version of any kind, which is a fact about it rather than a

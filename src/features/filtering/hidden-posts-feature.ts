@@ -604,7 +604,7 @@ async function hidePost(
     button.disabled = false;
     button.removeAttribute("aria-busy");
     ctx.diagnostics.error("Could not hide post", errorDetails(error));
-    showToast(ft(ctx, "Could not save the hidden post. Storage rejected the write."), ctx, false);
+    showToast(ft(ctx, "Couldn't save the hidden post. Storage rejected the write."), ctx, false);
   }
 }
 
@@ -643,7 +643,7 @@ function showToast(message: string, ctx: FeatureContext, showUndo = true): void 
           })
           .catch((error: unknown) => {
             ctx.diagnostics.error("Could not restore post", errorDetails(error));
-            text.textContent = ft(ctx, "Could not restore that post.");
+            text.textContent = ft(ctx, "Couldn't restore that post.");
             scheduleToastDismiss(card, 4000);
           });
       }

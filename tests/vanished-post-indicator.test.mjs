@@ -297,7 +297,7 @@ test("F445: core vanishedPostFeature works in lazy mode, prevents SPA 404->live 
       savedNav?.click();
       await new Promise((r) => setTimeout(r, 40));
       const beforeCount = shadow.querySelectorAll(".av-bookmark-hit").length;
-      shadow.querySelector('input[aria-label="Only preserved deleted posts"]')?.click();
+      shadow.querySelector('input[aria-label="Only posts that are gone from X"]')?.click();
       await new Promise((r) => setTimeout(r, 40));
       const afterHits = [...shadow.querySelectorAll(".av-bookmark-hit")].map((el) => ({
         text: el.textContent,

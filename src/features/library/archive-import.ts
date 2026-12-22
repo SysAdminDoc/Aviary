@@ -181,7 +181,7 @@ async function importArchiveEntries(
     errors.push(
       canInflate()
         ? "Archive contained no readable entries."
-        : "This browser cannot decompress archives (DecompressionStream is unavailable)."
+        : "This browser can't open ZIP files."
     );
     return {
       vintage: null,
@@ -197,7 +197,7 @@ async function importArchiveEntries(
   if (vintage === null) {
     const found = entries.map((entry) => entry.filename).slice(0, 20);
     errors.push(
-      "This does not look like an X archive. Expected data/tweets.js, data/tweet.js, or " +
+      "This doesn't look like an X archive. Expected data/tweets.js, data/tweet.js, or " +
         `data/js/tweets/YYYY_MM.js. Found: ${found.join(", ")}${entries.length > found.length ? ", …" : ""}`
     );
     return {

@@ -248,7 +248,7 @@ function commandFailureMessage(reason: string | undefined | null): AccountCleanu
     case "rate_limited":
       return cleanupCopy("X rate-limited or blocked this page from loading. Wait a few minutes, then resume.");
     case "account_locked":
-      return cleanupCopy("X locked or restricted this account surface. Resolve the notice on X, then resume.");
+      return cleanupCopy("X locked or restricted this part of your account. Resolve the notice on X, then resume.");
     case "login_required":
       return cleanupCopy("Sign in to X before running.");
     case "no_categories":
@@ -264,12 +264,12 @@ function commandFailureMessage(reason: string | undefined | null): AccountCleanu
     case "owned_by_another_tab":
       return cleanupCopy("Resume this deletion from the X tab that started it.");
     case "repeated_action_failures":
-      return cleanupCopy("X did not apply the action after five automatic page reloads. Resume to try again.");
+      return cleanupCopy("X didn't apply the action after five automatic page reloads. Resume to try again.");
     case "library_full":
       return cleanupCopy("Saved posts is full, so there's no room for a copy. Export and clear some saved posts, then resume.");
     case "unexpected_error":
       return cleanupCopy("An unexpected error stopped the deletion.");
     default:
-      return cleanupCopy("The deletion command could not be completed.");
+      return cleanupCopy("The deletion command couldn't be completed.");
   }
 }

@@ -264,7 +264,7 @@ test("the first absorbed press says so, once", async () => {
   await clickCenter('#post [data-testid="tweetText"]');
   assert.match(
     await toastText(),
-    /reply icon opens the post/i,
+    /Use the reply icon to open it/i,
     "the first absorbed press explains itself"
   );
 

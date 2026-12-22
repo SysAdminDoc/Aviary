@@ -154,7 +154,7 @@ export class AuditLog {
         (stored) => {
           const seen = new Map<string, AuditEntry>();
           // Only this call's entry: merging the whole local ring would restore lines a
-          // "Clear audit log" in another tab had just removed.
+          // "Clear action log" in another tab had just removed.
           for (const entry of [...readAuditEntries(stored), ...added]) {
             seen.set(auditIdentity(entry), entry);
           }

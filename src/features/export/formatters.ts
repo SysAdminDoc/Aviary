@@ -18,8 +18,8 @@ const TEXT_ENCODER = new TextEncoder();
 const STANDALONE_SNAPSHOT_COPY = {
   title: "Aviary standalone snapshot",
   audienceOmitted: "omitted by share-export audience settings.",
-  bytesNotCaptured: "media bytes were not captured.",
-  typeNotEligible: "media type is not eligible for inline embedding.",
+  bytesNotCaptured: "media bytes weren't captured.",
+  typeNotEligible: "media type isn't eligible for inline embedding.",
   byteLimitOmitted: "{kind} ({bytes} bytes): omitted to stay within the snapshot byte limit.",
   unknownAuthor: "Unknown",
   postCountSingular: "{count} post",
