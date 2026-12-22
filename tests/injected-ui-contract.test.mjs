@@ -132,7 +132,7 @@ test("injected controls render at their declared size and inherit the page famil
   assert.equal(computed.aiTrigger.weight, "700");
   assert.match(computed.aiTrigger.family, /Georgia/, "the family must inherit, not fall back to the UA font");
 
-  assert.equal(computed.aiOption.size, "12px");
+  assert.equal(computed.aiOption.size, "14px");
   assert.equal(computed.aiOption.weight, "600");
 
   assert.equal(computed.noteBadge.size, "10px");
@@ -813,7 +813,7 @@ test("the declared injection mode matches what the install guide promises", asyn
   // every locale -- not a literal sitting in a branch nothing renders.
   const manifest = await readI18nManifest(root);
   assert.ok(
-    manifest.manifest.some((line) => line.includes("does not give Aviary access to the page itself")),
+    manifest.manifest.some((line) => line.includes("doesn't give Aviary access to the page itself")),
     "the panel has no translatable sentence for the no-page-scope state"
   );
 });

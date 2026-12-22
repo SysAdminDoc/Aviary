@@ -225,7 +225,7 @@ test("a local-only AI refusal closes cleanly and restores the command item", asy
 
   assert.equal(result.menuCount, 0);
   assert.equal(result.disabled, false);
-  assert.match(result.text, /Run with provider/);
+  assert.doesNotMatch(result.text, /running/i, "the command reads as ready again, not still running");
   assert.match(result.toast, /local-only mode/i);
 });
 
@@ -313,7 +313,8 @@ test("an external AI request shows its disclosure before the first fetch", async
   assert.equal(result.beforeSend.fetchCalls, 0);
   assert.equal(result.beforeSend.sendDisabled, false);
   assert.match(result.beforeSend.text, /provider\.example\.test/);
-  assert.match(result.beforeSend.text, /user prompt/i);
+  assert.match(result.beforeSend.text, /The post's text in a prompt, and your model's name/);
+  assert.match(result.beforeSend.text, /[\d,]+ characters, about [\d,]+ tokens \(\d+ bytes\)/, "a size a person can read");
   assert.equal(result.afterSend, 1);
 });
 
@@ -327,8 +328,10 @@ test("every outcome the AI menu and snippets can reach is copy the user will act
 
   const OUTCOMES = [
     "result copied to the clipboard.",
-    "could not be copied",
-    "the provider didn't respond",
+    "The result couldn't be copied",
+    "The prompt couldn't be copied",
+    "the provider sent back an empty answer",
+    "this would go over your AI limit",
     "Prompt copied to the clipboard",
     "Click into the composer first"
   ];

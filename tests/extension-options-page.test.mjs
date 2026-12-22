@@ -483,8 +483,7 @@ test("options page privacy copy discloses X media fetches and optional integrati
 
   assert.equal(copy.lede.includes("Nothing leaves your browser."), false);
   assert.equal(copy.privacyNote.includes("Nothing leaves your browser."), false);
-  assert.match(copy.lede, /Media downloads come straight from X's servers/i);
-  assert.match(copy.lede, /unless you turn on an integration/i);
+  // The disclosure used to be said twice, word for word. It lives in the note now.
   assert.match(copy.privacyNote, /Media downloads come straight from X's servers/i);
   assert.match(copy.privacyNote, /unless you turn on an integration/i);
 });
