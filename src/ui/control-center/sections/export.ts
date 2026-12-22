@@ -228,6 +228,36 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     );
   }
 
+  if (ctx.options.exportStandaloneHtml) {
+    rows.push(
+      ctx.actionRow(
+        "Export standalone HTML snapshot",
+        "Download one self-contained HTML file with bounded inlined media that opens offline without extracting a ZIP. Respects the share-export audience settings above.",
+        async () => {
+          ctx.setStatus("Building standalone HTML snapshot…");
+          try {
+            const result = await ctx.options.exportStandaloneHtml!();
+            ctx.render();
+            if (result.records === 0) {
+              ctx.setStatus("No posts found on this view. Scroll the timeline to load some, then export again.");
+            } else if (result.includedRecords === 0) {
+              ctx.setStatus("All visible posts were excluded by your share-export audience settings.");
+            } else {
+              ctx.setStatusCopy("Snapshot downloaded: {filename} ({records} posts, {inlined} media inlined).", {
+                filename: result.filename,
+                records: result.includedRecords,
+                inlined: result.inlinedMedia
+              });
+            }
+          } catch (error) {
+            ctx.options.onError("Standalone HTML snapshot failed", error);
+            ctx.setStatus("Standalone HTML snapshot failed. See diagnostics.");
+          }
+        }
+      )
+    );
+  }
+
   if (ctx.options.rebuildThreads) {
     rows.push(
       ctx.actionRow(

@@ -35,6 +35,7 @@ import { applyPreset, describePresetDelta, getPreset, listPresets } from "./pres
 import { describeBisectResult, FeatureBisect, type BisectVerdict } from "./feature-bisect.ts";
 import { observeStructure } from "./structural-observation.ts";
 import {
+  exportStandaloneHtmlSnapshot,
   getCheckpointStore,
   getDiscoveredQueries,
   searchUnavailableCapturedPosts,
@@ -384,6 +385,20 @@ export const controlCenterFeature: FeatureModule = {
           filename: result.filename,
           files: result.artifacts.length,
           audience: result.audience
+        };
+      },
+      async exportStandaloneHtml() {
+        const result = await exportStandaloneHtmlSnapshot(ctx);
+        if (result.artifact) {
+          downloadBlob(result.artifact.data, result.artifact.filename, "text/html;charset=utf-8");
+        }
+        return {
+          records: result.records,
+          includedRecords: result.includedRecords,
+          excludedRecords: result.excludedRecords,
+          inlinedMedia: result.inlinedMedia,
+          omittedMedia: result.omittedMedia,
+          filename: result.filename
         };
       },
       async rebuildThreads() {

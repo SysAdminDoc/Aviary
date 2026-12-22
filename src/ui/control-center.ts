@@ -131,6 +131,15 @@ export interface ExportResultSummary {
   audience?: ExportAudienceSummary;
 }
 
+export interface StandaloneHtmlSnapshotSummary {
+  records: number;
+  includedRecords: number;
+  excludedRecords: number;
+  inlinedMedia: number;
+  omittedMedia: number;
+  filename: string;
+}
+
 export interface CapturedThreadResultSummary {
   records: number;
   threads: number;
@@ -225,6 +234,7 @@ export interface ControlCenterOptions {
   resumeExportJob?: (jobId: string) => Promise<{ ok: boolean; error?: string }>;
   cancelExportJob?: (jobId: string) => Promise<{ ok: boolean; error?: string }>;
   runExport?: () => Promise<ExportResultSummary>;
+  exportStandaloneHtml?: () => Promise<StandaloneHtmlSnapshotSummary>;
   rebuildThreads?: () => Promise<CapturedThreadResultSummary>;
   copyDiagnostics?: () => Promise<void>;
   copySelectorBreakReport?: () => Promise<void>;

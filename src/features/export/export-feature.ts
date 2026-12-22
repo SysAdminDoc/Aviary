@@ -18,7 +18,11 @@ import { captureExportRecordMedia } from "../media/downloader.ts";
 import { getCapturedMediaMetadata } from "../media/media-buttons.ts";
 import { CheckpointStore } from "./jobs.ts";
 import { subscribeVanishedPostUpdates } from "../library/vanished-post-feature.ts";
-import { formatExport } from "./formatters.ts";
+import {
+  formatExport,
+  formatStandaloneHtmlSnapshot,
+  type StandaloneHtmlSnapshotResult
+} from "./formatters.ts";
 import { discoverQueryIds, type QueryRegistry } from "./query-discovery.ts";
 import { reconstructExportOrder, reconstructThreads } from "./thread-reconstruction.ts";
 import { buildExportViewer } from "./viewer.ts";
@@ -30,6 +34,7 @@ import {
   DEFAULT_EXPORT_AUDIENCE,
   filterShareRecords,
   isShareOrientedFormat,
+  normalizeAudience,
   normalizeAudienceSelection,
   summarizeAudience,
   type ExportAudienceSelection,
@@ -220,6 +225,155 @@ export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<Exp
     void ctx.auditLog.record("export.failed", { jobId, error: String((error as Error)?.message ?? error) });
     throw error;
   }
+}
+
+export interface StandaloneHtmlSnapshotRunResult {
+  artifact: ExportArtifact | null;
+  filename: string;
+  records: number;
+  includedRecords: number;
+  excludedRecords: number;
+  inlinedMedia: number;
+  omittedMedia: number;
+  inlinedBytes: number;
+}
+
+export async function exportStandaloneHtmlSnapshot(
+  ctx: FeatureContext
+): Promise<StandaloneHtmlSnapshotRunResult> {
+  if (!checkpointStore) {
+    checkpointStore = new CheckpointStore(ctx.storage);
+    await checkpointStore.load();
+  }
+
+  const initialRecords = collectExportRecords(document, ctx.route.surface, {
+    mediaMetadata: getCapturedMediaMetadata
+  });
+  const filename = snapshotHtmlFilename(ctx.settings.media.lastSaveFolder);
+  if (initialRecords.length === 0) {
+    return {
+      artifact: null,
+      filename,
+      records: 0,
+      includedRecords: 0,
+      excludedRecords: 0,
+      inlinedMedia: 0,
+      omittedMedia: 0,
+      inlinedBytes: 0
+    };
+  }
+
+  // Merge matching checkpointStore records (which carry GraphQL-verified "public" and
+  // "protected" audience) with visible DOM records BEFORE audience stripping so public posts
+  // export under default settings and protected posts never downgrade to "unknown".
+  const visibleIds = new Set(
+    initialRecords.map((record) => record.tweetId).filter((id): id is string => Boolean(id))
+  );
+  const matchedStored: ExportRecord[] = [];
+  if (visibleIds.size > 0) {
+    for (const job of checkpointStore.list()) {
+      for (const stored of checkpointStore.records(job.jobId)) {
+        if (stored.tweetId && visibleIds.has(stored.tweetId)) {
+          matchedStored.push(stored);
+        }
+      }
+    }
+  }
+
+  const selection = normalizeAudienceSelection({
+    includeProtected: ctx.settings.export.includeProtected,
+    includeUnknown: ctx.settings.export.includeUnknown
+  });
+  const reconstructed = reconstructExportOrder([...matchedStored, ...initialRecords]);
+  const eligible = filterShareRecords(reconstructed, selection);
+  const preExcludedRecords = Math.max(0, reconstructed.length - eligible.length);
+
+  if (eligible.length === 0) {
+    return {
+      artifact: null,
+      filename,
+      records: reconstructed.length,
+      includedRecords: 0,
+      excludedRecords: preExcludedRecords,
+      inlinedMedia: 0,
+      omittedMedia: 0,
+      inlinedBytes: 0
+    };
+  }
+
+  // Strip excluded attributed media before any media fetch so protected/unknown quoted or card
+  // media never triggers outbound requests.
+  let packageRecords = eligible.map((record) => ({
+    ...record,
+    media: record.media.map((entry) => {
+      if (!entry.attribution) return entry;
+      const mediaAudience = normalizeAudience(entry.attribution.audience);
+      if (
+        (mediaAudience === "protected" && !selection.includeProtected) ||
+        (mediaAudience === "unknown" && !selection.includeUnknown)
+      ) {
+        return {
+          kind: entry.kind,
+          url: "",
+          attribution: entry.attribution
+        };
+      }
+      return entry;
+    })
+  }));
+
+  if (ctx.settings.export.captureMediaBytes) {
+    // Only fetch media for eligible records/entries; snapshot exports do not persist bytes into
+    // durable local storage, so no storage-cap warning is raised.
+    packageRecords = await captureExportMedia(packageRecords, ctx.settings.export);
+  }
+
+  const built: StandaloneHtmlSnapshotResult = formatStandaloneHtmlSnapshot(packageRecords, {
+    audience: selection,
+    locale: ctx.settings.i18n.locale,
+    preExcludedRecords
+  });
+
+  if (built.includedRecords === 0) {
+    return {
+      artifact: null,
+      filename,
+      records: reconstructed.length,
+      includedRecords: 0,
+      excludedRecords: built.excludedRecords,
+      inlinedMedia: 0,
+      omittedMedia: 0,
+      inlinedBytes: 0
+    };
+  }
+
+  void ctx.auditLog.record("export.complete", {
+    format: "standalone-html",
+    records: built.includedRecords,
+    excluded: built.excludedRecords,
+    inlinedMedia: built.inlinedMedia,
+    inlinedBytes: built.inlinedBytes
+  });
+
+  return {
+    artifact: {
+      data: built.artifact.data,
+      filename
+    },
+    filename,
+    records: reconstructed.length,
+    includedRecords: built.includedRecords,
+    excludedRecords: built.excludedRecords,
+    inlinedMedia: built.inlinedMedia,
+    omittedMedia: built.omittedMedia,
+    inlinedBytes: built.inlinedBytes
+  };
+}
+
+function snapshotHtmlFilename(folderHint: string): string {
+  const clean = sanitizeFolderHint(folderHint).replace(/[\\/]+/g, "-");
+  const stamp = new Date().toISOString().slice(0, 10);
+  return clean ? `${clean}-snapshot-${stamp}.html` : `aviary-snapshot-${stamp}.html`;
 }
 
 /** Builds a local-only reader from every captured post already in the checkpoint store. */
