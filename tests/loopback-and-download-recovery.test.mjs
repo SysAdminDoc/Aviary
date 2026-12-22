@@ -148,7 +148,7 @@ test("F443: Options page surfaces denied and prompt loopback-network states and 
       globalThis.chrome = {
         runtime: {
           id: "f443-test",
-          getManifest: () => ({ version: "1.54.2" }),
+          getManifest: () => ({ version: "1.54.3" }),
           async sendMessage(msg) {
             if (msg?.type === "AVIARY_STORAGE_LOCK_REGISTER") {
               const prefix = String(msg.prefix ?? "");

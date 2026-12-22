@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.54.3 (2026-12-22)
+
+### Changed
+
+- **Cohesive design-system polish across all 16 UI surfaces.** Unified Control Center chrome, the navigation launcher, extension Options, all 10 in-page overlays and post controls, and all 4 offline export surfaces (WARC replay, static HTML archive, HTML export + standalone snapshot, and interactive offline archive viewer) on Aviary's teal accent (`#4dd3d0` dark / `#006c72` light), `0/4/6/8/10/12px` radius scale with zero pill backdrops, opaque dark/light surface contrast, full hover/active/disabled/aria-busy/invalid/forced-colors states, 44px coarse-pointer targets, reduced-motion guards, and print styles.
 
 ### Fixed
 
+- **Control Center section validation, safety, and accessibility.** Added explicit inline validation messages for Reading hours (`HH:MM`), Export formats, New profile name, and Media history start/end date ordering; added confirmation guard on Clear cleanup queue; disabled empty WARC/WACZ downloads and inactive batch controls; cleaned up debounced search timers on unmount; styled Account Cleanup warning callout, hints, and scrollable archive outcome lists; fixed in-progress ellipsis status dots and action-mode live re-validation; and translated all 14 new/updated strings across all 9 non-English locales.
+- **In-page overlay usability and contrast.** Raised resting AI trigger legibility to 0.75 opacity with RTL menu placement, captured and restored deep shadow focus on Catch-up close with media preview image error fallbacks, hid Undo on hidden-post write errors, color-mixed user note badges onto opaque surfaces for light-mode legibility, and hid the empty offline viewer container when zero records match.
 - **Complete FAQ settings reference across all 15 Control Center pages.** Expanded `tools/settings-reference.mjs` to extract `textInputRow`, `integerInputRow`, `secretInputRow`, and `surfaceRow` controls plus action-only pages (`Catch up`), bringing the generated reference in `docs/FAQ.md` from 120 controls across 14 pages to all 160 controls across all 15 pages.
 - **Userscript cross-tab storage lock mutual exclusion.** Replaced the userscript build's shared single-key lock roster with disjoint per-contender keys (`aviary.lock.v1.<name>.<owner>`) so concurrent X tabs can't overwrite each other's lock entries when saving settings or library stores at the same time. Active entries left by older builds are still honored during an upgrade without mutating the legacy roster key, and dotted lock names stay isolated from one another.
 
