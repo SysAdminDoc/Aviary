@@ -689,6 +689,18 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
   );
 
   rows.push(
+    ctx.toggleRow(
+      "Mute word button on posts",
+      "Add a Mute button to each post action bar to append a hide rule from the post text with one click and an Undo toast.",
+      ctx.options.settings.filter.quickMuteAction,
+      async (checked) => {
+        ctx.options.settings.filter.quickMuteAction = checked;
+        await ctx.save(checked ? "Mute word button on." : "Mute word button off.");
+      }
+    )
+  );
+
+  rows.push(
     ctx.readonlyRow(
       "Rule status",
       ctx.options.settings.filter.enabled

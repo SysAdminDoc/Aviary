@@ -14,6 +14,8 @@ export type AuditAction =
   | "media.batch"
   | "media.history.export"
   | "filter.applied"
+  | "filter.quickMute.add"
+  | "filter.quickMute.undo"
   | "post.hide"
   | "post.unhide"
   | "post.hide.cleared"

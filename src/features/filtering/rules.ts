@@ -517,8 +517,13 @@ function parseCondition(clause: string): RuleCondition {
 }
 
 function unquote(value: string): string {
-  const quoted = /^"(.*)"$/.exec(value) ?? /^'(.*)'$/.exec(value);
-  return quoted?.[1] ?? value;
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    return value.slice(1, -1).replace(/\\(["\\])/g, "$1");
+  }
+  if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+    return value.slice(1, -1).replace(/\\(['\\])/g, "$1");
+  }
+  return value;
 }
 
 function compilePattern(value: string): RegExp {

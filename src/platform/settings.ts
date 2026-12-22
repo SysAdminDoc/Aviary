@@ -344,6 +344,8 @@ export interface AviarySettings {
   };
   filter: {
     enabled: boolean;
+    /** Opt-in post-chrome button that opens an inline quick-mute popover. */
+    quickMuteAction: boolean;
     /** Field/operator/value rules, one expression per line. See features/filtering/rules.ts. */
     rules: string[];
     keywordRules: string[];
@@ -543,6 +545,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
   },
   filter: {
     enabled: false,
+    quickMuteAction: false,
     rules: [],
     keywordRules: [],
     regexRules: [],
@@ -989,6 +992,10 @@ export function normalizeSettings(input: unknown): AviarySettings {
     },
     filter: {
       enabled: booleanValue(filter.enabled, DEFAULT_SETTINGS.filter.enabled),
+      quickMuteAction: booleanValue(
+        filter.quickMuteAction,
+        DEFAULT_SETTINGS.filter.quickMuteAction
+      ),
       rules: stringArray(filter.rules, { maxItems: 100, maxLength: 400 }),
       dimSeenPosts: booleanValue(filter.dimSeenPosts, DEFAULT_SETTINGS.filter.dimSeenPosts),
       dimSeenSurfaces: surfaceArray(
