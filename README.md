@@ -25,7 +25,7 @@ The Control Center opens on **Quick setup**, with direct paths for quieting X, f
 downloading media and deleting account activity. Eight commonly used pages stay visible. Seven
 specialist pages sit under **More tools** until you need them.
 
-[Download v1.54.3](https://github.com/SysAdminDoc/Aviary/releases/tag/v1.54.3) · [Installation guide](docs/INSTALL.md) · [Feature reference](docs/FEATURES.md) · [Privacy](docs/PRIVACY.md)
+[Download the latest release](https://github.com/SysAdminDoc/Aviary/releases/latest) · [Installation guide](docs/INSTALL.md) · [Feature reference](docs/FEATURES.md) · [Privacy](docs/PRIVACY.md)
 
 ![Aviary's Quick setup page with four common tasks and six ready-made setups](docs/marketing/presets.png)
 
@@ -39,8 +39,8 @@ Use the Chromium extension for the most complete installation path.
 
 | Your browser | Download | Installation |
 | --- | --- | --- |
-| Chrome, Edge or Brave | [Chromium ZIP](https://github.com/SysAdminDoc/Aviary/releases/download/v1.54.3/extension-chrome-v1.54.3.zip) | Extract it to a folder you'll keep. Open your browser's extensions page, enable **Developer mode**, then choose **Load unpacked** and select the folder containing `manifest.json`. |
-| Firefox | [Firefox ZIP](https://github.com/SysAdminDoc/Aviary/releases/download/v1.54.3/extension-firefox-v1.54.3.zip) | Extract it. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, then select `manifest.json`. This unsigned add-on disappears when Firefox restarts. |
+| Chrome, Edge or Brave | [Chromium ZIP](https://github.com/SysAdminDoc/Aviary/releases/latest) | Download the `extension-chrome` ZIP from that page and extract it to a folder you'll keep. Open your browser's extensions page, enable **Developer mode**, then choose **Load unpacked** and select the folder containing `manifest.json`. |
+| Firefox | [Firefox ZIP](https://github.com/SysAdminDoc/Aviary/releases/latest) | Download the `extension-firefox` ZIP from that page and extract it. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, then select `manifest.json`. This unsigned add-on disappears when Firefox restarts. |
 | A userscript manager | [Install userscript](https://raw.githubusercontent.com/SysAdminDoc/Aviary/main/dist/aviary.user.js) | Open the link in Tampermonkey or Violentmonkey and review the manager's install prompt. On Chromium 138 and later, first turn on **Allow User Scripts** on the manager's extension details page. Read the limitation below before choosing this route. |
 
 The Firefox manifest still has a **placeholder add-on id**. It isn't an AMO-signed permanent
