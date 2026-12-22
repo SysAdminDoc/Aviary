@@ -493,14 +493,13 @@ function sharedLockRegisterStore(): SharedLockRegisterStore | undefined {
     return {
       kind: "userscript",
       async entries(prefix) {
-        const raw = await ensureUserscriptRoster(prefix);
-        return readUserscriptRoster(prefix, raw);
+        return readUserscriptContenders(prefix);
       },
-      async write(prefix, key, value) {
-        await updateUserscriptRoster(prefix, key, value);
+      async write(_prefix, key, value) {
+        await globalThis.GM_setValue!(key, value);
       },
-      async remove(prefix, key) {
-        await updateUserscriptRoster(prefix, key, undefined, true);
+      async remove(_prefix, key) {
+        await globalThis.GM_deleteValue!(key);
       }
     };
   }
@@ -513,10 +512,14 @@ function prefixFromRegisterKey(key: string): string {
 }
 
 const USERSCRIPT_ROSTER_VERSION = 1;
-const migratedUserscriptRosterPrefixes = new Set<string>();
 
 function lockRosterKey(prefix: string): string {
   return `${SHARED_LOCK_PREFIX}.roster.${encodeURIComponent(prefix)}`;
+}
+
+function isDirectContenderKey(prefix: string, candidate: string): boolean {
+  const keyPrefix = `${prefix}.`;
+  return candidate.startsWith(keyPrefix) && candidate.indexOf(".", keyPrefix.length) === -1;
 }
 
 function readUserscriptRoster(prefix: string, raw: unknown): Array<[string, unknown]> {
@@ -530,68 +533,52 @@ function readUserscriptRoster(prefix: string, raw: unknown): Array<[string, unkn
       Array.isArray(entry) &&
       entry.length === 2 &&
       typeof entry[0] === "string" &&
-      entry[0].startsWith(`${prefix}.`)
+      isDirectContenderKey(prefix, entry[0])
   );
 }
 
-async function migrateUserscriptRoster(prefix: string): Promise<void> {
-  if (typeof globalThis.GM_listValues !== "function") return;
-  const keys = (await globalThis.GM_listValues()).filter((key) => key.startsWith(`${prefix}.`));
-  const entries = await Promise.all(keys.map(async (key) => [
-    key,
-    await globalThis.GM_getValue!(key, undefined)
-  ] as [string, unknown]));
-  await globalThis.GM_setValue!(lockRosterKey(prefix), {
-    version: USERSCRIPT_ROSTER_VERSION,
-    prefix,
-    entries
-  });
-  migratedUserscriptRosterPrefixes.add(prefix);
-}
+/**
+ * Each userscript contender owns its own disjoint `prefix.<owner>` key so concurrent tabs never
+ * overwrite each other's Lamport register without compare-and-swap. Any legacy single-key roster
+ * left by an earlier build is read without mutating it (preserving active old-build peers) and
+ * deleted only once no active legacy entry remains.
+ */
+async function readUserscriptContenders(prefix: string): Promise<Array<[string, unknown]>> {
+  const allKeys = await globalThis.GM_listValues!();
+  const contenderKeys = allKeys.filter((candidate) => isDirectContenderKey(prefix, candidate));
+  const entries = new Map<string, unknown>();
 
-async function ensureUserscriptRoster(prefix: string): Promise<unknown> {
-  const key = lockRosterKey(prefix);
-  const current = await globalThis.GM_getValue!(key, undefined);
-  if (current !== undefined) return current;
-  if (migratedUserscriptRosterPrefixes.has(prefix)) return undefined;
-  await migrateUserscriptRoster(prefix);
-  return globalThis.GM_getValue!(key, undefined);
-}
-
-async function updateUserscriptRoster(
-  prefix: string,
-  key: string,
-  value: unknown,
-  remove = false
-): Promise<void> {
-  const rosterKey = lockRosterKey(prefix);
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const raw = await ensureUserscriptRoster(prefix);
-    const entries = new Map(readUserscriptRoster(prefix, raw));
-    if (remove) entries.delete(key);
-    else entries.set(key, value);
-    if (entries.size === 0) {
-      await globalThis.GM_deleteValue!(rosterKey);
-      migratedUserscriptRosterPrefixes.add(prefix);
-      return;
+  const values = await Promise.all(
+    contenderKeys.map(async (key) => [key, await globalThis.GM_getValue!(key, undefined)] as const)
+  );
+  for (const [key, value] of values) {
+    if (value !== undefined) {
+      entries.set(key, value);
     }
-    await globalThis.GM_setValue!(rosterKey, {
-      version: USERSCRIPT_ROSTER_VERSION,
-      prefix,
-      entries: [...entries.entries()]
-    });
-    const confirmed = new Map(readUserscriptRoster(prefix, await globalThis.GM_getValue!(rosterKey, undefined)));
-    if (remove ? !confirmed.has(key) : valuesEqual(confirmed.get(key), value)) return;
   }
-  throw new Error("The userscript lock roster did not settle");
-}
 
-function valuesEqual(left: unknown, right: unknown): boolean {
-  try {
-    return JSON.stringify(left) === JSON.stringify(right);
-  } catch {
-    return false;
+  const rosterKey = lockRosterKey(prefix);
+  if (allKeys.includes(rosterKey)) {
+    const rawRoster = await globalThis.GM_getValue!(rosterKey, undefined);
+    if (rawRoster !== undefined) {
+      const now = Date.now();
+      const legacyEntries = readUserscriptRoster(prefix, rawRoster);
+      const activeLegacy = legacyEntries.filter(
+        ([, value]) => isSharedLockContender(value) && value.expiresAt > now
+      );
+      if (activeLegacy.length === 0) {
+        await globalThis.GM_deleteValue!(rosterKey);
+      } else {
+        for (const [key, value] of activeLegacy) {
+          if (!entries.has(key)) {
+            entries.set(key, value);
+          }
+        }
+      }
+    }
   }
+
+  return [...entries.entries()];
 }
 
 /**

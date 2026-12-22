@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Userscript cross-tab storage lock mutual exclusion.** Replaced the userscript build's shared single-key lock roster with disjoint per-contender keys (`aviary.lock.v1.<name>.<owner>`) so concurrent X tabs can't overwrite each other's lock entries when saving settings or library stores at the same time. Active entries left by older builds are still honored during an upgrade without mutating the legacy roster key, and dotted lock names stay isolated from one another.
+
 ## 1.54.2 (2026-12-21)
 
 ### Changed

@@ -176,7 +176,7 @@ test("userscript contenders wait for cross-origin propagation before entering", 
   }
 });
 
-test("userscript lock polls read the roster value instead of listing manager storage", async () => {
+test("userscript contenders use disjoint per-contender keys without lost updates or reading unrelated values", async () => {
   const previous = {
     chrome: globalThis.chrome,
     GM_getValue: globalThis.GM_getValue,
@@ -186,32 +186,138 @@ test("userscript lock polls read the roster value instead of listing manager sto
   };
   const values = new Map();
   const getKeys = [];
-  let listCalls = 0;
+  const setKeys = [];
   delete globalThis.chrome;
+  // Seed an expired legacy roster entry so upgrade cleanup is also exercised.
+  const lockName = "aviary.userscript.perContender";
+  const prefix = `aviary.lock.v1.${encodeURIComponent(`aviary.${lockName}`)}`;
+  const legacyRosterKey = `aviary.lock.v1.roster.${encodeURIComponent(prefix)}`;
+  values.set(legacyRosterKey, {
+    version: 1,
+    prefix,
+    entries: [[`${prefix}.stale-owner`, {
+      version: 1,
+      owner: "stale-owner",
+      phase: "waiting",
+      ticket: 1,
+      mode: "exclusive",
+      expiresAt: Date.now() - 5_000
+    }]]
+  });
+
+  // Simulate async manager IPC delays across two independent tabs sharing one GM store.
   globalThis.GM_getValue = async (key, fallback) => {
     getKeys.push(key);
+    await new Promise((resolve) => setTimeout(resolve, 2));
     return values.has(key) ? structuredClone(values.get(key)) : fallback;
   };
   globalThis.GM_setValue = async (key, value) => {
+    setKeys.push(key);
+    await new Promise((resolve) => setTimeout(resolve, 2));
     values.set(key, structuredClone(value));
   };
   globalThis.GM_deleteValue = async (key) => {
+    await new Promise((resolve) => setTimeout(resolve, 2));
     values.delete(key);
   };
-  globalThis.GM_listValues = async () => {
-    listCalls += 1;
-    return [...values.keys(), ...Array.from({ length: 10_000 }, (_, index) => `unrelated.${index}`)];
-  };
+  globalThis.GM_listValues = async () => [
+    ...values.keys(),
+    ...Array.from({ length: 10_000 }, (_, index) => `unrelated.${index}`)
+  ];
 
   try {
-    const mod = await importSourceModule("src/platform/storage-lock.ts", { fresh: true });
+    // Load two fresh module instances to emulate two separate browser tabs (bypassing in-process chains).
+    const tabA = await importSourceModule("src/platform/storage-lock.ts", { fresh: true });
+    const tabB = await importSourceModule("src/platform/storage-lock.ts", { fresh: true });
+    let active = 0;
+    let maxActive = 0;
+    const order = [];
     await Promise.all([
-      mod.withStorageLock("aviary.userscript.roster", async () => "a"),
-      mod.withStorageLock("aviary.userscript.roster", async () => "b")
+      tabA.withStorageLock(lockName, async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        order.push("A-enter");
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        order.push("A-exit");
+        active -= 1;
+      }, { restoreGate: false }),
+      tabB.withStorageLock(lockName, async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        order.push("B-enter");
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        order.push("B-exit");
+        active -= 1;
+      }, { restoreGate: false })
     ]);
-    assert.equal(listCalls, 3, "each new lock prefix may migrate once, but polls must not repeat it");
-    assert.ok(getKeys.length > 0);
-    assert.ok(getKeys.every((key) => key.startsWith("aviary.lock.v1.roster.")));
+
+    assert.equal(maxActive, 1, `concurrent userscript tabs overlapped in critical section: ${order.join(",")}`);
+    assert.equal(order.length, 4);
+    assert.ok(setKeys.length >= 4);
+    assert.ok(
+      setKeys.every((key) => key.startsWith(`${prefix}.`)),
+      `userscript lock must write only disjoint per-contender keys, saw: ${setKeys.join(", ")}`
+    );
+    assert.ok(
+      getKeys.every((key) => !key.startsWith("unrelated.")),
+      "userscript lock must never read unrelated values returned by GM_listValues"
+    );
+    assert.equal(values.has(legacyRosterKey), false, "expired legacy roster key should be cleaned up");
+    assert.equal(
+      [...values.keys()].filter((key) => key.startsWith(`${prefix}.`)).length,
+      0,
+      "released per-contender keys must be deleted"
+    );
+
+    // Dotted prefix isolation: acquiring "library" with default restoreGate ("aviary.library.restore")
+    // and concurrent "foo" vs "foo.bar" must not self-deadlock or read across prefixes.
+    const nestedResult = await tabA.withStorageLock("library", async () => "no-deadlock");
+    assert.equal(nestedResult, "no-deadlock");
+
+    // Upgrade coexistence: an active legacy roster peer beside an expired entry must block entry
+    // without mutating the shared roster key, and drain cleanly once the active peer exits.
+    const upgradeName = "aviary.userscript.upgrade";
+    const upgradePrefix = `aviary.lock.v1.${encodeURIComponent(`aviary.${upgradeName}`)}`;
+    const upgradeRosterKey = `aviary.lock.v1.roster.${encodeURIComponent(upgradePrefix)}`;
+    values.set(upgradeRosterKey, {
+      version: 1,
+      prefix: upgradePrefix,
+      entries: [
+        [`${upgradePrefix}.expired-peer`, {
+          version: 1,
+          owner: "expired-peer",
+          phase: "waiting",
+          ticket: 1,
+          mode: "exclusive",
+          expiresAt: Date.now() - 5_000
+        }],
+        [`${upgradePrefix}.active-legacy`, {
+          version: 1,
+          owner: "active-legacy",
+          phase: "waiting",
+          ticket: 2,
+          mode: "exclusive",
+          expiresAt: Date.now() + 30_000
+        }]
+      ]
+    });
+    const setCountBeforeUpgrade = setKeys.length;
+    let enteredWhileLegacyHeld = false;
+    const upgradeWaiter = tabA.withStorageLock(upgradeName, async () => {
+      enteredWhileLegacyHeld = values.has(upgradeRosterKey);
+      return "after-legacy";
+    }, { restoreGate: false });
+    await new Promise((resolve) => setTimeout(resolve, tabA.USERSCRIPT_LOCK_SETTLE_MS + 60));
+    assert.equal(
+      setKeys.slice(setCountBeforeUpgrade).includes(upgradeRosterKey),
+      false,
+      "new build must never write to the shared legacy roster key"
+    );
+    assert.equal(values.has(upgradeRosterKey), true, "active legacy peer roster must remain intact");
+    // Simulate the legacy tab releasing its lock by deleting the legacy roster key.
+    values.delete(upgradeRosterKey);
+    assert.equal(await upgradeWaiter, "after-legacy");
+    assert.equal(enteredWhileLegacyHeld, false, "new contender must wait until active legacy peer clears");
   } finally {
     if (previous.chrome) globalThis.chrome = previous.chrome;
     else delete globalThis.chrome;
