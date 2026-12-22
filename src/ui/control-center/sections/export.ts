@@ -1,12 +1,21 @@
 import type { AviarySettings } from "../../../platform/settings.ts";
 import type { PanelContext } from "../panel-context.ts";
 
+/** File format names read the same in every language, except where one is a plain word. */
+const EXPORT_FORMATS: ReadonlyArray<readonly [AviarySettings["export"]["formats"][number], string]> = [
+  ["json", "JSON"],
+  ["csv", "CSV"],
+  ["html", "HTML"],
+  ["markdown", "Markdown"],
+  ["xlsx", "Excel"]
+];
+
 export function buildExportRows(ctx: PanelContext): HTMLElement[] {
   const rows: HTMLElement[] = [];
   rows.push(
     ctx.toggleRow(
       "Capture visible posts",
-      "Accumulate posts visible on the active page for the next export run.",
+      "Collects posts as you scroll, ready for your next export.",
       ctx.options.settings.export.enabled,
       async (checked) => {
         ctx.options.settings.export.enabled = checked;
@@ -14,190 +23,9 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       }
     )
   );
-  const formatsRow = ctx.textInputRow(
-    "Export formats",
-    "Comma-separated list. Supported: json, csv, html, markdown, xlsx.",
-    ctx.options.settings.export.formats.join(","),
-    async (value) => {
-      const parsed = value
-        .split(/[\s,]+/)
-        .map((entry) => entry.trim().toLowerCase())
-        .filter((entry) => entry.length > 0);
-      const supported = new Set(["json", "csv", "html", "markdown", "xlsx"]);
-      ctx.options.settings.export.formats = (parsed.filter((entry) => supported.has(entry)) as AviarySettings["export"]["formats"]);
-      if (ctx.options.settings.export.formats.length === 0) {
-        ctx.options.settings.export.formats = ["json"];
-      }
-      await ctx.saveCopy("Export formats: {formats}.", {
-        formats: ctx.options.settings.export.formats.join(", ")
-      });
-    }
-  );
-  const formatsInput = formatsRow.querySelector<HTMLInputElement>("input");
-  if (formatsInput) {
-    const supportedFormats = new Set(["json", "csv", "html", "markdown", "xlsx"]);
-    formatsInput.addEventListener("input", () => {
-      const parsed = formatsInput.value
-        .split(/[\s,]+/)
-        .map((entry) => entry.trim().toLowerCase())
-        .filter((entry) => entry.length > 0);
-      const valid = parsed.length > 0 && parsed.every((entry) => supportedFormats.has(entry));
-      formatsInput.setCustomValidity(
-        valid ? "" : ctx.t("Use comma-separated values from: json, csv, html, markdown, xlsx.")
-      );
-      ctx.syncFieldValidity(formatsInput);
-    });
-  }
-  rows.push(formatsRow);
-  rows.push(
-    ctx.toggleRow(
-      "Preserve raw payloads",
-      "Also store the raw GraphQL responses X sends this tab, so records can be re-parsed later. Session tokens are stripped before anything is written.",
-      ctx.options.settings.export.preserveRawPayloads,
-      async (checked) => {
-        ctx.options.settings.export.preserveRawPayloads = checked;
-        await ctx.save("Raw payload preference saved.");
-      }
-    )
-  );
-  rows.push(
-    ctx.toggleRow(
-      "Capture media bytes in export",
-      "Fetch media during the export action and include successful bytes with length and checksum; failed items remain retryable references.",
-      ctx.options.settings.export.captureMediaBytes,
-      async (checked) => {
-        ctx.options.settings.export.captureMediaBytes = checked;
-        await ctx.save(checked ? "Media byte capture on." : "Media byte capture off.");
-      }
-    )
-  );
-  rows.push(
-    ctx.toggleRow(
-      "Auto-discover query IDs",
-      "Scan loaded scripts for X GraphQL operation IDs and cache them locally.",
-      ctx.options.settings.export.autoDiscoverQueryIds,
-      async (checked) => {
-        ctx.options.settings.export.autoDiscoverQueryIds = checked;
-        await ctx.save("Query discovery preference saved.");
-      }
-    )
-  );
-  rows.push(
-    ctx.toggleRow(
-      "Include protected posts in share exports",
-      "Protected posts stay out of HTML, Markdown, WARC, WACZ, and static viewer output until you enable this explicitly. JSON and CSV remain archival and keep the audience field.",
-      ctx.options.settings.export.includeProtected,
-      async (checked) => {
-        ctx.options.settings.export.includeProtected = checked;
-        await ctx.save(checked ? "Protected post sharing enabled." : "Protected posts excluded from share exports.");
-      }
-    )
-  );
-  rows.push(
-    ctx.toggleRow(
-      "Include unknown-audience posts in share exports",
-      "DOM-only, imported, and older records stay out of share-oriented exports until you enable this explicitly. JSON and CSV remain archival.",
-      ctx.options.settings.export.includeUnknown,
-      async (checked) => {
-        ctx.options.settings.export.includeUnknown = checked;
-        await ctx.save(checked ? "Unknown-audience sharing enabled." : "Unknown-audience posts excluded from share exports.");
-      }
-    )
-  );
-  rows.push(
-    ctx.textInputRow(
-      "Save folder hint",
-      "Folder name (or path) used as the export ZIP root and download prefix.",
-      ctx.options.settings.media.lastSaveFolder,
-      async (value) => {
-        ctx.options.settings.media.lastSaveFolder = value;
-        await ctx.save("Save folder hint saved.");
-      }
-    )
-  );
-
-  const status = ctx.options.getExportStatus?.();
-  if (status) {
-    rows.push(
-      ctx.dataRow(
-        "Export status",
-        ctx.localizedCopy("{jobs} jobs tracked · {queries} GraphQL IDs cached", {
-          jobs: status.jobCount,
-          queries: status.knownQueries
-        })
-      )
-    );
-    if (status.audience) {
-      rows.push(
-        ctx.dataRow(
-          "Audience coverage",
-          ctx.localizedCopy("{public} public · {protected} protected · {unknown} unknown · {excluded} excluded from share exports", {
-            public: status.audience.public,
-            protected: status.audience.protected,
-            unknown: status.audience.unknown,
-            excluded: status.audience.excludedProtected + status.audience.excludedUnknown
-          })
-        )
-      );
-    }
-    if (status.jobCount === 0) {
-      rows.push(
-        ctx.readonlyRow(
-          "No export jobs yet",
-          "Turn Capture on, scroll a timeline, then export. Jobs and their records appear here."
-        )
-      );
-    }
-    for (const job of (status.jobs ?? []).slice(-3)) {
-      rows.push(
-        ctx.dataRow(
-          "Export job",
-          `${ctx.localizedCopy("{status} · {records} records · {surface}", {
-            status: job.status,
-            records: job.recordCount,
-            surface: job.surface
-          })}${job.error ? ` · ${job.error}` : ""}`
-        )
-      );
-      if (job.status === "running" && ctx.options.pauseExportJob) {
-        rows.push(
-          ctx.actionRow("Pause export job", { source: "Pause {jobId}.", values: { jobId: job.jobId } }, async () => {
-            const result = await ctx.options.pauseExportJob!(job.jobId);
-            if (!result.ok) throw new Error(result.error ?? "Export job could not be paused");
-            ctx.render();
-            ctx.setStatus("Export job paused.");
-          },
-          "The export job could not be paused. It may have already finished. Reopen this section to see its current state.")
-        );
-      }
-      if (job.status === "paused" && ctx.options.resumeExportJob) {
-        rows.push(
-          ctx.actionRow("Resume export job", { source: "Resume {jobId}.", values: { jobId: job.jobId } }, async () => {
-            const result = await ctx.options.resumeExportJob!(job.jobId);
-            if (!result.ok) throw new Error(result.error ?? "Export job could not be resumed");
-            ctx.render();
-            ctx.setStatus("Export job resumed.");
-          },
-          "The export job could not be resumed. Its checkpoint may have been cleared. Start a new export instead.")
-        );
-      }
-      if ((job.status === "running" || job.status === "paused" || job.status === "queued") && ctx.options.cancelExportJob) {
-        rows.push(
-          ctx.actionRow("Cancel export job", { source: "Cancel {jobId}.", values: { jobId: job.jobId } }, async () => {
-            const result = await ctx.options.cancelExportJob!(job.jobId);
-            if (!result.ok) throw new Error(result.error ?? "Export job could not be cancelled");
-            ctx.render();
-            ctx.setStatus("Export job cancelled.");
-          },
-          "The export job could not be cancelled. It may have already finished. Reopen this section to see its current state.")
-        );
-      }
-    }
-  }
-
   if (ctx.options.runExport) {
     rows.push(
-      ctx.actionRow("Export visible posts", "Collect the currently rendered posts and download a ZIP.", async () => {
+      ctx.actionRow("Export visible posts", "Downloads the posts on this page as a ZIP.", async () => {
         ctx.setStatus("Collecting visible posts…");
         try {
           const result = await ctx.options.runExport!();
@@ -234,7 +62,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Export standalone HTML snapshot",
-        "Download one self-contained HTML file with bounded inlined media that opens offline without extracting a ZIP. Respects the share-export audience settings above.",
+        "One HTML file with its pictures inside, readable offline. It follows the audience settings on this page.",
         async () => {
           ctx.setStatus("Building standalone HTML snapshot…");
           try {
@@ -264,7 +92,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Rebuild captured threads",
-        "Read captured replies in parent-first order. Missing parents stay visible as local gaps.",
+        "Puts captured replies back in conversation order and shows where a post is missing.",
         async () => {
           try {
             const result = await ctx.options.rebuildThreads!();
@@ -283,33 +111,12 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     );
   }
 
-  if (ctx.options.copyDiagnostics) {
-    rows.push(
-      ctx.actionRow("Copy diagnostics", "Copy support diagnostics (version, route, recent log).", async () => {
-        try {
-          await ctx.options.copyDiagnostics!();
-          ctx.setStatus("Diagnostics copied to clipboard.");
-        } catch (error) {
-          ctx.options.onError("Could not copy diagnostics", error);
-          ctx.setStatus("Could not copy diagnostics.");
-        }
-      })
-    );
-  }
-
-  if (ctx.options.downloadWarc || ctx.options.downloadWacz) {
-    rows.push(preservationArchiveRow(ctx));
-  }
-  if (ctx.options.downloadSignedWacz || ctx.options.exportWaczSigningKey) {
-    rows.push(waczSigningRow(ctx));
-  }
-
   if (ctx.options.exportToTarget) {
     const targets: Array<{ id: "clipboard-markdown" | "obsidian" | "notion" | "raw-json"; label: string; description: string }> = [
-      { id: "clipboard-markdown", label: "Copy as Markdown", description: "Push a plain Markdown export onto the clipboard." },
-      { id: "obsidian", label: "Save Obsidian Markdown", description: "Markdown with YAML frontmatter and Aviary tags." },
-      { id: "notion", label: "Save Notion Markdown", description: "Heading-first Markdown that Notion imports cleanly." },
-      { id: "raw-json", label: "Save records JSON", description: "Raw ExportRecord[] JSON without ZIP wrapping." }
+      { id: "clipboard-markdown", label: "Copy as Markdown", description: "Puts the posts on your clipboard as plain Markdown." },
+      { id: "obsidian", label: "Save Obsidian Markdown", description: "Markdown with properties and tags for Obsidian." },
+      { id: "notion", label: "Save Notion Markdown", description: "Markdown with headings that Notion imports cleanly." },
+      { id: "raw-json", label: "Save records JSON", description: "Every captured field in one JSON file, without a ZIP." }
     ];
     for (const target of targets) {
       rows.push(
@@ -333,11 +140,180 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     }
   }
 
+  rows.push(
+    ctx.chipRow(
+      "Export formats",
+      "Each format you pick becomes its own file in the ZIP.",
+      EXPORT_FORMATS,
+      ctx.options.settings.export.formats,
+      async (next) => {
+        ctx.options.settings.export.formats = next;
+        await ctx.save("Export formats saved.");
+      },
+      ctx.t("Keep at least one format.")
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
+      "Keep X's raw responses",
+      "Keeps exactly what X sent, so posts can be read again later. Sign-in tokens are removed first.",
+      ctx.options.settings.export.preserveRawPayloads,
+      async (checked) => {
+        ctx.options.settings.export.preserveRawPayloads = checked;
+        await ctx.save("Raw response setting saved.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
+      "Include media files",
+      "Downloads photos and videos into the export. Anything that fails keeps its link so you can try again.",
+      ctx.options.settings.export.captureMediaBytes,
+      async (checked) => {
+        ctx.options.settings.export.captureMediaBytes = checked;
+        await ctx.save(checked ? "Media files are included." : "Media files are left out.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
+      "Auto-discover query IDs",
+      "Reads X's current query IDs from its own scripts and remembers them on this device.",
+      ctx.options.settings.export.autoDiscoverQueryIds,
+      async (checked) => {
+        ctx.options.settings.export.autoDiscoverQueryIds = checked;
+        await ctx.save("Query discovery preference saved.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
+      "Include protected posts in share exports",
+      "Protected posts stay out of HTML, Markdown, web archives and the offline viewer unless you turn this on. JSON and CSV include them, marked as protected.",
+      ctx.options.settings.export.includeProtected,
+      async (checked) => {
+        ctx.options.settings.export.includeProtected = checked;
+        await ctx.save(checked ? "Protected post sharing enabled." : "Protected posts excluded from share exports.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
+      "Include unknown-audience posts in share exports",
+      "Some posts were saved without a record of who could see them. They stay out of the same files unless you turn this on. JSON and CSV include them.",
+      ctx.options.settings.export.includeUnknown,
+      async (checked) => {
+        ctx.options.settings.export.includeUnknown = checked;
+        await ctx.save(checked ? "Unknown-audience sharing enabled." : "Unknown-audience posts excluded from share exports.");
+      }
+    )
+  );
+  rows.push(
+    ctx.textInputRow(
+      "Folder name",
+      "The folder inside the ZIP, and the start of each file name.",
+      ctx.options.settings.media.lastSaveFolder,
+      async (value) => {
+        ctx.options.settings.media.lastSaveFolder = value;
+        await ctx.save("Folder name saved.");
+      }
+    )
+  );
+
+  if (ctx.options.downloadWarc || ctx.options.downloadWacz) {
+    rows.push(preservationArchiveRow(ctx));
+  }
+  if (ctx.options.downloadSignedWacz || ctx.options.exportWaczSigningKey) {
+    rows.push(waczSigningRow(ctx));
+  }
+
+  const status = ctx.options.getExportStatus?.();
+  if (status) {
+    // With no jobs these two would be a line of zeros above the row that says how to make one.
+    if (status.jobCount > 0) {
+      rows.push(
+        ctx.dataRow(
+          "Export status",
+          ctx.localizedCopy("{jobs} exports kept · {queries} query IDs saved", {
+            jobs: status.jobCount,
+            queries: status.knownQueries
+          })
+        )
+      );
+    }
+    if (status.audience && status.jobCount > 0) {
+      rows.push(
+        ctx.dataRow(
+          "Audience coverage",
+          ctx.localizedCopy("{public} public · {protected} protected · {unknown} unknown · {excluded} excluded from share exports", {
+            public: status.audience.public,
+            protected: status.audience.protected,
+            unknown: status.audience.unknown,
+            excluded: status.audience.excludedProtected + status.audience.excludedUnknown
+          })
+        )
+      );
+    }
+    if (status.jobCount === 0) {
+      rows.push(
+        ctx.emptyRow(
+          "No export jobs yet",
+          "Turn Capture on, scroll a timeline, then export. Jobs and their records appear here."
+        )
+      );
+    }
+    for (const job of (status.jobs ?? []).slice(-3)) {
+      rows.push(
+        ctx.dataRow(
+          "Export job",
+          `${ctx.localizedCopy("{status} · {records} records · {surface}", {
+            status: job.status,
+            records: job.recordCount,
+            surface: job.surface
+          })}${job.error ? ` · ${job.error}` : ""}`
+        )
+      );
+      if (job.status === "running" && ctx.options.pauseExportJob) {
+        rows.push(
+          ctx.actionRow("Pause export job", { source: "Pause {jobId}.", values: { jobId: job.jobId } }, async () => {
+            const result = await ctx.options.pauseExportJob!(job.jobId);
+            if (!result.ok) throw new Error(result.error ?? "Export job could not be paused");
+            ctx.render();
+            ctx.setStatus("Export job paused.");
+          },
+          "The export job couldn't be paused. It may have already finished. Reopen this section to see its current state.")
+        );
+      }
+      if (job.status === "paused" && ctx.options.resumeExportJob) {
+        rows.push(
+          ctx.actionRow("Resume export job", { source: "Resume {jobId}.", values: { jobId: job.jobId } }, async () => {
+            const result = await ctx.options.resumeExportJob!(job.jobId);
+            if (!result.ok) throw new Error(result.error ?? "Export job could not be resumed");
+            ctx.render();
+            ctx.setStatus("Export job resumed.");
+          },
+          "The export job couldn't be resumed. Its checkpoint may have been cleared. Start a new export instead.")
+        );
+      }
+      if ((job.status === "running" || job.status === "paused" || job.status === "queued") && ctx.options.cancelExportJob) {
+        rows.push(
+          ctx.actionRow("Cancel export job", { source: "Cancel {jobId}.", values: { jobId: job.jobId } }, async () => {
+            const result = await ctx.options.cancelExportJob!(job.jobId);
+            if (!result.ok) throw new Error(result.error ?? "Export job could not be cancelled");
+            ctx.render();
+            ctx.setStatus("Export job cancelled.");
+          },
+          "The export job couldn't be cancelled. It may have already finished. Reopen this section to see its current state.")
+        );
+      }
+    }
+  }
+
   if (ctx.options.getRetentionPolicy && ctx.options.saveRetentionPolicy) {
     rows.push(
       ctx.integerInputRow(
         "Records per ZIP",
-        "Split a long export across several archives instead of one huge file (25-1000).",
+        "Splits a long export into several ZIPs instead of one huge file (25 to 1,000).",
         ctx.options.settings.media.zipChunkSize,
         async (value) => {
           ctx.options.settings.media.zipChunkSize = value;
@@ -350,7 +326,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.integerInputRow(
         "Maximum export jobs",
-        "Keep the newest jobs. Use 0 for unlimited.",
+        "How many past exports to keep. 0 keeps them all.",
         policy.maxJobs,
         async (value) => {
           const before = ctx.options.getRetentionPolicy!();
@@ -363,7 +339,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.integerInputRow(
         "Maximum records per job",
-        "Keep the newest records in each job. Use 0 for unlimited.",
+        "How many of the newest records each export keeps. 0 keeps them all.",
         policy.maxRecordsPerJob,
         async (value) => {
           const before = ctx.options.getRetentionPolicy!();
@@ -376,7 +352,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.integerInputRow(
         "Maximum export age (days)",
-        "Remove older jobs at boot. Use 0 to disable age-based cleanup.",
+        "Exports older than this are removed when Aviary starts. 0 keeps them.",
         policy.maxAgeDays,
         async (value) => {
           const before = ctx.options.getRetentionPolicy!();
@@ -398,14 +374,18 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
   const description = ctx.el(
     "span",
     "av-row-description",
-    ctx.t("Download a raw WARC or a replay-ready WACZ. WACZ keeps archive and index members uncompressed.")
+    ctx.t("Standard web archive files. Open a WACZ in replayweb.page, or use a WARC with archiving tools.")
   );
   const estimate = ctx.options.getWaczEstimate?.();
   if (estimate) {
-    description.append(document.createTextNode(` ${ctx.localizedCopy(
-      "Estimated WACZ: {size} for {records} records.",
-      { size: ctx.formatBytes(estimate.estimatedBytes), records: estimate.records }
-    )}`));
+    description.append(document.createTextNode(` ${
+      estimate.records === 0
+        ? ctx.t("Capture or export some posts first.")
+        : ctx.localizedCopy("Estimated WACZ: {size} for {records} records.", {
+            size: ctx.formatBytes(estimate.estimatedBytes),
+            records: estimate.records
+          })
+    }`));
   }
   copy.append(ctx.el("span", "av-row-label", ctx.t("Preservation archive")), description);
 
@@ -451,7 +431,7 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
   }
 
   if (ctx.options.downloadWacz) {
-    const wacz = ctx.button("WACZ", "av-button av-button-primary");
+    const wacz = ctx.button("WACZ", "av-button av-button-secondary");
     wacz.type = "button";
     wacz.disabled = emptyArchive;
     archiveButtons.push(wacz);
@@ -560,13 +540,13 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
     };
     if (signing.state === "ready" && signing.fingerprint) {
       description.textContent = ctx.localizedCopy(
-        "Local identity {fingerprint}. It proves continuity of this key, not what X served.",
+        "Signing key {fingerprint}. It proves the same key signed your archives, not what X served.",
         { fingerprint: shortFingerprint(signing.fingerprint) }
       );
     } else if (signing.state === "invalid") {
       description.textContent = ctx.t("The stored keypair is invalid. Replace it before signing another archive.");
     } else {
-      description.textContent = ctx.t("First use creates a local P-384 identity. Signing stays off for ordinary WACZ downloads.");
+      description.textContent = ctx.t("The first time, Aviary makes a signing key on this device. Ordinary WACZ downloads aren't signed.");
     }
 
     actionButtons = [];
@@ -584,7 +564,7 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
             ctx.setStatus("Signing identity replaced.");
           } catch (error) {
             ctx.options.onError("Signing identity replacement failed", error);
-            ctx.setStatus("Could not replace the signing identity.");
+            ctx.setStatus("Couldn't replace the signing identity.");
           }
         });
       });
@@ -593,8 +573,9 @@ function waczSigningRow(ctx: PanelContext): HTMLElement {
     }
 
     if (ctx.options.downloadSignedWacz) {
-      const signed = ctx.button("Aviary-only WACZ proof", "av-button av-button-primary");
+      const signed = ctx.button("Sign and download", "av-button av-button-secondary");
       signed.type = "button";
+      signed.dataset.avAction = "Aviary-only WACZ proof";
       actionButtons.push(signed);
       signed.addEventListener("click", () => {
         void run(signed, "Creating Aviary-only WACZ proof…", async () => {

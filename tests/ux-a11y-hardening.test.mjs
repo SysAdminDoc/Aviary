@@ -156,19 +156,19 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       const searchIdx = libraryRows.findIndex((el) => el.querySelector(".av-library-media-download"));
       const reviewIdx = libraryRows.findIndex((el) => el.classList.contains("av-media-review"));
 
-      // 2b. F419(4): Account colours immediate live validation on same input event
-      const colorTextarea = shadow.querySelector('[data-av-label="Account colours"] textarea');
+      // 2b. F419(4): Account colors immediate live validation on same input event
+      const colorTextarea = shadow.querySelector('[data-av-label="Account colors"] textarea');
       colorTextarea.value = "alice: neon";
       colorTextarea.dispatchEvent(new Event("input", { bubbles: true }));
       const colorInvalidImmediate = colorTextarea.getAttribute("aria-invalid");
       shadow.querySelector(".av-transaction-bar button:not(.av-button-primary)").click();
 
-      // 2c. F419(4): Export formats immediate live validation on same input event
+      // 2c. F419(4): Export formats can't be emptied, and says why the moment the last one is unticked
       shadow.querySelector('[data-av-section="export"]').click();
-      const formatsInput = shadow.querySelector('[data-av-label="Export formats"] input');
-      formatsInput.value = "";
-      formatsInput.dispatchEvent(new Event("input", { bubbles: true }));
-      const formatsInvalidImmediate = formatsInput.getAttribute("aria-invalid");
+      const formatChips = [...shadow.querySelectorAll('[data-av-label="Export formats"] input[type="checkbox"]')];
+      for (const chip of formatChips) if (chip.checked) chip.click();
+      const formatsLeft = formatChips.filter((chip) => chip.checked).length;
+      const formatsProblem = shadow.querySelector('[data-av-label="Export formats"] .av-field-error:not([hidden])')?.textContent ?? "";
       shadow.querySelector(".av-transaction-bar button:not(.av-button-primary)").click();
 
       // 3. F419 & F437: Connections Semantic Search error renders role=alert without list role; hits render role=list & match count
@@ -289,7 +289,8 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
         downloadDisabledAfterEmpty,
         reviewAfterSearch: reviewIdx > searchIdx && searchIdx >= 0,
         colorInvalidImmediate,
-        formatsInvalidImmediate,
+        formatsLeft,
+        formatsProblem,
         crosspostWrappedInLabel,
         semAlertText,
         semResultsRoleOnError,
@@ -319,7 +320,8 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
     assert.equal(out.downloadDisabledAfterEmpty, false);
     assert.equal(out.reviewAfterSearch, true);
     assert.equal(out.colorInvalidImmediate, "true");
-    assert.equal(out.formatsInvalidImmediate, "true");
+    assert.equal(out.formatsLeft, 1, "an export needs at least one format");
+    assert.match(out.formatsProblem, /at least one/i);
     assert.equal(out.crosspostWrappedInLabel, true);
     assert.ok(out.semAlertText.length > 0, "Semantic search failure must render an alert inside results");
     assert.equal(out.semResultsRoleOnError, null, "role=list must be omitted when rendering an error alert");

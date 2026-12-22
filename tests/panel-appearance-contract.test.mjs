@@ -73,6 +73,12 @@ after(async () => {
  */
 const COLOUR_HELPERS = `
   window.parseColor = (value) => {
+    // color-mix() resolves to color(srgb r g b / a) with channels from 0 to 1.
+    const mixed = /color\\(srgb ([^)]+)\\)/.exec(value);
+    if (mixed) {
+      const [r, g, b, a = 1] = mixed[1].split(/[ /]+/).map(Number);
+      return { r: r * 255, g: g * 255, b: b * 255, a };
+    }
     const match = /rgba?\\(([^)]+)\\)/.exec(value);
     if (!match) return null;
     const parts = match[1].split(/[,/]/).map((piece) => piece.trim());
@@ -218,6 +224,34 @@ test("every painted theme keeps secondary row text above the AA floor", async ()
   }
 });
 
+test("a ticked box is filled in both color modes", async () => {
+  // The light rule that paints an empty box white used to outrank :checked, so every selected chip
+  // on a light X showed an empty box.
+  const { context, page } = await openPage();
+  try {
+    const fills = await page.evaluate((mount) => {
+      const shadow = eval(mount);
+      const host = document.getElementById("av-control-center");
+      shadow.querySelector('.av-nav-item[data-av-section="filtering"]').click();
+      const box = (checked) => {
+        const node = shadow.querySelector(`.av-chip input[type="checkbox"]${checked ? ":checked" : ":not(:checked)"}`);
+        node.style.transition = "none";
+        return getComputedStyle(node).backgroundColor;
+      };
+      return Object.fromEntries(["dark", "light"].map((mode) => {
+        host.dataset.avColorMode = mode;
+        return [mode, { on: box(true), off: box(false) }];
+      }));
+    }, MOUNT("(settings) => { settings.appearance.theme = 'dim'; }"));
+
+    for (const [mode, fill] of Object.entries(fills)) {
+      assert.notEqual(fill.on, fill.off, `${mode}: a ticked box looks the same as an empty one`);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
 test("a coarse pointer gets rows big enough to hit", async () => {
   const { context, page } = await openPage({
     viewport: { width: 1280, height: 900 },
@@ -254,14 +288,15 @@ test("a narrow window still fits the panel on screen", async () => {
     const layout = await page.evaluate((mount) => {
       const shadow = eval(mount);
       const panel = shadow.querySelector(".av-panel").getBoundingClientRect();
-      const taskGrid = shadow.querySelector(".av-start-task-grid");
+      const tasks = [...shadow.querySelectorAll(".av-start-task")].map((task) => task.getBoundingClientRect());
       return {
         narrow: matchMedia("(max-width: 760px)").matches,
         width: panel.width,
         viewport: window.innerWidth,
         overflowsRight: panel.right > window.innerWidth + 1,
         overflowsLeft: panel.left < -1,
-        taskColumns: getComputedStyle(taskGrid).gridTemplateColumns.split(" ").length
+        tasks: tasks.length,
+        taskColumns: new Set(tasks.map((task) => Math.round(task.left))).size
       };
     }, MOUNT("(settings) => { settings.appearance.theme = 'dim'; }"));
 
@@ -269,7 +304,8 @@ test("a narrow window still fits the panel on screen", async () => {
     assert.ok(layout.width <= layout.viewport, `panel is ${layout.width}px in a ${layout.viewport}px window`);
     assert.equal(layout.overflowsRight, false, "the panel must not run off the right edge");
     assert.equal(layout.overflowsLeft, false);
-    assert.equal(layout.taskColumns, 1, "common task cards must stack before their copy becomes cramped");
+    assert.ok(layout.tasks > 1);
+    assert.equal(layout.taskColumns, 1, "common tasks must stack before their copy becomes cramped");
   } finally {
     await context.close();
   }
@@ -636,6 +672,7 @@ test("the control center uses a flat, readable settings hierarchy", async () => 
         rowBorderLeft: rowStyle.borderLeftWidth,
         rowBorderRight: rowStyle.borderRightWidth,
         rowBorderBottom: rowStyle.borderBottomWidth,
+        divider: getComputedStyle(row, "::after").height,
         rowBackground: rowStyle.backgroundColor,
         navBorder: navStyle.borderTopWidth,
         versionBorder: versionStyle.borderTopWidth,
@@ -647,7 +684,9 @@ test("the control center uses a flat, readable settings hierarchy", async () => 
     assert.ok(system.rowFont >= 13, `helper text is only ${system.rowFont}px`);
     assert.equal(system.rowBorderLeft, "0px");
     assert.equal(system.rowBorderRight, "0px");
-    assert.equal(system.rowBorderBottom, "1px");
+    // The hairline is painted inside the row so it lines up with the text, not as a full-width border.
+    assert.equal(system.rowBorderBottom, "0px");
+    assert.equal(system.divider, "1px");
     assert.equal(system.rowBackground, "rgba(0, 0, 0, 0)");
     assert.equal(system.navBorder, "0px");
     assert.equal(system.versionBorder, "0px");
@@ -743,7 +782,7 @@ test("no rendered copy advertises a shipped feature as unavailable", async () =>
 
     // Copy that describes a bounded effect has to be there in place of the promise it replaced.
     assert.ok(
-      copy.some((line) => line.includes("Pin video playlists to their best rendition")),
+      copy.some((line) => line.includes("Play the best video quality")),
       "the bounded video-quality label is gone"
     );
 
@@ -774,7 +813,7 @@ test("turning on video quality reports what it actually rewrote", async () => {
       shadow.querySelector(".av-launcher").click();
       shadow.querySelector('.av-nav-item[data-av-section="performance"]').click();
       const found = [...shadow.querySelectorAll(".av-row")].find(
-        (candidate) => candidate.dataset.avLabel === "Playlists rewritten"
+        (candidate) => candidate.dataset.avLabel === "Videos raised to best quality"
       );
       return found?.querySelector(".av-row-description")?.textContent ?? null;
     });

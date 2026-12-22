@@ -1,14 +1,14 @@
 import type { MediaSidecarFormat, RateLimitMode } from "../../../platform/settings.ts";
+import type { MediaStatus } from "../../control-center.ts";
 import type { PanelContext } from "../panel-context.ts";
 import { MEDIA_LAYOUT_OPTIONS } from "../constants.ts";
 
 export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   const rows: HTMLElement[] = [];
-  ctx.t("The download preference applies to every media control.");
   rows.push(
     ctx.toggleRow(
       "Show download buttons",
-      "Add one Download action to each media post, plus per-asset controls. Turning this off also hides Copy media links.",
+      "Adds a Download button to every post with media.",
       ctx.options.settings.media.buttons,
       async (checked) => {
         ctx.options.settings.media.buttons = checked;
@@ -19,7 +19,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Show Copy media links",
-      "Add a post action that copies the best direct image, GIF, video, audio, and caption URLs, one per line. It copies only that post's own media and requires the media controls above.",
+      "Adds a button that copies the links to a post's photos, videos, audio and captions, one per line.",
       ctx.options.settings.media.copyMediaLinks,
       async (checked) => {
         ctx.options.settings.media.copyMediaLinks = checked;
@@ -30,7 +30,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Show post image card button",
-      "Add a Card action to each post that renders a local PNG card with explicit author, timestamp, permalink, media ownership, and alt text.",
+      "Adds a Card button that turns a post into a PNG picture with its author, time, link and alt text.",
       ctx.options.settings.media.postCardButton,
       async (checked) => {
         ctx.options.settings.media.postCardButton = checked;
@@ -41,7 +41,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Prefer original quality",
-      "Try source-format name=orig first, then 4096x4096 if it fails.",
+      "Saves the original upload, or the largest copy when X won't give that one.",
       ctx.options.settings.media.preferOriginalImages,
       async (checked) => {
         ctx.options.settings.media.preferOriginalImages = checked;
@@ -50,17 +50,9 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     )
   );
   rows.push(
-    ctx.readonlyRow(
-      "Original quality status",
-      ctx.options.settings.media.buttons
-        ? "The download preference applies to every media control."
-        : "Original quality is applied when download controls are enabled."
-    )
-  );
-  rows.push(
     ctx.toggleRow(
       "Show images at original quality",
-      "Loads timeline photos at full size instead of the version X picks for the slot. Sharper, and several times the bytes.",
+      "Loads full-size photos in the timeline. They're sharper, and use several times the data.",
       ctx.options.settings.media.inlineOriginalImages,
       async (checked) => {
         ctx.options.settings.media.inlineOriginalImages = checked;
@@ -82,7 +74,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "Filename template",
-      "Fields: {handle}, {account}, {authorId}, {tweetId}, {mediaId}, {index}, {total}, {date} (download date), {postDate} (post date), {text}, {ext}. {account} is an alias for the publishing handle and can create per-account folders.",
+      "Fields: {handle}, {account}, {authorId}, {tweetId}, {mediaId}, {index}, {total}, {date} (download date), {postDate} (post date), {text}, {ext}. Start with {account}/ to give each account its own folder.",
       ctx.options.settings.media.filenameTemplate,
       async (value) => {
         ctx.options.settings.media.filenameTemplate = value.length > 0 ? value : "{handle}_{tweetId}_{index}";
@@ -102,16 +94,16 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
       async (value) => {
         if (value === "off" || value === "text" || value === "json") {
           ctx.options.settings.media.sidecarFormat = value as MediaSidecarFormat;
-          await ctx.save("Media sidecar preference saved.");
+          await ctx.save("Metadata sidecar saved.");
         }
       },
-      "Save a local text or JSON companion after each completed media download."
+      "Saves a small text or JSON file with the post's details beside each download."
     )
   );
   rows.push(
     ctx.toggleRow(
       "Match visually similar images",
-      "Compare a 256-bit visual signature too. Similar flat compositions can be mistaken for a match, so this stays off by default.",
+      "Also skips pictures that look the same. Plain images can be mistaken for each other, so this starts off.",
       ctx.options.settings.media.perceptualDedup,
       async (checked) => {
         ctx.options.settings.media.perceptualDedup = checked;
@@ -122,7 +114,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Duplicate history",
-      "Skip the same X asset or exact image bytes without storing its source URL.",
+      "Skips files you've already saved. Aviary keeps a fingerprint of each one, never its link.",
       ctx.options.settings.media.downloadHistory,
       async (checked) => {
         ctx.options.settings.media.downloadHistory = checked;
@@ -133,7 +125,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.integerInputRow(
       "Concurrent downloads",
-      "Maximum media downloads in flight during a batch (1-6).",
+      "How many files download at once (1 to 6).",
       ctx.options.settings.jobs.concurrentDownloads,
       async (value) => {
         ctx.options.settings.jobs.concurrentDownloads = Math.max(1, Math.min(6, Math.trunc(value)));
@@ -156,7 +148,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
           await ctx.save("Download pacing saved.");
         }
       },
-      "Controls the opening burst and sustained pace of batch media requests."
+      "How quickly a big batch asks X for files."
     )
   );
 
@@ -164,7 +156,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Download all visible media",
-        "Queue every photo, video, GIF, thumbnail, audio track, and caption track currently visible on this page.",
+        "Saves every photo, video, GIF, thumbnail, audio track and caption on this page right now.",
         async () => {
           ctx.setStatus("Downloading media from this view…");
           try {
@@ -172,8 +164,8 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
             ctx.render();
             ctx.setStatusCopy(
               result.cancelled
-                ? "Batch cancelled: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total})."
-                : "Batch finished: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total}).",
+                ? "Batch cancelled: {downloaded} saved · {started} running · {opened} opened · {duplicate} duplicates · {failed} failed (of {total})."
+                : "Batch finished: {downloaded} saved · {started} running · {opened} opened · {duplicate} duplicates · {failed} failed (of {total}).",
               {
                 downloaded: result.downloaded,
                 started: result.started,
@@ -197,8 +189,8 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.dataRow(
         "Download status",
-        ctx.localizedCopy(
-          "{running} running / {queued} queued / {paused} paused / {completed} done / {opened} opened / {duplicate} dup / {failed} failed",
+        hasMediaActivity(status) ? ctx.localizedCopy(
+          "{running} running · {queued} queued · {paused} paused · {completed} done · {opened} opened · {duplicate} duplicates · {failed} failed",
           {
             running: status.running,
             queued: status.queued ?? 0,
@@ -208,33 +200,110 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
             duplicate: status.duplicate,
             failed: status.failed
           }
-        )
+        ) : ctx.t("Nothing in the queue.")
       )
     );
-    if (status.batch) {
+    if (status.batch) rows.push(activeBatchRow(ctx, status.batch));
+  }
+  if (ctx.options.getCapturedMediaCount && ctx.options.runCapturedMediaBatch) {
+    const audioCount = ctx.options.getCapturedMediaCount("", "audio");
+    if (audioCount > 0) {
       rows.push(
-        ctx.dataRow(
-          "Active media batch",
-          ctx.localizedCopy(
-            "{status} · {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed of {total}",
-            {
-              status: status.batch.status,
-              downloaded: status.batch.downloaded,
-              started: status.batch.started,
-              opened: status.batch.opened,
-              duplicate: status.batch.duplicate,
-              failed: status.batch.failed,
-              total: status.batch.total
-            }
-          )
+        ctx.actionRow(
+          "Download captured audio",
+          {
+            source: "Saves the audio from posts you've captured. {count} available.",
+            values: { count: audioCount }
+          },
+          async () => {
+            const result = await ctx.options.runCapturedMediaBatch!("", "audio");
+            ctx.render();
+            ctx.setStatusCopy("Captured media finished: {downloaded} saved · {duplicate} duplicates · {failed} failed.", {
+              downloaded: result.downloaded,
+              duplicate: result.duplicate,
+              failed: result.failed
+            });
+          },
+          "That batch couldn't run. Grant download access on the Aviary permissions page, then try again."
         )
       );
     }
+    const subtitleCount = ctx.options.getCapturedMediaCount("", "subtitle");
+    if (subtitleCount > 0) {
+      rows.push(
+        ctx.actionRow(
+          "Download captured captions",
+          {
+            source: "Saves the captions from posts you've captured. {count} available.",
+            values: { count: subtitleCount }
+          },
+          async () => {
+            const result = await ctx.options.runCapturedMediaBatch!("", "subtitle");
+            ctx.render();
+            ctx.setStatusCopy("Captured media finished: {downloaded} saved · {duplicate} duplicates · {failed} failed.", {
+              downloaded: result.downloaded,
+              duplicate: result.duplicate,
+              failed: result.failed
+            });
+          },
+          "That batch couldn't run. Grant download access on the Aviary permissions page, then try again."
+        )
+      );
+    }
+  }
+
+  if (ctx.options.resumePendingMediaJobs) {
+    rows.push(
+      ctx.actionRow("Resume queued media", "Picks up downloads left over from last time.", async () => {
+        const result = await ctx.options.resumePendingMediaJobs!();
+        ctx.render();
+        ctx.setStatusCopy(
+          result.cancelled
+            ? "Queued media recovery cancelled after {downloaded} saved, {started} still running, and {opened} opened."
+            : "Queued media recovery finished: {downloaded} saved · {started} running · {opened} opened · {failed} failed.",
+          {
+            downloaded: result.downloaded,
+            started: result.started,
+            opened: result.opened,
+            failed: result.failed
+          }
+        );
+      },
+      "The queued downloads couldn't be resumed. Grant download access on the Aviary permissions page, then try again.")
+    );
+  }
+  if (ctx.options.retryFailedMediaJobs) {
+    rows.push(
+      ctx.actionRow("Retry failed media", "Tries every failed or cancelled download again.", async () => {
+        const result = await ctx.options.retryFailedMediaJobs!();
+        ctx.render();
+        if (result.total === 0) {
+          ctx.setStatus("No failed downloads to retry.");
+        } else {
+          ctx.setStatusCopy(
+            "Media retry finished: {downloaded} saved · {started} running · {opened} opened · {failed} failed.",
+            {
+              downloaded: result.downloaded,
+              started: result.started,
+              opened: result.opened,
+              failed: result.failed
+            }
+          );
+        }
+      },
+      "The failed downloads couldn't be retried. Grant download access on the Aviary permissions page, then try again.")
+    );
+  }
+
+  if (status) {
     rows.push(ctx.dataRow("History entries", String(status.historySize)));
+  }
+  // With nothing in the history these three could only report zeros.
+  if (status && status.historySize > 0) {
     rows.push(
       ctx.dataRow(
         "Duplicate matches",
-        ctx.localizedCopy("{exact} exact / {identity} same X asset / {perceptual} visual", {
+        ctx.localizedCopy("{exact} exact · {identity} same file on X · {perceptual} look alike", {
           exact: status.historyMatches.exact,
           identity: status.historyMatches.identity,
           perceptual: status.historyMatches.perceptual
@@ -244,9 +313,9 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     if (status.qualityReceipts) {
       rows.push(
         ctx.dataRow(
-          "Quality receipts",
+          "Download quality",
           ctx.localizedCopy(
-            "{original} original / {bestDirect} best direct / {fallback} fallback / {unknown} unknown",
+            "{original} original · {bestDirect} best direct · {fallback} smaller copy · {unknown} unknown",
             {
               original: status.qualityReceipts.original,
               bestDirect: status.qualityReceipts.bestDirect,
@@ -263,7 +332,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
         status.lastHistoryMatch === "exact"
           ? ctx.t("Exact downloaded bytes")
           : status.lastHistoryMatch === "identity"
-            ? ctx.t("Same X media asset")
+            ? ctx.t("Same file on X")
             : status.lastHistoryMatch === "perceptual"
               ? ctx.t("Visually similar image")
               : ctx.t("No duplicate match recorded")
@@ -273,13 +342,13 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearMediaHistory) {
     rows.push(
-      ctx.confirmActionRow("Clear download history", "Reset the local dedup index.", async () => {
+      ctx.confirmActionRow("Clear download history", "Forgets what you've downloaded, so the same file can be saved again.", async () => {
         try {
           await ctx.options.clearMediaHistory?.();
           await ctx.save("History cleared.");
         } catch (error) {
           ctx.options.onError("Could not clear download history", error);
-          ctx.setStatus("Could not clear history.");
+          ctx.setStatus("Couldn't clear history.");
         }
       })
     );
@@ -291,7 +360,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Export download history")),
-      ctx.el("span", "av-row-description", ctx.t("Export the local dedup records as JSON and CSV for a chosen date range. Source media URLs are never included."))
+      ctx.el("span", "av-row-description", ctx.t("Saves the list of past downloads as JSON and CSV for the dates you pick. Links aren't included."))
     );
     const controls = ctx.el("div", "av-inline-controls");
     const from = document.createElement("input");
@@ -340,7 +409,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
         })
         .catch((error: unknown) => {
           ctx.options.onError("Download history export failed", error);
-          ctx.setStatus("Could not export download history.");
+          ctx.setStatus("Couldn't export download history.");
         })
         .finally(() => {
           exportButton.disabled = false;
@@ -352,150 +421,77 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     rows.push(row);
   }
 
-  if (ctx.options.getCapturedMediaCount && ctx.options.runCapturedMediaBatch) {
-    const audioCount = ctx.options.getCapturedMediaCount("", "audio");
-    if (audioCount > 0) {
-      rows.push(
-        ctx.actionRow(
-          "Download captured audio",
-          {
-            source: "Download audio tracks already present in local captures. No metadata discovery request is made. {count} available.",
-            values: { count: audioCount }
-          },
-          async () => {
-            const result = await ctx.options.runCapturedMediaBatch!("", "audio");
-            ctx.render();
-            ctx.setStatusCopy("Captured media finished: {downloaded} saved / {duplicate} dup / {failed} failed.", {
-              downloaded: result.downloaded,
-              duplicate: result.duplicate,
-              failed: result.failed
-            });
-          },
-          "That batch could not run. Grant download access on the Aviary permissions page, then try again."
-        )
-      );
-    }
-    const subtitleCount = ctx.options.getCapturedMediaCount("", "subtitle");
-    if (subtitleCount > 0) {
-      rows.push(
-        ctx.actionRow(
-          "Download captured captions",
-          {
-            source: "Download caption tracks already present in local captures. No metadata discovery request is made. {count} available.",
-            values: { count: subtitleCount }
-          },
-          async () => {
-            const result = await ctx.options.runCapturedMediaBatch!("", "subtitle");
-            ctx.render();
-            ctx.setStatusCopy("Captured media finished: {downloaded} saved / {duplicate} dup / {failed} failed.", {
-              downloaded: result.downloaded,
-              duplicate: result.duplicate,
-              failed: result.failed
-            });
-          },
-          "That batch could not run. Grant download access on the Aviary permissions page, then try again."
-        )
-      );
-    }
-  }
-
-  const mediaControlAction = (
-    label: string,
-    description: string,
-    action: () => { ok: boolean; error?: string },
-    success: string,
-    disabled = false
-  ): void => {
-    const actionEl = ctx.actionRow(
-      label,
-      description,
-      async () => {
-        const result = action();
-        if (!result.ok) {
-          throw new Error(result.error ?? `${label} failed`);
-        }
-        ctx.render();
-        ctx.setStatus(success);
-      },
-      "The batch did not take that instruction. It may have already finished. Reopen this section to see its current state."
-    );
-    if (disabled) {
-      const button = actionEl.querySelector<HTMLButtonElement>("button");
-      if (button) button.disabled = true;
-    }
-    rows.push(actionEl);
-  };
-
-  const batchStatus = status?.batch?.status;
-  if (ctx.options.pauseMediaBatch) {
-    mediaControlAction(
-      "Pause media batch",
-      "Stop starting new downloads; the current downloads finish and the queue remains resumable.",
-      ctx.options.pauseMediaBatch,
-      "Media batch paused.",
-      status !== undefined && batchStatus !== "running"
-    );
-  }
-  if (ctx.options.resumeMediaBatch) {
-    mediaControlAction(
-      "Resume media batch",
-      "Continue the active batch from its durable queue.",
-      ctx.options.resumeMediaBatch,
-      "Media batch resumed.",
-      status !== undefined && batchStatus !== "paused"
-    );
-  }
-  if (ctx.options.cancelMediaBatch) {
-    mediaControlAction(
-      "Cancel media batch",
-      "Stop scheduling new downloads and leave unfinished queue entries available for recovery.",
-      ctx.options.cancelMediaBatch,
-      "Media batch cancelling.",
-      status !== undefined && batchStatus !== "running" && batchStatus !== "paused"
-    );
-  }
-  if (ctx.options.resumePendingMediaJobs) {
-    rows.push(
-      ctx.actionRow("Resume queued media", "Recover paused or queued downloads from an earlier session.", async () => {
-        const result = await ctx.options.resumePendingMediaJobs!();
-        ctx.render();
-        ctx.setStatusCopy(
-          result.cancelled
-            ? "Queued media recovery cancelled after {downloaded} saved, {started} still running, and {opened} opened."
-            : "Queued media recovery finished: {downloaded} saved / {started} running / {opened} opened / {failed} failed.",
-          {
-            downloaded: result.downloaded,
-            started: result.started,
-            opened: result.opened,
-            failed: result.failed
-          }
-        );
-      },
-      "The queued downloads could not be resumed. Grant download access on the Aviary permissions page, then try again.")
-    );
-  }
-  if (ctx.options.retryFailedMediaJobs) {
-    rows.push(
-      ctx.actionRow("Retry failed media", "Retry every failed or cancelled media job in the durable queue.", async () => {
-        const result = await ctx.options.retryFailedMediaJobs!();
-        ctx.render();
-        if (result.total === 0) {
-          ctx.setStatus("No failed media jobs to retry.");
-        } else {
-          ctx.setStatusCopy(
-            "Media retry finished: {downloaded} saved / {started} running / {opened} opened / {failed} failed.",
-            {
-              downloaded: result.downloaded,
-              started: result.started,
-              opened: result.opened,
-              failed: result.failed
-            }
-          );
-        }
-      },
-      "The failed downloads could not be retried. Grant download access on the Aviary permissions page, then try again.")
-    );
-  }
-
   return rows;
+}
+
+type MediaBatch = NonNullable<ReturnType<NonNullable<PanelContext["options"]["getMediaStatus"]>>["batch"]>;
+
+/** The running batch and the controls it can take right now. Nothing is drawn while there is none. */
+/** False while every counter is zero, which one sentence says better than seven numbers. */
+function hasMediaActivity(status: MediaStatus): boolean {
+  return [
+    status.running,
+    status.queued,
+    status.paused,
+    status.completed,
+    status.opened,
+    status.duplicate,
+    status.failed
+  ].some((count) => (count ?? 0) > 0);
+}
+
+function activeBatchRow(ctx: PanelContext, batch: MediaBatch): HTMLElement {
+  const state = { running: ctx.t("running"), paused: ctx.t("paused"), cancelling: ctx.t("cancelling") };
+  const row = ctx.el("div", "av-row av-row-stack");
+  row.dataset.avLabel = "Active media batch";
+  const copy = ctx.el("span", "av-row-copy");
+  copy.append(
+    ctx.el("span", "av-row-label", ctx.t("Active media batch")),
+    ctx.el(
+      "span",
+      "av-row-description",
+      ctx.localizedCopy(
+        "{status} · {downloaded} saved · {started} running · {opened} opened · {duplicate} duplicates · {failed} failed of {total}",
+        {
+          status: state[batch.status],
+          downloaded: batch.downloaded,
+          started: batch.started,
+          opened: batch.opened,
+          duplicate: batch.duplicate,
+          failed: batch.failed,
+          total: batch.total
+        }
+      )
+    )
+  );
+  row.append(copy);
+
+  const controls = ctx.el("div", "av-inline-controls");
+  const control = (button: HTMLButtonElement, action: () => { ok: boolean; error?: string }, done: () => void): void => {
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (ctx.guardDraft()) return;
+      const result = action();
+      if (!result.ok) {
+        ctx.options.onError("Media batch control failed", new Error(result.error ?? "The batch refused it"));
+        ctx.setStatus("The batch may have finished already. Reopen this page to check.");
+        return;
+      }
+      ctx.render();
+      done();
+    });
+    controls.append(button);
+  };
+  const { pauseMediaBatch, resumeMediaBatch, cancelMediaBatch } = ctx.options;
+  if (batch.status === "running" && pauseMediaBatch) {
+    control(ctx.button("Pause", "av-button av-button-secondary"), pauseMediaBatch, () => ctx.setStatus("Media batch paused."));
+  }
+  if (batch.status === "paused" && resumeMediaBatch) {
+    control(ctx.button("Resume", "av-button av-button-secondary"), resumeMediaBatch, () => ctx.setStatus("Media batch resumed."));
+  }
+  if ((batch.status === "running" || batch.status === "paused") && cancelMediaBatch) {
+    control(ctx.button("Cancel", "av-button av-button-secondary"), cancelMediaBatch, () => ctx.setStatus("Media batch cancelling."));
+  }
+  if (controls.childElementCount > 0) row.append(controls);
+  return row;
 }

@@ -31,13 +31,13 @@ These are the only Aviary-triggered network paths:
 | Feature | When it leaves the browser | Destination and data |
 |---|---|---|
 | Media Save / Thumb / captured Library batch | After you click a media button or the Library download action | The selected X image, video, audio, or caption URL, or URLs already stored in local capture records. A browser/userscript downloader handles each file. Optional text or JSON sidecars are built locally after a completed save. |
-| Export media-byte capture | Only when **Capture media bytes in export** is enabled and you click export or **Download standalone HTML snapshot** | The selected X media URLs for eligible posts; successful response bytes, length, and checksum are placed in that local package (or inlined as `data:` URIs in the standalone HTML file), while failures remain local retryable metadata. |
+| Export media-byte capture | Only when **Include media files** is enabled and you click export or **Download standalone HTML snapshot** | The selected X media URLs for eligible posts; successful response bytes, length, and checksum are placed in that local package (or inlined as `data:` URIs in the standalone HTML file), while failures remain local retryable metadata. |
 | Aria2 handoff | When enabled, configured, and the media meets the threshold | Your configured JSON-RPC endpoint; the media URL, filename, and optional RPC secret are sent. |
 | Local yt-dlp handoff | Only after you enable it and click **Send to yt-dlp** for an observed adaptive manifest | Your configured loopback helper; only the observed `video.twimg.com` manifest URL, filename, and fixed format policy are sent. X post URLs, cookies, and bearer tokens are excluded. |
 | Bluesky / Mastodon | After you click the corresponding crosspost action | Your configured service (plus `video.bsky.app` via short-lived Bluesky service auth when attaching a video to Bluesky); composer text, thread metadata, and optionally the last downloaded media when attachment is enabled. |
 | AI provider | When AI runs is enabled, you review the disclosure, and you send a provider-backed command | Your configured endpoint; the prompt built from the selected post and configured system text. The review shows fields, character/token estimate, retention notice, network status, and byte budget. |
 | Semantic search | When you rebuild the index, explicitly add semantic ranking to a query, or enable auto-embedding | Your configured embeddings endpoint; the model and record text sent for each embedding request. The Control Center shows the destination, fields, retention notice, and byte budget before auto-indexing. |
-| Bookmark mirror | Never; it reads only GraphQL responses already delivered to the page when **Preserve raw payloads** is enabled | No new destination. Matching bookmark timeline payloads are parsed locally and the tweet text, handle, permalink, operation name, and timestamp are stored in `aviary.library.bookmarks.v1`. |
+| Bookmark mirror | Never; it reads only GraphQL responses already delivered to the page when **Keep X's raw responses** is enabled | No new destination. Matching bookmark timeline payloads are parsed locally and the tweet text, handle, permalink, operation name, and timestamp are stored in `aviary.library.bookmarks.v1`. |
 | Captured thread reader | Never; it reads only records already stored in the local export checkpoints | No destination. Root, parent, author, and creation metadata are parsed from captured GraphQL bodies, and missing parents remain local gaps. |
 | Analytics refusal | When beacon blocking is enabled | No new destination; matching analytics beacons are intercepted before they leave the page. |
 
@@ -161,7 +161,7 @@ bounded roster under one manager key.
 | `aviary.media.queue.v1` | Queued, paused, failed, opened, and completed media jobs. A job can include X media URLs, fallback URLs, a filename, media kind/id, a browser download id, a bounded quality receipt, and an opted-in sidecar request with bounded post text, account, post id, permalink, and queue time. | Resume/retry media work and create the sidecar only after a confirmed save; completed history is separately clearable. |
 | `aviary.waczSigning.v1` | An opt-in local ECDSA-P384-SHA256 identity, including its private key, public key, fingerprint, and creation time | Create an Aviary-only WACZ proof and export the keypair explicitly. It is never included in routine library backups. |
 | `aviary.media.last-download.v1` | Metadata for the last successful download | Make an explicitly enabled crosspost-media attachment possible. |
-| `aviary.audit.v1` | Capped local action log | Review activity; **Clear audit log** removes it. |
+| `aviary.audit.v1` | Capped local action log | Review activity; **Clear action log** removes it. |
 | `aviary.export.checkpoints.v1` | Export jobs, captured records, and checkpoints | Resume capture/export and local search; retention limits can remove old jobs. |
 | `aviary.retention.maxJobs`, `aviary.retention.maxRecordsPerJob`, `aviary.retention.maxAgeDays` | Export retention limits | Bound checkpoint storage; zero disables the corresponding limit. |
 | `aviary.queryIds.v1` | GraphQL operation ids discovered in loaded X scripts | Keep export parsing resilient as X changes. |
@@ -191,9 +191,9 @@ ISO time, and detail-key names. The background ring contains only operation code
 time. **Copy diagnostics** in the Control Center or Options page merges those redacted records and
 never copies URLs, filenames, provider text, exception strings, or credentials. A selector-break
 report is narrower still: it contains only build, route surface, missing selector names and feature
-ids. The transient Mutation performance ring is never persisted. If you copy diagnostics, it carries
+ids. The transient Page update timing ring is never persisted. If you copy diagnostics, it carries
 only bounded feature ids, pass types, invocation counts, and durations. It never carries selectors,
-route URLs, post text, handles, or DOM values. **Copy structural observation** in Privacy &
+route URLs, post text, handles, or DOM values. **Copy page structure** in Privacy &
 diagnostics copies how X built the open page: counts of the elements Aviary depends on, a few
 nesting depths, computed column widths and layout keywords, the page's language tag, and the route
 kind as a template. It never copies text, names, handles, links, ids, titles or labels, and nothing
@@ -214,7 +214,7 @@ names, pacing, limits and final counts. They do not contain post text, URLs or s
 ## Data not stored
 
 Aviary does not store X `auth_token` or `ct0` cookies, bearer tokens, raw request headers, or your
-X password. When **Preserve raw payloads** is enabled, captured GraphQL bodies are scrubbed for
+X password. When **Keep X's raw responses** is enabled, captured GraphQL bodies are scrubbed for
 `ct0`, `auth_token`, `guest_id`, `csrf_token`, and `Bearer …` values before persistence. This does
 not make the remaining captured post data anonymous: treat it as account data.
 

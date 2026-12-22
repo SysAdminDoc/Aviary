@@ -140,7 +140,7 @@ test("Control Center reads and exports local X Under the Hood reports", async ()
     await page.waitForFunction(() => document.querySelector("#av-control-center").shadowRoot.querySelector(".av-status").textContent.includes("saved locally"));
     await host.evaluate((element) => {
       if (!element.shadowRoot.textContent.includes("Month-over-month")) throw new Error("comparison missing after import");
-      [...element.shadowRoot.querySelectorAll("button")].find((button) => button.textContent === "Export saved Under the Hood reports").click();
+      [...element.shadowRoot.querySelectorAll("button")].find((button) => button.dataset.avAction === "Export saved Under the Hood reports").click();
     });
     await page.waitForFunction((value) => value.state.exports === 1, await handle);
     const recorded = await page.evaluate((value) => ({ imports: value.state.imports.length, exports: value.state.exports }), await handle);

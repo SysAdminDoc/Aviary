@@ -292,6 +292,15 @@ textarea:focus-visible {
   display: contents;
 }
 
+/* Fields are width: 100% of their column. Without this their padding and border land outside it,
+   which pushed text areas past the divider and slid inputs under the button beside them. */
+.av-panel,
+.av-panel *,
+.av-panel *::before,
+.av-panel *::after {
+  box-sizing: border-box;
+}
+
 .av-panel {
   position: fixed;
   inset: 0;
@@ -397,14 +406,17 @@ textarea:focus-visible {
   border-radius: 8px;
   background: var(--av-surface-raised, rgb(17, 25, 33));
   color: var(--av-text, rgb(239, 243, 244));
-  font-weight: 650;
+  font-weight: 600;
   font-size: 13px;
   line-height: 1.2;
   font-family: inherit;
 }
 
 .av-button {
-  padding: 0 12px;
+  flex: 0 0 auto;
+  max-width: 100%;
+  padding: 0 14px;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
@@ -553,13 +565,11 @@ textarea:focus-visible {
   /* The rail is sized so all twelve sections fit without scrolling at the default panel
      height; a sliced-in-half last item reads as a rendering bug rather than as "more below". */
   margin: 11px 0 4px;
-  padding: 0 10px;
+  padding: 0 12px;
   color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 11.5px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1.2;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .av-nav-group:first-child {
@@ -615,7 +625,8 @@ textarea:focus-visible {
   border: 1px solid var(--av-border, rgb(47, 51, 54));
   border-radius: 4px;
   color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 10px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
   text-align: center;
 }
@@ -624,7 +635,7 @@ textarea:focus-visible {
   position: relative;
   min-height: 33px;
   padding-block: 0;
-  padding-inline: 18px 12px;
+  padding-inline: 12px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -730,7 +741,7 @@ textarea:focus-visible {
   margin: 0;
   color: var(--av-text, rgb(239, 243, 244));
   font-size: 24px;
-  font-weight: 760;
+  font-weight: 700;
   line-height: 1.12;
   letter-spacing: -0.025em;
 }
@@ -744,149 +755,67 @@ textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Rows carry 12px of inline padding so a hovered row has room around its text. The grid gives the
+   same 12px back, which keeps that text on the page's own left and right edges. */
 .av-page-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: 0;
   min-width: 0;
-}
-
-.av-section[data-av-section="presets"] .av-page-grid {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-
-.av-section[data-av-section="presets"] .av-page-grid > .av-row:not(.av-preset-card) {
-  grid-column: 1 / -1;
-  min-height: 52px;
-  padding: 8px 12px;
-}
-
-.av-section[data-av-section="appearance"] .av-page-grid,
-.av-section[data-av-section="hidden"] .av-page-grid,
-.av-section[data-av-section="performance"] .av-page-grid {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-}
-
-.av-section[data-av-section="media"] .av-page-grid {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.av-section[data-av-section="media"] .av-group-title,
-.av-section[data-av-section="media"] .av-row[data-av-label="Show download buttons"],
-.av-section[data-av-section="media"] .av-row[data-av-label="Prefer original quality"],
-.av-section[data-av-section="media"] .av-row[data-av-label="Original quality status"],
-.av-section[data-av-section="media"] .av-row[data-av-label="Show images at original quality"],
-.av-section[data-av-section="media"] .av-row[data-av-label="Media layout"],
-.av-section[data-av-section="media"] .av-row[data-av-label="Filename template"],
-.av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] {
-  grid-column: 1 / -1;
-}
-
-.av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button {
-  border-color: transparent;
-  background: var(--av-page-accent, var(--av-accent, rgb(77, 211, 208)));
-  color: var(--av-on-accent, rgb(3, 20, 24));
-  font-weight: 780;
-}
-
-.av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent, rgb(77, 211, 208))) 86%, white);
-}
-
-:host([data-av-color-mode="light"]) .av-section[data-av-section="media"] .av-row[data-av-label="Download all visible media"] > .av-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 84%, black);
-}
-
-.av-section[data-av-section="media"] .av-row[data-av-label="Concurrent downloads"] {
-  display: flex;
-  grid-column: 1 / -1;
-  flex-direction: row;
-  align-items: center;
-}
-
-.av-section[data-av-section="media"] .av-row[data-av-label="Concurrent downloads"] > .av-text-input {
-  flex: 0 0 64px;
-  width: 64px;
-}
-
-.av-section[data-av-section="media"] .av-row[data-av-label="Download pacing"] .av-select {
-  min-width: 118px;
+  margin-inline: -12px;
 }
 
 .av-group-title {
   grid-column: 1 / -1;
-  margin: 13px 0 3px;
-  color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 11.5px;
-  font-weight: 820;
-  line-height: 1.2;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
-.av-group-title:first-child {
-  margin-top: 0;
-}
-
-.av-start-guide {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.av-start-note {
-  display: grid;
-  gap: 3px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 32%, var(--av-border, rgb(47, 51, 54)));
-  border-inline-start: 3px solid var(--av-page-accent, var(--av-accent));
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 6%, var(--av-surface-raised, rgb(17, 25, 33)));
-}
-
-.av-start-note-title,
-.av-start-task-title {
+  margin: 28px 0 2px;
+  padding-inline: 12px;
   color: var(--av-text, rgb(239, 243, 244));
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 700;
   line-height: 1.3;
 }
 
-.av-start-note-copy,
-.av-start-task-description {
-  color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 12px;
-  line-height: 1.4;
+.av-group-title:first-child {
+  margin-top: 8px;
 }
 
-.av-start-task-grid {
+/* What a whole group needs said once, instead of a status row pretending to be a setting. */
+.av-group-note {
+  grid-column: 1 / -1;
+  max-width: 72ch;
+  margin: 0 0 6px;
+  padding-inline: 12px;
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.av-start-guide,
+.av-start-task-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  min-width: 0;
 }
 
 .av-start-task {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 64px;
-  padding: 10px 12px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
-  border-radius: 8px;
-  background: var(--av-surface-raised, rgb(17, 25, 33));
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 56px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   font-family: inherit;
   text-align: start;
   cursor: pointer;
-  transition: border-color 150ms ease, background 150ms ease;
+  transition: background-color 150ms ease;
 }
 
 .av-start-task:hover {
-  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 58%, var(--av-border, rgb(47, 51, 54)));
-  background: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 8%, var(--av-surface-raised, rgb(17, 25, 33)));
+  background: var(--av-surface-raised, rgb(17, 25, 33));
 }
 
 .av-start-task:active {
@@ -895,33 +824,74 @@ textarea:focus-visible {
 
 .av-start-task-copy {
   display: grid;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
-.av-start-task-action {
-  color: var(--av-page-accent, var(--av-accent));
-  font-size: 12px;
-  font-weight: 720;
-  line-height: 1.2;
-  white-space: nowrap;
+.av-start-task-title {
+  color: var(--av-text, rgb(239, 243, 244));
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.av-start-task-description {
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.av-start-task-chevron {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 4px;
+  border-block-start: 2px solid var(--av-muted, rgb(132, 139, 145));
+  border-inline-end: 2px solid var(--av-muted, rgb(132, 139, 145));
+  transform: rotate(45deg);
+  transition: border-color 150ms ease;
+}
+
+:host([dir="rtl"]) .av-start-task-chevron {
+  transform: rotate(-45deg);
+}
+
+.av-start-task:hover .av-start-task-chevron {
+  border-color: var(--av-page-accent, var(--av-accent));
 }
 
 .av-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 24px;
   min-width: 0;
-  min-height: 50px;
-  padding: 7px 0;
-  box-sizing: border-box;
-  /* Rows share one surface. A single divider keeps groups scannable without boxing each item. */
+  min-height: 52px;
+  padding: 9px 12px;
   border: 0;
-  border-bottom: 1px solid var(--av-border, rgb(47, 51, 54));
-  border-radius: 0;
+  border-radius: 6px;
   background: transparent;
-  transition: background 150ms ease, color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+/* The divider is painted inside the row so it stops where the text does. The last row of a group
+   has none: the heading or the page end already closes it. */
+.av-page-grid > .av-row::after,
+.av-start-task::after {
+  content: "";
+  position: absolute;
+  inset-inline: 12px;
+  inset-block-end: 0;
+  height: 1px;
+  background: var(--av-border, rgb(47, 51, 54));
+  pointer-events: none;
+}
+
+.av-page-grid > .av-row:last-child::after,
+.av-page-grid > .av-row:has(+ .av-group-title)::after,
+.av-start-task:last-child::after {
+  content: none;
 }
 
 .av-row:has(> .av-field-error) {
@@ -932,31 +902,62 @@ textarea:focus-visible {
   grid-column: 1 / -1;
 }
 
-.av-row:hover {
-  background: color-mix(in srgb, var(--av-surface-raised, rgb(22, 24, 28)) 46%, transparent);
+/* Only a row that is itself the control answers the pointer. */
+label.av-row:hover {
+  background: color-mix(in srgb, var(--av-surface-raised, rgb(22, 24, 28)) 62%, transparent);
 }
 
-.av-page-grid > .av-row + .av-row {
-  margin-top: 0;
+/* A setting that belongs to the switch above it. While that switch is off the control still works,
+   so it can be set up ahead of time, but it reads as resting. */
+.av-row[data-av-nested] {
+  padding-inline-start: 36px;
 }
 
-.av-group-title + .av-row,
-.av-page-grid > .av-row:first-child {
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
+.av-row[data-av-nested]::after {
+  inset-inline-start: 36px;
 }
 
-.av-row:has(+ .av-group-title),
-.av-page-grid > .av-row:last-child {
-  border-end-start-radius: 0;
-  border-end-end-radius: 0;
+.av-row[data-av-inactive] > .av-toggle-control,
+.av-row[data-av-inactive] > .av-select,
+.av-row[data-av-inactive] > .av-text-input {
+  opacity: 0.5;
 }
 
-.av-section[data-av-section="appearance"] .av-row,
-.av-section[data-av-section="hidden"] .av-row,
-.av-section[data-av-section="performance"] .av-row {
-  margin-top: 0;
-  border-radius: 0;
+.av-row[data-av-inactive]:is(:hover, :focus-within) > :is(.av-toggle-control, .av-select, .av-text-input) {
+  opacity: 1;
+}
+
+/* Status rows are a label and a value, not a sentence and a control. */
+.av-row-readonly {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 24px;
+  min-height: 40px;
+}
+
+.av-row-readonly > .av-row-label {
+  font-weight: 500;
+}
+
+.av-row-readonly > .av-row-description {
+  max-width: 78ch;
+  color: color-mix(in srgb, var(--av-text) 82%, var(--av-muted));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* Nothing here yet: say so once, then what fills it. */
+.av-row-empty {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.av-row-empty > .av-row-description {
+  max-width: 78ch;
+  color: var(--av-muted);
 }
 
 .av-page-grid > .av-row-stack:not(.av-preset-card),
@@ -973,17 +974,95 @@ textarea:focus-visible {
   gap: 7px;
 }
 
+/* Copy on one side, the field on the other. A one-line value gets a one-line field; only text
+   areas take the wide column. */
 .av-row-stack:has(> .av-text-input),
 .av-row-stack:has(> .av-textarea),
 .av-row-stack:has(> .av-file-input) {
   display: grid;
-  grid-template-columns: minmax(210px, 0.75fr) minmax(280px, 1.25fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 340px);
   align-items: center;
-  gap: 12px;
+  gap: 8px 24px;
 }
 
 .av-row-stack:has(> .av-textarea) {
+  grid-template-columns: minmax(210px, 0.8fr) minmax(300px, 1.2fr);
   align-items: start;
+}
+
+.av-row-stack:has(> .av-text-input):has(> .av-button, > .av-inline-controls),
+.av-row-stack:has(> .av-file-input):has(> .av-button, > .av-inline-controls) {
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 340px) auto;
+  column-gap: 10px;
+}
+
+.av-row-stack:has(> .av-textarea):has(> .av-button) {
+  grid-template-columns: minmax(210px, 0.8fr) minmax(280px, 1.2fr) auto;
+  column-gap: 10px;
+}
+
+.av-row-stack > .av-row-copy {
+  padding-inline-end: 14px;
+}
+
+.av-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.av-row-head > .av-button {
+  min-width: 88px;
+}
+
+/* Extra reading that belongs to one field, folded until it's wanted. */
+.av-disclosure {
+  margin-top: 6px;
+}
+
+.av-disclosure-summary {
+  width: fit-content;
+  padding: 3px 6px 3px 0;
+  border-radius: 4px;
+  color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 82%, var(--av-text));
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.av-disclosure-summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.av-disclosure-summary:focus-visible {
+  outline: 2px solid var(--av-page-accent, var(--av-accent));
+  outline-offset: 2px;
+}
+
+.av-syntax-list {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.av-syntax-list dt {
+  color: var(--av-muted, rgb(132, 139, 145));
+}
+
+.av-syntax-list dd {
+  margin: 0 0 6px;
+}
+
+.av-syntax-list code {
+  color: var(--av-text);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .av-section[data-av-section="library"] .av-row-stack:has(> .av-library-media-actions) {
@@ -996,6 +1075,19 @@ textarea:focus-visible {
 
 .av-row-stack:has(> .av-textarea) > .av-button {
   margin-top: 2px;
+}
+
+.av-rule-set-row {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.8fr) minmax(300px, 1.2fr);
+  align-items: start;
+  gap: 8px 24px;
+}
+
+.av-rule-set-editor {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 
 .av-rule-set-actions {
@@ -1012,7 +1104,6 @@ textarea:focus-visible {
 }
 
 .av-rule-set-preview {
-  grid-column: 2 / -1;
   min-height: 18px;
   color: var(--av-muted, rgb(132, 139, 145));
   font-size: 12px;
@@ -1054,32 +1145,11 @@ textarea:focus-visible {
 }
 
 .av-preset-card {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(260px, 1.15fr) minmax(300px, 1fr) auto;
+  grid-template-columns: minmax(260px, 1.2fr) minmax(280px, 1fr) auto;
   align-items: center;
+  gap: 24px;
   min-height: 68px;
-  gap: 16px;
-  padding-block: 10px;
-  padding-inline: 16px 8px;
-  overflow: hidden;
-  border-radius: 0;
-}
-
-.av-preset-card::before {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  width: 3px;
-  background: var(--av-card-accent, var(--av-page-accent, var(--av-accent)));
-}
-
-.av-preset-card { --av-card-accent: var(--av-page-accent, var(--av-accent)); }
-
-.av-preset-card .av-row-label {
-  color: var(--av-text, rgb(239, 243, 244));
-  font-size: 14px;
 }
 
 .av-preset-header {
@@ -1096,7 +1166,7 @@ textarea:focus-visible {
   padding: 2px;
   box-sizing: border-box;
   fill: none;
-  stroke: var(--av-card-accent, var(--av-page-accent, var(--av-accent)));
+  stroke: color-mix(in srgb, var(--av-text) 70%, var(--av-muted));
   stroke-width: 1.65;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -1111,9 +1181,7 @@ textarea:focus-visible {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 4px 10px;
-  padding: 0;
-  border: 0;
+  gap: 4px 14px;
 }
 
 .av-preset-highlight {
@@ -1133,15 +1201,8 @@ textarea:focus-visible {
 
 .av-preset-highlight-value {
   flex: 0 0 auto;
-  color: var(--av-card-accent, var(--av-page-accent, var(--av-accent)));
-  font-weight: 700;
-}
-
-.av-row-stack.av-preset-card > .av-button {
-  margin-top: 0;
-  width: auto;
-  min-width: 84px;
-  min-height: 34px;
+  color: var(--av-text);
+  font-weight: 600;
 }
 
 /* Text fields and textareas want the full row width; an action button does not. At the old
@@ -1149,19 +1210,63 @@ textarea:focus-visible {
 .av-row-stack > .av-button {
   align-self: start;
   width: auto;
-  min-width: 132px;
+}
+
+.av-row-stack:has(> .av-text-input, > .av-file-input) > .av-button,
+.av-row-stack.av-preset-card > .av-button {
+  align-self: center;
 }
 
 .av-textarea,
 .av-text-input {
   width: 100%;
+  min-width: 0;
   padding: 8px 10px;
-  border: 1px solid var(--av-border);
+  border: 1px solid color-mix(in srgb, var(--av-border) 74%, var(--av-muted));
   border-radius: 8px;
-  background: var(--av-surface);
+  background: var(--av-bg);
   color: var(--av-text);
-  font: 12px/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
   transition: border-color 150ms ease;
+}
+
+:host([data-av-color-mode="light"]) :is(.av-textarea, .av-text-input) {
+  background: white;
+}
+
+.av-textarea::placeholder,
+.av-text-input::placeholder {
+  color: var(--av-muted);
+  opacity: 1;
+}
+
+/* Rules, patterns, CSS and templates are code. Names, handles and searches aren't. */
+.av-rule-set-input,
+.av-row[data-av-code] > :is(.av-textarea, .av-text-input) {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.av-text-input:is([type="number"], [type="time"]) {
+  justify-self: end;
+  width: 112px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* "12:00 PM" plus the browser's clock button. */
+.av-text-input[type="time"] {
+  width: 136px;
+}
+
+.av-text-input[type="date"] {
+  width: 150px;
+  font-variant-numeric: tabular-nums;
+}
+
+:host(:not([data-av-color-mode="light"])) .av-text-input:is([type="date"], [type="time"], [type="datetime-local"]) {
+  color-scheme: dark;
 }
 
 .av-textarea:hover:not(:disabled),
@@ -1181,7 +1286,8 @@ textarea:focus-visible {
 }
 
 .av-text-input {
-  height: 38px;
+  height: 34px;
+  padding-block: 0;
 }
 
 .av-text-input[aria-invalid="true"],
@@ -1193,6 +1299,7 @@ textarea:focus-visible {
 .av-field-error {
   grid-column: 1 / -1;
   flex: 1 0 100%;
+  text-align: end;
   color: var(--av-danger, rgb(255, 130, 140));
   font-size: 12px;
   line-height: 1.35;
@@ -1202,14 +1309,32 @@ textarea:focus-visible {
   display: none;
 }
 
-.av-section[data-av-section="media"] .av-row[data-av-label="Concurrent downloads"] {
-  flex-wrap: wrap;
-}
-
 .av-file-input {
   width: 100%;
-  color: var(--av-text, rgb(239, 243, 244));
-  font: 12px/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  min-width: 0;
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.av-file-input::file-selector-button {
+  min-height: 34px;
+  margin-inline-end: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--av-border);
+  border-radius: 8px;
+  background: var(--av-surface-raised);
+  color: var(--av-text);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.av-file-input:hover::file-selector-button {
+  border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 54%, transparent);
 }
 
 .av-search-results {
@@ -1282,6 +1407,22 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+.av-row-stack.av-bookmark-search:has(> .av-text-input) {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 340px);
+  column-gap: 24px;
+}
+
+.av-bookmark-search > .av-row-copy {
+  padding-inline-end: 0;
+}
+
+.av-bookmark-search > .av-inline-controls {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
 .av-chip-group {
   display: flex;
   flex-wrap: wrap;
@@ -1319,48 +1460,96 @@ textarea:focus-visible {
 }
 
 .av-chip input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 .av-chip-label {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .av-row-copy {
   display: grid;
-  gap: 3px;
+  flex: 0 1 auto;
+  gap: 2px;
   min-width: 0;
+  max-width: 72ch;
 }
 
 .av-inline-controls {
   display: flex;
+  flex: 0 0 auto;
   gap: 8px;
 }
 
-.av-inline-controls .av-button {
-  flex: 1 1 auto;
+.av-row > .av-button,
+.av-row > .av-inline-controls > .av-button {
+  min-width: 88px;
 }
 
 .av-row-label {
   color: var(--av-text, rgb(239, 243, 244));
-  font-size: 14.5px;
-  font-weight: 720;
-  line-height: 1.25;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 /* Descriptions are never clamped: some carry syntax a reader needs in full, such as the filter
    rule grammar, and a clamp gave no way to expand them. The a11y sweep fails on any clipping. */
 .av-row-description {
   color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 13.5px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.45;
+  text-wrap: pretty;
 }
 
+/* One checkbox everywhere. The native box ignored the panel's radius and stayed grey on dark
+   surfaces, so an unticked option read as disabled. */
 input[type="checkbox"] {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-content: center;
   width: 18px;
   height: 18px;
-  accent-color: var(--av-page-accent, var(--av-accent));
+  margin: 0;
+  border: 1.5px solid color-mix(in srgb, var(--av-muted) 82%, var(--av-border));
+  border-radius: 4px;
+  background: var(--av-bg);
+  appearance: none;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+:host([data-av-color-mode="light"]) input[type="checkbox"]:not(:checked) {
+  background: white;
+}
+
+input[type="checkbox"]::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--av-on-accent);
+  clip-path: polygon(14% 44%, 0 62%, 42% 100%, 100% 20%, 82% 4%, 39% 68%);
+  transform: scale(0);
+  transition: transform 150ms ease;
+}
+
+input[type="checkbox"]:checked {
+  border-color: var(--av-page-accent, var(--av-accent));
+  background: var(--av-page-accent, var(--av-accent));
+}
+
+input[type="checkbox"]:checked::before {
+  transform: scale(1);
+}
+
+input[type="checkbox"]:hover:not(:disabled) {
+  border-color: var(--av-page-accent, var(--av-accent));
+}
+
+input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .av-toggle-control {
@@ -1451,14 +1640,6 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
-.av-inline-toggle input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--av-page-accent, var(--av-accent));
-  cursor: pointer;
-}
-
 .av-media-review {
   grid-column: 1 / -1;
   display: grid;
@@ -1505,16 +1686,14 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
-.av-media-review-label input[type="checkbox"],
-.av-media-review-all {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--av-page-accent, var(--av-accent));
-}
-
+/* One width for every picker, so their edges line up down the page instead of tracking the longest
+   option in each list. */
 .av-select {
-  max-width: 178px;
+  flex: 0 0 auto;
+  width: 208px;
+  max-width: 100%;
   padding: 0 10px;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
@@ -1544,12 +1723,25 @@ input[type="checkbox"] {
   background: color-mix(in srgb, var(--av-danger-fill-hover) 88%, black);
 }
 
+/* A destructive action that can't run yet shouldn't be the loudest thing on the page. */
+.av-button-danger:disabled {
+  border-color: var(--av-border);
+  background: var(--av-surface-raised);
+  color: var(--av-muted);
+  opacity: 0.7;
+}
+
 .av-cleanup-workspace,
 .av-cleanup-advanced {
   grid-column: 1 / -1;
+  margin: 6px 12px 0;
   border: 1px solid var(--av-border, rgb(47, 51, 54));
   border-radius: 8px;
   background: color-mix(in srgb, var(--av-surface-raised, rgb(22, 24, 28)) 68%, transparent);
+}
+
+.av-cleanup-workspace + .av-cleanup-advanced {
+  margin-top: 12px;
 }
 
 .av-cleanup-categories {
@@ -1608,13 +1800,14 @@ input[type="checkbox"] {
 
 .av-cleanup-category-title {
   color: var(--av-text, rgb(239, 243, 244));
-  font-size: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
 }
 
 .av-cleanup-category-description {
   color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .av-cleanup-number {
@@ -1627,7 +1820,7 @@ input[type="checkbox"] {
   color: var(--av-text);
   font-family: inherit;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.2;
   transition: border-color 150ms ease;
 }
@@ -1704,7 +1897,7 @@ input[type="checkbox"] {
   min-height: 42px;
   padding-inline: 22px;
   font-size: 14px;
-  font-weight: 780;
+  font-weight: 700;
 }
 
 .av-cleanup-advanced {
@@ -1712,11 +1905,40 @@ input[type="checkbox"] {
 }
 
 .av-cleanup-advanced-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-height: 48px;
   padding: 10px 14px;
+  list-style: none;
   color: var(--av-text);
   cursor: pointer;
   transition: background-color 150ms ease;
+}
+
+.av-cleanup-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.av-cleanup-advanced-summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-inline-start: 2px;
+  border-block-start: 2px solid var(--av-muted, rgb(132, 139, 145));
+  border-inline-end: 2px solid var(--av-muted, rgb(132, 139, 145));
+  transform: rotate(45deg);
+  transition: transform 150ms ease;
+}
+
+:host([dir="rtl"]) .av-cleanup-advanced-summary::before {
+  transform: rotate(-45deg);
+}
+
+.av-cleanup-advanced[open] > .av-cleanup-advanced-summary::before,
+:host([dir="rtl"]) .av-cleanup-advanced[open] > .av-cleanup-advanced-summary::before {
+  transform: rotate(135deg);
 }
 
 .av-cleanup-advanced-summary:hover {
@@ -1729,10 +1951,8 @@ input[type="checkbox"] {
 }
 
 .av-cleanup-advanced-copy {
-  display: inline-grid;
+  display: grid;
   gap: 2px;
-  padding-inline-start: 6px;
-  vertical-align: middle;
 }
 
 .av-cleanup-advanced-title {
@@ -1742,7 +1962,7 @@ input[type="checkbox"] {
 
 .av-cleanup-advanced-description {
   color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -1810,8 +2030,8 @@ input[type="checkbox"] {
 
 .av-transaction-hint {
   color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 11px;
-  line-height: 1.25;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .av-transaction-actions {
@@ -1920,6 +2140,18 @@ input[type="checkbox"] {
     position: static;
   }
 
+  input[type="checkbox"] {
+    appearance: auto;
+  }
+
+  input[type="checkbox"]::before {
+    content: none;
+  }
+
+  .av-start-task-chevron {
+    border-color: ButtonText;
+  }
+
   .av-toggle {
     display: none;
   }
@@ -1940,7 +2172,6 @@ input[type="checkbox"] {
   .av-chip,
   .av-pill,
   .av-preset-card,
-  .av-start-note,
   .av-start-task,
   .av-nav-group-toggle,
   .av-transaction-bar,
@@ -2046,26 +2277,26 @@ input[type="checkbox"] {
     justify-content: flex-start;
   }
 
-  .av-section[data-av-section="media"] .av-page-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .av-transaction-hint {
-    display: none;
-  }
 }
 
 @media (max-width: 900px) {
-  .av-start-task-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   /* Keep form rows usable before the compact rail breakpoint. The old three-column minimums
      were wider than the content pane once the browser reserved space for its scrollbar. */
   .av-row-stack:has(> .av-text-input),
   .av-row-stack:has(> .av-textarea),
-  .av-row-stack:has(> .av-file-input) {
+  .av-row-stack:has(> .av-file-input),
+  .av-row-stack:has(> .av-text-input):has(> .av-button, > .av-inline-controls),
+  .av-row-stack:has(> .av-file-input):has(> .av-button, > .av-inline-controls),
+  .av-row-stack:has(> .av-textarea):has(> .av-button) {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .av-text-input[type="number"] {
+    justify-self: start;
+  }
+
+  .av-field-error {
+    text-align: start;
   }
 
   .av-row-stack:has(> .av-textarea) > .av-rule-set-actions,
@@ -2185,11 +2416,6 @@ input[type="checkbox"] {
     font-size: 21px;
   }
 
-  .av-page-grid,
-  .av-section[data-av-section="presets"] .av-page-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .av-cleanup-category-grid,
   .av-cleanup-advanced-body {
     grid-template-columns: minmax(0, 1fr);
@@ -2212,20 +2438,8 @@ input[type="checkbox"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .av-section[data-av-section="appearance"] .av-page-grid,
-  .av-section[data-av-section="hidden"] .av-page-grid,
-  .av-section[data-av-section="performance"] .av-page-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .av-preset-card,
-  .av-row-stack:has(> .av-text-input),
-  .av-row-stack:has(> .av-textarea),
-  .av-row-stack:has(> .av-file-input) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .av-start-task-grid {
+  .av-row-readonly {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -2290,8 +2504,8 @@ input[type="checkbox"] {
     width: 100%;
   }
 
-  .av-start-task {
-    grid-template-columns: minmax(0, 1fr);
+  .av-button {
+    white-space: normal;
   }
 
   .av-transaction-bar {

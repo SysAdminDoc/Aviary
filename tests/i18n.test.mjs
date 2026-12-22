@@ -290,8 +290,8 @@ test("a conditional row's description is harvested, not only its label", async (
   // The real manifest, not a sample: a description that only renders behind a condition.
   const manifest = await readI18nManifest(root);
   for (const conditional of [
-    "Clear the stored post IDs so everything reads as unseen again.",
-    "Retry every failed or cancelled media job in the durable queue."
+    "Every post counts as new again.",
+    "Tries every failed or cancelled download again."
   ]) {
     assert.ok(
       manifest.manifest.includes(conditional),

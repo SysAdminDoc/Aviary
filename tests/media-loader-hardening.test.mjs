@@ -170,7 +170,7 @@ test("media-buttons, batch-downloader, extension-background, and control-center 
   // F416: deferred section completion sets dirtyWhileBusy if dirty/saving and retries via ensureDeferredGroup
   assert.ok(controlCenter.includes("const renderAfterDeferredLoad = (): void => {"));
   assert.ok(controlCenter.includes("dirtyWhileBusy = true;"));
-  const retryIdx = controlCenter.indexOf('"Retry loading section"');
+  const retryIdx = controlCenter.indexOf('actionRow(\n          "Retry loading section"');
   assert.ok(retryIdx > 0);
   const retrySnippet = controlCenter.slice(retryIdx, retryIdx + 300);
   assert.ok(retrySnippet.includes("ensureDeferredGroup(group)"));

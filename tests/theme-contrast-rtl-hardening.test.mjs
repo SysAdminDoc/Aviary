@@ -85,10 +85,10 @@ test("Control Center light/dark contrast, branded palette stability, high-contra
 
           const task = document.createElement("div");
           task.className = "av-start-task";
-          const taskAction = document.createElement("span");
-          taskAction.className = "av-start-task-action";
-          taskAction.textContent = "Open";
-          task.append(taskAction);
+          const taskCopy = document.createElement("span");
+          taskCopy.className = "av-start-task-description";
+          taskCopy.textContent = "Hide ads";
+          task.append(taskCopy);
 
           const presetVal = document.createElement("span");
           presetVal.className = "av-preset-highlight-value";
@@ -110,7 +110,7 @@ test("Control Center light/dark contrast, branded palette stability, high-contra
             panelBg: getComputedStyle(panel).backgroundColor,
             taskBg: getComputedStyle(task).backgroundColor,
             launcher: { fg: getComputedStyle(launcher).color, bg: getComputedStyle(launcher).backgroundColor },
-            taskAction: { fg: getComputedStyle(taskAction).color, bg: getComputedStyle(task).backgroundColor },
+            taskCopy: { fg: getComputedStyle(taskCopy).color, bg: getComputedStyle(task).backgroundColor },
             presetValue: { fg: getComputedStyle(presetVal).color, bg: getComputedStyle(panel).backgroundColor },
             primaryBtn: { fg: getComputedStyle(primaryBtn).color, bg: getComputedStyle(primaryBtn).backgroundColor },
             dangerBtn: { fg: getComputedStyle(dangerBtn).color, bg: getComputedStyle(dangerBtn).backgroundColor },
@@ -160,7 +160,7 @@ test("Control Center light/dark contrast, branded palette stability, high-contra
       const surfaceBase = composite(parseColor(samples[mode].panelBg), pageBase);
       const checks = [
         ["launcher", samples[mode].launcher.fg, samples[mode].launcher.bg, pageBase],
-        ["taskAction", samples[mode].taskAction.fg, samples[mode].taskAction.bg, surfaceBase],
+        ["taskCopy", samples[mode].taskCopy.fg, samples[mode].taskCopy.bg, surfaceBase],
         ["presetValue", samples[mode].presetValue.fg, samples[mode].presetValue.bg, pageBase],
         ["primaryBtn", samples[mode].primaryBtn.fg, samples[mode].primaryBtn.bg, surfaceBase],
         ["dangerBtn", samples[mode].dangerBtn.fg, samples[mode].dangerBtn.bg, surfaceBase],

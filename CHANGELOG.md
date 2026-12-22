@@ -4,10 +4,15 @@
 
 ### Changed
 
+- **A calmer settings panel.** Related settings sit under a heading, and anything that depends on a switch sits right below it and fades while that switch is off. Rows line up, buttons carry one short word, and an empty page tells you how to fill it instead of listing zeros.
+- **Settings text you can read once.** Every description, status line and error was rewritten in plain words, in all ten languages. The filter rule grammar moved into a fold-out with examples beside the box where you type.
+- **Pick from choices instead of typing codes.** "Hide navigation items" and "Export formats" are tick boxes, and reading hours use a time picker.
 - **The settings panel opens lighter in the extension.** About a megabyte of translations used to load with every panel. Now they only load when you pick a language other than English, which cuts the panel's main file from 2.35 MB to 1.38 MB.
 
 ### Fixed
 
+- **Counts and sizes read properly.** One item is "1 entry", not "1 entries", dates show in your language, and a large storage limit shows in GiB instead of a six-digit MiB figure.
+- **"Reset all preferences" says what it clears.** It has always removed saved API keys and passwords, but the text didn't mention that.
 - **Delete X activity won't delete a post it couldn't save first.** When "Keep a copy before deleting" was on and the copy failed to save, the post was deleted anyway. The run now skips that post and tells you. If Saved posts is full, the run pauses so you can export or clear some room, and trimming the library never drops a copy of a post you've already deleted from X.
 - **Like and repost limits work in every language X uses.** Counts such as "1,2 Mio.", "1.2万" or "3,4 mil" were read as tiny numbers, so a keep rule could miss a popular post and the low-engagement filter could hide one. If a count can't be read at all, the post is kept.
 - **Accurate totals when a cleanup run finishes.** Resuming a run no longer counts the same kept post twice, and the "couldn't reach" number only shows when posts, replies and reposts are all part of the run, since that's what X's profile count covers.

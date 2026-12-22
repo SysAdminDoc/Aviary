@@ -3,7 +3,7 @@ import type { PanelContext } from "../panel-context.ts";
 const COMMON_TASKS = [
   {
     title: "Make X quieter",
-    description: "Hide ads, trends, suggestions, and navigation you do not use.",
+    description: "Hide ads, trends, suggestions, and navigation you don't use.",
     section: "layout"
   },
   {
@@ -26,7 +26,7 @@ const COMMON_TASKS = [
 export function buildPresetRows(ctx: PanelContext): HTMLElement[] {
   const rows: HTMLElement[] = [buildCommonTasks(ctx)];
   if (!ctx.options.listPresets || !ctx.options.applyPreset) {
-    rows.push(ctx.readonlyRow("Ready-made setups", "Preset packs unavailable in this build."));
+    rows.push(ctx.readonlyRow("Ready-made setups", "Ready-made setups aren't available in this build."));
     return rows;
   }
   for (const preset of ctx.options.listPresets()) {
@@ -61,17 +61,17 @@ export function buildPresetRows(ctx: PanelContext): HTMLElement[] {
         .then((result) => {
           ctx.render();
           if (result.applied) {
-            ctx.setStatusCopy("Preset applied: {preset} ({changes}).", {
+            ctx.setStatusCopy("{preset} applied ({changes}).", {
               preset: ctx.t(preset.label),
               changes: result.changes.length
             });
           } else {
-            ctx.setStatusCopy("Preset already applied: {preset}.", { preset: ctx.t(preset.label) });
+            ctx.setStatusCopy("{preset} is already applied.", { preset: ctx.t(preset.label) });
           }
         })
         .catch((error: unknown) => {
           ctx.options.onError("Could not apply preset", error);
-          ctx.setStatus("Could not apply preset.");
+          ctx.setStatus("That setup couldn't be applied.");
         })
         .finally(() => {
           apply.disabled = false;
@@ -88,15 +88,15 @@ export function buildPresetRows(ctx: PanelContext): HTMLElement[] {
   if (ctx.options.listLocales) {
     rows.push(
       ctx.selectRow(
-        "Locale",
+        "Language",
         ctx.options.settings.i18n.locale,
         ctx.options.listLocales().map((entry) => [entry.code, entry.label] as [string, string]),
         async (value) => {
           ctx.options.settings.i18n.locale = value;
           const entry = ctx.options.listLocales?.().find((locale) => locale.code === value);
-          await ctx.saveCopy("Locale set to {locale}.", { locale: entry?.label ?? value });
+          await ctx.saveCopy("Language set to {locale}.", { locale: entry?.label ?? value });
         },
-        "Translates the panel and sets reading direction, right-to-left for Arabic and Hebrew. Privacy & diagnostics shows how much of the chosen locale is filled in; anything missing stays English.",
+        "The language of this panel. Arabic and Hebrew read right to left.",
         false
       )
     );
@@ -108,35 +108,23 @@ function buildCommonTasks(ctx: PanelContext): HTMLElement {
   const guide = ctx.el("div", "av-start-guide");
   guide.dataset.avLabel = "Common tasks";
 
-  const note = ctx.el("div", "av-start-note");
-  note.setAttribute("role", "note");
-  note.append(
-    ctx.el("strong", "av-start-note-title", ctx.t("How saving works")),
-    ctx.el(
-      "span",
-      "av-start-note-copy",
-      ctx.t("Switches and fields wait for Save. Buttons such as Apply, Export, Preview, and Delete run right away.")
-    )
-  );
-
-  const cards = ctx.el("div", "av-start-task-grid");
+  const list = ctx.el("div", "av-start-task-list");
   for (const task of COMMON_TASKS) {
-    const card = ctx.el("button", "av-start-task") as HTMLButtonElement;
-    card.type = "button";
-    card.dataset.avOpenSection = task.section;
-    card.append(
-      ctx.el("span", "av-start-task-copy"),
-      ctx.el("span", "av-start-task-action", ctx.t("Open settings"))
-    );
-    const copy = card.querySelector<HTMLElement>(".av-start-task-copy")!;
+    const item = ctx.el("button", "av-start-task") as HTMLButtonElement;
+    item.type = "button";
+    item.dataset.avOpenSection = task.section;
+    const copy = ctx.el("span", "av-start-task-copy");
     copy.append(
-      ctx.el("strong", "av-start-task-title", ctx.t(task.title)),
+      ctx.el("span", "av-start-task-title", ctx.t(task.title)),
       ctx.el("span", "av-start-task-description", ctx.t(task.description))
     );
-    card.addEventListener("click", () => ctx.openSection(task.section));
-    cards.append(card);
+    const chevron = ctx.el("span", "av-start-task-chevron");
+    chevron.setAttribute("aria-hidden", "true");
+    item.append(copy, chevron);
+    item.addEventListener("click", () => ctx.openSection(task.section));
+    list.append(item);
   }
 
-  guide.append(note, cards);
+  guide.append(list);
   return guide;
 }

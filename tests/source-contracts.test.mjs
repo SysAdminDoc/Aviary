@@ -299,7 +299,7 @@ test("Control Center section files reach the panel only through their context", 
   assert.ok(SECTION_FILES.length >= 8, "expected all Control Center section modules to be scanned");
   const SHARED_HELPERS = [
     "actionRow", "toggleRow", "selectRow", "readonlyRow", "dataRow", "textInputRow",
-    "secretInputRow", "integerInputRow", "textareaRow", "surfaceRow", "setStatus", "setStatusCopy",
+    "secretInputRow", "integerInputRow", "textareaRow", "surfaceRow", "chipRow", "formatWhen", "setStatus", "setStatusCopy",
     "save", "saveCopy", "render", "formatCopy", "localizedCopy", "t", "el", "button", "presetIcon"
   ];
 
@@ -712,7 +712,7 @@ test("every module that shows the shared toast also removes it", async () => {
 /**
  * The panel's status tone is chosen from the English source string.
  *
- * `setStatus` picks the dot colour by matching the source against /could not|failed|error|invalid/
+ * `setStatus` picks the dot colour by matching the source against words such as couldn't, failed and error
  * and defaults to the success tone, so a message that is already translated, or that is a raw
  * exception, is scored on the wrong text. A WACZ failure reporting "Quota exceeded" matched none of
  * those words and rendered beside the green dot.

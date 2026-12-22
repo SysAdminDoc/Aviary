@@ -85,7 +85,7 @@ test("the FAQ settings reference lists every control the Control Center draws", 
   const filtering = pages.find((page) => page.page === "Content filters");
   assert.equal(
     filtering.rows.find((row) => row.label === "Portable rule set")?.description,
-    "Export plain text, or paste a set to preview before adding or replacing rules."
+    "Save your rules as plain text, or paste a set and preview it before you add or replace anything."
   );
 });
 

@@ -70,8 +70,9 @@ test("schema-only preferences have bounded Control Center editors and round-trip
 
     shadow.querySelector('[data-av-section="layout"]').click();
     const navRow = row("Hide navigation items");
-    navRow.querySelector("textarea").value = "home\nnot-a-real-nav-id\nprofile\nhome";
-    navRow.querySelector("textarea").dispatchEvent(new Event("input", { bubbles: true }));
+    const chips = [...navRow.querySelectorAll('input[type="checkbox"]')];
+    const offered = chips.map((chip) => chip.value);
+    for (const chip of chips) if (chip.value === "home" || chip.value === "profile") chip.click();
     shadow.querySelector(".av-transaction-save").click();
     await wait();
     const navItems = [...settings.layout.hideNavItems];
@@ -100,6 +101,7 @@ test("schema-only preferences have bounded Control Center editors and round-trip
     const bucket = new AviarySchemaSettings.TokenBucket(4, 1);
     bucket.configure(rateLimitMode === "balanced" ? 8 : 4, rateLimitMode === "balanced" ? 4 : 1);
     return {
+      offered,
       navItems,
       concurrentDownloads,
       rateLimitMode,
@@ -109,6 +111,8 @@ test("schema-only preferences have bounded Control Center editors and round-trip
     };
   });
 
+  // The free-text list became a fixed set of choices, so an id X doesn't have can't be entered.
+  assert.ok(result.offered.length > 2 && new Set(result.offered).size === result.offered.length);
   assert.deepEqual(result.navItems, ["home", "profile"]);
   assert.equal(result.concurrentDownloads, 6, "concurrency is clamped to the batch worker limit");
   assert.equal(result.rateLimitMode, "balanced");

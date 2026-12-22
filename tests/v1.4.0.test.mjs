@@ -398,7 +398,8 @@ test("smoke spec scaffold ships with explicit setup instructions", async () => {
   assert.match(external, /Import official X archive/);
   assert.match(external, /Rebuild semantic index/);
   assert.match(external, /Test Aria2 connection/);
-  assert.match(external, /Crosspost composer/);
+  assert.match(external, /Post to Bluesky/);
+  assert.match(external, /Post to Mastodon/);
   assert.match(external, /provider\.server\.close/);
   assert.match(external, /rm\(tempProfile/);
   const [dnrChromium, dnrFirefox] = await Promise.all([

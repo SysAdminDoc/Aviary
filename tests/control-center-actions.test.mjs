@@ -85,7 +85,7 @@ test("rejected Control Center actions report failure and re-enable their buttons
     shadow.querySelector('[data-av-section="integrations"]').click();
 
     const clickAction = async (label, { confirm = false } = {}) => {
-      const button = [...shadow.querySelectorAll(".av-button")].find((candidate) => candidate.textContent === label);
+      const button = [...shadow.querySelectorAll(".av-button")].find((candidate) => candidate.dataset.avAction === label);
       if (!button) throw new Error(`missing action: ${label}`);
       button.click();
       let confirmBtn = null;
@@ -104,8 +104,8 @@ test("rejected Control Center actions report failure and re-enable their buttons
     };
 
     const aria2 = await clickAction("Test Aria2 connection");
-    const bluesky = await clickAction("Crosspost composer → Bluesky");
-    const mastodon = await clickAction("Crosspost composer → Mastodon");
+    const bluesky = await clickAction("Post to Bluesky");
+    const mastodon = await clickAction("Post to Mastodon");
     const semantic = await clickAction("Clear semantic index", { confirm: true });
     window.removeEventListener("unhandledrejection", onUnhandled);
     panel.destroy();
@@ -115,7 +115,7 @@ test("rejected Control Center actions report failure and re-enable their buttons
   assert.deepEqual(result.aria2, { disabled: false, status: "Aria2 connection test failed." });
   assert.deepEqual(result.bluesky, { disabled: false, status: "Bluesky crosspost failed." });
   assert.deepEqual(result.mastodon, { disabled: false, status: "Mastodon crosspost failed." });
-  assert.deepEqual(result.semantic, { disabled: false, status: "Could not clear semantic index." });
+  assert.deepEqual(result.semantic, { disabled: false, status: "Couldn't clear semantic index." });
   assert.equal(result.unhandled.length, 0);
   assert.deepEqual(
     result.errors.map((entry) => entry.message),
@@ -236,7 +236,7 @@ test("Aviary-only WACZ proof is explicit, reports its local identity, and export
     shadow.querySelector('[data-av-section="export"]').click();
     const row = shadow.querySelector('[data-av-label="Aviary-only WACZ proof"]');
     const initial = row.textContent;
-    const signed = [...row.querySelectorAll("button")].find((button) => button.textContent === "Aviary-only WACZ proof");
+    const signed = [...row.querySelectorAll("button")].find((button) => button.dataset.avAction === "Aviary-only WACZ proof");
     const cancel = [...row.querySelectorAll("button")].find((button) => button.textContent === "Cancel");
 
     signed.click();
@@ -274,10 +274,10 @@ test("Aviary-only WACZ proof is explicit, reports its local identity, and export
     return output;
   });
 
-  assert.match(result.initial, /First use creates a local P-384 identity/);
+  assert.match(result.initial, /The first time, Aviary makes a signing key on this device/);
   assert.match(result.ready, /0123 4567 89AB CDEF/);
   assert.match(result.ready, /not what X served/);
-  assert.deepEqual(result.labels, ["Aviary-only WACZ proof", "Export keypair"]);
+  assert.deepEqual(result.labels, ["Sign and download", "Export keypair"]);
   assert.deepEqual(result.during, { disabled: true, cancelVisible: true, cancelEnabled: true, busy: "true" });
   assert.equal(result.enabledAfter, true);
   assert.equal(result.signedStatus, "Aviary-only WACZ proof downloaded (4 records, 12 KiB).");
@@ -410,7 +410,7 @@ test("library search labels the ranking signals used for each result", async () 
     const input = [...shadow.querySelectorAll('input[type="search"]')].find((candidate) =>
       candidate.placeholder.startsWith("Search local library")
     );
-    const toggle = shadow.querySelector('input[aria-label="Semantic ranking"]');
+    const toggle = shadow.querySelector('input[aria-label="Rank by meaning"]');
     input.value = "archive";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -423,8 +423,8 @@ test("library search labels the ranking signals used for each result", async () 
     return { lexical, hybrid };
   });
 
-  assert.match(result.lexical, /Text match/);
-  assert.match(result.hybrid, /Text \+ semantic match/);
+  assert.match(result.lexical, /Matches the words/);
+  assert.match(result.hybrid, /Matches words and meaning/);
 });
 
 test("Library downloads use the visible query and keep it when the page is revisited", async () => {
@@ -537,7 +537,7 @@ test("Library downloads use the visible query and keep it when the page is revis
     "an item that cannot be downloaded is shown with the reason, not silently dropped"
   );
   assert.match(result.summary, /1 of 2 files selected/, "the count follows the selection");
-  assert.match(result.summary, /1 cannot be downloaded/);
+  assert.match(result.summary, /1 can't be downloaded/);
 
   assert.deepEqual(
     result.calls,
@@ -548,7 +548,7 @@ test("Library downloads use the visible query and keep it when the page is revis
   assert.equal(result.queuedAfterCancel, 1, "Cancel must not queue anything");
   assert.equal(result.reviewHiddenAfterCancel, true, "and must close the review");
   assert.equal(result.count, "12 media");
-  assert.match(result.status, /8 saved \/ 1 running \/ 1 opened \/ 2 dup \/ 0 failed/);
+  assert.match(result.status, /8 saved · 1 running · 1 opened · 2 duplicates · 0 failed/);
   assert.equal(result.restored, "account:alice has:media");
 });
 
@@ -663,27 +663,28 @@ test("snapshot capture and clear refresh the count while preserving action focus
         .find((row) => row.querySelector(".av-row-label")?.textContent === "Snapshots stored")
         ?.querySelector(".av-row-description")?.textContent;
     const capture = [...shadow.querySelectorAll(".av-button")].find(
-      (button) => button.textContent === "Capture followers from this view"
+      (button) => button.dataset.avAction === "Capture followers from this view"
     );
     capture.focus();
     capture.click();
     await new Promise((resolve) => setTimeout(resolve, 25));
     const afterCapture = {
       count: readCount(),
-      focus: shadow.activeElement?.textContent,
+      focus: shadow.activeElement?.getAttribute("aria-label"),
       status: shadow.querySelector(".av-status").textContent
     };
 
     const clear = [...shadow.querySelectorAll(".av-button")].find(
-      (button) => button.textContent === "Clear all snapshots"
+      (button) => button.dataset.avAction === "Clear all snapshots"
     );
     clear.focus();
     clear.click();
     clear.closest(".av-row")?.querySelector(".av-confirm-button")?.click();
     await new Promise((resolve) => setTimeout(resolve, 25));
     const afterClear = {
-      count: readCount(),
-      focus: shadow.activeElement?.textContent,
+      count: readCount() ?? null,
+      empty: [...shadow.querySelectorAll(".av-row")].some((row) => row.dataset.avLabel === "No snapshots yet"),
+      focus: shadow.activeElement?.getAttribute("aria-label"),
       status: shadow.querySelector(".av-status").textContent
     };
     panel.destroy();
@@ -693,7 +694,8 @@ test("snapshot capture and clear refresh the count while preserving action focus
   assert.match(result.afterCapture.count, /^3 entries/);
   assert.equal(result.afterCapture.focus, "Capture followers from this view");
   assert.match(result.afterCapture.status, /Captured 3 followers/);
-  assert.match(result.afterClear.count, /^0 entries/);
+  assert.equal(result.afterClear.count, null, "an empty store has no count to show");
+  assert.equal(result.afterClear.empty, true, "and says how to make the first snapshot instead");
   assert.equal(result.afterClear.focus, "Clear all snapshots");
   assert.equal(result.afterClear.status, "Snapshots cleared.");
 });
@@ -812,10 +814,10 @@ test("portable rules preview errors and both outcomes before applying", async ()
   assert.equal(result.invalid.addDisabled, true);
   assert.equal(result.invalid.replaceDisabled, true);
   assert.match(result.valid.copy, /2 rules found/);
-  assert.match(result.valid.copy, /1 already present/);
+  assert.match(result.valid.copy, /1 of them already here/);
   assert.equal(result.valid.addDisabled, false);
   assert.equal(result.valid.replaceDisabled, false);
   assert.deepEqual(result.applied, [{ mode: "add", errors: 0 }]);
   assert.deepEqual(result.rules, ["text contains existing", "[Videos] dim: media is video"]);
-  assert.equal(result.status, "Added 1 rules.");
+  assert.equal(result.status, "Added 1 rule.");
 });

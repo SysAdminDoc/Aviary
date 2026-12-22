@@ -16,7 +16,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       ctx.el(
         "span",
         "av-row-description",
-        ctx.t("Read X's own monthly visibility summary locally. It reports aggregate labels, not production ranking weights or a complete post audit.")
+        ctx.t("Reads the monthly report X gives you about labels on your posts. It doesn't show how posts are ranked.")
       )
     );
     const file = document.createElement("input");
@@ -36,7 +36,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             if (result.errors[0]) {
               ctx.setStatusCopy("Import failed: {errors}", { errors: result.errors[0] });
             } else {
-              ctx.setStatus("Under the Hood report could not be read.");
+              ctx.setStatus("Under the Hood report couldn't be read.");
             }
             return;
           }
@@ -49,7 +49,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         })
         .catch((error: unknown) => {
           ctx.options.onError("Under the Hood import failed", error);
-          ctx.setStatus("Under the Hood report could not be read.");
+          ctx.setStatus("Under the Hood report couldn't be read.");
         })
         .finally(() => {
           file.value = "";
@@ -120,7 +120,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       maintenanceRows.push(
         ctx.actionRow(
           "Export saved Under the Hood reports",
-          "Downloads the normalized reports as local JSON. This is user data from X; Aviary does not add ranking weights or infer a score.",
+          "Downloads your imported reports as JSON. Aviary doesn't add scores of its own.",
           async () => {
             try {
               const result = await ctx.options.exportUnderTheHood!();
@@ -131,7 +131,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               });
             } catch (error) {
               ctx.options.onError("Under the Hood export failed", error);
-              ctx.setStatus("Could not export Under the Hood reports.");
+              ctx.setStatus("Couldn't export Under the Hood reports.");
             }
           }
         )
@@ -148,7 +148,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       ctx.el(
         "span",
         "av-row-description",
-        ctx.t("Search posts, likes, bookmarks, notes, and captures.")
+        ctx.t("Looks through posts, likes, bookmarks, notes and captures.")
       )
     );
     const input = document.createElement("input");
@@ -161,8 +161,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     const semanticToggle = document.createElement("input");
     semanticToggle.type = "checkbox";
     semanticToggle.checked = ctx.state.unifiedSemantic;
-    semanticToggle.setAttribute("aria-label", ctx.t("Semantic ranking"));
-    const semanticCopy = ctx.el("span", "av-row-description", ctx.t("Semantic ranking"));
+    semanticToggle.setAttribute("aria-label", ctx.t("Rank by meaning"));
+    const semanticCopy = ctx.el("span", "av-row-description", ctx.t("Rank by meaning"));
     const semanticRow = ctx.el("label", "av-inline-toggle");
     semanticRow.append(semanticToggle, semanticCopy);
     const results = ctx.el("div", "av-search-results");
@@ -175,6 +175,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     const updateMediaCount = (): void => {
       const count = ctx.options.getCapturedMediaCount?.(ctx.state.libraryQuery.trim()) ?? 0;
       mediaCount.textContent = ctx.formatCopy(ctx.t("{count} media"), { count });
+      mediaCount.hidden = count === 0;
     };
     let mediaReviewPanel: HTMLElement | undefined;
     if (ctx.options.runCapturedMediaBatch) {
@@ -227,8 +228,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             updateMediaCount();
             ctx.setStatusCopy(
               result.cancelled
-                ? "Batch cancelled: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total})."
-                : "Batch finished: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total}).",
+                ? "Batch cancelled: {downloaded} saved · {started} running · {opened} opened · {duplicate} duplicates · {failed} failed (of {total})."
+                : "Batch finished: {downloaded} saved · {started} running · {opened} opened · {duplicate} duplicates · {failed} failed (of {total}).",
               {
                 downloaded: result.downloaded,
                 started: result.started,
@@ -274,7 +275,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
         const refreshSummary = (): void => {
           summary.textContent = ctx.formatCopy(
-            ctx.t("{selected} of {total} files selected. {unavailable} cannot be downloaded."),
+            ctx.t("{selected} of {total} files selected. {unavailable} can't be downloaded."),
             {
               selected: selection.size,
               total: preview.items.length,
@@ -433,7 +434,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       }
       if (sequence !== searchSequence) return;
       if (matches.length === 0) {
-        results.append(ctx.el("div", "av-row-description", ctx.t("No local collections match this search.")));
+        results.append(ctx.el("div", "av-row-description", ctx.t("Nothing saved here matches that search.")));
         return;
       }
       results.setAttribute("role", "list");
@@ -442,10 +443,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         item.setAttribute("role", "listitem");
         const account = hit.document.account ? `@${hit.document.account}` : "local";
         const signal = hit.mode === "hybrid"
-          ? ctx.t("Text + semantic match")
+          ? ctx.t("Matches words and meaning")
           : hit.mode === "semantic"
-            ? ctx.t("Semantic match")
-            : ctx.t("Text match");
+            ? ctx.t("Matches the meaning")
+            : ctx.t("Matches the words");
         item.append(
           ctx.el("span", "av-row-label", `${hit.document.collection} · ${account} · ${signal}`),
           ctx.el("span", "av-row-description", hit.snippet || ctx.t("(no text)"))
@@ -480,7 +481,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Open profile media gallery",
-        "Browse captured photos and videos in a local masonry view with ownership labels and duplicate grouping.",
+        "Browse captured photos and videos by account, with duplicates grouped.",
         async () => {
           try {
             const result = ctx.options.openProfileMediaGallery!();
@@ -490,7 +491,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             });
           } catch (error) {
             ctx.options.onError("Could not open profile media gallery", error);
-            ctx.setStatus("Could not open profile media gallery.");
+            ctx.setStatus("Couldn't open profile media gallery.");
           }
         }
       )
@@ -502,7 +503,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.dataRow(
         "Local bookmarks",
-        ctx.localizedCopy("{saved} saved · {mirrored} mirrored · {due} due · {tags} tags · {folders} folders", {
+        ctx.localizedCopy("{saved} saved · {mirrored} from X · {due} due · {tags} tags · {folders} folders", {
           saved: status.total,
           mirrored: status.mirrored ?? 0,
           due: status.due,
@@ -520,7 +521,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       ctx.el(
         "span",
         "av-row-description",
-        ctx.t("Search saved posts by text, handle, tags, folder, or ID. Captured bookmarks only include posts X sent while you scrolled past them.")
+        ctx.t("Search by text, handle, tag, folder or ID. Bookmarks from X show up here once you've scrolled past them.")
       )
     );
     const bookmarkInput = document.createElement("input");
@@ -536,15 +537,15 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     const reviewToggle = document.createElement("input");
     reviewToggle.type = "checkbox";
     reviewToggle.checked = ctx.state.bookmarkReviewHandleless;
-    reviewToggle.setAttribute("aria-label", ctx.t("Review mirrored bookmarks with no handle"));
-    reviewLabel.append(reviewToggle, ctx.el("span", "", ctx.t("Review mirrored bookmarks with no handle")));
+    reviewToggle.setAttribute("aria-label", ctx.t("Only bookmarks with no handle"));
+    reviewLabel.append(reviewToggle, ctx.el("span", "", ctx.t("Only bookmarks with no handle")));
 
     const unavailableLabel = ctx.el("label", "av-inline-toggle");
     const unavailableToggle = document.createElement("input");
     unavailableToggle.type = "checkbox";
     unavailableToggle.checked = ctx.state.bookmarkFilterUnavailable;
-    unavailableToggle.setAttribute("aria-label", ctx.t("Only preserved deleted posts"));
-    unavailableLabel.append(unavailableToggle, ctx.el("span", "", ctx.t("Only preserved deleted posts")));
+    unavailableToggle.setAttribute("aria-label", ctx.t("Only posts that are gone from X"));
+    unavailableLabel.append(unavailableToggle, ctx.el("span", "", ctx.t("Only posts that are gone from X")));
 
     const selectedReviewIds = new Set<string>();
     const removeSelected = ctx.el(
@@ -590,7 +591,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         const copy = ctx.state.bookmarkFilterUnavailable
           ? ctx.t("No saved posts have been seen as unavailable on X yet.")
           : ctx.state.bookmarkReviewHandleless
-            ? ctx.t("No mirrored bookmarks with missing handles need review.")
+            ? ctx.t("No bookmarks are missing a handle.")
             : status.total === 0
               ? ctx.t("Nothing saved yet. Use Save locally on any post to keep a copy here.")
               : ctx.t("No local bookmarks match this search.");
@@ -672,7 +673,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             })
             .catch((error: unknown) => {
               ctx.options.onError("Bookmark update failed", error);
-              ctx.setStatus("Could not update bookmark.");
+              ctx.setStatus("Couldn't update bookmark.");
               saveButton.disabled = false;
               saveButton.removeAttribute("aria-busy");
             });
@@ -690,7 +691,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             })
             .catch((error: unknown) => {
               ctx.options.onError("Bookmark removal failed", error);
-              ctx.setStatus("Could not remove bookmark.");
+              ctx.setStatus("Couldn't remove bookmark.");
               remove.disabled = false;
               remove.removeAttribute("aria-busy");
             });
@@ -748,11 +749,12 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         })
         .catch((error: unknown) => {
           ctx.options.onError("Bookmark batch removal failed", error);
-          ctx.setStatus("Could not remove selected bookmarks.");
+          ctx.setStatus("Couldn't remove selected bookmarks.");
           syncRemoveSelected();
         });
     });
     renderBookmarks();
+    bookmarkRow.classList.add("av-bookmark-search");
     bookmarkRow.append(bookmarkCopy, bookmarkInput, reviewBar, bookmarkResults);
     rows.push(bookmarkRow);
 
@@ -760,7 +762,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.actionRow(
           "Export local bookmarks",
-          "Download JSON and CSV for every bookmark in this profile. The mirror only holds what X has sent to the page while you scrolled past it.",
+          "Downloads every saved post as JSON and CSV. X's own bookmarks are included once you've scrolled past them.",
           async () => {
             try {
               const result = await ctx.options.exportBookmarks!();
@@ -770,7 +772,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               });
             } catch (error) {
               ctx.options.onError("Bookmark export failed", error);
-              ctx.setStatus("Could not export bookmarks.");
+              ctx.setStatus("Couldn't export bookmarks.");
             }
           }
         )
@@ -781,7 +783,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.actionRow(
           "Export for bookmark managers",
-          "Download a browser bookmark file that Karakeep, Linkwarden, linkding and every browser import, plus the CSV Raindrop.io imports.",
+          "A bookmark file for Karakeep, Linkwarden, linkding or any browser, plus a CSV for Raindrop.io.",
           async () => {
             try {
               const result = await ctx.options.exportBookmarksForManagers!();
@@ -791,7 +793,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               });
             } catch (error) {
               ctx.options.onError("Bookmark manager export failed", error);
-              ctx.setStatus("Could not export bookmarks.");
+              ctx.setStatus("Couldn't export bookmarks.");
             }
           }
         )
@@ -800,14 +802,14 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
     if (ctx.options.clearBookmarks) {
       rows.push(
-        ctx.confirmActionRow("Clear local bookmarks", "Remove every saved local bookmark.", async () => {
+        ctx.confirmActionRow("Clear local bookmarks", "Deletes every saved post in this profile.", async () => {
           try {
             await ctx.options.clearBookmarks!();
             ctx.setStatus("Bookmarks cleared.");
             ctx.render();
           } catch (error) {
             ctx.options.onError("Could not clear bookmarks", error);
-            ctx.setStatus("Could not clear bookmarks.");
+            ctx.setStatus("Couldn't clear bookmarks.");
           }
         })
       );
@@ -817,7 +819,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Show the AI button on posts",
-      "Adds a button to every post that builds a Translate, Summarize, Explain or Fact-check prompt. Without an AI provider configured it copies the prompt to your clipboard; nothing is sent anywhere.",
+      "Adds a button with Translate, Summarize, Explain and Fact-check. Without an AI provider it copies the prompt for you to paste, and nothing is sent.",
       ctx.options.settings.ai.commandMenu,
       async (checked) => {
         ctx.options.settings.ai.commandMenu = checked;
@@ -829,7 +831,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Unshorten t.co links",
-      "Replace short `t.co` redirects with the destination from aria-labels and titles.",
+      "Shows where a link really goes instead of X's t.co address.",
       ctx.options.settings.links.expandTco,
       async (checked) => {
         ctx.options.settings.links.expandTco = checked;
@@ -841,7 +843,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Clean tracking from links",
-      "Strips share tokens and campaign parameters (utm_*, fbclid, and X's own t/s) from links in the timeline, so what you copy is the plain address.",
+      "Removes tracking tags such as utm_* and fbclid from links, so what you copy is the plain address.",
       ctx.options.settings.links.cleanShareButtons,
       async (checked) => {
         ctx.options.settings.links.cleanShareButtons = checked;
@@ -871,7 +873,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
             : "Copy link control on."
         );
       },
-      "Adds a Copy link control to each post that writes that post's address on the chosen host. Nothing X rendered is rewritten and no navigation is redirected. Only what you copy changes. Leave it on X to remove the control.",
+      "Adds a Copy link button that uses the site you pick. Only what you copy changes. Choose X to remove the button.",
       false
     )
   );
@@ -883,8 +885,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       .map(([handle, color]) => `${handle}: ${color}`)
       .sort();
     const colorRow = ctx.textareaRow(
-      "Account colours",
-      "Format: handle: colour. One per line. Colours are amber, rose, violet, sky, green, or slate. An empty line removes the tag.",
+      "Account colors",
+      "One per line, as handle: color. Colors are amber, rose, violet, sky, green or slate. Delete a line to remove its tag.",
       serializedColors,
       async (lines) => {
         const before = { ...colors };
@@ -919,7 +921,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           await restore();
           throw error;
         }
-        await ctx.save("Account colours saved.");
+        await ctx.save("Account colors saved.");
         return restore;
       }
     );
@@ -943,21 +945,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.getUserNotes && ctx.options.setUserNote) {
     const notes = ctx.options.getUserNotes();
-    if (Object.keys(notes).length === 0) {
-      rows.push(
-        ctx.readonlyRow(
-          "No account notes yet",
-          "Add one below as handle: note. Notes appear beside that account's posts."
-        )
-      );
-    }
     const serialized = Object.entries(notes)
       .map(([handle, note]) => `${handle}: ${note}`)
       .sort();
     rows.push(
       ctx.textareaRow(
         "Account notes",
-        "Format: handle: note. One per line. Empty notes remove the entry.",
+        "One per line, as handle: note. Delete a line to remove its note.",
         serialized,
         async (lines) => {
           const before = { ...notes };
@@ -1003,13 +997,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearUserNotes) {
     rows.push(
-      ctx.confirmActionRow("Clear all account notes", "Drop every persisted note.", async () => {
+      ctx.confirmActionRow("Clear all account notes", "Deletes every account note.", async () => {
         try {
           await ctx.options.clearUserNotes!();
           await ctx.save("Account notes cleared.");
         } catch (error) {
           ctx.options.onError("Could not clear account notes", error);
-          ctx.setStatus("Could not clear notes.");
+          ctx.setStatus("Couldn't clear notes.");
         }
       })
     );
@@ -1018,7 +1012,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textareaRow(
       "Composer snippets",
-      "One snippet per line. Reusable replies / templates insert from the composer toolbar.",
+      "One per line. Insert them from the Snippets button in the composer.",
       ctx.options.settings.composer.snippets,
       async (lines) => {
         ctx.options.settings.composer.snippets = lines
@@ -1047,7 +1041,7 @@ function libraryStorageRows(ctx: PanelContext): HTMLElement[] {
     return [
       ctx.readonlyRow(
         "Library storage",
-        "This browser store cannot be weighed from here, so Aviary does not report a size for it."
+        "This browser doesn't say how much space Aviary uses."
       )
     ];
   }
@@ -1085,15 +1079,31 @@ function libraryStorageRows(ctx: PanelContext): HTMLElement[] {
       ? ctx.dataRow(
           "Browser storage report",
           Object.entries(breakdown.usageDetails)
-            .map(([name, bytes]) => `${name}: ${ctx.formatBytes(bytes)}`)
+            .map(([name, bytes]) => `${storageTypeName(ctx, name)}: ${ctx.formatBytes(bytes)}`)
             .join(" · ")
         )
       : ctx.readonlyRow(
           "Browser storage report",
-          "This browser does not break its storage report down by type, so only Aviary's own measurement is shown."
+          "This browser doesn't split its storage by type, so you see Aviary's own count."
         )
   );
   return rows;
+}
+
+/** Chromium names its storage types after the APIs behind them. */
+function storageTypeName(ctx: PanelContext, name: string): string {
+  switch (name) {
+    case "indexedDB":
+      return ctx.t("Database");
+    case "caches":
+      return ctx.t("Cache");
+    case "serviceWorkerRegistrations":
+      return ctx.t("Service worker");
+    case "fileSystem":
+      return ctx.t("Files");
+    default:
+      return name;
+  }
 }
 
 /** The soft cap and the two capture-size controls, which change the next capture and nothing else. */
@@ -1103,7 +1113,7 @@ function libraryCaptureSizeRows(ctx: PanelContext): HTMLElement[] {
   return [
     ctx.integerInputRow(
       "Storage cap warning",
-      "Warn before a capture takes the local library past this many megabytes. 0 turns the warning off. Aviary never deletes anything to stay under it; removal is chosen in the cleanup preview.",
+      "Warns you before saved data passes this many megabytes. 0 turns it off. Aviary never deletes anything on its own.",
       megabytes,
       async (value) => {
         settings.storageCapBytes = value <= 0 ? 0 : value * 1_000_000;
@@ -1128,11 +1138,11 @@ function libraryCaptureSizeRows(ctx: PanelContext): HTMLElement[] {
             : "Captured images will be downscaled."
         );
       },
-      "Applies to captures from here on. Nothing already stored changes, and each reduced record says it was reduced."
+      "Applies from now on. What's already saved doesn't change, and smaller copies are marked as reduced."
     ),
     ctx.toggleRow(
       "Video poster frames only",
-      "Store the still X serves for a video instead of the video itself. The record says the video was left out, so a later export cannot present the still as the whole post.",
+      "Saves a video's still picture instead of the video. The record says the video was left out.",
       settings.capturePosterFramesOnly,
       async (checked) => {
         settings.capturePosterFramesOnly = checked;

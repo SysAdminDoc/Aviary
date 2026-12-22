@@ -93,14 +93,14 @@ test("Control Center previews, dry-runs, and restores a selected library backup"
     await page.locator("#av-control-center").evaluate((host) => host.shadowRoot.querySelector('[data-av-section="backup"]').click());
     await page.locator("#av-control-center").evaluate((host) => {
       const backup = host.shadowRoot;
-      if (![...backup.querySelectorAll("button")].some((button) => button.textContent === "Export full library backup")) {
+      if (![...backup.querySelectorAll("button")].some((button) => button.dataset.avAction === "Export full library backup")) {
         throw new Error("backup export action missing");
       }
       if (!backup.querySelector('input[type="file"]')) throw new Error("backup file input missing");
     });
     await page.locator("#av-control-center").evaluate((host) => {
       [...host.shadowRoot.querySelectorAll("button")]
-        .find((button) => button.textContent === "Export backup including credentials")
+        .find((button) => button.dataset.avAction === "Export backup including credentials")
         .click();
     });
     await page.waitForFunction(() => document.querySelector("#av-control-center").shadowRoot.querySelector(".av-status").textContent.includes("Backup with credentials downloaded"));
@@ -109,11 +109,11 @@ test("Control Center previews, dry-runs, and restores a selected library backup"
     await file.setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from("{}") });
     await page.waitForFunction(() => document.querySelector("#av-control-center").shadowRoot.querySelector(".av-status").textContent.includes("Backup loaded"));
     await page.locator("#av-control-center").evaluate((host) => {
-      [...host.shadowRoot.querySelectorAll("button")].find((button) => button.textContent === "Dry-run restore").click();
+      [...host.shadowRoot.querySelectorAll("button")].find((button) => button.dataset.avAction === "Preview this restore").click();
     });
-    await page.waitForFunction(() => document.querySelector("#av-control-center").shadowRoot.querySelector(".av-status").textContent.includes("No local data changed"));
+    await page.waitForFunction(() => document.querySelector("#av-control-center").shadowRoot.querySelector(".av-status").textContent.includes("Nothing was changed"));
     await page.locator("#av-control-center").evaluate((host) => {
-      [...host.shadowRoot.querySelectorAll("button")].find((button) => button.textContent === "Restore this library backup").click();
+      [...host.shadowRoot.querySelectorAll("button")].find((button) => button.dataset.avAction === "Restore this library backup").click();
     });
     await page.waitForFunction(() => document.querySelector("#av-control-center").shadowRoot.querySelector(".av-status").textContent.includes("Library backup restored"));
 

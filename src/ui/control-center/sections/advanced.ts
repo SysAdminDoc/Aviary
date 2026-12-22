@@ -3,13 +3,10 @@ import type { PanelContext } from "../panel-context.ts";
 export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   const rows = [
       ctx.storageStatusRow(),
-      ctx.readonlyRow(
-        "Custom CSS safety",
-        "Custom CSS is local, scoped to the named surface, and never sent with diagnostics. It is a power-user override, so support cannot reproduce its visual effects."
-      ),
+      ctx.storageHealthRow(),
       ctx.toggleRow(
         "Local-only mode",
-        "Blocks every request to an integration you configured: Aria2, crossposting, AI prompts and embeddings. Saving media still fetches from X's own servers, which is where the page loaded it from. On by default; turning an integration on is what turns this off.",
+        "Blocks Aria2, crossposting, AI and embedding requests. Photos and videos still come from X. Turning on a connection turns this off.",
         ctx.options.settings.privacy.localOnly,
         async (checked) => {
           ctx.options.settings.privacy.localOnly = checked;
@@ -25,38 +22,19 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
           await ctx.save(checked ? "Analytics beacons refused." : "Analytics beacons allowed.");
         }
       ),
+      ctx.readonlyRow("Telemetry", ctx.options.settings.privacy.telemetry ? "On" : "Off"),
       ctx.toggleRow(
         "Monitor selector health",
-        "Check the current X surface for required and fallback anchors. Turn this off when you do not want selector diagnostics.",
+        "Checks whether the parts of X that Aviary relies on are still there.",
         ctx.options.settings.diagnostics.selectorHealth,
         async (checked) => {
           ctx.options.settings.diagnostics.selectorHealth = checked;
           await ctx.save(checked ? "Selector health monitoring on." : "Selector health monitoring off.");
         }
       ),
-        ...ctx.beaconRows(),
-      ctx.storageHealthRow(),
-      ctx.readonlyRow("Telemetry", ctx.options.settings.privacy.telemetry ? "Enabled" : "Disabled"),
-      ctx.coverageRow(),
-        ...ctx.selectorHealthRows()
+      ...ctx.beaconRows(),
+      ...ctx.selectorHealthRows()
   ];
-  if (ctx.options.copyStructuralObservation) {
-    rows.push(
-      ctx.actionRow(
-        "Copy structural observation",
-        "Copies how X builds this page (element counts, nesting and layout) for refreshing Aviary's test fixtures. No post text, names, handles, links or ids.",
-        async () => {
-          try {
-            await ctx.options.copyStructuralObservation!();
-            ctx.setStatus("Structural observation copied to clipboard.");
-          } catch (error) {
-            ctx.options.onError("Could not copy structural observation", error);
-            ctx.setStatus("Could not copy the structural observation.");
-          }
-        }
-      )
-    );
-  }
   const performance = ctx.options.getPerformanceMetrics?.();
   if (performance) {
     const ranked = [...performance.features].sort(
@@ -67,9 +45,9 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
       .map(
         (feature) =>
           ctx.localizedCopy(
-            "{feature}: {count} runs · {total} ms total · {max} ms max · {full} full / {incremental} incremental",
+            "{feature}: {count} runs · {total} ms total · {max} ms max · {full} full · {incremental} incremental",
             {
-              feature: feature.featureId,
+              feature: ctx.options.featureTitle?.(feature.featureId) ?? feature.featureId,
               count: feature.invocationCount,
               total: feature.totalDurationMs.toFixed(1),
               max: feature.maxDurationMs.toFixed(1),
@@ -78,24 +56,24 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
             }
           )
       )
-      .join(" | ");
+      .join("\n");
     const longFrameSummary = performance.longFrames.supported
-      ? ctx.localizedCopy("{observed} long frames · {correlated} correlated", {
+      ? ctx.localizedCopy("{observed} slow frames · {correlated} linked to Aviary", {
         observed: performance.longFrames.observed,
         correlated: performance.longFrames.correlatedPasses
       })
-      : ctx.t("Long Animation Frame unavailable");
+      : ctx.t("This browser doesn't measure slow frames");
     rows.push(
       ctx.dataRow(
-        "Mutation performance",
-        `${ctx.localizedCopy("{count} features", { count: performance.features.length })} · ${longFrameSummary} · ${featureSummary || ctx.t("No apply samples yet")}`
+        "Page update timing",
+        `${ctx.localizedCopy("{count} features", { count: performance.features.length })} · ${longFrameSummary}\n${featureSummary || ctx.t("Nothing measured yet")}`
       )
     );
     if (ctx.options.resetPerformanceMetrics) {
       rows.push(
         ctx.actionRow(
           "Reset performance metrics",
-          "Mutation timing stays local and stores only feature ids and bounded durations.",
+          "How long each feature takes when the page changes. Kept on this device.",
           async () => {
             try {
               ctx.options.resetPerformanceMetrics!();
@@ -103,7 +81,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
               ctx.setStatus("Performance metrics reset.");
             } catch (error) {
               ctx.options.onError("Could not reset performance metrics", error);
-              ctx.setStatus("Could not reset performance metrics.");
+              ctx.setStatus("Couldn't reset performance metrics.");
             }
           }
         )
@@ -116,7 +94,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
       ctx.dataRow(
         "Ad labels for this language",
         ctx.localizedCopy(
-          "X is in {language}, which Aviary has no ad labels for. Sponsored posts are not suppressed by label here.",
+          "Aviary doesn't know the ad labels X uses in {language}, so some sponsored posts may show.",
           { language: adLanguage.language }
         )
       )
@@ -134,7 +112,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
               total: saved.total,
               errors: saved.errors,
               errorLabel: saved.errors === 1 ? ctx.t("error") : ctx.t("errors"),
-              newest: saved.newestAt ?? ctx.t("unknown")
+              newest: saved.newestAt ? ctx.formatWhen(saved.newestAt) : ctx.t("unknown")
             })
       )
     );
@@ -144,7 +122,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
           "Clear saved warnings",
           {
             source:
-              "Forget the stored warnings and errors. Only Aviary's own message text, the time, and the names of its detail fields are ever written here.",
+              "Deletes saved warnings and errors. They only ever hold Aviary's own messages, the time and field names.",
             values: {}
           },
           async () => {
@@ -154,7 +132,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
               ctx.setStatus("Saved warnings cleared.");
             } catch (error) {
               ctx.options.onError("Could not clear saved warnings", error);
-              ctx.setStatus("Could not clear saved warnings.");
+              ctx.setStatus("Couldn't clear saved warnings.");
             }
           }
         )
@@ -166,7 +144,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
       ctx.actionRow(
         "Reset ad observations",
         {
-          source: "Clear the bounded local marker history and its drift warning. No post text, handles, URLs, or response bodies are stored here.",
+          source: "Clears the counts and any warning about X changing its ads. No posts, handles or links are kept here.",
           values: {}
         },
         async () => {
@@ -176,7 +154,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
             ctx.setStatus("Ad observations reset.");
           } catch (error) {
             ctx.options.onError("Could not reset ad observations", error);
-            ctx.setStatus("Could not reset ad observations.");
+            ctx.setStatus("Couldn't reset ad observations.");
           }
         }
       )
@@ -185,7 +163,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   const profile = ctx.options.getProfileStatus?.();
   if (profile) {
     rows.splice(
-      1,
+      2,
       0,
       ctx.dataRow("Active profile", `${profile.activeLabel} · ${profile.activeId}`),
       ctx.selectRow(
@@ -203,21 +181,23 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
             ctx.setStatus("Profile switch failed.");
           }
         },
-        "A profile is an explicit local boundary for settings, credentials, library data, jobs, and search.",
+        "Each profile keeps its own settings, keys, saved posts, downloads and search.",
         false,
         "action"
       )
     );
     if (profile.legacyDataAvailable && ctx.options.adoptLegacyProfileData) {
-      rows.push(
+      rows.splice(
+        4,
+        0,
         ctx.actionRow(
-          "Assign legacy data here",
-          "Move unassigned pre-profile settings and library stores into the active profile. Nothing is guessed from the current X route.",
+          "Move older data here",
+          "Moves settings and saved data from before profiles existed into this one.",
           async () => {
             const result = await ctx.options.adoptLegacyProfileData!();
             ctx.render();
             ctx.setStatusCopy(
-              "Assigned {moved} stores; {completedAfterRetry} completed after retry; {skipped} already existed; {conflicted} conflicted; {failed} failed.",
+              "Moved {moved} · {completedAfterRetry} after a retry · {skipped} already here · {conflicted} in conflict · {failed} failed.",
               {
                 moved: result.moved,
                 completedAfterRetry: result.completedAfterRetry,
@@ -227,14 +207,14 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
               }
             );
           },
-          "The legacy data could not be assigned. Nothing was moved, so it is still where it was. Reopen this page to try again."
+          "The older data couldn't be moved, so it's still where it was. Reopen this page to try again."
         )
       );
     }
     if (ctx.options.createProfile) {
       const profileRow = ctx.textInputRow(
         "New profile",
-        "Create an empty offline profile before switching accounts or importing another archive.",
+        "Starts empty. Useful for a second account or another archive.",
         "",
         async (label) => {
           try {
@@ -247,7 +227,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
           }
         },
         "action",
-        "Apply"
+        "Create"
       );
       const profileInput = profileRow.querySelector<HTMLInputElement>("input");
       if (profileInput) {
@@ -265,10 +245,41 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
           }
         });
       }
-      rows.push(profileRow);
+      rows.splice(4, 0, profileRow);
     }
   }
   rows.push(...buildBisectRows(ctx));
+  if (ctx.options.copyDiagnostics && !rows.some((row) => row.dataset.avLabel === "Copy diagnostics")) {
+    rows.push(
+      ctx.actionRow("Copy diagnostics", "Copies the version and recent log for a bug report.", async () => {
+        try {
+          await ctx.options.copyDiagnostics!();
+          ctx.setStatus("Diagnostics copied to clipboard.");
+        } catch (error) {
+          ctx.options.onError("Could not copy diagnostics", error);
+          ctx.setStatus("Couldn't copy diagnostics.");
+        }
+      })
+    );
+  }
+  if (ctx.options.copyStructuralObservation) {
+    rows.push(
+      ctx.actionRow(
+        "Copy page structure",
+        "Copies how X built this page, to go with a bug report. No post text, names, links or IDs.",
+        async () => {
+          try {
+            await ctx.options.copyStructuralObservation!();
+            ctx.setStatus("Page structure copied.");
+          } catch (error) {
+            ctx.options.onError("Could not copy structural observation", error);
+            ctx.setStatus("Couldn't copy the page structure.");
+          }
+        }
+      )
+    );
+  }
+  rows.push(ctx.coverageRow());
   return rows;
 }
 
@@ -306,7 +317,7 @@ function buildBisectRows(ctx: PanelContext): HTMLElement[] {
         "Find the feature breaking this page",
         {
           source:
-            "Turns every Aviary feature off, then back on in halves, asking after each round whether the page is still wrong. It names the one responsible in about five rounds. Nothing is written to your settings, so reloading restores everything whatever you do, including stopping halfway. The Control Center and its language stay on throughout, so neither can be named.",
+            "Turns every feature off, then back on in halves, and asks each time if the page is still wrong. About five rounds finds the one responsible. Reloading the page puts everything back.",
           values: {}
         },
         async () => {
@@ -314,7 +325,7 @@ function buildBisectRows(ctx: PanelContext): HTMLElement[] {
           ctx.render();
           ctx.setStatus("Every feature is off. Is the page still wrong?");
         },
-        "The feature search could not start."
+        "The feature search couldn't start."
       )
     );
     return rows;
@@ -358,17 +369,17 @@ function buildBisectRows(ctx: PanelContext): HTMLElement[] {
           ctx.render();
           ctx.setStatus("Every feature is off. Is the page still wrong?");
         },
-        "The feature search could not start."
+        "The feature search couldn't start."
       ),
       ctx.actionRow(
         "Clear the result",
-        { source: "Put the search away. Nothing changes; every feature is already back on.", values: {} },
+        { source: "Clears this result. Every feature is already back on.", values: {} },
         async () => {
           await stop();
           ctx.render();
           ctx.setStatus("Feature search cleared.");
         },
-        "The feature search could not be cleared."
+        "The feature search couldn't be cleared."
       )
     );
     return rows;
@@ -409,13 +420,13 @@ function buildBisectRows(ctx: PanelContext): HTMLElement[] {
       "The page is still wrong",
       { source: "The problem survives with these features off, so it is one of the others.", values: {} },
       respond("still-wrong"),
-      "The search could not record that answer. It is still where it was, so press the same button again."
+      "The search couldn't record that answer. It is still where it was, so press the same button again."
     ),
     ctx.actionRow(
       "The page looks right now",
       { source: "The problem went away with these features off, so it is one of them.", values: {} },
       respond("fixed"),
-      "The search could not record that answer. It is still where it was, so press the same button again."
+      "The search couldn't record that answer. It is still where it was, so press the same button again."
     ),
     ctx.actionRow(
       "Stop the search",
@@ -423,9 +434,9 @@ function buildBisectRows(ctx: PanelContext): HTMLElement[] {
       async () => {
         await stop();
         ctx.render();
-        ctx.setStatus("Feature search stopped; every feature is back on.");
+        ctx.setStatus("Feature search stopped. Every feature is back on.");
       },
-      "The feature search could not be stopped."
+      "The feature search couldn't be stopped."
     )
   );
   return rows;
@@ -466,7 +477,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Aria2 handoff",
-      "Send large media downloads to a self-hosted Aria2 JSON-RPC endpoint.",
+      "Sends large downloads to your own Aria2 server.",
       integrations.aria2.enabled,
       async (checked) => {
         integrations.aria2.enabled = checked;
@@ -478,7 +489,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "Aria2 endpoint",
-      "http://localhost:6800 (no trailing slash needed)",
+      "For example http://localhost:6800",
       integrations.aria2.endpoint,
       async (value) => {
         integrations.aria2.endpoint = value;
@@ -489,7 +500,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "Aria2 RPC secret",
-      "Optional shared secret for token: auth.",
+      "Only needed if your server asks for one.",
       integrations.aria2.secret,
       async (value) => {
         integrations.aria2.secret = value;
@@ -500,7 +511,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.integerInputRow(
       "Hand off files larger than (MB)",
-      "Smaller files save through the browser. Aviary checks the size first; when the server will not report one, the file is handed off anyway.",
+      "Smaller files save through the browser. When X doesn't say how big a file is, it goes to Aria2.",
       Math.round(integrations.aria2.minBytes / 1_000_000),
       async (value) => {
         integrations.aria2.minBytes = Math.max(0, value) * 1_000_000;
@@ -513,7 +524,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   );
   if (ctx.options.pingAria2) {
     rows.push(
-      ctx.actionRow("Test Aria2 connection", "Sends a trivial JSON-RPC call.", async () => {
+      ctx.actionRow("Test Aria2 connection", "Checks that Aviary can reach your server.", async () => {
         try {
           const result = await ctx.options.pingAria2!();
           if (result.ok) {
@@ -535,11 +546,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Aria2 active downloads")),
-      ctx.el("span", "av-row-description", ctx.t("Refresh to list in-flight transfers; tap Cancel to abort one."))
+      ctx.el("span", "av-row-description", ctx.t("What your server is downloading right now."))
     );
     const list = ctx.el("div", "av-search-results");
     list.setAttribute("aria-live", "polite");
-    list.append(ctx.el("div", "av-row-description", ctx.t("Select Refresh to check active Aria2 transfers.")));
+    list.append(ctx.el("div", "av-row-description", ctx.t("Press Refresh to check.")));
     const refreshBtn = ctx.el("button", "av-button av-button-secondary", ctx.t("Refresh")) as HTMLButtonElement;
     refreshBtn.type = "button";
     const refresh = async (): Promise<void> => {
@@ -596,14 +607,16 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         }
       } catch (error) {
         ctx.options.onError("Aria2 sweep failed", error);
-        ctx.setStatus("Aria2 sweep failed.");
+        ctx.setStatus("Couldn't read the list of Aria2 downloads.");
       } finally {
         refreshBtn.disabled = false;
         refreshBtn.removeAttribute("aria-busy");
       }
     };
     refreshBtn.addEventListener("click", () => void refresh());
-    row.append(copy, refreshBtn, list);
+    const head = ctx.el("div", "av-row-head");
+    head.append(copy, refreshBtn);
+    row.append(head, list);
     rows.push(row);
   }
 
@@ -612,7 +625,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Local yt-dlp handoff",
-      "Offer a higher-quality adaptive save when a local authenticated helper is running.",
+      "Saves higher-quality video through a helper running on this computer.",
       integrations.ytDlp.enabled,
       async (checked) => {
         integrations.ytDlp.enabled = checked;
@@ -624,7 +637,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "yt-dlp helper endpoint",
-      "http://127.0.0.1:8787 (loopback only)",
+      "For example http://127.0.0.1:8787. It has to be on this computer.",
       integrations.ytDlp.endpoint,
       async (value) => {
         integrations.ytDlp.endpoint = value;
@@ -635,7 +648,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "yt-dlp helper secret",
-      "The AVIARY_YTDLP_TOKEN shared with the local process.",
+      "The AVIARY_YTDLP_TOKEN you gave the helper.",
       integrations.ytDlp.secret,
       async (value) => {
         integrations.ytDlp.secret = value;
@@ -648,7 +661,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Bluesky crosspost",
-      "Post composer text to your Bluesky account on demand.",
+      "Copies what you write on X to Bluesky when you press the button.",
       integrations.bluesky.enabled,
       async (checked) => {
         integrations.bluesky.enabled = checked;
@@ -671,7 +684,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "Bluesky handle",
-      "Your handle (no @, e.g. you.bsky.social)",
+      "Without the @, such as you.bsky.social",
       integrations.bluesky.handle,
       async (value) => {
         integrations.bluesky.handle = value;
@@ -682,7 +695,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "Bluesky app password",
-      "App password from your account settings. Never your main password.",
+      "Make an app password in Bluesky's settings. Don't use your main one.",
       integrations.bluesky.appPassword,
       async (value) => {
         integrations.bluesky.appPassword = value;
@@ -695,7 +708,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Mastodon crosspost",
-      "Post composer text to your Mastodon account on demand.",
+      "Copies what you write on X to Mastodon when you press the button.",
       integrations.mastodon.enabled,
       async (checked) => {
         integrations.mastodon.enabled = checked;
@@ -707,7 +720,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "Mastodon instance",
-      "https://mastodon.social",
+      "The server your account is on, such as https://mastodon.social.",
       integrations.mastodon.instance,
       async (value) => {
         integrations.mastodon.instance = value;
@@ -718,7 +731,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "Mastodon access token",
-      "Bearer token with write:statuses scope.",
+      "A token from Mastodon's development settings with write:statuses, plus write:media to attach files.",
       integrations.mastodon.token,
       async (value) => {
         integrations.mastodon.token = value;
@@ -742,14 +755,14 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           await ctx.save("Mastodon visibility saved.");
         }
       },
-      "Visibility used when crossposting from Aviary to Mastodon."
+      "Who can see the posts you send to Mastodon."
     )
   );
 
   rows.push(
     ctx.toggleRow(
       "Attach last download",
-      "Upload the last successful Aviary media download with the first post in an explicit crosspost.",
+      "Adds your most recent Aviary download to the first post.",
       integrations.crosspost.attachLastDownload,
       async (checked) => {
         integrations.crosspost.attachLastDownload = checked;
@@ -759,24 +772,28 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   );
 
   if (ctx.options.crosspost) {
-    const threadRow = ctx.el("label", "av-row av-inline-toggle");
+    const threadRow = ctx.el("label", "av-row");
     threadRow.dataset.avLabel = "Crosspost as thread";
     const copy = ctx.el("span", "av-row-copy");
     const threadLabel = ctx.el("span", "av-row-label", ctx.t("Crosspost as thread"));
     threadLabel.id = "av-crosspost-thread-label";
     copy.append(
       threadLabel,
-      ctx.el("span", "av-row-description", ctx.t("Split on blank lines and reply each segment to the previous one."))
+      ctx.el("span", "av-row-description", ctx.t("A blank line starts a new post, and each one replies to the last."))
     );
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.id = "av-crosspost-thread";
     checkbox.setAttribute("aria-labelledby", threadLabel.id);
-    threadRow.append(copy, checkbox);
+    const control = ctx.el("span", "av-toggle-control");
+    const toggle = ctx.el("span", "av-toggle");
+    toggle.setAttribute("aria-hidden", "true");
+    control.append(checkbox, toggle);
+    threadRow.append(copy, control);
     rows.push(threadRow);
 
     rows.push(
-      ctx.actionRow("Crosspost composer → Bluesky", "Uses the current composer text.", async () => {
+      ctx.actionRow("Post to Bluesky", "Sends what's in the composer right now.", async () => {
         try {
           const result = await ctx.options.crosspost!("bluesky", { asThread: checkbox.checked });
           if (result.ok) {
@@ -794,7 +811,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       })
     );
     rows.push(
-      ctx.actionRow("Crosspost composer → Mastodon", "Uses the current composer text.", async () => {
+      ctx.actionRow("Post to Mastodon", "Sends what's in the composer right now.", async () => {
         try {
           const result = await ctx.options.crosspost!("mastodon", { asThread: checkbox.checked });
           if (result.ok) {
@@ -816,13 +833,13 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   // AI provider
   rows.push(
     ctx.toggleRow(
-      "AI provider runs",
-      "Let the AI command menu POST prompts to your configured provider.",
+      "Use an AI provider",
+      "Lets the AI button on posts send prompts to the provider below.",
       integrations.ai.enabled,
       async (checked) => {
         integrations.ai.enabled = checked;
         syncLocalOnlyOnToggle(checked);
-        await ctx.save(checked ? "AI runs on." : "AI runs off.");
+        await ctx.save(checked ? "AI provider on." : "AI provider off.");
       }
     )
   );
@@ -846,7 +863,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "AI endpoint (optional)",
-      "Override the default endpoint for the chosen provider.",
+      "Leave this empty to use the provider's own address.",
       integrations.ai.endpoint,
       async (value) => {
         integrations.ai.endpoint = value;
@@ -857,7 +874,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "AI model",
-      "e.g. claude-sonnet-4-6, gpt-4o, llama3.1:8b",
+      "The model's ID, such as claude-sonnet-5-6 or llama3.1:8b.",
       integrations.ai.model,
       async (value) => {
         integrations.ai.model = value;
@@ -868,7 +885,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "AI API key",
-      "Stored locally only. Aviary never sends this except as the auth header to your provider.",
+      "Stays in this browser. Aviary only sends it to your provider.",
       integrations.ai.apiKey,
       async (value) => {
         integrations.ai.apiKey = value;
@@ -879,6 +896,26 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (usage) {
     rows.push(
+      ctx.integerInputRow(
+        "Largest AI request (bytes)",
+        "Bigger requests are stopped before they're sent. 0 blocks them all.",
+        integrations.ai.maxRequestBytes,
+        async (value) => {
+          integrations.ai.maxRequestBytes = value;
+          await ctx.save("AI request budget saved.");
+        },
+        { max: INTEGRATION_BUDGET_CEILINGS.ai.maxRequestBytes }
+      ),
+      ctx.integerInputRow(
+        "AI daily limit (bytes)",
+        "Once a day's requests reach this, Aviary stops until tomorrow. 0 blocks them all.",
+        integrations.ai.dailyRequestBytes,
+        async (value) => {
+          integrations.ai.dailyRequestBytes = value;
+          await ctx.save("AI daily budget saved.");
+        },
+        { max: INTEGRATION_BUDGET_CEILINGS.ai.dailyRequestBytes }
+      ),
       ctx.dataRow(
         "Network status",
         usage.networkAllowed ? ctx.t("Allowed") : ctx.t("Blocked by local-only mode")
@@ -889,7 +926,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       ),
       ctx.readonlyRow(
         "AI data disclosure",
-        "Before sending, Aviary shows the provider, endpoint, fields, character/token estimate, retention, and budget status."
+        "Before each request, Aviary shows where it's going, what's in it, how long it is and what's left of your limit."
       ),
       ctx.dataRow(
         "AI usage today",
@@ -898,26 +935,6 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           bytes: ctx.formatBytes(usage.ai.bytes),
           limit: usage.ai.dailyLimitBytes > 0 ? ctx.formatBytes(usage.ai.dailyLimitBytes) : ctx.t("blocked (budget is 0)")
         })
-      ),
-      ctx.integerInputRow(
-        "AI max request bytes",
-        "Stop before sending one AI request larger than this UTF-8 body. Set 0 to block every AI request.",
-        integrations.ai.maxRequestBytes,
-        async (value) => {
-          integrations.ai.maxRequestBytes = value;
-          await ctx.save("AI request budget saved.");
-        },
-        { max: INTEGRATION_BUDGET_CEILINGS.ai.maxRequestBytes }
-      ),
-      ctx.integerInputRow(
-        "AI daily request bytes",
-        "Stop AI provider calls after this many UTF-8 request bytes in the local day. Set 0 to block every AI request.",
-        integrations.ai.dailyRequestBytes,
-        async (value) => {
-          integrations.ai.dailyRequestBytes = value;
-          await ctx.save("AI daily budget saved.");
-        },
-        { max: INTEGRATION_BUDGET_CEILINGS.ai.dailyRequestBytes }
       )
     );
   }
@@ -926,7 +943,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Semantic search",
-      "Send captured record text to the configured embedding endpoint for similarity search. The destination, fields, retention, and byte budget are shown here.",
+      "Finds captured posts by what they mean. Their text goes to the embedding service below.",
       integrations.semanticSearch.enabled,
       async (checked) => {
         integrations.semanticSearch.enabled = checked;
@@ -938,7 +955,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "Embedding endpoint",
-      "POST endpoint that returns {data: [{embedding: number[]}]}",
+      "The address of an embeddings API in OpenAI's format.",
       integrations.semanticSearch.endpoint,
       async (value) => {
         integrations.semanticSearch.endpoint = value;
@@ -949,7 +966,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "Embedding model",
-      "e.g. text-embedding-3-small",
+      "The model's ID, such as text-embedding-3-small.",
       integrations.semanticSearch.model,
       async (value) => {
         integrations.semanticSearch.model = value;
@@ -960,7 +977,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "Embedding API key",
-      "Stored locally; used only as the Authorization header.",
+      "Stays in this browser. Aviary only sends it to your provider.",
       integrations.semanticSearch.apiKey,
       async (value) => {
         integrations.semanticSearch.apiKey = value;
@@ -971,13 +988,33 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (usage) {
     rows.push(
+      ctx.integerInputRow(
+        "Largest record to embed (bytes)",
+        "Longer records are skipped. 0 blocks every embedding request.",
+        integrations.semanticSearch.maxRecordBytes,
+        async (value) => {
+          integrations.semanticSearch.maxRecordBytes = value;
+          await ctx.save("Embedding request budget saved.");
+        },
+        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.maxRecordBytes }
+      ),
+      ctx.integerInputRow(
+        "Embedding daily limit (bytes)",
+        "Once a day's records reach this, Aviary stops until tomorrow. 0 blocks every embedding request.",
+        integrations.semanticSearch.dailyRecordBytes,
+        async (value) => {
+          integrations.semanticSearch.dailyRecordBytes = value;
+          await ctx.save("Embedding daily budget saved.");
+        },
+        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.dailyRecordBytes }
+      ),
       ctx.dataRow(
         "Embedding destination",
         `${integrations.semanticSearch.endpoint || ctx.t("Not configured")}`
       ),
       ctx.readonlyRow(
         "Embedding data disclosure",
-        "A request contains the model and captured record text. Vectors and bounded text stay in Aviary's local index; provider retention follows its policy."
+        "Each request holds the model name and a post's text. The results stay on this device. What the provider keeps is up to its policy."
       ),
       ctx.dataRow(
         "Embedding usage today",
@@ -987,26 +1024,6 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           bytes: ctx.formatBytes(usage.embedding.bytes),
           limit: usage.embedding.dailyLimitBytes > 0 ? ctx.formatBytes(usage.embedding.dailyLimitBytes) : ctx.t("blocked (budget is 0)")
         })
-      ),
-      ctx.integerInputRow(
-        "Embedding max record bytes",
-        "Stop before sending one record larger than this UTF-8 body. Set 0 to block every embedding call.",
-        integrations.semanticSearch.maxRecordBytes,
-        async (value) => {
-          integrations.semanticSearch.maxRecordBytes = value;
-          await ctx.save("Embedding request budget saved.");
-        },
-        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.maxRecordBytes }
-      ),
-      ctx.integerInputRow(
-        "Embedding daily record bytes",
-        "Stop embedding calls after this many UTF-8 record bytes in the local day. Set 0 to block every embedding call.",
-        integrations.semanticSearch.dailyRecordBytes,
-        async (value) => {
-          integrations.semanticSearch.dailyRecordBytes = value;
-          await ctx.save("Embedding daily budget saved.");
-        },
-        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.dailyRecordBytes }
       )
     );
   }
@@ -1014,7 +1031,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Auto-embed every export",
-      "Before enabling, review the endpoint, captured-record fields, local retention, and daily byte budget above. After each export, embed in the background. Off by default.",
+      "After each export, sends new records to the embedding service in the background. Check the address and limits above first.",
       integrations.semanticSearch.autoIndex,
       async (checked) => {
         integrations.semanticSearch.autoIndex = checked;
@@ -1027,7 +1044,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Rebuild semantic index",
-        "Embed every captured record. Re-running is cheap because cached entries are skipped.",
+        "Sends every captured post that isn't indexed yet.",
         async () => {
           ctx.setStatus("Rebuilding semantic index…");
           try {
@@ -1035,7 +1052,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
             ctx.render();
             if ((result.blocked ?? 0) > 0) {
               ctx.setStatusCopy(
-                "Embedding stopped at the budget ({blocked} records were not sent).",
+                "Stopped at your limit. {blocked} records weren't sent.",
                 { blocked: result.blocked ?? 0 }
               );
               return;
@@ -1066,11 +1083,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.semanticSearchQuery) {
     const row = ctx.el("div", "av-row av-row-stack");
-    row.dataset.avLabel = "Semantic search";
+    row.dataset.avLabel = "Search by meaning";
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
-      ctx.el("span", "av-row-label", ctx.t("Semantic search")),
-      ctx.el("span", "av-row-description", ctx.t("Vector similarity over captured records. Embeddings run on demand."))
+      ctx.el("span", "av-row-label", ctx.t("Search by meaning")),
+      ctx.el("span", "av-row-description", ctx.t("Describe a post in your own words. Each search sends your phrase to the embedding service."))
     );
     const semanticSearchLabel = copy.querySelector<HTMLElement>(".av-row-label")!;
     const input = document.createElement("input");
@@ -1116,7 +1133,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
             results.replaceChildren();
             if (hits.length === 0) {
               results.removeAttribute("role");
-              countStatus.textContent = ctx.t("No matches (or integration disabled).");
+              countStatus.textContent = ctx.t("No matches. Check that Semantic search is on.");
               return;
             }
             results.setAttribute("role", "list");
@@ -1166,13 +1183,13 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearSemanticIndex) {
     rows.push(
-      ctx.confirmActionRow("Clear semantic index", "Forget every embedded record.", async () => {
+      ctx.confirmActionRow("Clear semantic index", "Deletes the index. Your captured posts stay.", async () => {
         try {
           await ctx.options.clearSemanticIndex!();
           await ctx.save("Semantic index cleared.");
         } catch (error) {
           ctx.options.onError("Could not clear semantic index", error);
-          ctx.setStatus("Could not clear semantic index.");
+          ctx.setStatus("Couldn't clear semantic index.");
         }
       })
     );
@@ -1182,14 +1199,14 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Clear AI and embedding usage",
-        "Forget local request counters only. This does not remove the semantic index or provider credentials.",
+        "Resets the counters only. Your keys and the index stay.",
         async () => {
           try {
             await ctx.options.clearIntegrationUsage!();
             await ctx.save("AI and embedding usage cleared.");
           } catch (error) {
             ctx.options.onError("Could not clear AI and embedding usage", error);
-            ctx.setStatus("Could not clear AI and embedding usage.");
+            ctx.setStatus("Couldn't clear AI and embedding usage.");
           }
         }
       )
@@ -1222,7 +1239,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         indexed
       })
     ];
-    rows.push(ctx.dataRow("Integration status", lines.join(" · ")));
+    rows.push(ctx.dataRow("Integration status", lines.join("\n")));
   }
 
   if (ctx.options.recentIntegrationErrors) {
@@ -1235,7 +1252,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       const copy = ctx.el("span", "av-row-copy");
       copy.append(
         ctx.el("span", "av-row-label", ctx.t("Recent integration errors")),
-        ctx.el("span", "av-row-description", ctx.t("Drawn from the audit log; only failed integration calls show up."))
+        ctx.el("span", "av-row-description", ctx.t("The latest failed requests, from your action log."))
       );
       const list = ctx.el("div", "av-search-results");
       list.setAttribute("role", "list");
@@ -1243,7 +1260,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         const item = ctx.el("div", "av-search-hit");
         item.setAttribute("role", "listitem");
         item.append(
-          ctx.el("span", "av-row-label", `${error.kind} · ${error.at}`),
+          ctx.el("span", "av-row-label", `${error.kind} · ${ctx.formatWhen(error.at)}`),
           ctx.el("span", "av-row-description", error.message.slice(0, 200))
         );
         list.append(item);
@@ -1262,16 +1279,16 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
   // These branches appear only after a file has been selected, so keep their stable copy in
   // the panel manifest even though the extractor cannot click a native file picker.
   ctx.t("Redacted. Saved credentials will be kept.");
-  ctx.t("Stop after the current collection and roll back anything already written.");
-  ctx.t("Validate the backup and show the same conflicts without writing or removing any local data.");
-  ctx.t("Apply the selected profile collections. A failed write rolls back the collections already changed.");
-  ctx.t("Credentials are redacted; the values already saved in this profile will be kept.");
+  ctx.t("Stops after the current part and undoes what was already restored.");
+  ctx.t("Checks the backup and shows what would change. Nothing is written.");
+  ctx.t("Puts the backup's data in place. If any part fails, everything goes back to how it was.");
+  ctx.t("This file has no credentials. The ones already saved in this profile will be kept.");
 
   if (ctx.options.resetSettings) {
     rows.push(
       ctx.confirmActionRow(
         "Reset all preferences",
-        "Restores Aviary's defaults (ad-free mode, Noir theme, media download buttons, original images, and reading marker stay on; optional filters and integrations turn off). Saved posts, notes, bookmarks, and download history are kept.",
+        "Puts every setting back to its default and clears saved keys and passwords. Your posts, notes, bookmarks and download history stay.",
         async () => {
           try {
             await ctx.options.resetSettings!();
@@ -1279,7 +1296,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
             ctx.setStatus("Preferences reset to Aviary defaults.");
           } catch (error) {
             ctx.options.onError("Could not reset settings", error);
-            ctx.setStatus("Could not reset settings.");
+            ctx.setStatus("Couldn't reset settings.");
           }
         }
       )
@@ -1288,13 +1305,13 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.exportSettings) {
     rows.push(
-      ctx.actionRow("Export settings", "Downloads your preferences as JSON. API keys and passwords are replaced with a placeholder, so the file is safe to share; importing it here keeps the credentials already saved on this machine.", async () => {
+      ctx.actionRow("Export settings", "Downloads your settings as JSON without your API keys or passwords, so the file is safe to share.", async () => {
         try {
           await ctx.options.exportSettings!();
           ctx.setStatus("Settings exported.");
         } catch (error) {
           ctx.options.onError("Could not export settings", error);
-          ctx.setStatus("Could not export settings.");
+          ctx.setStatus("Couldn't export settings.");
         }
       })
     );
@@ -1325,7 +1342,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
             }
           } catch (error) {
             ctx.options.onError("Could not import settings", error);
-            ctx.setStatus("Could not import settings.");
+            ctx.setStatus("Couldn't import settings.");
           }
         },
         "Import",
@@ -1339,7 +1356,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Export full library backup",
-        "Downloads one versioned JSON backup covering every profile on this machine, not only the one you have open. Credentials are excluded by default; restoring keeps the credentials already saved here.",
+        "One file with every profile in this browser, not only the open one. API keys and passwords are left out.",
         async () => {
           try {
             const result = await ctx.options.exportLibraryBackup!();
@@ -1350,7 +1367,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
             });
           } catch (error) {
             ctx.options.onError("Could not export full library backup", error);
-            ctx.setStatus("Could not export full library backup.");
+            ctx.setStatus("Couldn't export full library backup.");
           }
         }
       )
@@ -1375,7 +1392,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
             );
           } catch (error) {
             ctx.options.onError("Could not export full library backup", error);
-            ctx.setStatus("Could not export full library backup.");
+            ctx.setStatus("Couldn't export full library backup.");
           }
         }
       )
@@ -1391,7 +1408,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
       ctx.el(
         "span",
         "av-row-description",
-        ctx.t("Select a JSON backup to inspect its versions, counts, conflicts, and checksum before changing local data.")
+        ctx.t("Pick a backup file. Aviary checks it and shows what would change before anything is restored.")
       )
     );
     const fileInput = document.createElement("input");
@@ -1421,7 +1438,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
           ctx.state.pendingLibraryBackupPayload = null;
           ctx.state.pendingLibraryBackupPreview = null;
           ctx.options.onError("Could not read library backup", error);
-          ctx.setStatus("Could not read library backup.");
+          ctx.setStatus("Couldn't read library backup.");
         })
         .finally(() => {
           fileInput.value = "";
@@ -1434,7 +1451,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
   const backupPreview = ctx.state.pendingLibraryBackupPreview;
   const backupPayload = ctx.state.pendingLibraryBackupPayload;
   if (backupPreview && backupPayload && ctx.options.restoreLibraryBackup) {
-    rows.push(ctx.dataRow("Backup version", `v${backupPreview.schemaVersion} · ${backupPreview.createdAt}`));
+    rows.push(ctx.dataRow("Backup version", `v${backupPreview.schemaVersion} · ${ctx.formatWhen(backupPreview.createdAt)}`));
     rows.push(
       ctx.dataRow(
         "Backup collections",
@@ -1458,7 +1475,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
           "Backup warnings",
           backupPreview.warnings
             .map((warning) =>
-              warning === "Credentials are redacted; the values already saved in this profile will be kept."
+              warning === "This file has no credentials. The ones already saved in this profile will be kept."
                 ? ctx.t(warning)
                 : warning
             )
@@ -1471,19 +1488,19 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.actionRow(
           "Cancel restore",
-          "Stop after the current collection and roll back anything already written.",
+          "Stops after the current part and undoes what was already restored.",
           async () => {
             ctx.state.libraryRestoreAbort?.abort();
             ctx.setStatus("Cancelling restore…");
           },
-          "The restore could not be cancelled. It will stop at the end of the current collection on its own."
+          "The restore couldn't be cancelled. It will stop at the end of the current collection on its own."
         )
       );
     } else {
       rows.push(
         ctx.actionRow(
-          "Dry-run restore",
-          "Validate the backup and show the same conflicts without writing or removing any local data.",
+          "Preview this restore",
+          "Checks the backup and shows what would change. Nothing is written.",
           async () => {
             try {
               const result = await ctx.options.restoreLibraryBackup!(backupPayload, {
@@ -1491,13 +1508,13 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
                 signal: new AbortController().signal
               });
               if (result.errors.length === 0) {
-                ctx.setStatus("Dry-run complete. No local data changed.");
+                ctx.setStatus("Preview complete. Nothing was changed.");
               } else {
-                ctx.setStatusCopy("Dry-run failed: {errors}", { errors: result.errors.join("; ") });
+                ctx.setStatusCopy("Preview failed: {errors}", { errors: result.errors.join("; ") });
               }
             } catch (error) {
               ctx.options.onError("Could not dry-run library restore", error);
-              ctx.setStatus("Could not dry-run library restore.");
+              ctx.setStatus("Couldn't preview the restore.");
             }
           }
         )
@@ -1505,7 +1522,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.actionRow(
           "Restore this library backup",
-          "Apply the selected profile collections. A failed write rolls back the collections already changed.",
+          "Puts the backup's data in place. If any part fails, everything goes back to how it was.",
           async () => {
             ctx.state.libraryRestoreRunning = true;
             ctx.state.libraryRestoreAbort = new AbortController();
@@ -1523,14 +1540,14 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
                 });
               } else if (result.cancelled) {
                 ctx.setStatus(
-                  result.rolledBack ? "Restore cancelled; local data was rolled back." : "Restore cancelled."
+                  result.rolledBack ? "Restore cancelled. Your data is back the way it was." : "Restore cancelled."
                 );
               } else {
                 ctx.setStatusCopy("Restore failed: {errors}", { errors: result.errors.join("; ") });
               }
             } catch (error) {
               ctx.options.onError("Could not restore library backup", error);
-              ctx.setStatus("Could not restore library backup.");
+              ctx.setStatus("Couldn't restore library backup.");
             } finally {
               ctx.state.libraryRestoreRunning = false;
               ctx.state.libraryRestoreAbort = null;
@@ -1546,7 +1563,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.toggleRow(
         "Keep a local action log",
-        "Records downloads, exports and settings changes on this device so you can review what Aviary did. Nothing is sent anywhere. Turning this off stops new entries immediately; existing ones stay until you clear them.",
+        "Records downloads, exports and settings changes on this device, so you can check what Aviary did. Turn it off and new entries stop. Old ones stay until you clear them.",
         ctx.options.settings.privacy.auditLog,
         async (value) => {
           ctx.options.settings.privacy.auditLog = value;
@@ -1554,18 +1571,18 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
         }
       )
     );
-    rows.push(ctx.dataRow("Audit entries", String(ctx.options.getAuditSize())));
+    rows.push(ctx.dataRow("Logged actions", String(ctx.options.getAuditSize())));
   }
 
   if (ctx.options.clearAuditLog) {
     rows.push(
-      ctx.confirmActionRow("Clear audit log", "Drop the local action log.", async () => {
+      ctx.confirmActionRow("Clear action log", "Deletes every entry in the action log.", async () => {
         try {
           await ctx.options.clearAuditLog!();
-          await ctx.save("Audit log cleared.");
+          await ctx.save("Action log cleared.");
         } catch (error) {
           ctx.options.onError("Could not clear audit log", error);
-          ctx.setStatus("Could not clear audit log.");
+          ctx.setStatus("Couldn't clear the action log.");
         }
       })
     );

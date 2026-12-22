@@ -1,7 +1,6 @@
 import {
   type AviarySettings,
   type FilterAction,
-  type FilterSurface,
   type MediaLayout,
   type ReduceMotionMode,
   FILTER_SURFACES,
@@ -535,84 +534,245 @@ interface DraftHooks {
 }
 
 /** English row labels are stable identifiers; visible group titles still pass through t(). */
-const SECTION_GROUP_BREAKS: Record<string, Array<{ before: string; title: string }>> = {
+const SECTION_GROUP_BREAKS: Record<string, Array<{ before: string; title: string; note?: string }>> = {
   presets: [
     { before: "Common tasks", title: "Common tasks" },
     { before: "Quiet Reader", title: "Ready-made setups" },
-    { before: "Locale", title: "Language" }
+    { before: "Language", title: "This panel" }
   ],
   appearance: [
     { before: "Theme", title: "Look & layout" },
     { before: "Hide engagement counts", title: "Post details" },
     { before: "High contrast", title: "Accessibility" },
-    { before: "Custom CSS", title: "Advanced styling" }
+    {
+      before: "Posts CSS",
+      title: "Custom CSS",
+      note: "Your own styles for five parts of X. They stay on this device, and a bad rule can break the page, so try them off before you report a bug."
+    }
   ],
   layout: [
     { before: "Ad-free mode", title: "Ad protection" },
-    { before: "Hide right sidebar", title: "Page chrome" },
-    { before: "Open Following instead of For you", title: "Reading flow" },
+    { before: "Hide right sidebar", title: "Page layout" },
+    { before: "Open Following instead of For you", title: "Home timeline" },
+    { before: "Expand long posts automatically", title: "Reading flow" },
+    { before: "Focus mode", title: "Focus" },
     { before: "Hide navigation items", title: "Navigation" }
   ],
   filtering: [
-    { before: "Enable filters", title: "Filter status" },
+    { before: "Enable filters", title: "Filters" },
     { before: "Filter rules", title: "Rules" },
     { before: "Premium / verified posts", title: "Content types" },
-    { before: "Active on", title: "Routes" }
+    { before: "Active on", title: "Where filters run" }
   ],
-  catchup: [{ before: "Open catch-up digest", title: "Digest" }],
+  catchup: [],
   hidden: [
     { before: "Hide dismissed posts", title: "Status" },
-    { before: "Active on", title: "Coverage" },
-    { before: "Maximum remembered posts", title: "Retention" },
-    { before: "Hidden posts stored", title: "Recovery" }
+    { before: "Active on", title: "Where hiding applies" },
+    { before: "Maximum remembered posts", title: "Stored posts" }
   ],
   performance: [{ before: "Pause video that scrolls out of view", title: "Playback" }],
   media: [
     { before: "Show download buttons", title: "On-post controls" },
     { before: "Filename template", title: "File naming" },
     { before: "Match visually similar images", title: "Duplicate matching" },
-    { before: "Duplicate history", title: "Batch behavior" },
-    { before: "Download all visible media", title: "Queue actions" },
-    { before: "Download status", title: "Queue status" }
+    { before: "Concurrent downloads", title: "Speed" },
+    { before: "Download all visible media", title: "Download queue" },
+    { before: "History entries", title: "Download history" }
   ],
   export: [
-    { before: "Capture visible posts", title: "Capture" },
-    { before: "Export formats", title: "Package" },
-    { before: "Save folder hint", title: "Destination" },
-    { before: "Export visible posts", title: "Jobs" },
-    { before: "Preservation archive", title: "Preservation" }
+    { before: "Capture visible posts", title: "Capture and export" },
+    { before: "Copy as Markdown", title: "Other formats" },
+    { before: "Export formats", title: "What goes in the file" },
+    { before: "Preservation archive", title: "Web archive" },
+    { before: "Export status", title: "Jobs" },
+    { before: "No export jobs yet", title: "Jobs" },
+    { before: "Records per ZIP", title: "Limits" }
   ],
   library: [
-    { before: "Search all local collections", title: "Universal search" },
+    { before: "Search all local collections", title: "Search" },
     { before: "Local bookmarks", title: "Bookmarks" },
     { before: "Show the AI button on posts", title: "Post tools" },
-    { before: "Account notes", title: "Writing tools" },
+    { before: "Composer snippets", title: "Writing tools" },
     { before: "Library storage", title: "Storage & reports" }
   ],
   account: [
-    { before: "Run", title: "Run" }
+    { before: "Run", title: "Review and run" }
   ],
   snapshots: [
+    // Whichever of the two is drawn: the count, or the row that says how to make the first one.
     { before: "Snapshots stored", title: "Live snapshots" },
+    { before: "No snapshots yet", title: "Live snapshots" },
     { before: "Imported collections", title: "Official archive" },
-    { before: "Search captured records", title: "Search & reports" }
+    { before: "Search captured records", title: "Search & reports" },
+    {
+      before: "Cleanup review queue",
+      title: "Cleanup review",
+      note: "A list to work through at your own pace. Nothing is deleted from here."
+    }
   ],
   integrations: [
-    { before: "Aria2 handoff", title: "Connections" },
-    { before: "AI provider", title: "Intelligence" },
-    { before: "Recent integration errors", title: "Health" }
+    { before: "Aria2 handoff", title: "Aria2 downloads" },
+    { before: "Local yt-dlp handoff", title: "yt-dlp helper" },
+    { before: "Bluesky crosspost", title: "Crossposting" },
+    { before: "Use an AI provider", title: "AI provider" },
+    { before: "Semantic search", title: "Search by meaning" },
+    { before: "Integration status", title: "Status" },
+    { before: "Recent integration errors", title: "Status" }
   ],
   backup: [
     { before: "Reset all preferences", title: "Preferences" },
     { before: "Export full library backup", title: "Library backup" },
-    { before: "Keep a local action log", title: "Audit history" }
+    { before: "Keep a local action log", title: "Action log" }
   ],
   trust: [
-    { before: "Storage", title: "Privacy boundary" },
-    { before: "Page access", title: "Page hooks" },
-    { before: "Telemetry", title: "Local data" },
-    { before: "Panel language", title: "Compatibility" }
+    { before: "Storage", title: "Storage and profiles" },
+    { before: "Local-only mode", title: "Privacy" },
+    { before: "Monitor selector health", title: "How Aviary reads X" },
+    { before: "Find the feature breaking this page", title: "Troubleshooting" },
+    { before: "Panel language", title: "Language" }
   ]
+};
+
+/**
+ * Settings that only matter while another one is on, by section: child label to parent label.
+ * `section()` indents them and rests them while the parent is off, so a page never shows five
+ * equal switches where one of them silently decides the other four.
+ */
+const SECTION_NESTING: Record<string, Record<string, string>> = {
+  appearance: {
+    "Hide reply counts": "Hide engagement counts",
+    "Hide repost counts": "Hide engagement counts",
+    "Hide like counts": "Hide engagement counts",
+    "Hide view counts": "Hide engagement counts"
+  },
+  layout: {
+    "Refuse X's ad logging call": "Ad-free mode",
+    "Reading hours start": "Focus mode",
+    "Reading hours end": "Focus mode",
+    "Show the marker on": "Show read marker"
+  },
+  filtering: {
+    "Dim seen posts on": "Dim posts you have already seen",
+    "Engagement measured in": "Low-engagement posts",
+    "Minimum engagement": "Low-engagement posts"
+  },
+  media: {
+    "Show Copy media links": "Show download buttons"
+  },
+  hidden: {
+    "Show hide buttons": "Hide dismissed posts"
+  },
+  integrations: {
+    "Aria2 endpoint": "Aria2 handoff",
+    "Aria2 RPC secret": "Aria2 handoff",
+    "Hand off files larger than (MB)": "Aria2 handoff",
+    "yt-dlp helper endpoint": "Local yt-dlp handoff",
+    "yt-dlp helper secret": "Local yt-dlp handoff",
+    "Bluesky service URL": "Bluesky crosspost",
+    "Bluesky handle": "Bluesky crosspost",
+    "Bluesky app password": "Bluesky crosspost",
+    "Mastodon instance": "Mastodon crosspost",
+    "Mastodon access token": "Mastodon crosspost",
+    "Mastodon post visibility": "Mastodon crosspost",
+    "Test Aria2 connection": "Aria2 handoff",
+    "AI provider": "Use an AI provider",
+    "AI model": "Use an AI provider",
+    "AI endpoint (optional)": "Use an AI provider",
+    "AI API key": "Use an AI provider",
+    "Largest AI request (bytes)": "Use an AI provider",
+    "AI daily limit (bytes)": "Use an AI provider",
+    "Embedding endpoint": "Semantic search",
+    "Embedding model": "Semantic search",
+    "Embedding API key": "Semantic search",
+    "Largest record to embed (bytes)": "Semantic search",
+    "Embedding daily limit (bytes)": "Semantic search"
+  }
+};
+
+/** Fields whose value is a rule, a pattern, a template or a stylesheet rather than prose. */
+const CODE_FIELDS = new Set([
+  "Filter rules",
+  "Regex rules",
+  "Filename template",
+  "Import settings (JSON)",
+  "Posts CSS",
+  "Media actions CSS",
+  "Navigation CSS",
+  "Sidebar CSS",
+  "Composer CSS"
+]);
+
+/** The one thing each of these pages is for. Everything else on them stays quiet. */
+const PRIMARY_ACTIONS = new Set(["Download all visible media", "Export visible posts"]);
+
+/**
+ * What an action row's button says. The row title already names the whole action, so repeating it
+ * on the button only made the button wrap; the full title stays as its accessible name. A label
+ * missing here is short enough to be its own button.
+ */
+const ACTION_BUTTON_LABELS: Record<string, string> = {
+  "Move older data here": "Assign",
+  "Cancel archive import": "Cancel",
+  "Cancel export job": "Cancel",
+  "Cancel restore": "Cancel",
+  "Capture followers from this view": "Capture",
+  "Capture following from this view": "Capture",
+  "Clear AI and embedding usage": "Clear",
+  "Clear all account notes": "Clear",
+  "Clear all snapshots": "Clear",
+  "Clear action log": "Clear",
+  "Clear cleanup queue": "Clear",
+  "Clear download history": "Clear",
+  "Clear hidden posts": "Clear",
+  "Clear local bookmarks": "Clear",
+  "Clear saved warnings": "Clear",
+  "Clear semantic index": "Clear",
+  "Clear the result": "Clear",
+  "Copy as Markdown": "Copy",
+  "Copy diagnostics": "Copy",
+  "Copy page structure": "Copy",
+  "Post to Bluesky": "Post",
+  "Post to Mastodon": "Post",
+  "Download all visible media": "Download all",
+  "Download captured audio": "Download",
+  "Download captured captions": "Download",
+  "Download Markdown report": "Download",
+  "Preview this restore": "Check",
+  "Add cleanup candidates": "Add",
+  "Export backup including credentials": "Export",
+  "Export for bookmark managers": "Export",
+  "Export full library backup": "Export",
+  "Export local bookmarks": "Export",
+  "Export saved Under the Hood reports": "Export",
+  "Export settings": "Export",
+  "Export standalone HTML snapshot": "Export",
+  "Export visible posts": "Export",
+  "Find the feature breaking this page": "Start",
+  "Forget seen posts": "Forget",
+  "Open catch-up digest": "Open",
+  "Open profile media gallery": "Open",
+  "Pause archive import": "Pause",
+  "Pause export job": "Pause",
+  "Rebuild captured threads": "Rebuild",
+  "Rebuild semantic index": "Rebuild",
+  "Renew expired rules": "Renew",
+  "Reset ad observations": "Reset",
+  "Reset all preferences": "Reset",
+  "Reset performance metrics": "Reset",
+  "Restore this library backup": "Restore",
+  "Resume archive import": "Resume",
+  "Resume export job": "Resume",
+  "Resume queued media": "Resume",
+  "Retry archive import": "Retry",
+  "Retry failed media": "Retry",
+  "Retry loading section": "Retry",
+  "Save Notion Markdown": "Save",
+  "Save Obsidian Markdown": "Save",
+  "Save records JSON": "Save",
+  "Search again": "Search",
+  "Stop the search": "Stop",
+  "Test Aria2 connection": "Test",
+  "Undo last hide": "Undo"
 };
 
 export interface ControlCenterHandle {
@@ -1074,7 +1234,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       return "saving";
     }
     if (source === "Unsaved changes" || source.startsWith("Save or revert")) return "dirty";
-    if (/could not|failed|error|invalid/i.test(source)) return "error";
+    if (/could not|couldn't|wasn't saved|failed|error|invalid/i.test(source)) return "error";
     return "saved";
   };
 
@@ -1101,7 +1261,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
           } catch {
             // A diagnostic sink cannot be allowed to strand the transaction controls.
           }
-          setStatus("Could not save settings. Try again.");
+          setStatus("Couldn't save settings. Try again.");
         })
         .finally(() => {
           stagingDepth = Math.max(0, stagingDepth - 1);
@@ -1158,10 +1318,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   };
 
   const findActionButton = (label: string): HTMLButtonElement | null => {
-    const expected = t(label);
     return (
-      Array.from(body.querySelectorAll<HTMLButtonElement>("button")).find(
-        (candidate) => candidate.textContent === expected && !candidate.disabled
+      Array.from(body.querySelectorAll<HTMLButtonElement>("button[data-av-action]")).find(
+        (candidate) => candidate.dataset.avAction === label && !candidate.disabled
       ) ?? null
     );
   };
@@ -1458,6 +1617,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     selectRow: (label, value, rowOptions, onChange, description, translateOptions, mode) =>
       selectRow(label, value, rowOptions, onChange, description, translateOptions, draftHooks, mode),
     readonlyRow,
+    emptyRow,
     dataRow,
     textInputRow: (label, description, value, onChange, mode, actionLabel) =>
       textInputRow(label, description, value, onChange, draftHooks, mode, actionLabel),
@@ -1467,8 +1627,20 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       integerInputRow(label, description, value, onChange, bounds, draftHooks, mode, actionLabel),
     textareaRow: (label, description, lines, onChange, actionLabel, mode, preserveLines) =>
       textareaRow(label, description, lines, onChange, actionLabel, draftHooks, mode, preserveLines),
+    chipRow: (label, description, choices, selected, onChange, lastChoice) =>
+      chipRow(label, description, choices, selected, onChange, draftHooks, lastChoice),
     surfaceRow: (label, description, selected, onChange, exclude) =>
-      surfaceRow(label, description, selected, onChange, draftHooks, exclude),
+      chipRow(
+        label,
+        description,
+        FILTER_SURFACES.filter((surface) => !exclude?.includes(surface)).map((surface) => [
+          surface,
+          FILTER_SURFACE_LABELS[surface]
+        ]),
+        selected,
+        onChange,
+        draftHooks
+      ),
     bookmarkField,
     splitBookmarkTags,
     toDatetimeLocal,
@@ -1477,6 +1649,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     coerceFilterAction,
     coerceLayout,
     formatBytes,
+    formatWhen,
     defaultAiEndpoint,
     isThemeId,
     el,
@@ -1568,7 +1741,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       return [
         actionRow(
           "Retry loading section",
-          "Could not load this section. Try again.",
+          "Couldn't load this section. Try again.",
           async () => {
             deferredLoadFailed.delete(group);
             ensureDeferredGroup(group);
@@ -1657,7 +1830,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       const message = error instanceof Error ? error.message : String(error);
       return section(entry, [
         dataRow(
-          "This section could not be drawn",
+          "This section couldn't be drawn",
           `${t("The rest of the panel still works. Reported to diagnostics.")} ${message}`
         )
       ]);
@@ -1767,7 +1940,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         // Keep the action recoverable even if diagnostics are unavailable.
       }
       render();
-      setStatus("Could not save settings. Try again.");
+      setStatus("Couldn't save settings. Try again.");
     }
   };
 
@@ -1794,7 +1967,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         // Keep the action recoverable even if diagnostics are unavailable.
       }
       render();
-      setStatus("Could not save settings. Try again.");
+      setStatus("Couldn't save settings. Try again.");
     }
   };
 
@@ -1815,7 +1988,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       // an unchanged draft and report "Saved locally" over an edit that no longer exists, which is
       // the one outcome worse than losing it.
       dirtyControls.clear();
-      setStatus("That change could not be saved. Make it again and save.");
+      setStatus("That change couldn't be saved. Make it again and save.");
       return;
     }
     let firstInvalid: DraftControl | null = null;
@@ -1880,7 +2053,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       } catch {
         // The retry controls must recover even when diagnostic reporting is unavailable.
       }
-      setStatus("Could not save settings. Try again.");
+      setStatus("Couldn't save settings. Try again.");
       focusChangedRow(focusLabel);
     }
   };
@@ -1918,10 +2091,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     }
     const percent = Math.round((translatedStrings / renderedStrings) * 100);
     if (translatedStrings === renderedStrings) {
-      return localizedCopy("{label}: every panel string translated ({count}).", {
-        label,
-        count: renderedStrings
-      });
+      return localizedCopy("{label} is fully translated.", { label });
     }
     return localizedCopy("{label}: {translated} of {total} panel strings translated ({percent}%). The rest fall back to English.", {
       label,
@@ -1946,7 +2116,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     const last = failures[failures.length - 1]?.message ?? "";
     return dataRow(
       "Saving",
-      `${t("Some changes could not be saved. The browser store may be full.")} ${last} (${failures.length})`
+      `${t("Some changes couldn't be saved. The browser store may be full.")} ${last} (${failures.length})`
     );
   };
 
@@ -1988,14 +2158,16 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     // rather than a status word nobody outside the spec knows the consequence of.
     const persistence =
       status.persistence === "persisted"
-        ? t("Kept: the browser will not clear this library to reclaim space.")
+        ? t("Kept: the browser won't clear this library to reclaim space.")
         : status.persistence === "best-effort"
           ? t("Best effort: the browser may clear this library when disk space runs low. Keep a backup.")
-          : t("The browser did not say whether it will keep this library. Keep a backup.");
-    const migrated = localizedCopy("{count} stores migrated", { count: status.migratedKeys });
+          : t("The browser didn't say whether it will keep this library. Keep a backup.");
+    const migrated = status.migratedKeys > 0
+      ? ` · ${localizedCopy("{count} stores migrated", { count: status.migratedKeys })}`
+      : "";
     return dataRow(
       "Storage",
-      `${backend} · schema v${status.schemaVersion} · ${usage} · ${quota} · ${migrated}${pending}${error} · ${persistence}`
+      `${backend} · ${usage} · ${quota}${migrated}${pending}${error}\n${persistence}`
     );
   };
 
@@ -2023,12 +2195,12 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     if (options.settings.privacy.blockAds) {
       const prerolls =
         hooks.suppressedVideoAds > 0
-          ? ` · ${localizedCopy("{count} pre-rolls suppressed", { count: hooks.suppressedVideoAds })}`
+          ? ` · ${localizedCopy("{count} video ads skipped", { count: hooks.suppressedVideoAds })}`
           : "";
       rows.push(
         dataRow(
           "Ad protection",
-          `${localizedCopy("{hidden} placements removed · {blocked} logging calls refused", {
+          `${localizedCopy("{hidden} ads removed · {blocked} logging requests refused", {
             hidden: hooks.hiddenPlacements,
             blocked: hooks.blockedAdRequests
           })}${prerolls}`
@@ -2046,14 +2218,14 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
    */
   const pageScopeReason = (code: string): string => {
     if (code === "no-page-scope") {
-      return t("This userscript manager does not give Aviary access to the page itself.");
+      return t("This userscript manager doesn't give Aviary access to the page itself.");
     }
     if (code === "agent-absent") {
-      return t("This browser did not load Aviary's page script.");
+      return t("This browser didn't load Aviary's page script.");
     }
     if (code === "agent-taken") {
       return t(
-        "Aviary's page script is loaded, but something else answered it first, most likely another extension. Network-level ad protection is not under Aviary's control on this page."
+        "Aviary's page script is loaded, but something else answered it first, most likely another extension. Network-level ad protection isn't under Aviary's control on this page."
       );
     }
     return t("Unavailable in this browser.");
@@ -2081,20 +2253,24 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     // These labels are conditional on the structured callback, so register them for the catalog
     // even in the extractor's capability-minimal render.
     t("Selector matches");
-    t("Missing required surfaces");
-    t("Optional surfaces missing");
+    t("Required parts missing");
+    t("Optional parts missing");
     t("Fallback selectors in use");
     t("Affected features");
     t("Last selector transition");
     t("Ad observations");
     t("Ad marker counts");
-    t("Ad contract drift");
-    t("Retained ad observations");
+    t("Changes to X's ad markers");
+    t("Saved ad observations");
     t("Native");
     t("Trend");
     t("House promo");
     t("Video");
 
+    const matchedSurfaces = (matched: string): number =>
+      health.surfaces.filter(
+        (surface) => surface.relevance !== "inapplicable" && surface.matched === matched
+      ).length;
     const rows = [
       dataRow(
         "Selector health",
@@ -2102,13 +2278,15 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       ),
       dataRow(
         "Selector matches",
-        health.surfaces
-          .filter((surface) => surface.relevance !== "inapplicable")
-          .map((surface) => `${surface.surface}: ${surface.matched}`)
-          .join(" · ")
+        // The rows below name what's missing or on a fallback, so the rest only needs counting.
+        localizedCopy("{stable} as expected · {fallback} on a fallback · {missing} missing", {
+          stable: matchedSurfaces("stable"),
+          fallback: matchedSurfaces("fallback"),
+          missing: matchedSurfaces("missing")
+        })
       ),
       dataRow(
-        "Missing required surfaces",
+        "Required parts missing",
         health.missingRequired.length > 0 ? health.missingRequired.join(", ") : t("None")
       )
     ];
@@ -2116,17 +2294,17 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       rows.push(
         actionRow(
           "Copy diagnostics",
-          "Copy support diagnostics (version, route, recent log).",
+          "Copies the version and recent log for a bug report.",
           async () => {
             await options.copySelectorBreakReport!();
             setStatus("Diagnostics copied to clipboard.");
           },
-          "Could not copy diagnostics."
+          "Couldn't copy diagnostics."
         )
       );
     }
     if (health.optionalMissing.length > 0) {
-      rows.push(dataRow("Optional surfaces missing", health.optionalMissing.join(", ")));
+      rows.push(dataRow("Optional parts missing", health.optionalMissing.join(", ")));
     }
     if (health.fallbackMatches.length > 0) {
       rows.push(
@@ -2143,7 +2321,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       rows.push(
         dataRow(
           "Last selector transition",
-          `${health.lastTransition.to} · ${health.lastTransition.route} · ${health.lastTransition.at}`
+          `${health.lastTransition.to} · ${health.lastTransition.route} · ${formatWhen(health.lastTransition.at)}`
         )
       );
     }
@@ -2152,14 +2330,14 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       dataRow(
         "Ad observations",
         ads.lastObservedAt && ads.lastRoute
-          ? `${ads.lastRoute} · ${ads.lastObservedAt}`
+          ? `${ads.lastRoute} · ${formatWhen(ads.lastObservedAt)}`
           : t("None")
       ),
       dataRow(
         "Ad marker counts",
         `${t("Native")} ${ads.counts.native} · ${t("Trend")} ${ads.counts.trend} · ${t("House promo")} ${ads.counts.housePromo} · ${t("Video")} ${ads.counts.video}`
       ),
-      dataRow("Retained ad observations", String(ads.retained))
+      dataRow("Saved ad observations", String(ads.retained))
     );
     if (ads.missingContracts.length > 0) {
       const labels = {
@@ -2170,8 +2348,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       };
       rows.push(
         dataRow(
-          "Ad contract drift",
-          localizedCopy("Formerly observed markers are no longer detected: {markers}.", {
+          "Changes to X's ad markers",
+          localizedCopy("X stopped using these ad markers: {markers}.", {
             markers: ads.missingContracts.map((kind) => labels[kind]).join(", ")
           })
         )
@@ -2308,8 +2486,23 @@ function t(text: string): string {
 
 function formatCopy(template: string, values: Record<string, string | number>): string {
   return Object.entries(values).reduce(
-    (result, [key, value]) => result.replaceAll(`{${key}}`, String(value)),
+    (result, [key, value]) =>
+      (value === 1 && panelLocale === "en" ? singularAfter(result, key) : result).replaceAll(`{${key}}`, String(value)),
     template
+  );
+}
+
+const COUNTED_NOUN =
+  "accounts|actions|ads|bookmarks|bytes|changes|collections|duplicates|entries|exports|features|files|folders|followers|frames|IDs|items|likes|lines|links|lists|messages|minutes|posts|records|refs|reports|requests|rounds|rules|runs|seconds|stores|strings|tags|warnings|ZIPs";
+
+/** "1 entries" reads as a mistake, so the noun right after a count of one drops its plural. */
+function singularAfter(template: string, key: string): string {
+  return template.replace(
+    new RegExp(`(\\{${key}\\} (?:[a-z]+ )?)(${COUNTED_NOUN})\\b( weren't| that are)?`, "g"),
+    (_match, lead: string, noun: string, verb?: string) =>
+      lead +
+      (noun === "entries" ? "entry" : noun.slice(0, -1)) +
+      (verb === " weren't" ? " wasn't" : verb === " that are" ? " that is" : "")
   );
 }
 
@@ -2382,18 +2575,41 @@ function section(entry: PanelSection, rows: HTMLElement[]): HTMLElement {
   heading.append(sectionIcon(entry.icon), headingCopy);
 
   const grid = el("div", "av-page-grid");
-  const breaks = new Map(
-    (SECTION_GROUP_BREAKS[entry.id] ?? []).map((group) => [group.before, group.title])
-  );
+  const breaks = new Map((SECTION_GROUP_BREAKS[entry.id] ?? []).map((group) => [group.before, group]));
+  nestDependentRows(rows, SECTION_NESTING[entry.id] ?? {});
+  let openGroup = "";
   for (const row of rows) {
-    const groupTitle = row.dataset.avLabel ? breaks.get(row.dataset.avLabel) : undefined;
-    if (groupTitle) {
-      grid.append(el("h4", "av-group-title", t(groupTitle)));
+    const group = row.dataset.avLabel ? breaks.get(row.dataset.avLabel) : undefined;
+    // Two rows can share a heading, so whichever is drawn first opens the group.
+    if (group && group.title !== openGroup) {
+      openGroup = group.title;
+      grid.append(el("h4", "av-group-title", t(group.title)));
+      if (group.note) grid.append(el("p", "av-group-note", t(group.note)));
     }
     grid.append(row);
   }
   node.append(heading, grid);
   return node;
+}
+
+/** Marks each dependent row and keeps its resting state in step with the parent control. */
+function nestDependentRows(rows: HTMLElement[], parents: Record<string, string>): void {
+  const byLabel = new Map(rows.map((row) => [row.dataset.avLabel, row]));
+  for (const [child, parent] of Object.entries(parents)) {
+    const row = byLabel.get(child);
+    const control = byLabel.get(parent)?.querySelector<HTMLInputElement | HTMLSelectElement>(
+      "input[type='checkbox'], select"
+    );
+    if (!row || !control) continue;
+    row.dataset.avNested = "";
+    const sync = (): void => {
+      const on = control instanceof HTMLInputElement ? control.checked : control.value !== "off";
+      if (on) row.removeAttribute("data-av-inactive");
+      else row.setAttribute("data-av-inactive", "");
+    };
+    control.addEventListener("change", sync);
+    sync();
+  }
 }
 
 function searchIcon(): SVGSVGElement {
@@ -2480,6 +2696,14 @@ function presetIcon(id: string): SVGSVGElement {
   return svg;
 }
 
+/** A row's name and the sentence under it. A name that says everything goes without the sentence. */
+function rowCopy(label: string, description: string): HTMLElement {
+  const copy = el("span", "av-row-copy");
+  copy.append(el("span", "av-row-label", t(label)));
+  if (description.length > 0) copy.append(el("span", "av-row-description", t(description)));
+  return copy;
+}
+
 function toggleRow(
   label: string,
   description: string,
@@ -2490,8 +2714,7 @@ function toggleRow(
 ): HTMLElement {
   const row = el("label", "av-row");
   row.dataset.avLabel = label;
-  const copy = el("span", "av-row-copy");
-  copy.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", t(description)));
+  const copy = rowCopy(label, description);
 
   const input = document.createElement("input");
   input.type = "checkbox";
@@ -2532,8 +2755,7 @@ function selectRow(
   const row = el("label", "av-row");
   row.dataset.avLabel = label;
   if (description) {
-    const copy = el("span", "av-row-copy");
-    copy.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", t(description)));
+    const copy = rowCopy(label, description);
     row.append(copy);
   } else {
     row.append(el("span", "av-row-label", t(label)));
@@ -2572,6 +2794,24 @@ function readonlyRow(label: string, value: string): HTMLElement {
   return row;
 }
 
+/** Nothing stored yet: a short title and what fills it, with no control pretending otherwise. */
+function emptyRow(title: string, hint: string): HTMLElement {
+  const row = el("div", "av-row av-row-empty");
+  row.dataset.avLabel = title;
+  row.append(el("span", "av-row-label", t(title)), el("span", "av-row-description", t(hint)));
+  return row;
+}
+
+function actionButton(label: string): HTMLButtonElement {
+  const short = ACTION_BUTTON_LABELS[label];
+  const tone = PRIMARY_ACTIONS.has(label) ? "av-button-primary" : "av-button-secondary";
+  const node = el("button", `av-button ${tone}`, t(short ?? label)) as HTMLButtonElement;
+  node.type = "button";
+  node.dataset.avAction = label;
+  if (short) node.setAttribute("aria-label", t(label));
+  return node;
+}
+
 /**
  * A readonly row whose value is runtime data — counts, timestamps, endpoint summaries — rather
  * than copy. The label is translated and the value is left alone. Sending data through `t()`
@@ -2585,10 +2825,19 @@ function dataRow(label: string, value: string): HTMLElement {
   return row;
 }
 
+/** A stored timestamp the way a person reads one. Anything that isn't a date comes back untouched. */
+function formatWhen(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat(panelLocale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
 function formatBytes(value: number): string {
   if (value < 1024) return `${Math.round(value)} B`;
   if (value < 1024 * 1024) return `${Math.round(value / 1024)} KiB`;
-  return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+  // A browser's storage quota runs to hundreds of gigabytes.
+  const [size, unit] = value < 1024 ** 3 ? [value / 1024 ** 2, "MiB"] : [value / 1024 ** 3, "GiB"];
+  return `${size.toFixed(1)} ${unit}`;
 }
 
 function defaultAiEndpoint(provider: string): string {
@@ -2665,10 +2914,10 @@ function textInputRow(
 ): HTMLElement {
   const row = el("div", "av-row av-row-stack");
   row.dataset.avLabel = label;
-  const copy = el("span", "av-row-copy");
-  copy.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", t(description)));
+  const copy = rowCopy(label, description);
   row.append(copy);
 
+  if (CODE_FIELDS.has(label)) row.dataset.avCode = "";
   const input = document.createElement("input");
   input.type = "text";
   input.className = "av-text-input";
@@ -2716,8 +2965,7 @@ function secretInputRow(
 ): HTMLElement {
   const row = el("div", "av-row av-row-stack");
   row.dataset.avLabel = label;
-  const copy = el("span", "av-row-copy");
-  copy.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", t(description)));
+  const copy = rowCopy(label, description);
   row.append(copy);
 
   const input = document.createElement("input");
@@ -2783,8 +3031,7 @@ function integerInputRow(
 ): HTMLElement {
   const row = el("div", "av-row av-row-stack");
   row.dataset.avLabel = label;
-  const copy = el("span", "av-row-copy");
-  copy.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", t(description)));
+  const copy = rowCopy(label, description);
   row.append(copy);
 
   const input = document.createElement("input");
@@ -2850,8 +3097,7 @@ function buildActionRow(
   );
   row.append(copy);
 
-  const button = el("button", "av-button av-button-secondary", t(label)) as HTMLButtonElement;
-  button.type = "button";
+  const button = actionButton(label);
   button.addEventListener("click", () => {
     onStart?.(button);
     button.disabled = true;
@@ -2899,8 +3145,7 @@ function buildConfirmActionRow(
   row.append(copy);
 
   const controls = el("div", "av-inline-controls");
-  const trigger = el("button", "av-button av-button-secondary", t(label)) as HTMLButtonElement;
-  trigger.type = "button";
+  const trigger = actionButton(label);
   const confirm = el("button", "av-button av-button-danger av-confirm-button", `${t(label)}?`) as HTMLButtonElement;
   confirm.type = "button";
   confirm.hidden = true;
@@ -2983,10 +3228,10 @@ function textareaRow(
 ): HTMLElement {
   const row = el("div", "av-row av-row-stack");
   row.dataset.avLabel = label;
-  const copy = el("span", "av-row-copy");
-  copy.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", t(description)));
+  const copy = rowCopy(label, description);
   row.append(copy);
 
+  if (CODE_FIELDS.has(label)) row.dataset.avCode = "";
   const textarea = document.createElement("textarea");
   textarea.className = "av-textarea";
   textarea.value = lines.join("\n");
@@ -3064,53 +3309,73 @@ function fromDatetimeLocal(value: string): string | null {
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 
-function surfaceRow(
+/**
+ * A fixed set of choices drawn as checkboxes side by side. `lastChoice` is the message shown, in
+ * place of the change, when unticking a box would leave none.
+ */
+function chipRow<Id extends string>(
   label: string,
   description: string,
-  selected: FilterSurface[],
-  onChange: (next: FilterSurface[]) => Promise<void>,
+  choices: ReadonlyArray<readonly [Id, string]>,
+  selected: readonly Id[],
+  onChange: (next: Id[]) => Promise<void>,
   drafts?: DraftHooks,
-  exclude?: readonly FilterSurface[]
+  lastChoice?: string
 ): HTMLElement {
   const row = el("div", "av-row av-row-stack");
   row.dataset.avLabel = label;
-  const copy = el("span", "av-row-copy");
-  copy.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", t(description)));
+  const copy = rowCopy(label, description);
   row.append(copy);
 
   const group = el("div", "av-chip-group");
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", t(label));
+  const problem = el("span", "av-field-error");
+  problem.setAttribute("role", "status");
+  problem.hidden = true;
 
-  const state = new Set<FilterSurface>(selected);
-  const available = exclude ? FILTER_SURFACES.filter((s) => !exclude.includes(s)) : FILTER_SURFACES;
+  // Kept in the order the choices are listed, whatever order they were picked in. A stored value
+  // this build no longer offers is carried through instead of being dropped by an unrelated tick.
+  const offered = new Set<Id>(choices.map(([id]) => id));
+  const retired = selected.filter((id) => !offered.has(id));
+  const picked = new Set<Id>(selected);
 
-  for (const surface of available) {
+  for (const [id, text] of choices) {
     const chip = document.createElement("label");
     chip.className = "av-chip";
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = state.has(surface);
-    input.value = surface;
+    input.checked = picked.has(id);
+    input.value = id;
     input.addEventListener("change", () => {
-      if (input.checked) {
-        state.add(surface);
-      } else {
-        state.delete(surface);
+      if (!input.checked && lastChoice && picked.size === 1) {
+        input.checked = true;
+        problem.textContent = lastChoice;
+        problem.hidden = false;
+        return;
       }
-      drafts?.update(input, label, input.checked !== selected.includes(surface));
+      problem.hidden = true;
+      if (input.checked) picked.add(id);
+      else picked.delete(id);
+      // Putting a set back the way it was stored hands back the stored order, so nothing reads as
+      // changed.
+      const unchanged = picked.size === selected.length && selected.every((choice) => picked.has(choice));
+      const next = unchanged
+        ? [...selected]
+        : [...choices.map(([choice]) => choice).filter((choice) => picked.has(choice)), ...retired];
+      const commit = (): Promise<void> => onChange(next);
       if (drafts) {
-        drafts.stage(() => onChange(FILTER_SURFACES.filter((value) => state.has(value))));
+        drafts.update(input, label, input.checked !== selected.includes(id));
+        drafts.stage(commit);
       } else {
-        void onChange(FILTER_SURFACES.filter((value) => state.has(value)));
+        void commit();
       }
     });
-    const text = el("span", "av-chip-label", t(FILTER_SURFACE_LABELS[surface]));
-    chip.append(input, text);
+    chip.append(input, el("span", "av-chip-label", t(text)));
     group.append(chip);
   }
 
-  row.append(group);
+  row.append(group, problem);
   return row;
 }
 

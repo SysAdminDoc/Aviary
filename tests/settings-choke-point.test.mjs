@@ -146,7 +146,7 @@ test("changing the panel language persists through the choke point", async () =>
     shadow.querySelector('.av-nav-item[data-av-section="presets"]').click();
     await new Promise((resolve) => setTimeout(resolve, 10));
     const row = [...shadow.querySelectorAll(".av-row")].find(
-      (candidate) => candidate.dataset.avLabel === "Locale"
+      (candidate) => candidate.dataset.avLabel === "Language"
     );
     if (!row) return { missing: true };
     const select = row.querySelector("select");

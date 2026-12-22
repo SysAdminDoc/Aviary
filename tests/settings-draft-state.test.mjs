@@ -180,7 +180,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
     const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
     write(input("Aria2 endpoint"), "http://retry.invalid:6800");
-    write(input("AI max request bytes"), "5000001");
+    write(input("Largest AI request (bytes)"), "5000001");
     shadow.querySelector(".av-transaction-save").click();
     await settle();
     const invalid = {
@@ -191,7 +191,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
       endpoint: input("Aria2 endpoint").value
     };
 
-    write(input("AI max request bytes"), "4096");
+    write(input("Largest AI request (bytes)"), "4096");
     shadow.querySelector(".av-transaction-save").click();
     await settle();
     const failed = {
@@ -200,7 +200,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
       status: shadow.querySelector(".av-status").textContent,
       state: shadow.querySelector(".av-status").dataset.state,
       endpoint: input("Aria2 endpoint").value,
-      maxBytes: input("AI max request bytes").value,
+      maxBytes: input("Largest AI request (bytes)").value,
       focused: shadow.activeElement?.getAttribute("aria-label"),
       saveDisabled: shadow.querySelector(".av-transaction-save").disabled
     };
@@ -240,17 +240,17 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
     attempts: 0,
     liveUnchanged: true,
     status: "Fix invalid values before saving.",
-    focused: "AI max request bytes",
+    focused: "Largest AI request (bytes)",
     endpoint: "http://retry.invalid:6800"
   });
   assert.deepEqual(result.failed, {
     attempts: 1,
     liveUnchanged: true,
-    status: "Could not save settings. Try again.",
+    status: "Couldn't save settings. Try again.",
     state: "error",
     endpoint: "http://retry.invalid:6800",
     maxBytes: "4096",
-    focused: "AI max request bytes",
+    focused: "Largest AI request (bytes)",
     saveDisabled: false
   });
   assert.equal(result.failureGuardSection, "integrations");
@@ -259,7 +259,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
     endpoint: "http://retry.invalid:6800",
     maxBytes: 4096,
     state: "saved",
-    focused: "AI max request bytes"
+    focused: "Largest AI request (bytes)"
   });
   assert.deepEqual(result.reverted, {
     liveUnchanged: true,
@@ -501,7 +501,7 @@ test("profile and import controls remain immediate actions outside the settings 
     creates: 1,
     switches: 1,
     saveDisabled: true,
-    newProfileAction: "Apply"
+    newProfileAction: "Create"
   });
   assert.deepEqual(result.importState, { imports: 1, saveDisabled: true, action: "Import" });
 });

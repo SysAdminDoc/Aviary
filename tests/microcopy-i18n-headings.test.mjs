@@ -155,9 +155,9 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
     assert.equal(out.arDir, "rtl", "ar launcher must set dir=rtl");
     assert.notEqual(out.arAriaLabel, "Aviary settings", "ar launcher aria-label must be localized");
     assert.equal(out.rulesHeadingBeforeFilterRules, true, "Rules heading must precede Filter rules");
-    assert.ok(out.libraryHeadings.includes("Universal search"), "Saved posts must render Universal search heading");
+    assert.ok(out.libraryHeadings.includes("Search"), "Saved posts must render its Search heading");
     assert.ok(out.snapshotsHeadings.includes("Search & reports"), "Snapshots must render Search & reports heading");
-    assert.ok(out.integrationsHeadings.includes("Health"), "Connections must render Health heading even with errors");
+    assert.equal(out.integrationsHeadings.filter((title) => title === "Status").length, 1, "Connections must head its errors even with no status row above them");
   } finally {
     await browser.close();
   }

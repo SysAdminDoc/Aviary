@@ -22,7 +22,7 @@ before(async () => {
     `export { layoutDeclutterFeature } from ${JSON.stringify(abs("src/features/layout/declutter.ts"))};
 export { adaptXDom, revertXDom } from ${JSON.stringify(abs("src/platform/x-dom-adapter.ts"))};
 export { DEFAULT_SETTINGS, normalizeSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};
-export { HIDE_NAV_ITEM_IDS } from ${JSON.stringify(abs("src/ui/control-center/constants.ts"))};`,
+export { HIDE_NAV_ITEMS } from ${JSON.stringify(abs("src/ui/control-center/constants.ts"))};`,
     "utf8"
   );
   const bundle = path.join(temp, "bundle.js");
@@ -185,7 +185,7 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
         hideChatDrawerBadge: defaults.layout.hideChatDrawerBadge
       },
       navIdSupport: ["money", "calls", "articles", "account-switcher"].every((id) =>
-        AviaryF441.HIDE_NAV_ITEM_IDS.has(id)
+        AviaryF441.HIDE_NAV_ITEMS.some(([offered]) => offered === id)
       ),
       stamps,
       whenDisabled,

@@ -130,7 +130,7 @@ function actionLimitRow(ctx: PanelContext, disabled: boolean): HTMLElement {
   const copy = ctx.el("span", "av-row-copy");
   copy.append(
     ctx.el("span", "av-row-label", ctx.t("Actions per batch")),
-    ctx.el("span", "av-row-description", ctx.t("Pause after this many matches. Use 0 for no limit. Resume starts a fresh batch."))
+    ctx.el("span", "av-row-description", ctx.t("Pauses after this many matches. Use 0 for no limit. Resume starts a fresh batch."))
   );
   const input = document.createElement("input");
   input.type = "number";
@@ -313,7 +313,7 @@ function keepPinnedRow(ctx: PanelContext, disabled: boolean): HTMLElement {
   return cleanupToggleRow(
     ctx,
     "Keep my pinned post",
-    "Skip your pinned post when cleaning posts, replies, or reposts.",
+    "Skips your pinned post when cleaning posts, replies, or reposts.",
     ctx.state.accountCleanupKeepRules.keepPinned,
     disabled,
     (checked) => {

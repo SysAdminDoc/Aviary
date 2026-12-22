@@ -71,7 +71,7 @@ test("P3 i18n: Static Archive localizes dynamic counts, RSS fallback, subtitle f
     ])
   );
   assert.match(enFiles.get("index.html"), /1 post, 1 held back by the audience setting/);
-  assert.match(enFiles.get("posts/1900000000000000020.html"), /In reply to foo\$&amp;bar, which is not in this archive\./);
+  assert.match(enFiles.get("posts/1900000000000000020.html"), /In reply to foo\$&amp;bar, which isn't in this archive\./);
 });
 
 test("P3 i18n: Control Center dynamic status templates translate cleanly across all 9 non-English locales", async () => {
@@ -80,22 +80,21 @@ test("P3 i18n: Control Center dynamic status templates translate cleanly across 
   const samples = [
     "GIFs",
     "AI provider set to {provider}.",
-    "Export formats: {formats}.",
-    "Locale set to {locale}.",
+    "Language set to {locale}.",
     "Saved {count} keyword rules.",
     "Saved {count} regex rules.",
-    "Saved {count} whitelist handles.",
-    "Engagement floor set to {value}.",
-    "Filters active on {count} routes.",
+    "Saved {count} accounts that are never filtered.",
+    "Minimum engagement set to {value}.",
+    "Filters active on {count} pages.",
     "Catch-up opened with {count} posts.",
     "Hidden post limit set to {count}.",
     "Restored @{handle}.",
     "{count} account notes saved.",
     "{count} snippets saved.",
-    "Batch finished: {downloaded} saved / {started} running / {opened} opened / {duplicate} dup / {failed} failed (of {total}).",
-    "Media retry finished: {downloaded} saved / {started} running / {opened} opened / {failed} failed.",
-    "{running} running / {queued} queued / {paused} paused / {completed} done / {opened} opened / {duplicate} dup / {failed} failed",
-    "{hidden} placements removed · {blocked} logging calls refused",
+    "Batch finished: {downloaded} saved · {started} running · {opened} opened · {duplicate} duplicates · {failed} failed (of {total}).",
+    "Media retry finished: {downloaded} saved · {started} running · {opened} opened · {failed} failed.",
+    "{running} running · {queued} queued · {paused} paused · {completed} done · {opened} opened · {duplicate} duplicates · {failed} failed",
+    "{hidden} ads removed · {blocked} logging requests refused",
     "{total} kept · {errors} {errorLabel} · newest {newest}",
     "oldest {dropped} dropped",
     "(+{count} more)",

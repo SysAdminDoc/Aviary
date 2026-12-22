@@ -441,7 +441,7 @@ const CLIPPED_TEXT_SWEEP = (selector) => {
 };
 
 test("no row description or page summary is cut off at desktop or tablet width", async () => {
-  const selector = ".av-row-description, .av-page-summary";
+  const selector = ".av-row-description, .av-page-summary, .av-syntax-list dd";
   for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 900 }]) {
     await openPanelAt(viewport);
     const clipped = await page.evaluate(CLIPPED_TEXT_SWEEP, selector);
@@ -454,13 +454,17 @@ test("no row description or page summary is cut off at desktop or tablet width",
     const shadow = document.getElementById("av-control-center").shadowRoot;
     const style = document.createElement("style");
     style.textContent =
-      ".av-row-description { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }";
+      ".av-row-description { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; } .av-syntax-list dd { max-width: 240px; overflow: hidden; white-space: nowrap; }";
     shadow.append(style);
   });
   const broken = await page.evaluate(CLIPPED_TEXT_SWEEP, selector);
   assert.ok(
-    broken.some((line) => line.includes("One rule per line")),
-    `a two-line clamp must be reported on the filter grammar; the sweep saw: ${broken.slice(0, 5).join(" | ")}`
+    broken.some((line) => line.includes("[Weekend sales] dim for 7d")),
+    `a cut-off rule example must be reported; the sweep saw: ${broken.slice(0, 5).join(" | ")}`
+  );
+  assert.ok(
+    broken.some((line) => line.startsWith("filtering: One rule per line")) || broken.length > 20,
+    `a one-line clamp must be reported on ordinary help text; the sweep saw ${broken.length} lines`
   );
   await page.setViewportSize({ width: 1440, height: 900 });
 });

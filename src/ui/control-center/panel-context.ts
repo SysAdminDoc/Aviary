@@ -91,6 +91,7 @@ export interface PanelContext {
     mode?: RowCommitMode
   ) => HTMLElement;
   readonly readonlyRow: (label: string, value: string) => HTMLElement;
+  readonly emptyRow: (title: string, hint: string) => HTMLElement;
   readonly dataRow: (label: string, value: string) => HTMLElement;
   readonly textInputRow: (
     label: string,
@@ -125,6 +126,14 @@ export interface PanelContext {
     mode?: RowCommitMode,
     preserveLines?: boolean
   ) => HTMLElement;
+  readonly chipRow: <Id extends string>(
+    label: string,
+    description: string,
+    choices: ReadonlyArray<readonly [Id, string]>,
+    selected: readonly Id[],
+    onChange: (next: Id[]) => Promise<void>,
+    lastChoice?: string
+  ) => HTMLElement;
   readonly surfaceRow: (
     label: string,
     description: string,
@@ -140,6 +149,7 @@ export interface PanelContext {
   readonly coerceFilterAction: (value: string) => FilterAction;
   readonly coerceLayout: (value: string) => MediaLayout;
   readonly formatBytes: (value: number) => string;
+  readonly formatWhen: (value: string) => string;
   /** The measured library breakdown for the Library storage view. */
   readonly libraryStorage: () => DurableStorageBreakdown | null | undefined;
   readonly defaultAiEndpoint: (provider: string) => string;

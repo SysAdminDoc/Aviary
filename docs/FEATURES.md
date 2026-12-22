@@ -156,7 +156,7 @@ discovery are unavailable. See [INSTALL.md](INSTALL.md) before choosing the user
   opens Trust when a required anchor is missing, names the affected feature, and clears the warning
   when the surface returns. **Copy diagnostics** on that row writes only the build, route surface,
   missing anchors and feature ids.
-- **Mutation performance** keeps a bounded local ring of feature apply timings. Trust shows full and
+- **Page update timing** keeps a bounded local ring of feature apply timings. Trust shows full and
   incremental counts, total and maximum duration, and Long Animation Frame correlations when the
   browser exposes them. The reset action clears the aggregate; the copied report includes only safe
   feature ids and durations, never selectors, routes, post text, handles, or DOM values.
@@ -387,7 +387,7 @@ The Control Center "Export" section exposes:
 - Preserve-raw-payloads and auto-discover-query-ID toggles.
 - Optional media-byte capture during an export; successful assets are packaged with byte length and
   SHA-256, while failed assets remain explicit retryable references.
-- Save folder hint that becomes both the ZIP filename prefix and the root path inside the archive.
+- Folder name that becomes both the ZIP filename prefix and the root path inside the archive.
 - "Export visible tweets", bundles the configured formats into a ZIP (stamping captured media entries with the owning post's timestamp when known), compresses a member only
   when that makes it smaller, adds a
   `manifest.json` with per-file checksums and media capture status, and triggers a download.
@@ -400,7 +400,7 @@ The Control Center "Export" section exposes:
   a ZIP with the reconstructed JSON and viewer. It never asks X for a missing reply.
 - "Copy diagnostics", copies a merged redacted report from the page and background worker. It
   contains stable event ids, severity, timestamps, operation codes, and detail-key names only.
-- **Copy structural observation** (Privacy & diagnostics) copies a JSON measurement of the open X
+- **Copy page structure** (Privacy & diagnostics) copies a JSON measurement of the open X
   page in the shape of `_decoded/dom-schema.json`: element counts, nesting depths and layout, with
   no text, names, handles, links or ids. It's how the repository's DOM observation gets refreshed
   from a signed-in session without saving a private page.
@@ -441,8 +441,8 @@ The Control Center **More tools → Backup & reset** page exposes:
   be cancelled and rolls back earlier collection writes if a later local write fails. Saves from
   another open X tab wait for restore or rollback to finish, then apply afterward. Restoring local
   stores reloads the page so in-memory feature snapshots cannot go stale.
-- **Audit entries**, read-only count of logged local actions (downloads, exports, settings round-trips, diagnostic copies).
-- **Clear audit log**, drops the persisted ring buffer.
+- **Logged actions**, read-only count of logged local actions (downloads, exports, settings round-trips, diagnostic copies).
+- **Clear action log**, drops the persisted ring buffer.
 
 The audit log lives entirely in local storage. It never leaves the browser unless the user explicitly clicks Copy diagnostics or Export settings.
 
@@ -476,7 +476,7 @@ The Control Center "Library" section exposes:
   badge's accessible name includes the note, and the full text remains editable in Library.
 - **Clear all account notes**, drops every persisted note.
 - **Local bookmarks**, use the Save locally control on a rendered post, then search the Library
-  and edit tags, folders, reminders, or notes. When **Preserve raw payloads** is enabled, bookmark
+  and edit tags, folders, reminders, or notes. When **Keep X's raw responses** is enabled, bookmark
   timeline responses already sent to the page are mirrored into the same library, including a
   capture timestamp. The mirror only contains posts X has sent while you scrolled past them.
   When you visit a saved post that X later reports as deleted or unavailable, Aviary marks it with a
@@ -593,7 +593,7 @@ later working tree.
 - **External export targets**, Copy-as-Markdown, Obsidian (YAML frontmatter), Notion (heading-first), raw JSON. Pure local rendering; the clipboard variant never touches disk.
 - **Batch profile-media download**, "Download all visible media" in the Media section walks every rendered tweet and pipes photos / videos / GIFs / thumbnails through the existing queue with the configured concurrency cap and dedup history.
 - **Local AI command menu (off by default)**, enable it in Integrations and each tweet's action row gains an AI button offering Translate / Summarize / Explain / Fact-check. Each command exposes an accessible hint through the menu without a hover tooltip. On its own it only builds a prompt and copies it to your clipboard, with no network call and no API key. Configuring the separate AI provider runner below is what makes the same menu able to POST a prompt, and only after an explicit per-request disclosure.
-- **Passive GraphQL capture (opt-in)**, when "Preserve raw payloads" is on, Aviary records GraphQL response bodies under 1.5 MB into the CheckpointStore as a `capture-<operation>` job and mirrors bookmark timeline responses into the local Library, scrubbing `ct0` and Bearer tokens on the way in. Toggle off and the wrapper uninstalls.
+- **Passive GraphQL capture (opt-in)**, when "Keep X's raw responses" is on, Aviary records GraphQL response bodies under 1.5 MB into the CheckpointStore as a `capture-<operation>` job and mirrors bookmark timeline responses into the local Library, scrubbing `ct0` and Bearer tokens on the way in. Toggle off and the wrapper uninstalls.
 - **Checkpoint retention (opt-in)**, cap jobs, records per job, or job age through the Export section. Zero disables each limit; the sweep runs at boot and after new jobs are created.
 
 ## Integrations (every one is opt-in)

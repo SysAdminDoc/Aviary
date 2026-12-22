@@ -23,24 +23,25 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.getSnapshotStatus) {
     const status = ctx.options.getSnapshotStatus();
-    rows.push(
-      ctx.dataRow(
-        "Snapshots stored",
-        status.latestAt
-          ? ctx.localizedCopy("{count} entries · latest {kind} of {latestCount} @ {at}", {
-              count: status.total,
-              kind: status.latestKind ?? "snapshot",
-              latestCount: status.latestCount,
-              at: status.latestAt
-            })
-          : ctx.localizedCopy("{count} entries", { count: status.total })
-      )
-    );
     if (status.total === 0) {
       rows.push(
-        ctx.readonlyRow(
+        ctx.emptyRow(
           "No snapshots yet",
-          "Open a profile's followers or following list, then use Capture snapshot to record it."
+          "Open a followers or following list on X, then press Capture."
+        )
+      );
+    } else {
+      rows.push(
+        ctx.dataRow(
+          "Snapshots stored",
+          status.latestAt
+            ? ctx.localizedCopy("{count} entries · latest {kind} of {latestCount} @ {at}", {
+                count: status.total,
+                kind: status.latestKind ?? "snapshot",
+                latestCount: status.latestCount,
+                at: ctx.formatWhen(status.latestAt)
+              })
+            : ctx.localizedCopy("{count} entries", { count: status.total })
         )
       );
     }
@@ -50,7 +51,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Capture followers from this view",
-        "Walks UserCell rows on the current page. Open a /handle/followers view first.",
+        "Open a profile's followers list first. Aviary saves the accounts on screen.",
         async () => {
           try {
             const result = await ctx.options.captureSnapshot!("followers");
@@ -69,7 +70,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
                 }
               );
             } else {
-              ctx.setStatus("No UserCell rows found.");
+              ctx.setStatus("No accounts found here. Open a followers or following list first.");
             }
           } catch (error) {
             ctx.options.onError("Snapshot failed", error);
@@ -81,7 +82,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.actionRow(
         "Capture following from this view",
-        "Walks UserCell rows on the current page. Open a /handle/following view first.",
+        "Open a profile's following list first. Aviary saves the accounts on screen.",
         async () => {
           try {
             const result = await ctx.options.captureSnapshot!("following");
@@ -100,7 +101,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
                 }
               );
             } else {
-              ctx.setStatus("No UserCell rows found.");
+              ctx.setStatus("No accounts found here. Open a followers or following list first.");
             }
           } catch (error) {
             ctx.options.onError("Snapshot failed", error);
@@ -113,13 +114,13 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearSnapshots) {
     rows.push(
-      ctx.confirmActionRow("Clear all snapshots", "Drop every stored follower/following snapshot.", async () => {
+      ctx.confirmActionRow("Clear all snapshots", "Deletes every saved snapshot.", async () => {
         try {
           await ctx.options.clearSnapshots!();
           await ctx.save("Snapshots cleared.");
         } catch (error) {
           ctx.options.onError("Could not clear snapshots", error);
-          ctx.setStatus("Could not clear snapshots.");
+          ctx.setStatus("Couldn't clear snapshots.");
         }
       })
     );
@@ -131,7 +132,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.dataRow(
         "Imported collections",
-        ctx.localizedCopy(
+        !archiveLibraryStatus.hasImport ? ctx.t("Nothing imported yet.") : ctx.localizedCopy(
           "{posts} posts · {likes} likes · {messages} direct messages (kept out of public search) · {media} media refs · {followers} followers · {following} following · {lists} lists",
           {
             posts: archiveLibraryStatus.authoredPosts,
@@ -184,7 +185,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
             ctx.render();
             ctx.setStatus("Archive import paused.");
           },
-          "The import could not be paused. It may have already finished. Reopen this section to see where it got to.")
+          "The import couldn't be paused. It may have already finished. Reopen this section to see where it got to.")
         );
       }
       if ((job.status === "paused" || job.status === "queued") && ctx.options.resumeArchiveImport) {
@@ -195,7 +196,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
             ctx.render();
             ctx.setStatus("Archive import resumed.");
           },
-          "The import could not be resumed. Its saved source may have been cleared. Retry it to start again from the file.")
+          "The import couldn't be resumed. Its saved source may have been cleared. Retry it to start again from the file.")
         );
       }
       if (
@@ -209,7 +210,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
             ctx.render();
             ctx.setStatus("Archive import cancelled.");
           },
-          "The import could not be cancelled. It may have already finished. Reopen this section to see where it got to.")
+          "The import couldn't be cancelled. It may have already finished. Reopen this section to see where it got to.")
         );
       }
       if ((job.status === "failed" || job.status === "cancelled") && ctx.options.retryArchiveImport) {
@@ -220,7 +221,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
             ctx.render();
             ctx.setStatus("Archive import retry started.");
           },
-          "The import could not be retried. Pick the archive file again to start a fresh import.")
+          "The import couldn't be retried. Pick the archive file again to start a fresh import.")
         );
       }
     }
@@ -232,7 +233,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Import official X archive")),
-      ctx.el("span", "av-row-description", ctx.t("Pick a ZIP exported from x.com. STORE and DEFLATE entries are supported; the source stays local while it is resumable."))
+      ctx.el("span", "av-row-description", ctx.t("Choose the ZIP that X sent you. It's read on this device, and you can pause and pick up again."))
     );
     const archiveLabel = copy.querySelector<HTMLElement>(".av-row-label")!;
     archiveLabel.id = "av-import-archive-label";
@@ -292,7 +293,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     const copy = ctx.el("span", "av-row-copy");
     copy.append(
       ctx.el("span", "av-row-label", ctx.t("Search captured records")),
-      ctx.el("span", "av-row-description", ctx.t("Full-text search across the latest export collector run."))
+      ctx.el("span", "av-row-description", ctx.t("Searches the posts from your latest export."))
     );
     const archiveSearchLabel = copy.querySelector<HTMLElement>(".av-row-label")!;
     const input = document.createElement("input");
@@ -308,12 +309,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
       const query = input.value.trim();
       results.replaceChildren();
       results.removeAttribute("role");
-      if (query.length === 0) {
-        results.append(
-          ctx.el("div", "av-row-description", ctx.t("Type to search the records captured by export runs."))
-        );
-        return;
-      }
+      if (query.length === 0) return;
       const hits = ctx.options.searchArchive!(query);
       if (hits.length === 0) {
         results.append(
@@ -357,14 +353,14 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.downloadReport) {
     rows.push(
-      ctx.actionRow("Download Markdown report", "Audit log + snapshot diff + cleanup preview.", async () => {
+      ctx.actionRow("Download Markdown report", "Your action log, follower changes and cleanup preview in one file.", async () => {
         ctx.setStatus("Building report…");
         try {
           await ctx.options.downloadReport!();
           ctx.setStatus("Report downloaded.");
         } catch (error) {
           ctx.options.onError("Could not build report", error);
-          ctx.setStatus("Could not build report.");
+          ctx.setStatus("Couldn't build report.");
         }
       })
     );
@@ -383,31 +379,25 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
         })
       )
     );
-    rows.push(
-      ctx.readonlyRow(
-        "Destructive actions",
-        "This review queue does not delete anything on its own; use Delete X activity when you want to remove items."
-      )
-    );
   }
 
   if (ctx.options.enqueueCleanupReview) {
     rows.push(
       ctx.actionRow(
-        "Enqueue cleanup preview for review",
-        "Append every non-protected candidate from the latest cleanup preview to the queue (no destructive action).",
+        "Add cleanup candidates",
+        "Adds every unprotected item from the latest cleanup preview. Nothing is deleted.",
         async () => {
           ctx.setStatus("Building cleanup preview…");
         try {
             const result = await ctx.options.enqueueCleanupReview!();
             ctx.render();
-            ctx.setStatusCopy("Enqueued {added} items ({protected} protected skipped).", {
+            ctx.setStatusCopy("Added {added} items and skipped {protected} protected ones.", {
               added: result.added,
               protected: result.protected
             });
           } catch (error) {
             ctx.options.onError("Could not enqueue cleanup", error);
-            ctx.setStatus("Could not enqueue cleanup.");
+            ctx.setStatus("Couldn't add to the cleanup list.");
           }
         }
       )
@@ -416,13 +406,13 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearCleanupQueue) {
     rows.push(
-      ctx.confirmActionRow("Clear cleanup queue", "Drop every queued item without touching account data.", async () => {
+      ctx.confirmActionRow("Clear cleanup queue", "Empties the list. Your X account isn't touched.", async () => {
         try {
           await ctx.options.clearCleanupQueue!();
           await ctx.save("Cleanup queue cleared.");
         } catch (error) {
           ctx.options.onError("Could not clear cleanup queue", error);
-          ctx.setStatus("Could not clear queue.");
+          ctx.setStatus("Couldn't clear queue.");
         }
       })
     );

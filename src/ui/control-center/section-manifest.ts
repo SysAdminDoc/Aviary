@@ -27,7 +27,7 @@ export interface ControlCenterSectionManifest {
 export const CONTROL_CENTER_SECTION_MANIFEST = [
   { id: "presets", title: "Quick setup", group: "Start here", summary: "Choose a ready-made setup or jump to a common task.", icon: "presets" },
   { id: "appearance", title: "Look & feel", group: "Everyday", summary: "Change colors, spacing, text, and the numbers shown on posts.", icon: "appearance" },
-  { id: "layout", title: "Page cleanup", group: "Everyday", summary: "Hide ads and parts of X you do not use.", icon: "layout" },
+  { id: "layout", title: "Page cleanup", group: "Everyday", summary: "Hide ads and parts of X you don't use.", icon: "layout" },
   { id: "filtering", title: "Content filters", group: "Everyday", summary: "Hide or dim posts by words, media, account badges, or page.", icon: "filtering" },
   { id: "media", title: "Downloads", group: "Everyday", summary: "Set up download buttons, quality, filenames, and queues.", icon: "media" },
   { id: "library", title: "Saved posts", group: "Your data", summary: "Search and manage posts stored in this browser.", icon: "library" },

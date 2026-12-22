@@ -54,7 +54,16 @@ process.on("exit", () => {
 function stubs(variant) {
   const v = variant === "a";
   return `{
-  getMediaStatus: () => ({ historySize: ${v ? 4 : 9}, completed: ${v ? 2 : 7}, failed: ${v ? 1 : 5}, duplicate: ${v ? 1 : 6}, running: ${v ? 0 : 3} }),
+  getMediaStatus: () => ({ historySize: ${v ? 4 : 9}, completed: ${v ? 2 : 7}, failed: ${v ? 1 : 5}, duplicate: ${v ? 1 : 6}, running: ${v ? 0 : 3},
+    historyMatches: { identity: ${v ? 1 : 3}, exact: ${v ? 2 : 4}, perceptual: ${v ? 0 : 5} },
+    lastHistoryMatch: null,
+    // One variant pauses the batch so both Pause and Resume are drawn; both carry the same label.
+    batch: { id: "batch", status: "${v ? "running" : "paused"}", total: ${v ? 9 : 12}, enqueued: 9, downloaded: ${v ? 1 : 2}, started: 1, opened: 0, duplicate: 0, failed: 0 } }),
+  pauseMediaBatch: async () => true,
+  resumeMediaBatch: async () => true,
+  cancelMediaBatch: async () => true,
+  resumePendingMediaJobs: async () => ({ total: 0, downloaded: 0, duplicate: 0, failed: 0 }),
+  retryFailedMediaJobs: async () => ({ total: 0, downloaded: 0, duplicate: 0, failed: 0 }),
   clearMediaHistory: async () => {},
   // The Library storage rows only draw their measured branch when a breakdown exists, and copy
   // that never renders never reaches the manifest -- which ships English in every locale while
@@ -94,7 +103,7 @@ function stubs(variant) {
       currentByteLength: 400
     }],
     conflictCount: ${v ? 1 : 2},
-    warnings: ["Credentials are redacted; the values already saved in this profile will be kept."]
+    warnings: ["This file has no credentials. The ones already saved in this profile will be kept."]
   }),
   restoreLibraryBackup: async () => ({
     applied: true,
@@ -721,7 +730,7 @@ function harvestPanelLiterals(source) {
   // can hide the label from the browser render. Keep those labels in the manifest as source copy
   // too; otherwise a conditional data row can ship in English while coverage still reports full.
   for (const match of source.matchAll(
-    /\b(?:dataRow|readonlyRow|actionRow|toggleRow|selectRow|textInputRow|textareaRow|surfaceRow|integerInputRow|secretInputRow)\(\s*"((?:[^"\\]|\\.)*)"/g
+    /\b(?:dataRow|readonlyRow|actionRow|toggleRow|selectRow|textInputRow|textareaRow|surfaceRow|chipRow|emptyRow|confirmActionRow|integerInputRow|secretInputRow)\(\s*"((?:[^"\\]|\\.)*)"/g
   )) {
     found.push(JSON.parse(`"${match[1]}"`));
   }
@@ -743,9 +752,48 @@ function harvestPanelLiterals(source) {
   // `panelCoverage` went on reporting 100% because the old key had been correctly retired from
   // the manifest too. The row shipped in English in all eight locales with nothing failing.
   for (const match of source.matchAll(
-    /\b(?:dataRow|readonlyRow|actionRow|toggleRow|textInputRow|textareaRow|surfaceRow|integerInputRow|secretInputRow)\(\s*"(?:(?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"/g
+    /\b(?:dataRow|readonlyRow|actionRow|toggleRow|textInputRow|textareaRow|surfaceRow|chipRow|emptyRow|confirmActionRow|integerInputRow|secretInputRow)\(\s*"(?:(?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"/g
   )) {
     found.push(JSON.parse(`"${match[1]}"`));
   }
+  // `selectRow` keeps its description fifth, past the choices and the callback, where no single
+  // pattern can reach it. The profile switcher only draws once a second profile exists, so its
+  // sentence was in neither harvest and shipped in English in every locale.
+  for (const match of source.matchAll(/\bselectRow\(/g)) {
+    const description = topLevelArguments(source, match.index + match[0].length)[4];
+    if (/^"(?:[^"\\]|\\.)*"$/.test(description ?? "")) found.push(JSON.parse(description));
+  }
+  // A group heading is only drawn above a row this render happens to produce, so read them all.
+  for (const match of source.matchAll(
+    /\bbefore:\s*"(?:[^"\\]|\\.)*",\s*title:\s*"((?:[^"\\]|\\.)*)"(?:,\s*note:\s*"((?:[^"\\]|\\.)*)")?/g
+  )) {
+    found.push(JSON.parse(`"${match[1]}"`));
+    if (match[2]) found.push(JSON.parse(`"${match[2]}"`));
+  }
   return [...new Set(found)];
+}
+
+/** The source text of each argument of a call, given the index just past its opening bracket. */
+function topLevelArguments(source, start) {
+  const args = [];
+  let depth = 0;
+  let quote = "";
+  let from = start;
+  for (let index = start; index < source.length; index += 1) {
+    const char = source[index];
+    if (quote) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === '"' || char === "'" || char === "`") quote = char;
+    else if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char) && depth > 0) depth -= 1;
+    else if (char === ")" || (char === "," && depth === 0)) {
+      args.push(source.slice(from, index).trim());
+      from = index + 1;
+      if (char === ")") break;
+    }
+  }
+  return args;
 }

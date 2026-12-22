@@ -184,13 +184,13 @@ test("secondary Control Center sections render stable copy through every locale"
   assert.match(English.text.snapshots, /2 entries · latest followers of 3/);
   assert.match(English.text.snapshots, /2 archive links \+ 3 captured links expanded/);
   assert.match(English.text.integrations, /Aria2 active downloads/);
-  assert.match(English.text.export, /2 jobs tracked · 5 GraphQL IDs cached/);
-  assert.match(English.text.library, /3 saved · 0 mirrored · 1 due/);
+  assert.match(English.text.export, /2 exports kept · 5 query IDs saved/);
+  assert.match(English.text.library, /3 saved · 0 from X · 1 due · 1 tag · 1 folder/);
   assert.match(English.text.library, /Search all local collections/);
   const expectedControlNames = {
     "av-import-archive": "Import official X archive",
     "av-search-archive": "Search captured records",
-    "av-semantic-search": "Semantic search",
+    "av-semantic-search": "Search by meaning",
     "av-crosspost-thread": "Crosspost as thread"
   };
   for (const [id, name] of Object.entries(expectedControlNames)) {
@@ -211,11 +211,11 @@ test("secondary Control Center sections render stable copy through every locale"
     "Local bookmarks",
     "2 entries · latest followers of 3",
     "2 archive links + 3 captured links expanded · 4 participant IDs resolved · 1 kept as unresolved IDs · no requests made",
-    "2 jobs tracked · 5 GraphQL IDs cached",
-    "3 saved · 0 mirrored · 1 due · 1 tags · 1 folders",
+    "2 exports kept · 5 query IDs saved",
+    "3 saved · 0 from X · 1 due · 1 tags · 1 folders",
     "Search all local collections",
     "Search posts, likes, bookmarks, notes, tags, folders, and snapshots with filters.",
-    "Semantic ranking",
+    "Rank by meaning",
     "Try source:bookmarks, tag:reading, or has:media."
   ];
   for (const locale of locales.slice(1)) {

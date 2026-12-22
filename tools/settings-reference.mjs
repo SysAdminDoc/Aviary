@@ -84,7 +84,7 @@ export async function collectRows() {
       // Matching only the label first is what stopped nine select rows from being silently dropped
       // by a pattern that demanded two adjacent strings.
       const call =
-        /\b(toggleRow|selectRow|textareaRow|textInputRow|integerInputRow|secretInputRow|surfaceRow)\(\s*\n?\s*"((?:[^"\\]|\\.)+)"\s*,/g;
+        /\b(toggleRow|selectRow|textareaRow|textInputRow|integerInputRow|secretInputRow|surfaceRow|chipRow)\(\s*\n?\s*"((?:[^"\\]|\\.)+)"\s*,/g;
       for (const match of body.matchAll(call)) {
         const label = unescape(match[2]);
         const callEnd = closingCallIndex(body, match.index);

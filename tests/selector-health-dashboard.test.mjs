@@ -113,7 +113,7 @@ test("Trust shows current selector matches and clears a required-surface warning
     const degraded = {
       snapshot: AviarySelectorHealth.getSelectorHealthSnapshot(),
       summary: read("Selector health"),
-      missing: read("Missing required surfaces"),
+      missing: read("Required parts missing"),
       affected: read("Affected features")
     };
 
@@ -124,7 +124,7 @@ test("Trust shows current selector matches and clears a required-surface warning
     const restored = {
       snapshot: AviarySelectorHealth.getSelectorHealthSnapshot(),
       summary: read("Selector health"),
-      missing: read("Missing required surfaces")
+      missing: read("Required parts missing")
     };
     panel.destroy();
     AviarySelectorHealth.selectorHealthFeature.destroy(context);
@@ -135,7 +135,9 @@ test("Trust shows current selector matches and clears a required-surface warning
   assert.equal(result.initial.snapshot.requiredMatched, result.initial.snapshot.required);
   assert.equal(result.initial.snapshot.surfaces.find((item) => item.surface === "Grok").relevance, "optional");
   assert.match(result.initial.summary, /Healthy · home/);
-  assert.match(result.initial.matches, /Primary column: stable/);
+  const matched = result.initial.snapshot.surfaces.filter((item) => item.relevance !== "inapplicable" && item.matched === "stable").length;
+  assert.ok(matched > 0);
+  assert.match(result.initial.matches, new RegExp(`^${matched} as expected · `));
 
   assert.equal(result.degraded.snapshot.state, "degraded");
   assert.deepEqual(result.degraded.snapshot.missingRequired, ["Primary column"]);
@@ -225,7 +227,7 @@ test("a renamed post action bar signals once, opens Trust, and copies a content-
     await AviarySelectorHealth.selectorHealthFeature.apply(context, document);
     const secondDegraded = {
       toastHosts: document.querySelectorAll("#av-feature-toast").length,
-      missing: read("Missing required surfaces"),
+      missing: read("Required parts missing"),
       affected: read("Affected features"),
       copyButtons: [...shadow.querySelectorAll(".av-row")]
         .filter((row) => row.querySelector(".av-row-label")?.textContent === "Copy diagnostics")
@@ -246,7 +248,7 @@ test("a renamed post action bar signals once, opens Trust, and copies a content-
     const restored = {
       state: AviarySelectorHealth.getSelectorHealthSnapshot().state,
       launcherState: host.dataset.avSelectorHealth,
-      missing: read("Missing required surfaces")
+      missing: read("Required parts missing")
     };
 
     actions.removeAttribute("data-testid");
@@ -372,7 +374,7 @@ test("Trust surfaces content-free ad-contract drift and resets its bounded histo
       [...shadow.querySelectorAll(".av-row")]
         .find((row) => row.querySelector(".av-row-label")?.textContent === label)
         ?.querySelector(".av-row-description")?.textContent ?? null;
-    const driftRow = read("Ad contract drift");
+    const driftRow = read("Changes to X's ad markers");
     const countRow = read("Ad marker counts");
     const resetRow = [...shadow.querySelectorAll(".av-row")]
       .find((row) => row.querySelector(".av-row-label")?.textContent === "Reset ad observations");
@@ -381,8 +383,8 @@ test("Trust surfaces content-free ad-contract drift and resets its bounded histo
     const reset = {
       snapshot: AviarySelectorHealth.getSelectorHealthSnapshot(),
       observations: read("Ad observations"),
-      retained: read("Retained ad observations"),
-      drift: read("Ad contract drift")
+      retained: read("Saved ad observations"),
+      drift: read("Changes to X's ad markers")
     };
     const persisted = JSON.stringify([...values.entries()]);
     panel.destroy();
@@ -439,7 +441,7 @@ test("current settings pages do not require the timeline-only primary column", a
 test("X's rebuilt client is healthy: its app frame is the app root", async () => {
   // Measured on signed-in x.com on 2026-12-16: no #react-root, an <svg> sprite sheet as the body's
   // first element, and the app in div[data-app-frame] directly under <body>. Every page load showed
-  // "Missing required surfaces" for App root alone, after the DOM adapter had stamped the column
+  // "Required parts missing" for App root alone, after the DOM adapter had stamped the column
   // and the navigation.
   const result = await page.evaluate(() => {
     document.body.replaceChildren();

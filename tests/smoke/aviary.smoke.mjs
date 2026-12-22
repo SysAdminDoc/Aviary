@@ -189,9 +189,9 @@ async function setToggle(page, section, label, checked, settleMs = 350) {
 
 const pageHookControls = [
   { section: "trust", label: "Refuse X's analytics beacons", key: "blockBeacons" },
-  { section: "export", label: "Preserve raw payloads", key: "captureGraphql" },
+  { section: "export", label: "Keep X's raw responses", key: "captureGraphql" },
   { section: "media", label: "Show download buttons", key: "captureMediaMetadata" },
-  { section: "performance", label: "Pin video playlists to their best rendition", key: "forceVideoQuality" }
+  { section: "performance", label: "Play the best video quality", key: "forceVideoQuality" }
 ];
 
 async function setPageHookConfiguration(page, config) {
@@ -592,7 +592,7 @@ try {
   console.log(`[smoke] width tiers: ${JSON.stringify({ comfortable, wide })}`);
 
   // Current Grok surfaces all share the hide switch and return when it is reversed.
-  await setToggle(page, "layout", "Hide Grok surfaces", true);
+  await setToggle(page, "layout", "Hide Grok", true);
   const grokHidden = await page.evaluate(() =>
     [
       '[data-testid="GrokDrawer"]',
@@ -602,7 +602,7 @@ try {
     ].map((selector) => getComputedStyle(document.querySelector(selector)).display)
   );
   expect(grokHidden.every((display) => display === "none"), `Grok surfaces remained visible: ${grokHidden.join(",")}`);
-  await setToggle(page, "layout", "Hide Grok surfaces", false);
+  await setToggle(page, "layout", "Hide Grok", false);
   const grokRestored = await page.evaluate(() =>
     [
       '[data-testid="GrokDrawer"]',
@@ -695,11 +695,11 @@ try {
   await clickAction(page, "snapshots", "Clear all snapshots", { confirm: true });
   await page.waitForFunction(
     () => [...(document.querySelector("#av-control-center")?.shadowRoot?.querySelectorAll(".av-row") ?? [])]
-      .some((row) => row.querySelector(".av-row-label")?.textContent === "Snapshots stored" && row.textContent?.includes("0 entries")),
+      .some((row) => row.dataset.avLabel === "No snapshots yet"),
     null,
     { timeout: 8_000 }
   );
-  const snapshotAfterClear = await rowText(page, "snapshots", "Snapshots stored");
+  const snapshotAfterClear = await rowText(page, "snapshots", "No snapshots yet");
   console.log(`[smoke] snapshot readout refreshed: ${JSON.stringify({ snapshotAfterCapture, snapshotAfterClear })}`);
 
   // The Integrations section is exercised against a same-origin fixture failure below.

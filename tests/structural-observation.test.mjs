@@ -151,7 +151,7 @@ test("Privacy & diagnostics offers the copy action and reports the result", asyn
     const shadow = document.querySelector("#av-control-center").shadowRoot;
     shadow.querySelector(".av-launcher").click();
     shadow.querySelector('[data-av-section="trust"]').click();
-    const row = shadow.querySelector('[data-av-label="Copy structural observation"]');
+    const row = shadow.querySelector('[data-av-label="Copy page structure"]');
     row?.querySelector("button")?.click();
     await new Promise((resolve) => setTimeout(resolve, 20));
     const status = shadow.querySelector(".av-status, [role='status']")?.textContent ?? "";
@@ -160,5 +160,5 @@ test("Privacy & diagnostics offers the copy action and reports the result", asyn
   });
   assert.equal(result.present, true);
   assert.equal(result.calls, 1);
-  assert.match(result.status, /Structural observation copied to clipboard\./);
+  assert.match(result.status, /Page structure copied\./);
 });

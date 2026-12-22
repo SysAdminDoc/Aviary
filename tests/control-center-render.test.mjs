@@ -241,7 +241,7 @@ test("quick tasks explain saving and open the destination they describe", async 
   const result = await page.evaluate(async () => {
     const shadow = document.getElementById("av-control-center").shadowRoot;
     const cards = [...shadow.querySelectorAll(".av-start-task")];
-    const note = shadow.querySelector(".av-start-note")?.textContent ?? "";
+    const note = shadow.querySelector(".av-transaction-hint")?.textContent ?? "";
     const targets = cards.map((card) => card.dataset.avOpenSection);
     cards.find((card) => card.dataset.avOpenSection === "filtering")?.click();
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -426,7 +426,7 @@ test("Library storage reports what was measured, and says so when nothing was", 
   await mount([], { libraryStorage: null });
   await openSection("library");
   const unweighable = await rowValue("Library storage");
-  assert.match(unweighable, /cannot be weighed/, "an unmeasurable store must not be reported as empty");
+  assert.match(unweighable, /doesn't say how much space/, "an unmeasurable store must not be reported as empty");
   assert.doesNotMatch(unweighable, /\b0\b/, "and must not print a zero");
 
   // Measured, with the browser's own split available.
@@ -451,7 +451,7 @@ test("Library storage reports what was measured, and says so when nothing was", 
     "and named first, or the list does not help anyone decide"
   );
   const browserSplit = await rowValue("Browser storage report");
-  assert.match(browserSplit, /indexedDB/, "the browser's own split is shown where it exists");
+  assert.match(browserSplit, /Database: 1\.7 MiB/, "the browser's own split is shown where it exists");
 
   // Measured, with no split from the browser. Firefox and Safari do not publish one.
   await mount([], {
@@ -463,8 +463,8 @@ test("Library storage reports what was measured, and says so when nothing was", 
   });
   await openSection("library");
   const absent = await rowValue("Browser storage report");
-  assert.match(absent, /does not break its storage report down by type/);
-  assert.doesNotMatch(absent, /indexedDB/);
+  assert.match(absent, /doesn't split its storage by type/);
+  assert.doesNotMatch(absent, /Database/);
 });
 
 test("Trust reports a failed write rather than letting it vanish", async () => {
@@ -494,7 +494,7 @@ test("Trust reports a failed write rather than letting it vanish", async () => {
   })();
 
   assert.match(healthy, /Working/, "with no failures the row must say so plainly");
-  assert.match(broken, /could not be saved/, "a failed write must reach the user");
+  assert.match(broken, /couldn't be saved/, "a failed write must reach the user");
   assert.match(broken, /QuotaExceededError/, "and must carry the reason, not just a generic apology");
   assert.match(broken, /\(1\)/, "only the write failures count — the warning is not one");
 });
@@ -555,21 +555,21 @@ test("Trust shows bounded mutation timing and resets it immediately", async () =
   const result = await page.evaluate(async () => {
     const shadow = document.getElementById("av-control-center").shadowRoot;
     const before = [...shadow.querySelectorAll(".av-row")]
-      .find((row) => row.dataset.avLabel === "Mutation performance")
+      .find((row) => row.dataset.avLabel === "Page update timing")
       ?.textContent;
     const button = [...shadow.querySelectorAll("button")]
-      .find((candidate) => candidate.textContent === "Reset performance metrics");
+      .find((candidate) => candidate.dataset.avAction === "Reset performance metrics");
     button?.click();
     await new Promise((resolve) => setTimeout(resolve, 20));
     const after = [...shadow.querySelectorAll(".av-row")]
-      .find((row) => row.dataset.avLabel === "Mutation performance")
+      .find((row) => row.dataset.avLabel === "Page update timing")
       ?.textContent;
     return { before, after, status: shadow.querySelector(".av-status")?.textContent };
   });
 
   assert.match(result.before, /media\.buttons/);
   assert.match(result.before, /4 runs/);
-  assert.match(result.after, /No apply samples yet/);
+  assert.match(result.after, /Nothing measured yet/);
   assert.equal(result.status, "Performance metrics reset.");
 });
 
@@ -628,7 +628,7 @@ test("a section that cannot be drawn says so and leaves the rest of the panel us
 
   assert.equal(result.broken.rendered, "trust", "the chosen section must render, not the previous one");
   assert.deepEqual(result.broken.current, ["trust"], "and the rail must show it as current");
-  assert.match(result.broken.copy, /could not be drawn/, "the panel must say the section is broken");
+  assert.match(result.broken.copy, /couldn't be drawn/, "the panel must say the section is broken");
   assert.match(result.broken.copy, /selector health blew up/, "and must carry the reason");
   assert.ok(
     result.errors.some((message) => /could not draw the Privacy & diagnostics section/i.test(message)),
