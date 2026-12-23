@@ -280,6 +280,8 @@ export interface AviarySettings {
     denseMode: boolean;
     timelineWidth: "default" | "comfortable" | "wide";
     hideBorders: boolean;
+    /** Repeats the view count X still sends with a post but stopped showing. */
+    showViewCounts: boolean;
     hideCounts: boolean;
     /**
      * Which metrics "Hide engagement counts" applies to. Every metric defaults on, so an install
@@ -518,6 +520,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     denseMode: false,
     timelineWidth: "wide",
     hideBorders: false,
+    showViewCounts: false,
     hideCounts: false,
     countMetrics: { replies: true, reposts: true, likes: true, views: true },
     hideTitleBadge: false,
@@ -914,6 +917,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
         DEFAULT_SETTINGS.appearance.timelineWidth
       ),
       hideBorders: booleanValue(appearance.hideBorders, DEFAULT_SETTINGS.appearance.hideBorders),
+      showViewCounts: booleanValue(appearance.showViewCounts, DEFAULT_SETTINGS.appearance.showViewCounts),
       hideCounts: booleanValue(appearance.hideCounts, DEFAULT_SETTINGS.appearance.hideCounts),
       countMetrics: normalizeCountMetrics(appearance.countMetrics),
       hideTitleBadge: booleanValue(

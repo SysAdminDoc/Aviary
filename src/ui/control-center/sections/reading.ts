@@ -78,6 +78,15 @@ export function buildAppearanceRows(ctx: PanelContext): HTMLElement[] {
         }
       ),
       ctx.toggleRow(
+        "Show view counts",
+        "X stopped showing how many times a post was seen but still sends the number. This puts it back beside the reply and like buttons. If you hide view counts below, they stay hidden.",
+        ctx.options.settings.appearance.showViewCounts,
+        async (checked) => {
+          ctx.options.settings.appearance.showViewCounts = checked;
+          await ctx.save(checked ? "View counts shown." : "View counts off.");
+        }
+      ),
+      ctx.toggleRow(
         "Hide engagement counts",
         "The main switch for the four numbers below. The buttons still work, and screen readers still read the totals.",
         ctx.options.settings.appearance.hideCounts,

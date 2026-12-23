@@ -4,6 +4,7 @@
 
 ### Added
 
+- **View counts are back.** X stopped showing how many times a post was seen. Turn on "Show view counts" in Look & feel and the number returns beside the reply and like buttons. It comes from what X already sends, so Aviary never asks X for anything extra.
 - **See when you last backed up.** Backup & reset shows the date and how much you've saved since. After a month with 50 or more new items you get one message with a button to the backup page, and there's a switch to turn it off.
 - **Smaller backups.** If a backup is over the 100 MB limit, you can leave out X's raw responses. The message now tells you so, instead of only saying it failed.
 

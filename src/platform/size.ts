@@ -28,6 +28,11 @@ export function formatCount(value: number, locale: string): string {
   return numberFormat(locale, {}).format(value);
 }
 
+/** A count the way X abbreviates one: "12.4K", "3,2 Mio.", "1.2万". */
+export function formatCompactCount(value: number, locale: string): string {
+  return numberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}
+
 function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
   try {
     return new Intl.NumberFormat(locale, options);

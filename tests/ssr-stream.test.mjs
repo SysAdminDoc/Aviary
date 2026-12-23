@@ -261,3 +261,37 @@ test("capture keeps the early responses through its own start-up", async () => {
     await exportFeature.destroy(ctx);
   });
 });
+
+test("view counts in the first posts are kept when the saved settings want them", async () => {
+  const counted = (id, count) => JSON.stringify({ data: { post: { rest_id: id, views: { count } } } });
+  const target = pageWindow();
+  target.$R = { tsr: [
+    { kind: 0, requestId: 1, key: "Q1", name: "HomeTimeline" },
+    { kind: 1, requestId: 1, key: "Q1", result: { kind: 0, value: counted(HOME_POST, "321") } }
+  ] };
+  await withUserscriptBridge(target, (bridge) => {
+    bridge.configure(config(false), { provisional: true });
+    let told = 0;
+    bridge.onViewCounts(() => { told += 1; });
+    assert.equal(bridge.viewCount(HOME_POST), undefined, "nothing is read until the settings are known");
+    bridge.configure({ ...config(false), captureViewCounts: true });
+    assert.equal(bridge.viewCount(HOME_POST), 321);
+    assert.equal(told, 1);
+    bridge.configure(config(false));
+    assert.equal(bridge.viewCount(HOME_POST), undefined, "turning it off forgets them");
+  });
+});
+
+test("capture taking the first posts doesn't cost view counts their share", async () => {
+  const target = pageWindow();
+  target.$R = { tsr: [
+    { kind: 0, requestId: 1, key: "Q1", name: "HomeTimeline" },
+    { kind: 1, requestId: 1, key: "Q1", result: { kind: 0, value: JSON.stringify({ rest_id: SAVED_POST, views: { count: "4" } }) } }
+  ] };
+  await withUserscriptBridge(target, (bridge) => {
+    bridge.configure(config(true), { provisional: true });
+    bridge.on("graphql", () => {});
+    bridge.configure({ ...config(true), captureViewCounts: true });
+    assert.equal(bridge.viewCount(SAVED_POST), 4);
+  });
+});

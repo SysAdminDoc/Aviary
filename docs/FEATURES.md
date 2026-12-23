@@ -53,6 +53,12 @@ media stays within 720px or any tighter size X supplied. A profile's identity bl
 reading lane, with a 160px avatar on desktop and 112px on compact screens. Multi-image galleries
 are treated as one frame so their tiles do not widen independently.
 
+- **Show view counts**, off by default. X took the number off its posts in December 2026 but still
+  sends it, so Aviary reads it from the responses X already asked for and puts it beside the reply
+  and like buttons. It never asks for a count itself. A post X hasn't sent a number for shows
+  nothing, and **Hide view counts** wins when both are on. The numbers stay in memory and go when the
+  tab closes.
+
 ## Focused Home
 
 Layout offers independent controls to hide Home's quick composer, Who to follow cards, the

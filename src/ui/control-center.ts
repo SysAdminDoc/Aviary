@@ -557,7 +557,7 @@ const SECTION_GROUP_BREAKS: Record<string, Array<{ before: string; title: string
   ],
   appearance: [
     { before: "Theme", title: "Look & layout" },
-    { before: "Hide engagement counts", title: "Post details" },
+    { before: "Show view counts", title: "Post details" },
     { before: "High contrast", title: "Accessibility" },
     {
       before: "Posts CSS",

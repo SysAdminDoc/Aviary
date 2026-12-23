@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F462: Show view counts on the timeline again
-  Why: X removed them in December 2026 and people want them back. Control Panel for Twitter's maintainer has declined to restore them (`#1021`).
-  Evidence: All 35 posts in a public new-client Home sample still include `views.count`. At least 12 projects to restore them were created from 2026-12-14 to 2026-12-21, including `liyupi/yupi-x-helper` and `xiangningzz/x-views-restore`. Aviary can only hide counts.
-  Touches: `src/platform/post-fields.ts`, a new layout feature, `src/platform/settings.ts`, the Page cleanup section, nine translations, tests.
-  Acceptance: Off by default. When on, each post shows its count beside X's actions with an accessible name, using only responses X already requested. Posts with no known count show nothing. "Hide view counts" takes priority. Turning it off removes every trace.
-  Complexity: M
-
 - [ ] P1 — F463: Bring back the browser's right-click menu on photos and videos
   Why: X now opens its own menu on media, so "Download media with Aviary" and the browser's Save image can't be reached.
   Evidence: `insin/control-panel-for-twitter#962` (7 reactions), fixed there in v4.99. `src/features/media/media-buttons.ts:426` records the clicked photo but doesn't stop X's menu. A tester noted that X Chat's own menu must be left alone.

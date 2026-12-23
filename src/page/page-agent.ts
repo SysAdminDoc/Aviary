@@ -36,6 +36,8 @@ export interface PageAgentConfig {
   blockBeacons: boolean;
   captureGraphql: boolean;
   captureMediaMetadata: boolean;
+  /** Absent means off, so a config from an older half of the bridge still reads. */
+  captureViewCounts?: boolean;
   forceVideoQuality: boolean;
 }
 
@@ -838,7 +840,7 @@ function makePatchedFetch(
     // The export feature and the media feature share this bounded response event. Media metadata
     // is page-local too, but it needs the page world's response because the isolated world only
     // sees X's MediaSource blob after the player has consumed the direct variants.
-    if ((config.captureGraphql || config.captureMediaMetadata) && isGraphqlUrl(url)) {
+    if (wantsResponses(config) && isGraphqlUrl(url)) {
       try {
         const cloned = response.clone();
         void cloned
@@ -869,7 +871,7 @@ function armXhrGraphqlCapture(
   url: string,
   config: PageAgentConfig
 ): void {
-  if (!(config.captureGraphql || config.captureMediaMetadata) || !isGraphqlUrl(url)) {
+  if (!wantsResponses(config) || !isGraphqlUrl(url)) {
     return;
   }
   const addEventListener = xhr.addEventListener;
@@ -971,7 +973,7 @@ function flushEarlySsrPayloads(ownState: AgentState): void {
   }
   const pending = ownState.earlySsrPayloads.splice(0);
   ownState.earlySsrBytes = 0;
-  if (!(ownState.config.captureGraphql || ownState.config.captureMediaMetadata)) {
+  if (!wantsResponses(ownState.config)) {
     return;
   }
   for (const item of pending) {
@@ -1036,7 +1038,7 @@ function installSsrObserver(
     if (typeof body !== "string" || body.length === 0) {
       return;
     }
-    if (!(ownState.config.captureGraphql || ownState.config.captureMediaMetadata)) {
+    if (!wantsResponses(ownState.config)) {
       return;
     }
     const url = buildSsrGraphqlUrl(target.location?.origin, msg.key, operation);
@@ -1321,6 +1323,11 @@ function parseGraphqlRoute(
   return { href: url.href, operation: match[2] ?? "" };
 }
 
+/** Three features read X's responses. Any one of them is reason enough to pass them on. */
+function wantsResponses(config: PageAgentConfig): boolean {
+  return config.captureGraphql || config.captureMediaMetadata || config.captureViewCounts === true;
+}
+
 function normalizeConfig(payload: unknown): PageAgentConfig {
   const value = (payload ?? {}) as Partial<PageAgentConfig>;
   return {
@@ -1328,6 +1335,7 @@ function normalizeConfig(payload: unknown): PageAgentConfig {
     blockBeacons: value.blockBeacons === true,
     captureGraphql: value.captureGraphql === true,
     captureMediaMetadata: value.captureMediaMetadata === true,
+    captureViewCounts: value.captureViewCounts === true,
     forceVideoQuality: value.forceVideoQuality === true
   };
 }

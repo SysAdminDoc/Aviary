@@ -15,6 +15,7 @@ export const MENU_ITEM_CLASS = "av-floating-item";
 
 /** Left to right in the action row, whatever order the features happened to start in. */
 export const POST_CONTROL_ORDER = {
+  views: 5,
   download: 10,
   helper: 20,
   mute: 30,
@@ -170,6 +171,30 @@ html[data-av-page-tone="light"] {
 
 .${POST_CONTROL_CLASS}[aria-busy="true"] {
   cursor: progress;
+}
+
+/* A number to read, not a button: the same type as its neighbors, with nothing to press. */
+.av-post-views {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 8px;
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.av-post-views > :not([aria-hidden]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* Every menu and small dialog a post control opens. */

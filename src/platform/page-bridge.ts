@@ -17,6 +17,7 @@ import {
   type CapturedMediaMetadata
 } from "./media-metadata.ts";
 import type { Diagnostics } from "./diagnostics.ts";
+import { extractViewCounts } from "./view-counts.ts";
 
 /**
  * The isolated-world half of the page bridge.
@@ -73,6 +74,9 @@ export const EARLY_RESPONSE_LIMIT = 16;
 export const EARLY_RESPONSE_BYTE_LIMIT = 4 * MAX_GRAPHQL_PAYLOAD_BYTES;
 export const EARLY_RESPONSE_OVERFLOW_CODE = "early-response-overflow";
 
+/** Enough for a long scroll. Past it the posts seen longest ago lose their number first. */
+export const VIEW_COUNT_LIMIT = 4_000;
+
 export interface PageBridge {
   status(): PageScopeStatus;
   reason(): PageScopeReason;
@@ -90,6 +94,11 @@ export interface PageBridge {
   /** Subscribe to media-only observations and replay the bounded startup queue once. */
   onMediaMetadata(handler: PageMediaMetadataHandler): void;
   offMediaMetadata(handler: PageMediaMetadataHandler): void;
+  /** The view count X last sent for a post, or undefined when it hasn't sent one. */
+  viewCount(postId: string): number | undefined;
+  /** Called after new view counts arrive. Says nothing about which posts they belong to. */
+  onViewCounts(handler: () => void): void;
+  offViewCounts(handler: () => void): void;
   destroy(): void;
 }
 
@@ -199,6 +208,47 @@ export function createPageBridge(options: {
   let earlyResponses: SanitizedCapturedGraphqlPayload[] | undefined = [];
   let earlyResponseBytes = 0;
   let earlyResponsesDropped = 0;
+
+  /** Undefined until the saved settings say whether anyone wants them. */
+  let viewCountsWanted: boolean | undefined;
+  const viewCounts = new Map<string, number>();
+  const viewCountHandlers = new Set<() => void>();
+
+  function noteViewCounts(payloads: readonly unknown[]): void {
+    let noted = 0;
+    for (const payload of payloads) {
+      for (const [id, count] of extractViewCounts(payload)) {
+        // Re-inserting keeps the newest at the end, so trimming takes the oldest.
+        viewCounts.delete(id);
+        viewCounts.set(id, count);
+        noted += 1;
+      }
+    }
+    for (const id of viewCounts.keys()) {
+      if (viewCounts.size <= VIEW_COUNT_LIMIT) break;
+      viewCounts.delete(id);
+    }
+    if (noted === 0) return;
+    for (const handler of viewCountHandlers) {
+      try {
+        handler();
+      } catch (error) {
+        options.diagnostics.error("Page bridge view count handler failed", {
+          message: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+
+  function setViewCountsWanted(next: boolean): void {
+    if (next && viewCountsWanted === undefined && earlyResponses) {
+      noteViewCounts(earlyResponses);
+    }
+    if (!next) {
+      viewCounts.clear();
+    }
+    viewCountsWanted = next;
+  }
 
   function holdEarlyResponse(payload: SanitizedCapturedGraphqlPayload): void {
     if (!earlyResponses) {
@@ -371,8 +421,13 @@ export function createPageBridge(options: {
       }
       payload = sanitized;
       dispatchMediaMetadata(payload);
-      if (!handlers.has("graphql")) {
+      const listening = handlers.has("graphql");
+      if (!listening) {
         holdEarlyResponse(sanitized);
+      }
+      // Undecided and not held means this is the only chance to read it.
+      if (viewCountsWanted ?? (listening || !earlyResponses)) {
+        noteViewCounts([sanitized]);
       }
     }
     for (const handler of handlers.get(envelope.kind) ?? []) {
@@ -477,6 +532,10 @@ export function createPageBridge(options: {
     reason: () => reason,
     configure(config, { provisional = false } = {}) {
       lastConfig = config;
+      if (!provisional) {
+        // Before the held responses go: they carry the counts of the first posts on the page.
+        setViewCountsWanted(config.captureViewCounts === true);
+      }
       if (!provisional && !config.captureGraphql) {
         earlyResponses = undefined;
         earlyResponseBytes = 0;
@@ -496,7 +555,11 @@ export function createPageBridge(options: {
       set.add(handler);
       handlers.set(kind, set);
       if (kind === "graphql" && earlyResponses) {
-        for (const payload of takeEarlyResponses()) {
+        const held = takeEarlyResponses();
+        if (viewCountsWanted === undefined) {
+          noteViewCounts(held);
+        }
+        for (const payload of held) {
           deliver(kind, handler, payload);
         }
       }
@@ -526,6 +589,13 @@ export function createPageBridge(options: {
         clearMediaMetadataReplay();
       }
     },
+    viewCount: (postId) => viewCounts.get(postId),
+    onViewCounts(handler) {
+      viewCountHandlers.add(handler);
+    },
+    offViewCounts(handler) {
+      viewCountHandlers.delete(handler);
+    },
     destroy() {
       if (handshakeTimer) {
         clearTimeout(handshakeTimer);
@@ -544,6 +614,8 @@ export function createPageBridge(options: {
       controlChannel = undefined;
       handlers.clear();
       mediaMetadataHandlers.clear();
+      viewCountHandlers.clear();
+      viewCounts.clear();
       clearMediaMetadataReplay();
       earlyResponses = undefined;
       status = "unavailable";

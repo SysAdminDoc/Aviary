@@ -24,6 +24,7 @@ import { readingMarkerFeature } from "./features/filtering/reading-marker-featur
 import { vanishedPostFeature } from "./features/library/vanished-post-feature.ts";
 import { hiddenPostsFeature } from "./features/filtering/hidden-posts-feature.ts";
 import { quickMuteFeature } from "./features/filtering/quick-mute-feature.ts";
+import { viewCountsFeature } from "./features/layout/view-counts-feature.ts";
 import { layoutDeclutterFeature } from "./features/layout/declutter.ts";
 import { threadRecommendationsFeature } from "./features/layout/thread-recommendations.ts";
 import { focusModeFeature } from "./features/layout/focus-mode.ts";
@@ -496,6 +497,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   registry.register(vanishedPostFeature);
   registry.register(hiddenPostsFeature);
   registry.register(quickMuteFeature);
+  registry.register(viewCountsFeature);
   registry.register(mediaButtonsFeature);
   registry.register(postCardFeature);
   registry.register(mediaPresentationFeature);
