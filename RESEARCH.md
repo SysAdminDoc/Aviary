@@ -1,215 +1,299 @@
 # Research — Aviary
-Date: 2026-12-21 — replaces all prior research.
+Date: 2026-12-22 — replaces all prior research.
+
+Confidence labels: **Verified** means the code was run or read here and any outside source was opened. **Likely** means one link in the chain is inferred. **Assumption** has no direct evidence. **Needs live validation** means it still has to be seen on a signed-in x.com page. Nothing in this pass was run on a signed-in session.
 
 ## Executive Summary
 
-Aviary v1.54.3 is a local-first X enhancer shipped from one TypeScript tree as a readable userscript and Chromium/Firefox MV3 extensions (`36` feature modules, `15` Control Center destinations, `21` selector surfaces, `10` locales including `zh-CN`, `0` runtime dependencies, `1,378` passing unit tests, `16` passing visual/reflow suites, `0` `npm audit` vulnerabilities). Between 2026-09-23 and 2026-12-21, Aviary drained its prior unblocked roadmap (`F348`–`F350`, `F355`, `F357`, `F359`–`F364`, `F369`, `F371`, `F376`–`F437`), shipped the Profile Media Gallery and Local Post-to-Image Card renderer, added `core.xDomAdapter` for X's 2026-12-16 web client rewrite, and completed a 7-commit security/correctness/a11y audit (`cd9e39a`–`823fb7b`).
+Aviary v1.54.3 is a local-first X enhancer built from one TypeScript source into a readable userscript and Chromium and Firefox extensions. Its strongest side is breadth without a backend: media downloads, a searchable local library, archive import, reversible reading controls and careful account cleanup, with no account, no tracking and no runtime dependencies. Its weakest side today is that the library, the part people trust most, can lose or blank data without saying so. X is moving signed-in users to a rebuilt web client one country at a time (announced 2026-11-04), its responses keep post text and dates under new names, and Aviary's capture stores those posts empty. Separately, one failed storage read in an extension build can lead to the whole library being overwritten. The best direction for the next release is to make capture and storage trustworthy on both X clients, then restore the promises X's changes broke (view counts, right-click download, clean copied links, ad labels), and only then add features.
 
-The ecosystem shifted materially in December 2026: X rolled out a rewritten React + Relay + TanStack Router Streaming SSR web app (`x-web`) that dropped `data-testid` attributes, moved initial page payloads into SSR HTML streams (`window.$R.tsr`), added new sidebar/chrome surfaces (`X Money`, `X Calls`, `Articles`, `Live broadcast bar`), and broke legacy `featureSwitches.isTrue` flag-patching extensions. Simultaneously, Mozilla enforced `data_collection_permissions` across all AMO add-on updates, Chrome split Local Network Access into `loopback-network`, and Control Panel for Twitter split its paid Pro tier (`customTheme` and global `mutedWords`) away from its free public build on 2026-12-20 Eastern (`2026-12-21T01:40:52Z`). Aviary's highest-value direction is closing the `x-web` SSR passive-capture blind spot, landing Firefox consent compliance on `main`, and capitalizing on its free, local-first, zero-request-forgery architecture.
+Top opportunities, in order:
 
-Top opportunities in priority order:
-1. **`F438` (P0) — Passive TanStack Router SSR (`window.$R.tsr`) observation on `x-web`:** `src/page/page-agent.ts` only hooks `fetch` and `XMLHttpRequest`, missing initial server-streamed posts, video variants, and bookmarks on X's rebuilt app (Verified: `prinsss/twitter-web-exporter#160`, commit `9bbf58a`).
-2. **`F439` (P0) — Land Firefox `data_collection_permissions` and per-integration consent on `main`:** Mandatory for AMO signing across all new and updated Firefox add-ons; clean `main` (`823fb7b`) omits it while uncommitted WIP exists locally (Verified: Firefox Extension Workshop, `src/extension/manifest.firefox.json`).
-3. **`F440` (P1) — Parse `data.home.home_timeline_urt` `__typename` instructions and preserve original author attribution on repost media:** Prevents silent timeline cache misses and misattributed retweet filenames (Verified: `TwitterMediaHarvest#414`, `twitter-web-exporter#158`).
-4. **`F441` (P1) — Add reversible `x-web` declutter toggles (`X Money`, `X Calls`, `Articles`, `Live broadcast bar`, collapsed Chat badge):** Covers new X chrome shipped after Aviary's current `hideNavItems` list (Verified: `insin/control-panel-for-twitter` `v5` commits through `2026-12-21`).
-5. **`F442` (P1) — Add immutable `{authorId}` filename token and preserve post creation dates on ZIP export media entries:** Prevents folder fragmentation across handle renames and preserves chronological file ordering (Verified: `TwitterMediaHarvest v4.5.15`, `#415`).
-6. **`F443` (P1) — Surface Chrome `loopback-network` permission state and Firefox FPI download-stall recovery:** Turns opaque loopback/FPI download errors into actionable diagnostics with bounded timeouts (Verified: Chrome Local Network Access docs, `TwitterMediaHarvest v4.5.13`/`v4.5.14`).
-7. **`F444` (P2) — One-click "Mute word from post" popover:** Lowers filter setup friction right as CPFT moved global muted words behind Pro (Verified: CPFT commit `85d0523`).
-8. **`F445` (P2) — Passive vanished-post indicator in local library/bookmarks:** Surfaces preserved deleted posts without issuing active network probes (Verified: `getdewey.co`, `BetterX v4.5.0`, `src/features/account-cleanup/dom.ts`).
-9. **`F446` (P2) — Native Bluesky video crossposting (`video.bsky.app` + `app.bsky.embed.video`):** Closes feature asymmetry with Mastodon crossposting (Verified: `bsky.network/docs/tutorials/video/`, `src/features/integrations/crosspost.ts`).
-10. **`F447` / `F448` (P2) — Algorithmic feed cooldown lock, long-post collapsing, and Account Cleanup redirect/blocking diagnostics:** Hardens anti-doomscroll and bulk-deletion resilience (Verified: `OldTwitter v1.9.14`, `cyd#749`, `cyd#759`).
+1. **Read posts in X's new response shape (F452, F453).** Text and dates come out empty for every post in the new-client samples tested, and quoted posts are saved as bookmarks. Verified.
+2. **Never save over a library that couldn't be read (F454).** One failed read turned 200 saved posts into 1 after a reload. Verified by script, extension builds.
+3. **Capture the first page X streams into the document (F455).** The observer shipped as F438 listens for a call X's stream never makes. Verified by script.
+4. **Say when a save or an import fails (F456, F457, F458, F459).** Failed writes show "Saved locally", and ordinary X archives with video are refused. Verified.
+5. **Bring view counts back from data X already sends (F462).** X dropped them from the timeline in mid-December 2026, and at least 12 small projects appeared within about a week to restore them. Verified demand.
+6. **Repair three controls X's rebuild broke (F463, F464, F465).** The right-click download, "Clean tracking from links" and the analytics switch. Verified in code, live check owed.
+7. **Match X's own ad wording (F466).** X publishes its translations, and Aviary's labels miss the exact string in six of its nine languages. Verified.
+8. **Make backups visible (F461).** Nothing shows when the library was last backed up, and backups fail above 100 MB. Verified.
+9. **Write exports people can use elsewhere (F467, F468).** The Obsidian file has invalid properties, and spreadsheets leave out the post's date. Verified.
+10. **Tell ZIP users a new version exists (F474).** Unpacked copies never update, and v1.54.0 predates X's rebuilt client. Verified.
 
 ## Product Map
 
-- **Core workflows (Verified: `src/ui/control-center/section-manifest.ts`, `src/features/`, `README.md`):**
-  - Quiet reading & layout: Noir theme + Wide 1,180px lane (defaults), `core.xDomAdapter` translation for X's rewritten web client, declutter, writer mode, rule DSL filtering (hide/dim/windowed/regex), seen-post handling, reading marker, Catch-Up Digest, Back-position restore, and long-post auto-expansion.
-  - Local media capture & sharing: Direct photo/video/poster downloads, Copy media links, filename templates, batch queue with duplicate history, optional loopback `yt-dlp` adaptive handoff, Profile Media Gallery, and Local Post-to-Image Card PNG renderer with ALT text and ownership badges.
-  - Searchable local library & preservation: Bookmarks with notes/tags/folders, snapshots, X archive + Scrollmark import, full-text + optional semantic search, and exports to JSON, CSV, Markdown, Obsidian, Notion, HTML, XLSX, Netscape HTML, Raindrop CSV, Static Archive, ActivityStreams, WARC, and signed WACZ 1.1.1.
-  - Deliberate account cleanup: Drives X's own UI controls across bookmarks, likes, reposts, replies, and posts with keep-rules, archive-before-delete backup, 500-like window pacing, and archive-driven status-page cleanup (`F350`).
-- **User personas (Likely — inferred from shipped presets in `src/features/core/presets.ts`):** Distraction-free daily readers (`Quiet Reader`), media archivists (`Media Archivist`), writers/creators (`Creator`), researchers keeping verifiable records (`Researcher`), and users auditing or clearing account history.
-- **Platforms and distribution (Verified: `src/extension/browser-floors.ts`, `src/extension/manifest.*.json`, `docs/INSTALL.md`):** Chromium `111+` and Firefox `153.0+` (ESR `153.9.0esr` / Stable `162.0.2` as of 2026-12-21; Chrome Stable `159`). Distributed as sideloaded ZIPs, self-signed CRX3 (v1.55.0 held on missing `%LOCALAPPDATA%\Aviary\Aviary-selfhost.pem`, `F375`), and self-updating userscript (`dist/aviary.user.js` + `dist/aviary.meta.js`). No browser-store listing; Firefox still carries placeholder id `aviary@example.local`.
-- **Key integrations and data flows (Verified: `src/page/page-agent.ts`, `src/platform/durable-storage.ts`, `src/features/integrations/`):** MAIN-world `page-agent.ts` passively observes first-party `fetch`/`XHR` GraphQL responses (not yet `window.$R.tsr` SSR streams) and bridges bounded metadata via nonce-checked `MessagePort`. Durable storage lives in extension background IndexedDB (fenced locks) or userscript manager storage (16 MiB value guard). All external integrations (Aria2, loopback `yt-dlp`, Bluesky, Mastodon, AI provider, Semantic Search) default off and are gated by `network-policy.ts`.
+- **Core workflows**
+  - Read with less noise: themes, layout width, page cleanup, hide or dim rules, seen posts, reading position, Catch up.
+  - Save media: photo and video buttons, filename templates, a queue with history, a profile gallery, an optional local yt-dlp helper.
+  - Keep a local library: saved posts with notes, tags and folders, mirrored bookmarks, page and response capture, X archive import, text and optional meaning-based search, and more than ten export formats.
+  - Clean up an account through X's own buttons, saving a local copy first.
+- **User personas** (Likely, from the shipped presets): daily readers, media archivists, writers, researchers who need records they can check, and people clearing old account history.
+- **Platforms and distribution:** Chromium 111 and later, Firefox 153 and later, and userscript managers. GitHub releases only, as ZIP, CRX and userscript. No store listing. v1.54.0 (2026-09-23) is still the newest release, and only the userscript updates itself.
+- **Key integrations and data flows:** a page-world script passively watches responses X already requested and hands bounded copies to the extension. The library lives in extension IndexedDB or the userscript manager's storage. aria2, yt-dlp, Bluesky, Mastodon and AI providers are off until the user sets them up.
 
 ## Competitive Landscape
 
-### Control Panel for Twitter (`insin/control-panel-for-twitter`)
-- **Status (Verified):** `2,746` GitHub stars, latest public release `v4.99.9` (`2026-12-16`), `v5` branch actively updated on `2026-12-21` (`e05bf25`).
-- **What it does well:** Rapid adaptation to X's `x-web` rewrite (live fixes on `2026-12-21` for Live broadcast bar, Account switcher, Retweets tab re-insertion, lazy-loading ads, immersive media viewer scroll, X Money/Calls/Articles, and Firefox 162 Nova theme). Low-friction "Add muted word" item inside post menus.
-- **Learn from it:** Track new `x-web` surfaces (`X Money`, `X Calls`, `Articles`, `Live broadcast bar`, collapsed Chat badge -> `F441`), add one-click post-level word muting (`F444`), and keep custom themes and global word filters free now that CPFT split `customTheme` and `mutedWords` into Pro (`85d0523`, `2026-12-20` EST / `2026-12-21T01:40:52Z`).
-- **Avoid:** Age-verification bypasses, one-click fast-block buttons, and paywalling core filtering features. Note also that CPFT's `v5` repo contains `0` `featureSwitches` matches, corroborating that legacy flag patching broke on `x-web`.
+Stars, versions and dates were read on 2026-12-22 and are in US Eastern time.
 
-### Twitter Web Exporter (`prinsss/twitter-web-exporter`)
-- **Status (Verified):** `2,873` stars, MIT, `v1.4.3` (`2026-08-31`), active `x-web` commits on `2026-12-12`–`2026-12-13` (`9bbf58a`, `f6f0ea0`, beta `1.5.0-beta.1` linked in `#159`).
-- **What it does well:** Solved `x-web`'s initial-load capture gap via a TanStack Router SSR hook on `window.$R.tsr` (`9bbf58a`, `#160`), added log export (`f6f0ea0`), and maintains strict passive capture without automation (`#120`).
-- **Learn from it:** Add a bounded, read-only `window.$R.tsr` SSR observer in `page-agent.ts` (`F438`), and fix repost media filename attribution so original author handles are used instead of retweeter handles (`#158` -> `F440`).
-- **Avoid:** Unbounded in-memory ZIP accumulation for very large media batches and `webpackChunk_twitter_responsive_web` execution-context probes that broke on `x-web` (`#157`, `#159`).
+**Control Panel for Twitter** (2,748 stars, v4.99.9, 2026-12-16)
+- Does well: the fastest repairs for X's new client, with release notes that separate new-client fixes from the rest. Its notes also say `https://x.com/i/xweb` opens the new client for people who don't have it yet, which gives Aviary a way to test.
+- Learn from: restoring the browser's right-click menu on media (#962), cleaning X's Copy link (#963), hiding posts marked "Made with AI" (#875), and default search order (#1028, F483).
+- Avoid: rewriting X's requests, a paid split for core filters, one-click blocking and age-check bypasses.
 
-### TwitterMediaHarvest (`EltonChou/TwitterMediaHarvest`)
-- **Status (Verified):** `1,341` stars, latest release `v4.5.15` (`2026-12-18`), actively updated on `2026-12-21`.
-- **What it does well:** Shipped immutable `Account ID` folder grouping (`v4.5.15`), fixed Firefox First-Party Isolation download failures and blocked-download hangs (`v4.5.14`), fixed stuck loading spinners when background handlers reject (`v4.5.13`), and patched `data.home.home_timeline_urt` `__typename` parsing (`#414`).
-- **Learn from it:** Add `{authorId}` filename token and post-date ZIP entry timestamps (`#415` -> `F442`), parse `home_timeline_urt` `__typename` envelopes (`F440`), and harden FPI/blocked-download timeouts (`F443`).
-- **Avoid:** Depending on active client transaction-ID fetches (EltonChou noted on `2026-12-14` in `#414` that the transaction ID provider should be dropped).
+**Twitter Web Exporter** (2,875 stars, v1.4.3, 2026-08-31)
+- Does well: passive export. Its unreleased December 2026 code already reads the new response shape and X's page stream.
+- Learn from: intercepting indexed writes on the stream (`9bbf58a`), and falling back to the time inside a post's ID when a date is missing.
+- Avoid: leaving the repair unreleased while users hit the problem (#159).
 
-### OldTwitter (`dimdenGD/OldTwitter`)
-- **Status (Verified):** `2,783` stars, `v1.9.14` (`2026-12-19`), pushed `2026-12-21`.
-- **What it does well:** Shipped custom timelines, a timed commitment lock blocking re-enabling of algorithmic feeds, long-post shortening, and X Chat styling (`v1.9.14`), plus flash-of-new-UI prevention (`v1.9.13`).
-- **Learn from it:** Timed algorithmic-feed cooldown lock and optional long-post collapsing (`F447`).
-- **Avoid:** Making direct client-originated API calls as a full client replacement, which attracts account restriction reports and high maintenance churn across every X API change.
+**TwitterMediaHarvest** (1,343 stars, v4.5.15, 2026-12-18)
+- Does well: file naming, and quick support for renamed response keys (`6f2db6a`).
+- Learn from: handling articles that X swaps inside rows that stay mounted (`cb4252b`).
+- Avoid: assuming a row's content is final once it mounts. Its button vanished on reposts until v4.5.15 (#418).
 
-### Minimal Theme for X (`typefully/minimal-twitter`)
-- **Status (Verified):** `1,009` stars, MIT, `v6.6.0` (`2026-11-26`, PR `#269` adding support for X's rewritten web app).
-- **What it does well:** Clean writer mode and rapid CSS adaptation to `x-web`.
-- **Learn from it:** Issue `#272` (`2026-12-17` EST) confirms ongoing demand for `zh-CN` i18n (which Aviary already shipped in `F369`), and `#271` (`2026-12-02`) independently confirms X's `document.title` runaway loop on `x-web` (which Aviary already mitigated via `title-badge.ts` yield).
-- **Avoid:** Shipping remotely loaded CSS (`main.css` hotfixes in `079cfda` / `#269`), which violates MV3 self-contained code guarantees and Aviary's zero-remote-code privacy boundary.
+**OldTwitter** (2,786 stars, v1.9.14, 2026-12-19)
+- Does well: a complete older look, which shows lasting demand for the old layout.
+- Learn from: how much people value a familiar layout.
+- Avoid: replacing X's client with direct API calls. Its suspension thread (#1222) has 153 comments. The cause is disputed there, so treat it as a risk, not proof.
 
-### Cyd (`lockdown-systems/cyd`)
-- **Status (Verified):** `256` stars, GPL-3.0, desktop app, `v1.2.5` (`2026-12-21`).
-- **What it does well:** Strong local archive-before-delete posture, multi-platform cleanup, and structured diagnostics for blocking pages (`#759`, `2026-12-08` EST).
-- **Learn from it:** Tolerate X's client-side route redirects (`/likes` -> `/i/history/likes`, `/<user>` <-> `/with_replies`) and explicitly distinguish blocking/rate-limit pages from empty timelines (`#749`, `#759` -> `F448`).
-- **Avoid:** Direct GraphQL delete mutations outside X's UI controls, which correlate with suspension reports.
+**OldTweetDeck** (2,465 stars, v4.4.1, 2026-10-28)
+- Does well: columns for people who follow many feeds at once.
+- Learn from: nothing Aviary should copy now.
+- Avoid: polling. Users report repeated account checks (#584).
 
-### BetterX, X Gallery Mode, Media Copy & Download, Xink (Greasy Fork)
-- **Status (Verified via `api.greasyfork.org`, `2026-12-21`):**
-  - `BetterX` (`588748`): `v4.5.0`, `9,312` total installs (`56`/day), `+45/-0` ratings, MIT, updated `2026-12-21`. Strongest userscript overlap: local post history, search, bookmarks/notes, spam/ad filters, media downloads, post screenshot cards, deleted-post awareness.
-  - `Twitter / X — Media Copy & Download` (`569424`): `v3.5.3.9`, `1,737` installs, `+15/-0`, MIT, updated `2026-12-21`. Combines copy/download, history, custom groups, and cross-item lightbox.
-  - `X Gallery Mode` (`594985`): `v1.10.3`, `303` installs (`10`/day), updated `2026-12-10`. Uncropped profile masonry grid with Popular/Most recent sort.
-  - `Xink` (`595869`): `v0.37.2`, MIT, updated `2026-12-21`. Post export, author tags, AI summaries, image cards, batch downloads.
-- **Learn from them:** Passive deleted-post markers in local history/bookmarks (`F445`) validate against BetterX's top-rated local archive UX. Aviary already matched post image cards and profile gallery in `v1.54.1`.
-- **Avoid:** Age-gate bypasses and unguarded automated actions.
+**Minimal Theme for Twitter** (1,009 stars, last push 2026-11-26)
+- Does well: a short list of plain switches.
+- Learn from: how few choices most readers need.
+- Avoid: going quiet while X changes underneath.
 
-### x-media-grid-restore & X-Flags
-- **Status (Verified):** `QuantumDeus/x-media-grid-restore` (`75` stars, V2 `2026-11-26`) has unresolved issues `#2` (`2026-11-25`, 21 comments: "doesnt work on new X") and `#3` (`2026-12-16`: "Not working anymore"). `Swakshan/X-Flags` (`127` stars) still tracks web flag JSON diffs (`6748b5a`, `2026-12-18` EST).
-- **Learn from them:** Legacy `featureSwitches.isTrue` overrides broke under `x-web`. This directly impacts blocked item `F342` (`Roadmap_Blocked.md`): verify live whether `x-web` even consults `featureSwitches` before investing in flag-override plumbing.
+**Cyd** (256 stars, v1.2.5, 2026-12-21)
+- Does well: guided deletion with progress people can follow.
+- Learn from: its reports of cleanup stopping early on the new client (#767), as a warning for account cleanup.
+- Avoid: running with no visible sign that zero items were handled.
 
-### gallery-dl & yt-dlp (CLI Media Archivers)
-- **Status (Verified):** `mikf/gallery-dl` (`20,961` stars, `v1.32.22`, `2026-12-04`) has open `#9938` (`2026-12-15`, 12 comments: "[twitter] Accounts keep getting banned") and `#9936` (`2026-12-11`: temporary account locks). `yt-dlp/yt-dlp` (`217,300` stars, `2026.12.12`) has open `#17939` (`2026-12-19` EST: multi-video playlist extraction bug).
-- **Learn from them:** Active API scraping with user cookies triggers bans even in December 2026. Aviary's strictly passive observation + manifest-only loopback `yt-dlp` handoff (zero cookies/bearer tokens sent) remains a major competitive safety moat.
+**BetterX** (Greasy Fork 588748, v4.5.0, 2026-12-21)
+- Does well: ported to the new timeline, post, profile and media layouts within days.
+- Learn from: how quickly one script covered every surface.
+- Avoid: its age-check bypass.
 
-### Commercial & Adjacent Tools (Dewey, Readwise, Redact, SuperX, Karakeep, Linkwarden, ArchiveBox, SingleFile)
-- **Commercial pricing & paywalls (Verified `2026-12-21`):** `Dewey` (`getdewey.co`) charges ~$10/mo ($90/yr, $225 lifetime) for cross-platform bookmark sync, deleted-post preservation, folders/tags, and Notion/CSV export. `Readwise` (`readwise.io/pricing`) charges $7.99–$12.99/mo for Reader + Highlights + Obsidian/Notion sync. `Redact` (`redact.dev`) caps free deletion at 30 days and charges ~$95.88/yr for full-history bulk cleanup and scheduled auto-wipe. `SuperX` charges $49–$199/mo for creator analytics/scheduling.
-- **Self-hosted archiving (Verified):** `Karakeep` (`v0.36.0`, `31,346` stars, AGPL-3.0), `Linkwarden` (`v2.17.0`, `20,734` stars), `ArchiveBox` (`v0.9.77`, `29,244` stars, MIT), and `SingleFile` (`v1.48.0`, `23,228` stars, AGPL-3.0) anchor personal archiving. Aviary already ships Netscape HTML, Raindrop CSV, Obsidian, Notion, Static Archive, WARC, and signed WACZ 1.1.1; adding a single-file self-contained HTML snapshot option (`F451`) fills the remaining lightweight-sharing gap.
+**View-count tools** (yupi-x-helper, x-views-restore, viewback and at least nine others, created 2026-12-14 to 2026-12-21)
+- Do well: one job, no extra requests, using the count X still sends.
+- Learn from: reading `views.count` from responses already on the page.
+- Avoid: relying on a feature switch that X can remove, and "views per hour" scores that add pressure.
+- The opening: Control Panel's maintainer has said they won't restore the counts (#1021), so the largest similar project leaves this to others.
+
+**Obsidian bookmark exporters** (MarkHarbor, 5 stars; x-bookmarks-obsidian-importer, 0 stars)
+- Do well: one note per post with properties Obsidian can read.
+- Learn from: the one-note-per-post layout.
+- Avoid: nothing notable. Both are small.
+
+**Dewey and Tweetsmash** (paid)
+- Do well: automatic sync and simple exports. Dewey charges $10 a month, $250 for life or $50 for 48 hours of exports. A competitor's page lists Tweetsmash at $84 to $99 a year and $49 for an export pass.
+- Learn from: people pay just to get their bookmarks out, so a blank capture is costly.
+- Avoid: cloud storage of private reading history.
+
+**Reddit Enhancement Suite and X to Karakeep** (adjacent)
+- Do well: Reddit Enhancement Suite documents one-button backup and restore. X to Karakeep syncs saved posts to a self-hosted server every 15 minutes.
+- Learn from: backup as a named, visible feature.
+- Avoid: a permanent background sync to another server as a default.
 
 ## Reported Issues
 
-Checked `SysAdminDoc/Aviary` via `gh repo view`, `gh issue list --state open/closed`, and `gh pr list --state open` on `2026-12-21`:
-- **Open issues:** `0`
-- **Closed issues:** `0`
-- **Open pull requests:** `0`
-- **Discussions:** disabled (`hasDiscussionsEnabled: false`)
+Aviary's own tracker has never had an issue or pull request, open or closed, as of 2026-12-22. The reports below come from similar projects and describe the same causes in Aviary's code.
 
-Because the tracker has no user-filed issues yet, external field reports from direct competitors (`twitter-web-exporter#158`–`#160`, `TwitterMediaHarvest#414`/`#415`/`#418`, `cyd#749`/`#759`, `x-media-grid-restore#2`/`#3`, `minimal-twitter#271`/`#272`, `gallery-dl#9938`) and Aviary's own `ROADMAP.md` / `Roadmap_Blocked.md` supply the empirical bug signal.
+| Report | Signal | Aviary today | Item |
+|---|---|---|---|
+| Twitter Web Exporter #159, no data on the new client | 7 comments, open | Same cause in the page observer | F455 |
+| Control Panel #963, tracking in copied links | 12 reactions, closed | X's Copy link isn't cleaned | F464 |
+| Control Panel #962, browser right-click menu gone | 7 reactions, closed | "Download media with Aviary" can't be reached | F463 |
+| Control Panel #1021 and #1034, view counts missing | 2 reactions on the first, second filed 2026-12-22 | Aviary can only hide counts | F462 |
+| Control Panel #869, Grok translates automatically | 7 reactions, open | No control | F482, F485 |
+| Control Panel #875, hide "Made with AI" | 4 reactions, open | Paid partnerships only | F484 |
+| Control Panel #942, profile Media opens on videos | 8 reactions, open | No control | F486 |
+| TwitterMediaHarvest #418, button disappears | 3 comments, open | Likely the same nested-article problem | F460 |
+| uBlock Origin #34405, blocking analytics broke X | 3 reactions, closed | A trap for any repair of the analytics switch | F465 |
 
 ## Security, Privacy, and Reliability
 
-- **Firefox AMO `data_collection_permissions` gap on `main` (Verified — `src/extension/manifest.firefox.json`):** Clean `HEAD` (`823fb7b`) lacks `browser_specific_settings.gecko.data_collection_permissions`, which Mozilla requires for all new and updated AMO submissions in 2026. Tracked in `F439`.
-- **Passive SSR blind spot on `x-web` (Verified — `src/page/page-agent.ts`):** Initial server-streamed page loads via `window.$R.tsr` bypass `fetch`/`XHR` hooks, causing silent capture/video-variant misses on first load. Tracked in `F438`.
-- **Chrome Local Network Access (`loopback-network`) diagnostics (Verified — `src/entrypoints/extension-options.ts`, `src/features/integrations/`):** Chrome split `loopback-network` from `local-network`; querying `navigator.permissions.query({ name: "loopback-network" })` avoids opaque failures for `yt-dlp`/Aria2 users. Tracked in `F443`.
-- **Dependency security posture (Verified `2026-12-21`):** `npm audit` reports `0` vulnerabilities across all `0` runtime and `10` pinned dev dependencies. Checked GHSA directly: `esbuild` `GHSA-g7r4-m6w7-qqqr` (low, Windows dev server only — Aviary never runs `esbuild --serve`) and `playwright` `CVE-2025-59288` / `GHSA-7mvr-c777-76hp` (already patched well prior to `playwright@1.66.1`).
-- **Pre-existing reliability follow-ups already tracked in `ROADMAP.md` (`2026-12-21` audit):** Single-key non-CAS userscript lock roster (`src/platform/storage-lock.ts`), concurrent first-boot legacy IndexedDB migration (`src/platform/durable-storage.ts`), `adLoggerRuleIdForTab(0)` vs `(1)` (`src/extension/ad-rule.ts`), and F350 status-page keep-rules / `archiveOutcomes` bounding.
-- **Release signing blocker (Verified — `Roadmap_Blocked.md` `F375`):** `%LOCALAPPDATA%\Aviary\Aviary-selfhost.pem` (`sha256:2de3339c...49d5`) is missing from this machine, holding the `v1.55.0` CRX3 asset unless the key is recovered or a non-CRX / new-identity decision is made.
+**Bugs, verified by running Aviary's own code**
+
+- `src/platform/durable-storage.ts` and `src/platform/storage-lock.ts`: after one failed read, a tab returns empty defaults for the rest of its life. The next save writes "empty plus one", and the next page load copies that over the real library. Captured posts can be lost with no click, because loading checkpoints also saves them (`src/features/export/jobs.ts:95`). A backup made in that state is empty and reports success. (F454)
+- `src/features/export/thread-capture.ts:66` and `src/features/library/bookmark-capture.ts`: new-client posts have text in `details.full_text` and dates in `details.created_at_ms`. Public samples gave text for 20 of 20 bookmarks from the old client and 0 of 22, 0 of 6 and 0 of 35 posts from the new one. `note_tweet` is never read, so long posts keep only their opening. (F452)
+- `src/features/library/bookmark-capture.ts:62`: only the old names for quoted posts are skipped, so 20 real bookmarks became 22 entries. (F453)
+- `src/page/page-agent.ts`: the stream observer wraps `push`, but X's stream assigns entries by number. With real stream output it saw 0 entries when installed early, which is the normal case. Its test uses `push`, so it passes. (F455)
+- `src/platform/page-bridge.ts:329`: responses that arrive before the capture feature subscribes are dropped and not counted. (F455)
+- `src/features/library/bookmarks.ts:471`, `user-notes.ts`, `snapshots.ts` and `src/features/export/jobs.ts:404`: write errors are swallowed, so the button says "Saved locally" with nothing on disk. (F456)
+- `src/features/export/zip-reader.ts:25`: limits of 4,096 entries, 25 MB per entry and 100 MB in total apply to photos and videos that the import never reads. One 26 MB video blocks the whole archive. (F457)
+- `src/features/library/bookmarks.ts`: at 5,000 saved posts the oldest are dropped, including ones with the user's notes and tags. (F458)
+- `src/features/media/urls.ts`: the page's WebP format is kept when asking for the original photo. X's image server answers 404 for that and the fallback is a smaller, re-encoded copy. One public photo was 119,833 bytes as the original and 74,674 as the fallback. (F469)
+- `src/features/export/external-targets.ts:61`: Obsidian properties contain `[#aviary, …]`, which isn't valid YAML. (F467)
+- `src/features/integrations/ai-provider.ts`: local servers are refused without a key, answers stop at 1,024 tokens with no explanation, and a retired model is reported as a wrong address. (F471, F472)
+- `src/features/integrations/crosspost.ts`: Bluesky links aren't clickable, alt text is empty, and the photo limit is five times what Bluesky accepts. (F481)
+- Ad hiding waits for a label in the page's language, although X's response already marks promoted posts: 7 of 35 in a public sample. (F466, F470)
+
+**Privacy promises that no longer hold**
+
+- "Refuse X's analytics beacons" matches only `/jot/` paths and `analytics.twitter.com`. X's current bundle sends client events to `/1.1/flow/timeline.json` and performance logs to `/1.1/graphql/viewer_context.json`. Blocking carelessly is risky: uBlock Origin's September 2026 rule for the first address broke x.com and had to be narrowed (#34405). X's code also keeps a "client events are blocked" state and ships an ad-blocker notice, so any repair needs the notice handled with it. The link between the two is Likely. (F465)
+- "Clean tracking from links" rewrites links on the page but not the address X's own Copy link puts on the clipboard. (F464)
+
+**Supply chain**
+
+- On 2026-08-04 GitHub published malware advisories for eight npm packages in the cache family that ESLint uses. Aviary's lockfile isn't in any affected range, but flat-cache, file-entry-cache and cacheable are each one patch below the bad version. All are development tools and never ship. There's no `.npmrc` with an age limit or a block on install scripts. (F475)
+- GHSA-vx4q-3cr2-7cg2 (yt-dlp before 2026.6.9) allows code execution through manifest downloads that use aria2c. The local helper passes manifests without `--ignore-config` and accepts any version. It takes only video.twimg.com addresses, so practical risk is low. (F476)
+
+**Recovery and rollback needs**
+
+- No last-backup time, no reminder, and a 100 MB ceiling that includes raw responses. (F461)
+- An unpacked Chrome extension without a manifest `key` gets its identity from its folder, so a new folder opens an empty library. Firefox keeps a temporary add-on's data across restarts when the ID is fixed, but **Remove** erases it, and changing the ID leaves the old library behind. (F473)
+- Cleanup saves a post and then deletes it on X without asking the browser for a flushed write. (F478)
 
 ## Architecture Assessment
 
-- **Module & boundary health:** Recent `F436` modularization cleanly inverted `page-bridge.ts` -> `platform/media-metadata.ts`, split `sections/data.ts` into focused section builders, and kept bundle sizes comfortably inside preflight budgets (`aviary.user.js` `2.90 MB` vs `3.064 MB` ceiling, `extension-chrome/content.js` `835.7 kB`, `extension-panel.js` `2.14 MB` on clean `823fb7b`).
-- **Browser floor drift (`src/extension/browser-floors.ts`):** `CHROME_FLOOR` remains `"111"` while Chrome Stable reached `159` and Firefox ESR is `153.9.0esr`. Raising the Chromium floor to `136+` when policy permits (`F449`) would make `Popover API` (114/125), `@scope` (118/146), `RegExp.escape()` (136/134), and Invoker Commands `commandfor` (135/144) unconditionally `underFloor: true`, letting Aviary delete polyfill/fallback branches.
-- **Refactor & maintenance candidates:**
-  - `src/page/page-agent.ts` — extend passive capture cleanly to observe `window.$R.tsr` SSR completions alongside `fetch`/`XHR` with symmetric teardown (`F438`).
-  - `src/features/integrations/crosspost.ts` — add Bluesky `video.bsky.app` preprocessing pipeline alongside existing `uploadBlob` image path (`F446`).
-  - `src/ui/control-center/sections/{reading,presets,media,advanced,library}.ts` and `src/features/export/static-archive.ts` — remaining dynamic English status strings (already logged in `ROADMAP.md` `2026-12-21` follow-ups).
-- **Test and documentation gaps:**
-  - Live signed-in `x-web` verification remains needed for Account Cleanup confirm sheets (`F372`), ad-logger/jot matchers (`F374`), and `F342` (now likely needing DOM/CSS rather than `featureSwitches`).
-  - `tests/smoke/firefox-web-ext-lint.smoke.mjs` lives only in uncommitted WIP; landing `F439` brings automated AMO manifest linting into `main`.
+- **Three separate post readers.** Thread capture, bookmark capture and media details each parse X's responses alone, and past fixes for X's changes had to be repeated in each. One shared reader with old-client and new-client samples would stop repeat misses. (F452)
+- **One value per store.** Every new capture rewrites the full capture store: 4.6 MiB at 10,000 posts and 23.3 MiB at 50,000. Browser messages stop at 64 MiB, which can turn a large library into the failed-read case above. (F477)
+- **Spread calls on large lists.** `core/control-center.ts:1916` and `library/archive-import.ts:246` overflow the call stack above roughly 120,000 items in Node. (F477)
+- **Nested reposts.** `postWrapper()` and `ownedBy()` in `src/platform/x-dom-adapter.ts` assume one article per post. In a local test, both possible nested shapes lost either the post ID, link and time, or the menu and photo. Which shape X uses needs live validation. (F460)
+- **Test gaps:** no test uses `note_tweet`, the new response fields, indexed stream writes, an outage followed by a read-change-write, or an archive with a large video. Obsidian tests assert the invalid output.
+- **Documentation gaps:** no public page names the archive limits, the 5,000-post cap, or how to let a local AI server accept requests from x.com. Running the userscript and an extension together is not mentioned. (F457, F458, F471, F479)
+- **Most-changed files** in the last 200 commits: the translation catalog (55), `src/ui/control-center.ts` (48) and `src/features/core/control-center.ts` (33). Splitting the last two further would cost more than it returns now, so no item is proposed.
+
+**Category coverage**
+
+- Security: F465, F475, F476.
+- Accessibility: F480. One web search for screen reader reports about X's new client found nothing, so this area is under-researched rather than clear.
+- Languages: F466, F487.
+- Observability, kept on the device: F459.
+- Testing: acceptance lines on F452 to F457.
+- Documentation: F471, F473, F479.
+- Distribution and upgrades: F473, F474, plus blocked items F125 and F375.
+- Plugin ecosystem: no item. Remote code is refused, and shared rule files already work.
+- Everyday viewing and saving: F483, F484, F485, F486, F488. Small requests, each with a report or a single-purpose project behind it.
+- Mobile: no item. The narrow layout was rebuilt this week, and Chrome on Android doesn't run extensions.
+- Offline use: covered by design.
+- Multiple profiles and users: F479 covers two builds at once. Local profiles already exist.
+- Migration: F454, F473.
 
 ## Rejected Ideas
 
-- **Direct X GraphQL API client / active background scraping (`OldTwitter`, `gallery-dl`, `X-Posed`):** Triggers account locks and bans (`gallery-dl#9938`, `#9936`) and violates Aviary's passive-observation guarantee.
-- **Age-verification / sensitive-content gate bypasses (`Control Panel for Twitter` `bypassAgeVerification`, `BetterX`):** Violates Aviary's documented safety policy (`docs/USERSCRIPT_REVIEW.md`) and user consent boundaries.
-- **One-click fast-block / auto-block verified users (`Control Panel for Twitter` `fastBlock`, `Blue Blocker`):** High misclick risk on dense timelines and correlated with automation suspensions.
-- **Remotely hosted hotfix CSS or dynamic filter-list code (`typefully/minimal-twitter` remote `main.css`):** Violates MV3 self-contained code requirements and Aviary's zero-remote-code privacy manifest (`docs/PRIVACY.md`).
-- **Threads (Meta Graph API) direct crossposting:** Requires Meta App Review, OAuth app registration, and server-side/hosted redirect workflows incompatible with a zero-backend local-first browser extension (Verified: Threads Graph API requirements).
-- **Paid cloud bookmark sync / hosted proxy (`Dewey`, `Readwise`, `Nitter`):** Contradicts Aviary's local-first, zero-account, zero-server philosophy; local export formats (Obsidian, Notion, Netscape HTML, Raindrop CSV, WACZ) cover interoperability cleanly.
-- **Re-implementing `featureSwitches.isTrue` blindly for `F342` (`QuantumDeus/x-media-grid-restore`):** Proven broken on X's rewritten `x-web` client (`#2`, `#3`); any media-grid restoration must be verified against live `x-web` first.
+- **Listing on Greasy Fork or OpenUserJS.** Greasy Fork caps scripts at 2 MB and forbids shrinking code to fit, OpenUserJS caps at 1 MB, and Aviary's script is about 3.2 MB. (greasyfork.org code rules, OpenUserJS `settings.json`)
+- **Removing ads from X's responses.** It rewrites X's data and breaks whenever paths change. Aviary only observes. (uBlock Origin #20792)
+- **Blocking every `flow` address.** uBlock Origin's rule for one of them broke x.com. (#34405)
+- **Views per hour and "viral" scores.** They add the pressure Aviary exists to remove. (x-views-restore)
+- **Fetching posts, likes or bookmarks through X's private API.** X's automation rules warn that scripting the site may end in permanent suspension, and OldTweetDeck users report repeated checks. (help.x.com automation rules, OldTweetDeck #584)
+- **Age-check bypasses.** They break Aviary's safety policy. (BetterX)
+- **One-click or automatic blocking of verified accounts.** Mistaken taps are costly and hard to undo. (Blue Blocker)
+- **Cloud sync, hosted search or an AI server for bookmarks.** They need a backend and move private data off the device. (Dewey)
+- **OpenAI's Responses API.** The current endpoint works, and the change gives users nothing. (OpenAI reasoning guide)
+- **A listing on awesome-web-archiving.** Its rules exclude tools for backing up your own data. (its contribution guide)
+- **Shrinking the page script now.** Nobody has measured a delay from it on X. Measure first.
 
 ## Sources
 
-### Direct OSS Competitors & Ecosystem Repos
+**Similar projects**
 - https://github.com/insin/control-panel-for-twitter
-- https://github.com/insin/control-panel-for-twitter/commit/85d0523
+- https://github.com/insin/control-panel-for-twitter/releases
+- https://github.com/insin/control-panel-for-twitter/issues/869
+- https://github.com/insin/control-panel-for-twitter/issues/875
+- https://github.com/insin/control-panel-for-twitter/issues/904
+- https://github.com/insin/control-panel-for-twitter/issues/942
+- https://github.com/insin/control-panel-for-twitter/issues/962
+- https://github.com/insin/control-panel-for-twitter/issues/963
+- https://github.com/insin/control-panel-for-twitter/issues/1021
+- https://github.com/insin/control-panel-for-twitter/issues/1024
+- https://github.com/insin/control-panel-for-twitter/issues/1028
+- https://github.com/insin/control-panel-for-twitter/issues/1034
 - https://github.com/prinsss/twitter-web-exporter
-- https://github.com/prinsss/twitter-web-exporter/issues/158
 - https://github.com/prinsss/twitter-web-exporter/issues/159
-- https://github.com/prinsss/twitter-web-exporter/pull/160
 - https://github.com/prinsss/twitter-web-exporter/commit/9bbf58a
+- https://github.com/prinsss/twitter-web-exporter/blob/HEAD/src/utils/api.ts
 - https://github.com/EltonChou/TwitterMediaHarvest
-- https://github.com/EltonChou/TwitterMediaHarvest/issues/414
-- https://github.com/EltonChou/TwitterMediaHarvest/issues/415
 - https://github.com/EltonChou/TwitterMediaHarvest/issues/418
-- https://github.com/dimdenGD/OldTwitter
+- https://github.com/EltonChou/TwitterMediaHarvest/commit/6f2db6a
+- https://github.com/EltonChou/TwitterMediaHarvest/commit/cb4252b
+- https://github.com/dimdenGD/OldTwitter/issues/1222
+- https://github.com/dimdenGD/OldTweetDeck/issues/584
 - https://github.com/typefully/minimal-twitter
-- https://github.com/typefully/minimal-twitter/pull/269
-- https://github.com/typefully/minimal-twitter/issues/271
-- https://github.com/typefully/minimal-twitter/issues/272
-- https://github.com/lockdown-systems/cyd
-- https://github.com/lockdown-systems/cyd/issues/749
-- https://github.com/lockdown-systems/cyd/issues/759
-- https://github.com/QuantumDeus/x-media-grid-restore
+- https://github.com/lockdown-systems/cyd/issues/767
 - https://github.com/QuantumDeus/x-media-grid-restore/issues/2
-- https://github.com/QuantumDeus/x-media-grid-restore/issues/3
-- https://github.com/Swakshan/X-Flags
-- https://github.com/lucahammer/tweetXer
-- https://github.com/kawamataryo/sky-follower-bridge
-- https://github.com/mikf/gallery-dl
-- https://github.com/mikf/gallery-dl/issues/9936
-- https://github.com/mikf/gallery-dl/issues/9938
-- https://github.com/yt-dlp/yt-dlp
-- https://github.com/yt-dlp/yt-dlp/issues/17939
-- https://github.com/uBlockOrigin/uAssets
-- https://github.com/awelist/awesome-x
-- https://github.com/iipc/awesome-web-archiving
+- https://github.com/kheina-com/Blue-Blocker
+- https://github.com/Ablaze-MIRAI/Twitter-UI-Customizer/blob/main/src/background.ts
+- https://github.com/ZACOOPER5G/x-reply-sorter
+- https://github.com/nyaadesu/x-giffer
+- https://greasyfork.org/en/scripts/588748/versions
 
-### Userscripts (Greasy Fork)
-- https://greasyfork.org/en/scripts/588748
-- https://greasyfork.org/en/scripts/569424
-- https://greasyfork.org/en/scripts/594985
-- https://greasyfork.org/en/scripts/595869
-- https://greasyfork.org/en/scripts/592256
-- https://greasyfork.org/en/scripts/596145
-- https://greasyfork.org/en/scripts/596434
+**View counts**
+- https://github.com/liyupi/yupi-x-helper
+- https://github.com/xiangningzz/x-views-restore
+- https://github.com/muhammedilyasy/viewback
+- https://update.greasyfork.org/scripts/611282.user.js
 
-### Commercial & Adjacent Archiving / Crossposting Tools
-- https://soitis.dev/control-panel-for-twitter
-- https://getdewey.co/
-- https://readwise.io/pricing
-- https://redact.dev/
-- https://github.com/karakeep-app/karakeep
-- https://github.com/linkwarden/linkwarden
-- https://github.com/ArchiveBox/ArchiveBox
-- https://github.com/gildas-lormeau/SingleFile
-- https://github.com/ajayyy/SponsorBlock
-- https://github.com/webrecorder/specs
-- https://github.com/bluesky-social/social-app
-- https://bsky.network/docs/tutorials/video/
-- https://docs.joinmastodon.org/methods/media/
-- https://docs.joinmastodon.org/methods/bookmarks/
+**Paid and adjacent tools**
+- https://getdewey.co/pricing/
+- https://bookmark.gallery/blog/best-x-bookmark-managers
+- https://redditenhancementsuite.com/privacy/
+- https://chromewebstore.google.com/detail/x-to-karakeep/hjgdbhcljhkdojeiiffkegdehhoaoadk
+- https://github.com/dososo/markharbor
+- https://github.com/jfstgermain/x-bookmarks-obsidian-importer
 
-### Browser Platforms, Standards, Registries & Security Advisories
+**X's rebuilt client**
+- https://blog.x.com/en/engineering/rebuilding-the-global-town-square-from-scratch
+- https://www.theverge.com/tech/1027113/x-says-its-updated-web-app-is-way-faster
+- https://abs.twimg.com/x-web/x-web/assets/startup-c36b9a6e0e0bb.js
+- https://abs.twimg.com/x-web/x-web/assets/cb8cda17915f1.js
+- https://abs.twimg.com/x-web/x-web/assets/messages-logged-in-fr-c3fff5f5d2de8.json
+- https://abs.twimg.com/x-web/x-web/assets/messages-logged-in-ar-c4f44b8bc1bc2.json
+- https://abs.twimg.com/x-web/x-web/assets/messages-logged-in-zh-tw-cda05307adcfe.json
+- https://github.com/alperferitko/better-bookmarks-for-x/tree/HEAD/lib/x/fixtures/new
+- https://github.com/HassakuTb/TwitterImageDownloader2/blob/HEAD/knowledges/x-client/x-web-dom.md
+- https://github.com/TanStack/router/blob/main/packages/router-core/src/ssr/tsrScript.ts
+- https://github.com/lxsmnsyc/seroval/blob/main/packages/seroval/src/core/keys.ts
+- https://help.x.com/en/rules-and-policies/x-automation
+
+**Blocking and filter lists**
+- https://github.com/uBlockOrigin/uAssets/issues/20792
+- https://github.com/uBlockOrigin/uAssets/issues/33072
+- https://github.com/uBlockOrigin/uAssets/issues/34405
+- https://github.com/uBlockOrigin/uAssets/blob/master/filters/privacy.txt
+- https://piunikaweb.com/2026/07/10/x-ad-blocker-warning-browser-users/
+
+**Browser platform and distribution**
+- https://developer.chrome.com/docs/ai/translator-api
+- https://developer.chrome.com/docs/extensions/develop/concepts/messaging
+- https://developer.chrome.com/docs/extensions/how-to/distribute
+- https://developer.chrome.com/docs/extensions/how-to/distribute/host-on-linux
 - https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/
-- https://developer.chrome.com/blog/local-network-access
-- https://developer.mozilla.org/en-US/docs/Web/API/Invoker_Commands_API
-- https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/RegExp/escape
-- https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@scope
-- https://developer.mozilla.org/en-US/docs/Web/API/Popover_API
-- https://product-details.mozilla.org/1.0/firefox_versions.json
-- https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Windows&num=3
-- https://nodejs.org/dist/index.json
-- https://registry.npmjs.org/typescript
-- https://registry.npmjs.org/@typescript-eslint/eslint-plugin
-- https://registry.npmjs.org/esbuild
-- https://registry.npmjs.org/playwright
-- https://api.github.com/advisories
+- https://extensionworkshop.com/documentation/develop/testing-persistent-and-restart-features/
+- https://extensionworkshop.com/documentation/manage/updating-your-extension/
+- https://greasyfork.org/en/help/code-rules
+- https://github.com/OpenUserJS/OpenUserJS.org/blob/master/models/settings.json
+- https://github.com/awesome-scripts/awesome-userscripts
+- https://github.com/iipc/awesome-web-archiving/blob/main/CONTRIBUTING.md
+
+**Integrations and export formats**
+- https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/richtext/facet.json
+- https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/images.json
+- https://github.com/bluesky-social/atproto/pull/5373
+- https://docs.joinmastodon.org/entities/Instance/
+- https://docs.joinmastodon.org/methods/media/
+- https://infosec.exchange/api/v2/instance
+- https://docs.ollama.com/faq
+- https://lmstudio.ai/docs/developer/core/authentication
+- https://platform.claude.com/docs/en/build-with-claude/thinking.md
+- https://developers.openai.com/api/docs/guides/reasoning.md
+- https://developers.openai.com/api/docs/deprecations.md
+- https://github.com/obsidianmd/obsidian-help/blob/master/en/Editing%20and%20formatting/Properties.md
+- https://github.com/obsidianmd/obsidian-help/blob/master/en/Bases/Layouts/Cards%20view.md
+
+**Security and standards**
+- https://github.com/advisories/GHSA-8jxr-wprf-45g8
+- https://github.com/advisories/GHSA-qp89-2g43-jg8j
+- https://github.com/advisories/GHSA-jpjx-r3gh-v5pf
+- https://github.com/advisories/GHSA-vx4q-3cr2-7cg2
+- https://docs.npmjs.com/cli/v11/using-npm/config
+- https://www.databricks.com/blog/what-5400-malicious-npm-packages-reveal-about-software-supply-chain-risk-2026
+- https://www.w3.org/WAI/WCAG22/Understanding/resize-text.html
 
 ## Open Questions
 
-1. **CRX signing key disposition (`F375`):** Is `%LOCALAPPDATA%\Aviary\Aviary-selfhost.pem` (`sha256:2de3339c...49d5`) recoverable from another machine or backup, or should `v1.55.0` ship without the CRX3 asset so ZIP and userscript installs receive the `x-web` and `v1.54.1` fixes?
-2. **Minimum Chromium version policy (`F449`):** Does Aviary still need to support Chromium 111–135 (e.g., frozen enterprise/older forks), or can `CHROME_FLOOR` move up to `136` alongside Firefox `153.0` to drop runtime polyfills for Popover, `@scope`, and `RegExp.escape()`?
-3. **Firefox permanent add-on ID (`F439`):** Before submitting an unlisted AMO build with `data_collection_permissions`, what permanent Gecko add-on ID should replace `aviary@example.local`?
+1. **Does the next release ship without the CRX?** The signing key is missing (F375), and v1.54.0, which predates X's rebuilt client, is what every install path serves. Chrome accepts packages hosted outside its store only on Linux or through company policy, so leaving the CRX out affects few people. Recommended: ship without it.
+2. **What is the permanent Firefox add-on ID?** F125 and F439 both wait on it. Each new user makes a later change more expensive, because a new ID starts with an empty library. Recommended: choose it before the next release.
+3. **Which article shape does X use for reposts on the new client?** F460 can't be accepted until one signed-in page shows it.
