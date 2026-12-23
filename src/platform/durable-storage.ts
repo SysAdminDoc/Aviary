@@ -259,6 +259,8 @@ export class DurableStorageGateway implements StorageGateway {
    * between.
    */
   #waiting = new Map<string, number>();
+  /** The order of the newest change this session knows the database holds, by scoped key. */
+  readonly #stored = new Map<string, number>();
   /** The captured posts are one value to every caller and many small ones underneath. */
   readonly #split = new SplitValues({
     read: (key) => this.#read<unknown>(key, undefined),
@@ -567,7 +569,7 @@ export class DurableStorageGateway implements StorageGateway {
     if (this.#unreadable.has(this.#scope(key))) {
       if (!options?.replace || !(await this.#read(key, null)).ok) throw unreadable(key, "write");
     }
-    const operation = createDurableOperation(this.#waiting.get(this.#scope(key)));
+    const operation = await this.#nextOperation(key);
     if (!this.#backend || !this.#usable) {
       if (this.#backend) {
         if (options?.strict) throw new Error(`${key} can't be confirmed on disk right now.`);
@@ -605,7 +607,7 @@ export class DurableStorageGateway implements StorageGateway {
       return;
     }
     await this.#ensureInitialized();
-    const operation = createDurableOperation(this.#waiting.get(this.#scope(key)));
+    const operation = await this.#nextOperation(key);
     if (!this.#backend || !this.#usable) {
       if (this.#backend) {
         await this.#markPending(key, "remove", undefined, effectiveFence, operation);
@@ -678,6 +680,7 @@ export class DurableStorageGateway implements StorageGateway {
       try {
         const stored = await readDurableBackend(this.#backend!, scopedKey);
         this.#unreadable.delete(scopedKey);
+        if (stored.operation) this.#stored.set(scopedKey, stored.operation.operationOrder);
         return stored;
       } catch (error) {
         failure = error;
@@ -805,6 +808,18 @@ export class DurableStorageGateway implements StorageGateway {
     this.#status.backend = "indexeddb-fallback";
     this.#status.lastError = error instanceof Error ? error.message : String(error);
     reportStorageError("aviary.durable", error, "write");
+  }
+
+  /** Newer than anything known to be stored or waiting, even after the computer's clock was set back. */
+  async #nextOperation(key: string): Promise<DurableOperation> {
+    const scopedKey = this.#scope(key);
+    // Another tab can add to the journal while the database is out.
+    const held = this.#backend && !this.#usable ? await this.#waitingWrite(key) : undefined;
+    return createDurableOperation(Math.max(
+      this.#waiting.get(scopedKey) ?? 0,
+      this.#stored.get(scopedKey) ?? 0,
+      held?.operationOrder ?? 0
+    ));
   }
 
   /**

@@ -623,6 +623,54 @@ test("a save outranks the waiting change it was built on, even after the clock w
   assert.deepEqual((await (await boot()).get(notes, null)).notes, { alice: "newer" });
 });
 
+test("a change made while the database is out outranks what came before it, even after the clock was set back", async () => {
+  const { api, backend, boot, legacy } = await library(1);
+  const notes = "aviary.userNotes.v1";
+  const hourAhead = (Date.now() + 3_600_000) * 1000;
+  const operation = { operationId: "clock-ahead", operationOrder: hourAhead };
+
+  // The older change waits in the journal, and the database is out from the start.
+  legacy.values.set(api.PENDING_WRITES_KEY, {
+    schemaVersion: 2,
+    entries: [{ id: "waiting", key: notes, kind: "put", value: { notes: { alice: "older" } }, ...operation }]
+  });
+  backend.closed = true;
+  const during = await boot();
+  assert.deepEqual((await during.get(notes, null)).notes, { alice: "older" });
+  await during.set(notes, { notes: { alice: "newer" } });
+  assert.deepEqual((await during.get(notes, null)).notes, { alice: "newer" });
+  backend.closed = false;
+  assert.deepEqual((await (await boot()).get(notes, null)).notes, { alice: "newer" });
+  await (await boot()).set(notes, { notes: {} });
+
+  // The older one went into the database, and the outage starts after this tab read it.
+  const muted = "aviary.quickMutes.v1";
+  backend.records.set(muted, { value: { muted: "older" }, ...operation, operationOrder: hourAhead * 2 });
+  const gateway = await boot();
+  assert.deepEqual(await gateway.get(muted, null), { muted: "older" });
+  backend.closed = true;
+  await gateway.set(muted, { muted: "newer" });
+  assert.deepEqual(await gateway.get(muted, null), { muted: "newer" });
+  backend.closed = false;
+  assert.deepEqual(await (await boot()).get(muted, null), { muted: "newer" });
+  await gateway.remove(muted);
+  assert.equal(await (await boot()).get(muted, null), null);
+
+  // Another tab's change waits, this tab hasn't seen it, and the other tab puts it in the database.
+  const pinned = "aviary.readingMarkers.v1";
+  backend.closed = true;
+  await gateway.set(muted, { muted: "the outage is known by now" });
+  const theirs = { value: { pinned: "older" }, operationId: "other-tab", operationOrder: hourAhead * 3 };
+  legacy.values.set(api.PENDING_WRITES_KEY, {
+    schemaVersion: 2,
+    entries: [{ id: "other-tab", key: pinned, kind: "put", ...theirs }]
+  });
+  await gateway.set(pinned, { pinned: "newer" });
+  backend.closed = false;
+  backend.records.set(pinned, theirs);
+  assert.deepEqual(await (await boot()).get(pinned, null), { pinned: "newer" });
+});
+
 test("a part that couldn't be read once doesn't stop captures after it's gone", async () => {
   const { api, backend, boot } = await library(1);
   const post = (id) => ({

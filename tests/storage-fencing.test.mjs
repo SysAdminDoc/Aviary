@@ -286,3 +286,136 @@ test("shared restore writers do not contend for one exclusive background fence",
     else delete globalThis.chrome;
   }
 });
+
+const LOCK = "aviary.userNotes.v1";
+const lockKey = (owner, name = LOCK) => `aviary.lock.v1.${encodeURIComponent(`aviary.${name}`)}.${owner}`;
+const wait = (ms) => new Promise((resolve) => {
+  setTimeout(resolve, ms);
+});
+const later = () => {
+  let settle;
+  const promise = new Promise((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+};
+
+/** Pages that share one userscript manager's storage, each with its own copy of the lock. */
+async function withPages(run) {
+  const names = ["GM_getValue", "GM_setValue", "GM_deleteValue", "GM_listValues", "chrome", "addEventListener"];
+  const previous = new Map(names.map((name) => [name, globalThis[name]]));
+  const { now: realNow } = Date;
+  const { setInterval: realInterval } = globalThis;
+  const store = managerStore();
+  const renewals = [];
+  let ahead = 0;
+  Date.now = () => realNow() + ahead;
+  globalThis.setInterval = (callback, ms, ...rest) => {
+    if (ms !== 8_000) return realInterval(callback, ms, ...rest);
+    renewals.push(callback);
+    return 0;
+  };
+  globalThis.GM_getValue = store.get;
+  globalThis.GM_setValue = store.set;
+  globalThis.GM_deleteValue = store.remove;
+  globalThis.GM_listValues = store.list;
+  delete globalThis.chrome;
+  const openPage = async () => {
+    const events = new EventTarget();
+    const { withStorageLock } = await importSourceModule("src/platform/storage-lock.ts", { fresh: true });
+    return {
+      send: (type) => events.dispatchEvent(new Event(type)),
+      lock(action, name = LOCK) {
+        globalThis.addEventListener = events.addEventListener.bind(events);
+        return withStorageLock(name, action, { restoreGate: false });
+      }
+    };
+  };
+  try {
+    // Time moves on and nothing runs, which is what a page the browser froze finds when it wakes.
+    await run({ store, renewals, openPage, sleep: (ms) => { ahead += ms; } });
+  } finally {
+    Date.now = realNow;
+    globalThis.setInterval = realInterval;
+    for (const [name, value] of previous) {
+      if (value === undefined) delete globalThis[name];
+      else globalThis[name] = value;
+    }
+  }
+}
+
+test("a page that goes away in the middle of a save doesn't keep the next one waiting", () =>
+  withPages(async ({ store, openPage }) => {
+    const closing = await openPage();
+    const inside = later();
+    const stuck = later();
+    const cutOff = closing.lock(() => {
+      inside.settle();
+      return stuck.promise;
+    });
+    await inside.promise;
+    closing.send("pagehide");
+
+    const next = await openPage();
+    const entered = await Promise.race([next.lock(() => "started"), wait(8_000).then(() => "still waiting")]);
+    assert.equal(entered, "started");
+
+    const leaseOf = async (name) => {
+      const held = later();
+      const saving = closing.lock(() => {
+        held.settle();
+        return stuck.promise;
+      }, name);
+      await held.promise;
+      const [, entry] = [...store.values].find(([key]) => key.startsWith(lockKey("", name)));
+      return { left: entry.expiresAt - Date.now(), saving };
+    };
+    const late = await leaseOf("aviary.hiddenPosts.v1");
+    assert.ok(late.left <= 1_500, `a save begun on the way out would block for ${late.left} ms`);
+    closing.send("pageshow");
+    const back = await leaseOf("aviary.readingMarkers.v1");
+    assert.ok(back.left > 20_000, `a page that came back needs a full lease, it has ${back.left} ms`);
+    stuck.settle();
+    await Promise.all([cutOff, late.saving, back.saving]);
+  }));
+
+test("a page that slept through its lease can't save what it read before", () =>
+  withPages(async ({ renewals, openPage, sleep }) => {
+    const { createStorageGateway } = await importSourceModule("src/platform/storage.ts", { fresh: true });
+    const gateway = createStorageGateway("aviary", { mode: "userscript" });
+    const [sleeper, other] = [await openPage(), await openPage()];
+    const saving = sleeper.lock(async (fence) => {
+      const read = await gateway.get(LOCK, []);
+      sleep(40_000);
+      await other.lock((theirs) => gateway.set(LOCK, ["theirs"], theirs));
+      renewals[0]();
+      await wait(50);
+      await gateway.set(LOCK, [...read, "mine"], fence);
+    });
+    await assert.rejects(saving, /lease expired/);
+    assert.deepEqual(await gateway.get(LOCK, []), ["theirs"]);
+  }));
+
+test("a page that slept while it waited goes to the back of the line", () =>
+  withPages(async ({ store, openPage, sleep }) => {
+    const plant = (owner, ticket) => store.values.set(lockKey(owner), {
+      version: 1, owner, phase: "waiting", ticket, mode: "exclusive", expiresAt: Date.now() + 30_000
+    });
+    plant("first", 1);
+    const page = await openPage();
+    let entered = false;
+    const waiting = page.lock(() => {
+      entered = true;
+    });
+    await wait(400);
+    assert.equal(entered, false, "the test needs a page that waits");
+
+    sleep(40_000);
+    store.values.delete(lockKey("first"));
+    plant("came-later", 3);
+    await wait(800);
+    assert.equal(entered, false, "somebody else is inside");
+    store.values.delete(lockKey("came-later"));
+    await waiting;
+    assert.equal(entered, true);
+  }));

@@ -2,6 +2,7 @@ import { readStored, type StorageGateway } from "./storage.ts";
 import {
   hasExtensionFenceTransport,
   sendStorageFenceControl,
+  StorageFenceLostError,
   withStorageFenceContext,
   type StorageLockFence
 } from "./storage-fence.ts";
@@ -90,12 +91,34 @@ const SHARED_LOCK_PREFIX = "aviary.lock.v1";
  * look like a hang.
  */
 export const SHARED_LOCK_LEASE_MS = 30_000;
+/**
+ * The lease of a page that is going away. It can't come back for its locks, and the page after it
+ * would wait out a full lease before Aviary could start. This is enough for a write already sent.
+ */
+export const CLOSING_LOCK_LEASE_MS = 1_500;
 /** Renewal cadence. Must stay well under a third of the lease so one missed tick is survivable. */
 export const SHARED_LOCK_RENEW_MS = 8_000;
 /** How often a waiting contender re-reads the register. Bounds handoff latency. */
 export const SHARED_LOCK_POLL_MS = 12;
 /** Gives eventually consistent userscript-manager storage time to expose another origin's claim. */
 export const USERSCRIPT_LOCK_SETTLE_MS = 200;
+
+let leaseMs = SHARED_LOCK_LEASE_MS;
+/** One per lock this page holds or waits for. Each gives its lease the current length. */
+const heldLeases = new Set<() => void>();
+let watchingPage = false;
+
+/** Every bundle has its own copy of this module, so each one has to notice the page going. */
+function watchPage(): void {
+  if (watchingPage || typeof globalThis.addEventListener !== "function") return;
+  watchingPage = true;
+  globalThis.addEventListener("pagehide", () => {
+    leaseMs = CLOSING_LOCK_LEASE_MS;
+    for (const shorten of heldLeases) shorten();
+  });
+  // The reader pressed Back, and the page was kept.
+  globalThis.addEventListener("pageshow", () => { leaseMs = SHARED_LOCK_LEASE_MS; });
+}
 
 function lockManager(): LockManagerLike | undefined {
   const locks = (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
@@ -256,30 +279,46 @@ async function runUnderRegisterLock<T>(
   const prefix = `${SHARED_LOCK_PREFIX}.${encodedName}`;
   const owner = nextLockOwner();
   const key = `${prefix}.${owner}`;
+  watchPage();
   let contender: SharedLockContender = {
     version: 1,
     owner,
     phase: "choosing",
     ticket: 0,
     mode,
-    expiresAt: Date.now() + SHARED_LOCK_LEASE_MS
+    expiresAt: Date.now() + leaseMs
   };
-  await store.write(prefix, key, contender);
-
-  try {
+  let fence: StorageLockFence | undefined;
+  const shorten = (): void => {
+    contender = { ...contender, expiresAt: Date.now() + leaseMs };
+    store.write(prefix, key, contender).catch(() => undefined);
+    if (!fence) return;
+    fence.expiresAt = contender.expiresAt;
+    sendStorageFenceControl("renew", fence).catch(() => undefined);
+  };
+  const queueUp = async (): Promise<void> => {
+    contender = { ...contender, phase: "choosing", ticket: 0, expiresAt: Date.now() + leaseMs };
+    await store.write(prefix, key, contender);
     const initial = await readLockContenders(store, prefix, owner);
     contender = {
       ...contender,
       phase: "waiting",
       ticket: Math.max(0, ...initial.map((entry) => entry.ticket)) + 1,
-      expiresAt: Date.now() + SHARED_LOCK_LEASE_MS
+      expiresAt: Date.now() + leaseMs
     };
     await store.write(prefix, key, contender);
     if (store.kind === "userscript") await waitForUserscriptLockSettle();
+  };
+  heldLeases.add(shorten);
 
+  try {
+    await queueUp();
     while (!(await lockCanEnter(store, prefix, contender))) {
       await waitForLockPoll();
-      contender = await renewLockContender(store, key, contender);
+      // A page that slept past its lease lost its place. Someone may have gone in since, and its
+      // old number would let it in beside them.
+      if (contender.expiresAt <= Date.now()) await queueUp();
+      else contender = await renewLockContender(store, key, contender);
     }
 
     const localFence: StorageLockFence = {
@@ -296,7 +335,7 @@ async function runUnderRegisterLock<T>(
     // still receives one fence covering the whole multi-key transaction.
     const needsFence = mode === "exclusive" || store.kind === "userscript";
     const remoteFence = needsFence ? await sendStorageFenceControl("acquire", localFence) : undefined;
-    const fence = needsFence
+    fence = needsFence
       ? remoteFence ?? (store.kind === "userscript" ? localFence : undefined)
       : undefined;
     if (needsFence && !fence && hasExtensionFenceTransport()) {
@@ -349,6 +388,7 @@ async function runUnderRegisterLock<T>(
       }
     }
   } finally {
+    heldLeases.delete(shorten);
     await store.remove(prefix, key);
   }
 }
@@ -400,8 +440,11 @@ async function renewLockContender(
   key: string,
   contender: SharedLockContender
 ): Promise<SharedLockContender> {
-  if (contender.expiresAt - Date.now() > SHARED_LOCK_RENEW_MS * 2) return contender;
-  const renewed = { ...contender, expiresAt: Date.now() + SHARED_LOCK_LEASE_MS };
+  const left = contender.expiresAt - Date.now();
+  if (left > leaseMs / 2) return contender;
+  // Another page may have been in and out by now, so what this one read is out of date.
+  if (left <= 0) throw new StorageFenceLostError("The storage lease expired before renewal.");
+  const renewed = { ...contender, expiresAt: Date.now() + leaseMs };
   await store.write(prefixFromRegisterKey(key), key, renewed);
   return renewed;
 }
