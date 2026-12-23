@@ -2,7 +2,7 @@ import type { ExportArtifact, ExportFormat, ExportMedia, ExportRecord } from "./
 import { csvCell, safeExternalHref as safeHref, safeRelativePath, stripInvalidXmlChars } from "./text-safety.ts";
 import { describeMediaCapture, serializeExportRecords } from "./assets.ts";
 import { reconstructExportOrder, reconstructThreads } from "./thread-reconstruction.ts";
-import { formatXlsx } from "./xlsx.ts";
+import { CONTEXT_COLUMNS, contextCells, formatXlsx } from "./xlsx.ts";
 import {
   filterShareRecords,
   normalizeAudience,
@@ -12,6 +12,8 @@ import {
 import { languageAttribute, normalizePostLanguage } from "./language.ts";
 import {
   DOCUMENT_STYLES,
+  contextHtml,
+  contextMarkdown,
   documentCopy,
   fillCopy,
   mediaKindLabel,
@@ -163,7 +165,8 @@ function csvArtifact(records: ExportRecord[]): ExportArtifact {
     "mediaUrls",
     "mediaStatus",
     "mediaManifest",
-    "textState"
+    "textState",
+    ...CONTEXT_COLUMNS
   ];
   const lines = [headers.join(",")];
   for (const record of records) {
@@ -184,7 +187,8 @@ function csvArtifact(records: ExportRecord[]): ExportArtifact {
         mediaUrls,
         mediaStatus,
         JSON.stringify(captures),
-        record.textState ?? ""
+        record.textState ?? "",
+        ...contextCells(record)
       ]
         .map(csvCell)
         .join(",")
@@ -236,10 +240,11 @@ function packagedMedia(entry: ExportMedia, record: ExportRecord, copy: DocumentC
   ].filter(Boolean).join(" ");
   const kind = mediaKindLabel(copy, entry.kind);
   const local = capture.packagePath ? safeRelativePath(capture.packagePath) : "";
+  const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
   if (local) {
     const src = escapeHtml(local);
     if (entry.kind === "video") {
-      return `<figure ${facts}><video controls preload="metadata" src="${src}"></video></figure>`;
+      return `<figure ${facts}><video controls preload="metadata" src="${src}"></video>${caption}</figure>`;
     }
     if (entry.kind === "audio") {
       return `<figure ${facts}><audio controls preload="metadata" src="${src}"></audio></figure>`;
@@ -248,19 +253,19 @@ function packagedMedia(entry: ExportMedia, record: ExportRecord, copy: DocumentC
       const track = entry.label ?? entry.language;
       return `<p class="meta" ${facts}><a href="${src}">${escapeHtml(track ? `${kind} (${track})` : kind)}</a></p>`;
     }
-    const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
     return `<figure ${facts}><a href="${src}"><img src="${src}" alt="${escapeHtml(entry.altText || kind)}" loading="lazy"></a>${caption}</figure>`;
   }
-  return mediaNote(fillCopy(copy.fileNotSaved, { kind }), capture.sourceUrl, copy, facts);
+  return mediaNote(fillCopy(copy.fileNotSaved, { kind }), capture.sourceUrl, copy, facts, entry.altText);
 }
 
 /** A file that isn't on the page, why, and where it came from when that's known. */
-function mediaNote(message: string, source: string, copy: DocumentCopy, attributes = ""): string {
+function mediaNote(message: string, source: string, copy: DocumentCopy, attributes = "", altText = ""): string {
   const href = safeHref(source);
   const link = href
     ? ` <a href="${escapeHtml(href)}" rel="noopener noreferrer">${escapeHtml(copy.openOriginal)}</a>`
     : "";
-  return `<p class="media-note"${attributes ? ` ${attributes}` : ""}>${escapeHtml(message)}${link}</p>`;
+  const description = altText ? `<br>${escapeHtml(fillCopy(copy.imageDescription, { text: altText }))}` : "";
+  return `<p class="media-note"${attributes ? ` ${attributes}` : ""}>${escapeHtml(message)}${link}${description}</p>`;
 }
 
 function postArticle(record: ExportRecord, media: string, locale: string, copy: DocumentCopy): string {
@@ -279,6 +284,7 @@ function postArticle(record: ExportRecord, media: string, locale: string, copy: 
       : "",
     record.textState === "shortened" ? `  <p class="media-note">${escapeHtml(copy.textShortened)}</p>` : "",
     media ? `  ${media}` : "",
+    contextHtml(record, copy),
     permalink
       ? `  <footer><a href="${escapeHtml(permalink)}" rel="noopener noreferrer">${escapeHtml(copy.viewOnX)}</a></footer>`
       : "",
@@ -330,7 +336,8 @@ function markdownArtifact(records: ExportRecord[], locale: string, generatedAt: 
       facts,
       body,
       record.textState === "shortened" ? `_${copy.textShortened}_` : "",
-      ...record.media.map((entry) => markdownMedia(entry, record, copy))
+      ...record.media.map((entry) => markdownMedia(entry, record, copy)),
+      contextMarkdown(record, copy)
     ].filter(Boolean).join("\n\n");
   });
 
@@ -366,12 +373,13 @@ function markdownMedia(entry: ExportMedia, record: ExportRecord, copy: DocumentC
   if (local) {
     const target = escapeMarkdownUrl(local);
     const isPicture = entry.kind === "photo" || entry.kind === "thumbnail";
-    const label = escapeMarkdownLabel((isPicture ? entry.altText : entry.label ?? entry.language) || kind);
+    const label = escapeMarkdownLabel(entry.altText || entry.label || entry.language || kind);
     return `${isPicture ? "!" : ""}[${label}](${target}) ${facts}`;
   }
   const source = safeHref(capture.sourceUrl);
   const link = source ? ` [${copy.openOriginal}](${escapeMarkdownUrl(source)})` : "";
-  return `${fillCopy(copy.fileNotSaved, { kind })}${link} ${facts}`;
+  const description = entry.altText ? `\n\n${fillCopy(copy.imageDescription, { text: entry.altText.replace(/\s+/g, " ") })}` : "";
+  return `${fillCopy(copy.fileNotSaved, { kind })}${link} ${facts}${description}`;
 }
 
 function escapeMarkdownLabel(value: string): string {
@@ -483,9 +491,9 @@ export function formatStandaloneHtmlSnapshot(
 
   const embedMedia = (entry: ExportMedia): string => {
     const kind = mediaKindLabel(copy, entry.kind);
-    const omit = (message: string, source: string): string => {
+    const omit = (message: string, source: string, altText = entry.altText): string => {
       omittedMedia += 1;
-      return mediaNote(fillCopy(message, { kind }), source, copy);
+      return mediaNote(fillCopy(message, { kind }), source, copy, "", altText);
     };
     if (entry.attribution) {
       const mediaAudience = normalizeAudience(entry.attribution.audience);
@@ -493,7 +501,7 @@ export function formatStandaloneHtmlSnapshot(
         (mediaAudience === "protected" && !selection.includeProtected) ||
         (mediaAudience === "unknown" && !selection.includeUnknown)
       ) {
-        return omit(t(STANDALONE_SNAPSHOT_COPY.audienceOmitted), "");
+        return omit(t(STANDALONE_SNAPSHOT_COPY.audienceOmitted), "", "");
       }
     }
     const source = entry.url || entry.sourceUrl || "";
@@ -511,13 +519,13 @@ export function formatStandaloneHtmlSnapshot(
     inlinedBytes += byteLength;
     inlinedMedia += 1;
     const dataUri = `data:${mime};base64,${bytesToBase64(entry.bytes)}`;
+    const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
     if (mime.startsWith("video/")) {
-      return `<figure><video controls preload="metadata" src="${dataUri}"></video></figure>`;
+      return `<figure><video controls preload="metadata" src="${dataUri}"></video>${caption}</figure>`;
     }
     if (mime.startsWith("audio/")) {
       return `<figure><audio controls preload="metadata" src="${dataUri}"></audio></figure>`;
     }
-    const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
     return `<figure><img src="${dataUri}" alt="${escapeHtml(entry.altText || kind)}" />${caption}</figure>`;
   };
 

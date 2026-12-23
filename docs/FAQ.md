@@ -298,7 +298,7 @@ itself in. **Page cleanup → Expand long posts automatically** opens them for y
 
 The Export section also has a **Latest captures** line. It counts how many of the last 100 posts
 Aviary read from X had no text, no date or a cut-off text, so a change on X's side is easy to spot.
-Exported CSV and Excel files carry the same mark in their last column, `textState`.
+Exported CSV and Excel files carry the same mark in the `textState` column.
 
 ## What's the audit log?
 

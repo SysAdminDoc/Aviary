@@ -182,10 +182,11 @@ test("mirroring your bookmarks never swaps a full text for a cut-off one", async
 test("exported files say which posts are cut off", () => {
   const records = [record(1), record(2, { textState: "shortened" })];
   const text = (format, options) => new TextDecoder().decode(formatExport(format, records, options).data);
-  const [header, whole, cut] = text("csv").trim().split("\n");
-  assert.ok(header.endsWith(",textState"));
-  assert.ok(whole.endsWith(","), "a complete post leaves the column empty");
-  assert.ok(cut.endsWith(",shortened"));
+  // Read by position: later columns were added after this one.
+  const [header, whole, cut] = text("csv").trim().split("\n").map((line) => line.split(","));
+  const column = header.indexOf("textState");
+  assert.equal(whole.at(column - header.length), "", "a complete post leaves the column empty");
+  assert.equal(cut.at(column - header.length), "shortened");
   for (const format of ["html", "markdown"]) {
     const label = text(format).match(/Only the opening was saved\. Open the post on X for the rest\./g) ?? [];
     assert.equal(label.length, 1, `${format} labels the one shortened post`);

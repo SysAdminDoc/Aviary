@@ -398,6 +398,8 @@ The Control Center "Export" section exposes:
 
 - Master capture toggle (accumulates tweets visible on each route into the live job).
 - Format list (JSON, CSV, HTML, Markdown, XLSX).
+- Every format carries the date X shows on the post, the quoted post, poll results, the Community Note and image
+  descriptions. In CSV and XLSX they're extra columns after `textState`, so older spreadsheets still line up.
 - Preserve-raw-payloads and auto-discover-query-ID toggles.
 - Optional media-byte capture during an export; successful assets are packaged with byte length and
   SHA-256, while failed assets remain explicit retryable references.

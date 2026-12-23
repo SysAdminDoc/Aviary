@@ -1,6 +1,7 @@
 import type { ExportArtifact, ExportRecord } from "./types.ts";
 import { describeMediaCapture, serializeExportRecords } from "./assets.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
+import { contextMarkdown, documentCopy } from "./document-page.ts";
 import { parseExportDate, safeExternalHref, safeFileSlug, safeRelativePath, uniqueName } from "./text-safety.ts";
 import { buildStoreZip } from "./zip-store.ts";
 
@@ -47,7 +48,8 @@ function toPlainMarkdown(records: readonly ExportRecord[]): string {
         : safeExternalHref(capture.sourceUrl);
       return `- ${entry.kind} · ${capture.status}: ${safeTarget || "no source URL"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
     }).join("\n");
-    return `### ${markdownText(record.displayName ?? handle)} (${markdownText(handle)})${permalink}\n\n${body}${media ? `\n\n**Media**\n${media}` : ""}`;
+    const context = contextMarkdown(record, documentCopy("en"));
+    return `### ${markdownText(record.displayName ?? handle)} (${markdownText(handle)})${permalink}\n\n${body}${context ? `\n\n${context}` : ""}${media ? `\n\n**Media**\n${media}` : ""}`;
   });
   return `# Aviary clipboard export\n\n${lines.join("\n\n---\n\n")}\n`;
 }
@@ -89,11 +91,12 @@ function toObsidianArtifact(records: readonly ExportRecord[]): ExportArtifact {
             const label = `${media.kind} · ${capture.status}`;
             return `- ${target ? `[${label}](${markdownUrl(target)})` : label} · captured ${capture.capturedAt ?? "unknown"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
           }).join("\n")}`;
+    const context = contextMarkdown(record, documentCopy("en"));
     const name = [posted?.slice(0, 10), nameSlug(handle), nameSlug(safeId)].filter(Boolean).join(" ");
     return {
       filename: uniqueName(`${name}.md`, usedNames),
       data: ENCODER.encode(
-        `${frontmatter}\n\n# ${markdownText(record.displayName ?? handle)}\n\n${record.text}${mediaList}\n`
+        `${frontmatter}\n\n# ${markdownText(record.displayName ?? handle)}\n\n${record.text}${context ? `\n\n${context}` : ""}${mediaList}\n`
       )
     };
   });
@@ -146,10 +149,14 @@ function toNotionArtifact(records: readonly ExportRecord[]): ExportArtifact {
     lines.push("");
     lines.push(`## ${markdownText(record.displayName ?? handle)} · @${markdownText(handle)}`);
     lines.push("");
+    const posted = parseExportDate(record.createdAt)?.toISOString();
+    if (posted) lines.push(`*Posted:* ${posted}  `);
     lines.push(`*Captured:* ${record.capturedAt}  `);
     if (safePermalink) lines.push(`*Permalink:* ${safePermalink}  `);
     lines.push("");
     lines.push(record.text);
+    const context = contextMarkdown(record, documentCopy("en"));
+    if (context) lines.push("", context);
     if (record.media.length > 0) {
       lines.push("");
       lines.push("**Media**");

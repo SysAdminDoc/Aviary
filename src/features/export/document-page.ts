@@ -7,7 +7,7 @@
  */
 import type { ExportMedia, ExportRecord } from "./types.ts";
 import { documentTime } from "./document-format.ts";
-import { parseExportDate } from "./text-safety.ts";
+import { escapeXmlText, parseExportDate } from "./text-safety.ts";
 import { translateText } from "../../platform/i18n.ts";
 
 const DOCUMENT_COPY = {
@@ -22,6 +22,10 @@ const DOCUMENT_COPY = {
   savedAt: "Saved {at}",
   exportedAt: "Exported {at}",
   fileNotSaved: "{kind}: this file wasn't saved.",
+  imageDescription: "Image description: {text}",
+  quotedPost: "Quoted post",
+  poll: "Poll",
+  communityNote: "Community note",
   textShortened: "Only the opening was saved. Open the post on X for the rest.",
   postCountSingular: "{count} post",
   postCountPlural: "{count} posts",
@@ -66,6 +70,51 @@ export function postTime(
   const saved = parseExportDate(record.capturedAt);
   if (!saved) return null;
   return { iso: saved.toISOString(), label: fillCopy(copy.savedAt, { at: documentTime(saved, locale) }) };
+}
+
+export function pollLines(poll: NonNullable<ExportRecord["poll"]>): string[] {
+  return poll.choices.map(({ label, voteShare }) => {
+    if (!voteShare) return label;
+    // Older captures kept the share inside the choice too: "Tea60%".
+    const choice = label.length > voteShare.length && label.endsWith(voteShare) ? label.slice(0, -voteShare.length).trim() : label;
+    return `${choice}: ${voteShare}`;
+  });
+}
+
+/** The vote count X showed. Older captures saved the first choice in its place. */
+export function pollTotal(poll: NonNullable<ExportRecord["poll"]>): string {
+  const total = poll.totalVotes ?? "";
+  return poll.choices.some(({ label }) => label.startsWith(total)) ? "" : total;
+}
+
+/** What a post carries besides its own words, for a page or a note a person reads. */
+function postContext(record: ExportRecord, copy: DocumentCopy): Array<{ title: string; lines: string[]; list?: true }> {
+  const { quote, poll, birdwatch } = record;
+  const lines = (text: string): string[] => text.split(/\r?\n/).filter((line) => line.trim());
+  return [
+    ...(quote && (quote.handle || quote.text)
+      ? [{ title: [copy.quotedPost, quote.handle ? `@${quote.handle}` : ""].filter(Boolean).join(" · "), lines: lines(quote.text) }]
+      : []),
+    ...(poll ? [{ title: [copy.poll, pollTotal(poll)].filter(Boolean).join(" · "), lines: pollLines(poll), list: true as const }] : []),
+    ...(birdwatch ? [{ title: copy.communityNote, lines: lines(birdwatch) }] : [])
+  ];
+}
+
+export function contextHtml(record: ExportRecord, copy: DocumentCopy): string {
+  return postContext(record, copy)
+    .map(({ title, lines, list }) => {
+      const tag = list ? "li" : "p";
+      const items = lines.map((line) => `<${tag} dir="auto">${escapeXmlText(line)}</${tag}>`).join("");
+      return `  <aside class="context"><p class="meta">${escapeXmlText(title)}</p>${list ? `<ul>${items}</ul>` : items}</aside>`;
+    })
+    .join("\n");
+}
+
+/** Every line is quoted, so nothing in it can start a heading or a rule in the file around it. */
+export function contextMarkdown(record: ExportRecord, copy: DocumentCopy): string {
+  return postContext(record, copy)
+    .map(({ title, lines, list }) => [`**${title}**`, "", ...lines.map((line) => (list ? `- ${line}` : line))].map((line) => `> ${line}`.trimEnd()).join("\n"))
+    .join("\n\n");
 }
 
 export const DOCUMENT_STYLES = `
@@ -137,6 +186,9 @@ figcaption { margin-top: 6px; color: var(--muted); font-size: 0.875rem; }
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+.context { margin: 14px 0 0; padding-inline-start: 12px; border-inline-start: 3px solid var(--border); overflow-wrap: anywhere; }
+.context p, .context ul { margin: 4px 0 0; }
+.context ul { padding-inline-start: 20px; }
 article > footer { margin-top: 14px; font-size: 0.875rem; }
 @media (max-width: 600px) {
   body { padding: 20px 16px; }

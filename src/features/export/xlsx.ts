@@ -1,10 +1,29 @@
 import type { ExportArtifact, ExportRecord } from "./types.ts";
-import { stripInvalidXmlChars } from "./text-safety.ts";
+import { parseExportDate, stripInvalidXmlChars } from "./text-safety.ts";
+import { pollLines, pollTotal } from "./document-page.ts";
 import { describeMediaCapture } from "./assets.ts";
 import { buildStoreZip } from "./zip-store.ts";
 import { normalizePostLanguage } from "./language.ts";
 
 const ENCODER = new TextEncoder();
+
+/** What a spreadsheet says about a post beyond the first columns. New ones go last, here too. */
+export const CONTEXT_COLUMNS = ["createdAt", "authorId", "parentId", "quoteHandle", "quoteText", "poll", "communityNote", "altText"];
+
+export function contextCells(record: ExportRecord): string[] {
+  const { poll, quote } = record;
+  const total = poll ? pollTotal(poll) : "";
+  return [
+    parseExportDate(record.createdAt)?.toISOString() ?? "",
+    record.authorId ?? "",
+    record.parentId ?? "",
+    quote?.handle ?? "",
+    quote?.text ?? "",
+    poll ? `${pollLines(poll).join(" | ")}${total ? ` (${total})` : ""}` : "",
+    record.birdwatch ?? "",
+    record.media.map((media) => media.altText).filter(Boolean).join(" | ")
+  ];
+}
 
 export function formatXlsx(records: readonly ExportRecord[]): ExportArtifact {
   const sheetRows: string[][] = [
@@ -20,7 +39,8 @@ export function formatXlsx(records: readonly ExportRecord[]): ExportArtifact {
       "mediaUrls",
       "mediaStatus",
       "mediaManifest",
-      "textState"
+      "textState",
+      ...CONTEXT_COLUMNS
     ]
   ];
   for (const record of records) {
@@ -37,7 +57,8 @@ export function formatXlsx(records: readonly ExportRecord[]): ExportArtifact {
       captures.map((media) => media.sourceUrl).filter(Boolean).join("|"),
       captures.map((media) => media.status).join("|"),
       JSON.stringify(captures),
-      record.textState ?? ""
+      record.textState ?? "",
+      ...contextCells(record)
     ]);
   }
 

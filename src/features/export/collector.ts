@@ -151,9 +151,12 @@ function readPoll(article: Element): ExportPoll | null {
   }
   const choices: ExportPoll["choices"] = [];
   for (const bar of bars) {
-    const label = readFirstText(bar);
-    if (!label) continue;
-    const percentMatch = /([0-9]+(?:\.[0-9]+)?)\s*%/.exec(bar.textContent ?? "");
+    const whole = readFirstText(bar);
+    if (!whole) continue;
+    // The share is its own element after the choice. A choice can say "50%" itself.
+    const parts = Array.from(bar.querySelectorAll("*")).filter((part) => part.childElementCount === 0 && readFirstText(part));
+    const percentMatch = parts.length > 1 ? /^([0-9]+(?:\.[0-9]+)?)\s*%$/.exec(readFirstText(parts.at(-1)) ?? "") : null;
+    const label = percentMatch ? whole.slice(0, whole.lastIndexOf(percentMatch[0])).trim() : whole;
     const choice: ExportPoll["choices"][number] = { label };
     if (percentMatch) {
       choice.percent = Number(percentMatch[1]);
@@ -164,7 +167,9 @@ function readPoll(article: Element): ExportPoll | null {
   if (choices.length === 0) {
     return null;
   }
-  const totals = article.querySelector('[data-testid="cardPoll"] span');
+  const totals = Array.from(article.querySelectorAll('[data-testid="cardPoll"] span')).find(
+    (span) => !span.closest('li, [data-testid$="-progress-bar"]')
+  );
   const totalText = totals?.textContent?.trim() ?? "";
   const poll: ExportPoll = { choices };
   if (totalText.length > 0) {

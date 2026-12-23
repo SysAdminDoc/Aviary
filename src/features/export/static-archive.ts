@@ -16,6 +16,7 @@ import { translateText } from "../../platform/i18n.ts";
 import type { ZipFileEntry } from "./zip-store.ts";
 import {
   DOCUMENT_STYLES,
+  contextHtml,
   documentCopy,
   fillCopy,
   mediaKindLabel,
@@ -329,6 +330,7 @@ function postPage(
       ? `  <p class="post-text" lang="${escapeAttribute(record.language ?? "und")}" dir="auto">${escapeText(record.text)}</p>`
       : "",
     media,
+    contextHtml(record, copy.page),
     original
       ? `  <footer><a href="${escapeAttribute(original)}" rel="canonical">${escapeText(copy.page.viewOnX)}</a></footer>`
       : `  <footer class="meta">${escapeText(copy.noOriginalAddress)}</footer>`,
@@ -361,14 +363,14 @@ function mediaBlock(
     // Each kind gets the element that can actually play it. An audio track or a subtitle file in
     // an img is a broken image on a page whose whole point is that a broken image means the bytes
     // are gone -- and here the bytes are right beside it.
-    if (media.kind === "video") return `  <figure><video controls preload="none" src="${src}"></video></figure>`;
+    const caption = media.altText ? `<figcaption>${escapeText(media.altText)}</figcaption>` : "";
+    if (media.kind === "video") return `  <figure><video controls preload="none" src="${src}"></video>${caption}</figure>`;
     if (media.kind === "audio") return `  <figure><audio controls preload="none" src="${src}"></audio></figure>`;
     if (media.kind === "subtitle") {
       const kind = mediaKindLabel(copy.page, media.kind);
       const track = media.label ?? media.language;
       return `  <figure><a href="${src}">${escapeText(track ? `${kind} (${track})` : kind)}</a></figure>`;
     }
-    const caption = media.altText ? `<figcaption>${escapeText(media.altText)}</figcaption>` : "";
     return `  <figure><img src="${src}" alt="${alt}" loading="lazy">${caption}</figure>`;
   }
   const kind = mediaKindLabel(copy.page, media.kind);
@@ -376,6 +378,7 @@ function mediaBlock(
   return [
     '  <div class="media-note">',
     `    <div>${escapeText(fillCopy(copy.page.fileNotSaved, { kind }))}</div>`,
+    media.altText ? `    <div>${escapeText(fillCopy(copy.page.imageDescription, { text: media.altText }))}</div>` : "",
     // The capture's own words, when it left any: "HTTP 404" is worth more than a shrug.
     media.captureError ? `    <div>${escapeText(media.captureError)}</div>` : "",
     address ? `    <div>${escapeText(address)}</div>` : "",

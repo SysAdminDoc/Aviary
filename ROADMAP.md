@@ -67,13 +67,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F468: Put the post's date and context in every export
-  Why: Spreadsheets show only when a post was captured, so an imported 2009 archive looks as if it was written today.
-  Evidence: The CSV headers in `src/features/export/formatters.ts` and columns in `xlsx.ts:12` have no post date, author ID, reply parent, quote, poll or alt text. Page capture drops the date that `extractTweet` returns (`collector.ts:106`).
-  Touches: `collector.ts`, `formatters.ts`, `xlsx.ts`, `static-archive.ts`, `document-format.ts`, tests.
-  Acceptance: A post from 2019 shows its 2019 date in CSV, XLSX, HTML and Markdown. New columns come after the current ones. Quotes, polls, community notes and alt text appear in HTML, Markdown and the static site.
-  Complexity: M
-
 - [ ] P1 — F469: Download the original photo when the page shows WebP
   Why: A photo shown as WebP can be saved as a smaller, re-encoded copy while labelled the original.
   Evidence: For one public photo, `format=webp&name=orig` returned 404, `format=webp&name=4096x4096` returned 74,674 bytes, and `format=jpg&name=orig` returned 119,833. X says post photos are now requested as WebP. `normalizeImageUrl` in `src/features/media/urls.ts` keeps the page's format, and `tests/media.test.mjs:28` expects that.

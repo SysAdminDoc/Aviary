@@ -67,6 +67,8 @@
 - **"Refuse X's analytics beacons" works on X's new site.** X moved its usage and speed reports to new addresses, so most of them were going out with the setting on. They're refused again, and only the reports are. If X answers with its ad blocker notice, Aviary tells you which setting is the likely cause and gives you a button to turn it off.
 - **Ads are caught in every language X offers.** Aviary knew the ad labels for nine languages, and X's own wording had moved on in six of them, French and German included. It now uses the words from X's translation files for all 43. A post that only says "Ad" isn't mistaken for one.
 - **Obsidian exports open properly in Obsidian.** You get a ZIP with one note per post, so tags and properties work on every one of them. Before, all posts shared a file whose tags Obsidian couldn't read. Each note has the author, the date the post was written and its link.
+- **Exports keep what a post came with.** CSV and Excel files left out the day a post was written, and no page or note showed its quoted post, poll, Community Note or image descriptions. They're all there now, in the static site and the Obsidian, Notion and clipboard copies too. New columns come after the ones you already have.
+- **Poll results are saved properly.** A choice was stored with its percentage stuck to it ("Tea60%"), and the first choice was saved as the vote total. Polls you captured before read correctly in new exports.
 
 ## 1.54.3 (2026-12-22)
 
