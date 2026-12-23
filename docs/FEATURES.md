@@ -488,6 +488,11 @@ The Control Center "Library" section exposes:
   rewriting, never redirection: the links X rendered are left exactly as they are, no navigation is
   redirected, and nothing is requested. Off by default; the host list is closed, so a typo cannot
   produce a link somewhere you did not mean.
+- **Clean tracking from links**, takes `utm_*`, `fbclid` and similar tags off links on the page, and X's
+  own share tokens (`s`, `t`, `a`) off X addresses only. It also covers X's Copy link: when the text
+  X copies is one X address and nothing else, the clipboard gets the plain address. The clipboard is
+  never read, and anything you select and copy yourself is left alone. Needs page access, so
+  Violentmonkey's content mode only cleans the links on the page.
 - **Unshorten t.co links**, replaces visible `t.co` redirects in tweet body / quoted card text with the destination URL pulled from `aria-label` / `data-expanded-url` / `title` / textContent (no network calls). Reversed on destroy.
 - **Account notes**, one `handle: note` per line. Posts from an account with a note carry a small
   **Note** badge beside the name. Press it to read the note on the page, and press Escape or

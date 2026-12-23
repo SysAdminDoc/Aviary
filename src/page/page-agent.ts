@@ -7,7 +7,7 @@
  * and X's own requests never pass through them. Three features were designed against a world the
  * content script cannot reach; this module is that world.
  *
- * It is deliberately dependency-free and DOM-free. It receives a target window and patches that
+ * It imports nothing but the small link cleaner and builds no DOM. It receives a target window and patches that
  * object, which is what lets one implementation serve both artifacts:
  *
  *   - extension: a second content script declared with `"world": "MAIN"`, patching its own `window`
@@ -18,6 +18,8 @@
  * original on any internal error, and `uninstallPageAgent` restores the exact references it
  * replaced.
  */
+
+import { installCleanCopy, type CopyTarget } from "./clean-copy.ts";
 
 export const PAGE_CHANNEL = "aviary.page.v1";
 
@@ -38,6 +40,7 @@ export interface PageAgentConfig {
   captureMediaMetadata: boolean;
   /** Absent means off, so a config from an older half of the bridge still reads. */
   captureViewCounts?: boolean;
+  cleanCopiedLinks?: boolean;
   forceVideoQuality: boolean;
 }
 
@@ -435,6 +438,7 @@ interface AgentState {
   patchedXhrOpen?: (...args: unknown[]) => void;
   patchedXhrSend?: (...args: unknown[]) => void;
   ssrCleanup?: () => string;
+  copyCleanup?: () => string;
   earlySsrPayloads: Array<{ url: string; status: number; body: string; oversizeBytes?: number }>;
   earlySsrBytes: number;
 }
@@ -675,6 +679,11 @@ export function installPageAgent(
     state.patchedXhrSend = xhrProto.send;
   }
 
+  ownState.copyCleanup = installCleanCopy(
+    target as unknown as CopyTarget,
+    () => state === ownState && ownState.config.cleanCopiedLinks === true
+  );
+
   // Install the SSR observer last and scan pre-existing entries only after ssrCleanup is stored,
   // so a synchronous userscript sink calling uninstallPageAgent() tears down every patch cleanly.
   const ssrObserver = installSsrObserver(target, ownState);
@@ -757,6 +766,7 @@ export function uninstallPageAgent(): void {
       current.patchedXhrSend,
       current.originalXhrSend
     ),
+    copy: current.copyCleanup?.() ?? "absent",
     ssr: (() => {
       if (!current.ssrCleanup) return "absent";
       try {
@@ -1336,6 +1346,7 @@ function normalizeConfig(payload: unknown): PageAgentConfig {
     captureGraphql: value.captureGraphql === true,
     captureMediaMetadata: value.captureMediaMetadata === true,
     captureViewCounts: value.captureViewCounts === true,
+    cleanCopiedLinks: value.cleanCopiedLinks === true,
     forceVideoQuality: value.forceVideoQuality === true
   };
 }

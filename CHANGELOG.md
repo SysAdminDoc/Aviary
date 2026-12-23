@@ -32,6 +32,7 @@
 
 ### Fixed
 
+- **"Clean tracking from links" cleans what X's Copy link copies.** It only cleaned the links on the page, so X's share menu still put its tracking tag on your clipboard. A copied post link is now the plain address. Anything else you copy is left exactly as it was.
 - **Scrolling the offline viewer no longer jumps or leaves gaps.** Long and short posts used to throw off the list, and printing only caught the posts on screen. Now it prints them all.
 - **Messages stay up long enough to read.** Switching one feature off could wipe a message another one had just shown, Undo included.
 - **Accents are back in Spanish, Portuguese, French and German.** About 28 labels had lost theirs, and French used the same word for hiding a post and muting a word.

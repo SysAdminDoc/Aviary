@@ -32,6 +32,7 @@ Also owed here: open a repost on a signed-in Home timeline and note whether X ke
 
 Also owed on the same session:
 - **Use the browser's right-click menu** (Downloads): on Home and on one open post, right-click a photo and a video. The browser's menu should open with Save image and "Download media with Aviary". Then right-click a picture in X Chat, where X's own menu should still open. Tests cover a page whose handlers sit on the document, as X's do.
+- **Clean tracking from links** (Library): with it on, use Share, then Copy link on a post and paste it somewhere. It should be `https://x.com/<handle>/status/<id>` and nothing more. Tests cover all three ways a page can copy, so this only says which one X uses.
 
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check before cutting `v1.55.0`.
 

@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F464: Clean the address X's Copy link puts on the clipboard
-  Why: "Clean tracking from links" says a copied link is the plain address, and X's share menu still adds a tracking token.
-  Evidence: `insin/control-panel-for-twitter#963` (12 reactions), fixed there in v4.99. `src/features/library/clean-share-links.ts` changes links on the page only, and its list has no `a` parameter for X addresses.
-  Touches: `clean-share-links.ts`, `src/page/page-agent.ts`, tests.
-  Acceptance: With the setting on, Copy link on a post puts `https://x.com/<handle>/status/<id>` on the clipboard. Other copied text is never changed. `a` is removed only from X addresses.
-  Complexity: M
-
 - [ ] P1 — F465: Make "Refuse X's analytics beacons" work on the new client without breaking X
   Why: The setting promises to stop tracking pings, and X's main ones now use addresses it doesn't match.
   Evidence: X's public code sends client events to `/1.1/flow/timeline.json` and performance logs to `/1.1/graphql/viewer_context.json`. `TELEMETRY_PATTERNS` in `src/page/page-agent.ts` covers neither. uBlock Origin's rule for the first broke x.com (`uBlockOrigin/uAssets#34405`), and its current list covers only the second. X's code also tracks when client events are blocked and contains an ad-blocker notice.

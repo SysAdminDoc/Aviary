@@ -88,6 +88,7 @@ export const pageHooksFeature: FeatureModule = {
       captureGraphql: false,
       captureMediaMetadata: false,
       captureViewCounts: false,
+      cleanCopiedLinks: false,
       forceVideoQuality: false
     });
     blockedBeacons = 0;
@@ -143,6 +144,7 @@ function pushConfig(ctx: FeatureContext): void {
     captureGraphql: ctx.settings.export.preserveRawPayloads,
     captureMediaMetadata: ctx.settings.media.buttons,
     captureViewCounts: ctx.settings.appearance.showViewCounts,
+    cleanCopiedLinks: ctx.settings.links.cleanShareButtons,
     forceVideoQuality: ctx.settings.performance.forceVideoQuality
   });
 }
