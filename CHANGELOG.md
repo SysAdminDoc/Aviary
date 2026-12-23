@@ -16,6 +16,7 @@
 - **Hidden and dimmed posts say why in one line.** The reason on a dimmed post used to fade along with it, and a folded post took up as much room as its message plus the gap around it. The marker for where you left off reads "New posts above" with a "Mark as read" button.
 - **The post limit tells you what it's doing.** It says how many posts you've reached and offers to show that many more. Posts your filters already hid don't count toward it anymore.
 - **"Copy links" is now "Copy media links".** In Japanese, Korean and Chinese it had the same name as the separate "Copy link" button beside it.
+- **Connection errors tell you what to do.** When your AI provider, Bluesky, Mastodon or Aria2 turns a request down, you get a sentence in your language, like "Your key or password was refused. Check it in Connections." It used to be "HTTP 401". If a thread stopped partway, it says how much already went out.
 - **A shorter extension options page.** Each permission says what it's for in a sentence, and the troubleshooting tools sit apart from the permissions.
 
 ### Fixed

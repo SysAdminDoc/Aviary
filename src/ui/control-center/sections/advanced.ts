@@ -1,5 +1,11 @@
+import { explainServiceError } from "../../../features/integrations/service-error.ts";
 import { INTEGRATION_BUDGET_CEILINGS } from "../../../platform/settings.ts";
 import type { PanelContext } from "../panel-context.ts";
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   const rows = [
       ctx.storageStatusRow(),
@@ -530,11 +536,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           if (result.ok) {
             ctx.setStatus("Aria2 reachable.");
           } else {
-            ctx.setStatusCopy("Aria2 unreachable: {error}", { error: result.error ?? ctx.t("unknown error") });
+            ctx.setStatusCopy("Couldn't reach Aria2. {error}", { error: explainServiceError(ctx, result.error) });
           }
         } catch (error) {
           ctx.options.onError("Aria2 connection test failed", error);
-          ctx.setStatus("Aria2 connection test failed.");
+          ctx.setStatusCopy("Couldn't reach Aria2. {error}", { error: explainServiceError(ctx, errorText(error)) });
         }
       })
     );
@@ -585,8 +591,8 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                   ctx.setStatusCopy("Cancelled {gid}.", { gid: job.gid });
                   await refresh();
                 } else {
-                  ctx.setStatusCopy("Aria2 cancel failed: {error}", {
-                    error: result.error ?? ctx.t("unknown error")
+                  ctx.setStatusCopy("Couldn't cancel that download. {error}", {
+                    error: explainServiceError(ctx, result.error)
                   });
                 }
               } catch (error) {
@@ -595,7 +601,9 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                 } catch {
                   // Diagnostic reporting must not create a second rejected action.
                 }
-                ctx.setStatus("Aria2 cancel failed.");
+                ctx.setStatusCopy("Couldn't cancel that download. {error}", {
+                  error: explainServiceError(ctx, errorText(error))
+                });
               } finally {
                 cancel.disabled = false;
                 cancel.removeAttribute("aria-busy");
@@ -802,11 +810,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               url: result.url ? ` ${result.url}` : ""
             });
           } else {
-            ctx.setStatusCopy("Bluesky failed: {error}", { error: result.error ?? ctx.t("unknown error") });
+            ctx.setStatusCopy("Couldn't post to Bluesky. {error}", { error: explainServiceError(ctx, result.error) });
           }
         } catch (error) {
           ctx.options.onError("Bluesky crosspost failed", error);
-          ctx.setStatus("Bluesky crosspost failed.");
+          ctx.setStatusCopy("Couldn't post to Bluesky. {error}", { error: explainServiceError(ctx, errorText(error)) });
         }
       })
     );
@@ -820,11 +828,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               url: result.url ? ` ${result.url}` : ""
             });
           } else {
-            ctx.setStatusCopy("Mastodon failed: {error}", { error: result.error ?? ctx.t("unknown error") });
+            ctx.setStatusCopy("Couldn't post to Mastodon. {error}", { error: explainServiceError(ctx, result.error) });
           }
         } catch (error) {
           ctx.options.onError("Mastodon crosspost failed", error);
-          ctx.setStatus("Mastodon crosspost failed.");
+          ctx.setStatusCopy("Couldn't post to Mastodon. {error}", { error: explainServiceError(ctx, errorText(error)) });
         }
       })
     );

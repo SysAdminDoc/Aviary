@@ -709,7 +709,7 @@ try {
   await setText(page, "integrations", "Aria2 endpoint", "https://x.com/aria2-failure");
   await clickAction(page, "integrations", "Test Aria2 connection");
   await page.waitForFunction(
-    () => document.querySelector("#av-control-center")?.shadowRoot?.querySelector(".av-status")?.textContent?.includes("Aria2 unreachable"),
+    () => document.querySelector("#av-control-center")?.shadowRoot?.querySelector(".av-status")?.textContent?.includes("Couldn't reach Aria2"),
     null,
     { timeout: 8_000 }
   );
@@ -723,7 +723,7 @@ try {
       disabled: row?.querySelector("button")?.disabled ?? null
     };
   });
-  expect(actionProbe.disabled === false && actionProbe.status.includes("Aria2 unreachable"), `rejected action did not settle visibly: ${JSON.stringify(actionProbe)}`);
+  expect(actionProbe.disabled === false && actionProbe.status.includes("Couldn't reach Aria2"), `rejected action did not settle visibly: ${JSON.stringify(actionProbe)}`);
   console.log(`[smoke] rejected integration action reported and recovered: ${JSON.stringify(actionProbe)}`);
 
   // Selector health is a live state machine: disabled, healthy, degraded, then healthy again.

@@ -112,9 +112,9 @@ test("rejected Control Center actions report failure and re-enable their buttons
     return { aria2, bluesky, mastodon, semantic, errors, unhandled };
   });
 
-  assert.deepEqual(result.aria2, { disabled: false, status: "Aria2 connection test failed." });
-  assert.deepEqual(result.bluesky, { disabled: false, status: "Bluesky crosspost failed." });
-  assert.deepEqual(result.mastodon, { disabled: false, status: "Mastodon crosspost failed." });
+  assert.deepEqual(result.aria2, { disabled: false, status: "Couldn't reach Aria2. LocalOnlyError" });
+  assert.deepEqual(result.bluesky, { disabled: false, status: "Couldn't post to Bluesky. LocalOnlyError" });
+  assert.deepEqual(result.mastodon, { disabled: false, status: "Couldn't post to Mastodon. LocalOnlyError" });
   assert.deepEqual(result.semantic, { disabled: false, status: "Couldn't clear semantic index." });
   assert.equal(result.unhandled.length, 0);
   assert.deepEqual(
@@ -324,7 +324,7 @@ test("a rejected Aria2 cancel reports failure and re-enables the row action", as
     return { state, errors, unhandled };
   });
 
-  assert.deepEqual(result.state, { disabled: false, status: "Aria2 cancel failed." });
+  assert.deepEqual(result.state, { disabled: false, status: "Couldn't cancel that download. LocalOnlyError" });
   assert.deepEqual(result.errors.map((entry) => entry.message), ["Aria2 cancel failed"]);
   assert.equal(result.unhandled.length, 0);
 });

@@ -720,7 +720,7 @@ try {
   expect(addUriCalls.every((request) => request.json?.params?.[0] === "token:aria-secret"), "Aria2 token was not sent in the RPC params");
   provider.state.fail.aria2 = true;
   await clickAction(page, "integrations", "Test Aria2 connection");
-  await waitStatus(page, "Aria2 unreachable: Aria2 HTTP 503");
+  await waitStatus(page, "Couldn't reach Aria2. The service is having trouble (HTTP 503).");
   provider.state.fail.aria2 = false;
 
   await optionsPage.evaluate(async (base) => {
@@ -761,7 +761,7 @@ try {
   assert.equal(mastodonStatuses[1]?.json?.in_reply_to_id, "fixture-status-3");
   provider.state.fail.mastodon = true;
   await clickCrosspost(page, "Post to Mastodon");
-  await waitStatus(page, "Mastodon failed: Mastodon HTTP 503");
+  await waitStatus(page, "Couldn't post to Mastodon. The service is having trouble (HTTP 503).");
   provider.state.fail.mastodon = false;
 
   await clickAction(page, "trust", "Copy diagnostics");

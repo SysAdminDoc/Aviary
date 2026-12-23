@@ -12,6 +12,7 @@ import {
   usePostControlStyle
 } from "../core/post-control.ts";
 import { Aria2History } from "../integrations/aria2.ts";
+import { explainServiceError, isUnreachable } from "../integrations/service-error.ts";
 import {
   isMediaContextDownloadMessage,
   isMediaContextPermissionDeniedMessage
@@ -995,7 +996,8 @@ function ytDlpFailureToast(
       "Your browser's local network access setting (loopback-network) blocked the yt-dlp helper. Allow it for x.com, or grant helper access in Aviary Options."
     );
   }
-  return errorText ?? fallback;
+  if (errorText === undefined || isUnreachable(errorText)) return fallback;
+  return explainServiceError(ctx, errorText);
 }
 
 async function waitForYtDlp(

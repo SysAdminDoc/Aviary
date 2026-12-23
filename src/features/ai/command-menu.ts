@@ -2,6 +2,7 @@ import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { runAiPrompt, type AiProviderResponse } from "../integrations/ai-provider.ts";
 import { aiEndpoint, buildAiDisclosure } from "../integrations/usage.ts";
 import { isLocalOnly } from "../integrations/network-policy.ts";
+import { explainServiceError } from "../integrations/service-error.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import {
   addPostControl,
@@ -315,7 +316,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
         } catch (error) {
           const message = String((error as Error)?.message ?? error);
           ctx.diagnostics.warn("AI provider call failed");
-          showFeatureToast(`${ft(ctx, command.label)}: ${message}`, { owner: FEATURE_ID, tone: "error", ctx });
+          showFeatureToast(`${ft(ctx, command.label)}: ${explainServiceError(ctx, message)}`, { owner: FEATURE_ID, tone: "error", ctx });
         } finally {
           aiRequestInFlight = false;
           if (triggerButton) {
@@ -598,10 +599,10 @@ function endpointHost(endpoint: string): string {
 /** What went wrong and what to do about it. Only a refused key or model points at the key. */
 function aiFailure(ctx: FeatureContext, result: AiProviderResponse): string {
   if (result.blocked === "budget") {
-    return ft(ctx, "this would go over your AI limit. You can raise it in Connections.");
+    return ft(ctx, "This would go over your AI limit. You can raise it in Connections.");
   }
-  if (!result.error) return ft(ctx, "the provider sent back an empty answer. Try again.");
-  return `${result.error.replace(/[.\s]+$/, "")}. ${ft(ctx, "Check the key and model in Connections.")}`;
+  if (!result.error) return ft(ctx, "The provider sent back an empty answer. Try again.");
+  return explainServiceError(ctx, result.error);
 }
 
 async function copyToClipboard(text: string): Promise<void> {
