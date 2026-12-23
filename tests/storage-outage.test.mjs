@@ -18,6 +18,8 @@ const load = async () => ({
   ...(await importSourceModule("src/features/core/library-backup.ts")),
   ...(await importSourceModule("src/features/filtering/quick-mute.ts")),
   ...(await importSourceModule("src/features/integrations/usage.ts")),
+  ...(await importSourceModule("src/features/integrations/aria2.ts")),
+  ...(await importSourceModule("src/features/export/query-discovery.ts")),
   ...(await importSourceModule("src/platform/settings.ts")),
   ...(await importSourceModule("src/platform/storage-value-hash.ts"))
 });
@@ -517,4 +519,67 @@ test("one profile needs no list to be sure", async () => {
   await manager.load();
   assert.equal(manager.activeKnown, true);
   assert.equal(manager.activeId, "offline-default");
+});
+
+/** A store that says a read failed, then takes writes. `down` is how long the reads fail for. */
+function flakyStore(key, value) {
+  const store = {
+    values: new Map([[key, value]]),
+    writes: 0,
+    down: true,
+    async read(name, fallback) {
+      if (store.down) return { value: fallback, ok: false };
+      return { value: store.values.has(name) ? structuredClone(store.values.get(name)) : fallback, ok: true };
+    },
+    async get(name, fallback) { return (await store.read(name, fallback)).value; },
+    async set(name, next) { if (name === key) { store.writes += 1; store.values.set(name, structuredClone(next)); } },
+    async remove(name) { store.values.delete(name); },
+    async keys() { return [...store.values.keys()]; }
+  };
+  return store;
+}
+
+test("the query list isn't written over while it can't be read", async () => {
+  const api = await load();
+  const known = { queries: { HomeTimeline: "abcdef" }, observedAt: "2026-12-01T00:00:00.000Z" };
+  const store = flakyStore(api.QUERY_REGISTRY_KEY, known);
+  globalThis.document = {
+    querySelectorAll: () => [{ getAttribute: () => "https://x.com/i/api/graphql/ghijkl/UserTweets", textContent: "" }]
+  };
+  try {
+    assert.deepEqual((await api.discoverQueryIds(store)).queries, { UserTweets: "ghijkl" }, "what the page shows still counts");
+    assert.equal(store.writes, 0);
+    assert.deepEqual(store.values.get(api.QUERY_REGISTRY_KEY), known);
+
+    store.down = false;
+    const both = { HomeTimeline: "abcdef", UserTweets: "ghijkl" };
+    assert.deepEqual((await api.discoverQueryIds(store)).queries, both);
+    assert.deepEqual(store.values.get(api.QUERY_REGISTRY_KEY).queries, both);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("the aria2 history isn't written over while it can't be read, and catches up after", async () => {
+  const api = await load();
+  const file = (name) => ({ gid: `gid-${name}`, url: `https://video.twimg.com/${name}.mp4`, filename: `${name}.mp4` });
+  const old = { ...file("old"), status: "complete", queuedAt: "2026-12-01T00:00:00.000Z", completedAt: "2026-12-01T00:01:00.000Z" };
+  const store = flakyStore(api.ARIA2_HISTORY_KEY, { entries: [old] });
+  const history = new api.Aria2History(store);
+  await history.load();
+  await history.rememberQueued(file("old"));
+  await history.rememberQueued(file("during"));
+  assert.ok(history.hasUrl(file("during").url), "a file sent in the outage isn't sent again from this tab");
+  assert.equal(store.writes, 0);
+
+  store.down = false;
+  await history.rememberQueued(file("after"));
+  assert.deepEqual(
+    store.values.get(api.ARIA2_HISTORY_KEY).entries.map((entry) => entry.gid),
+    ["gid-old", "gid-during", "gid-after"]
+  );
+  // The same file is on record already, so nothing is written twice.
+  const writes = store.writes;
+  await history.rememberQueued(file("old"));
+  assert.equal(store.writes, writes);
 });

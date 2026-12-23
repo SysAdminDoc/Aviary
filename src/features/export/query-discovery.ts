@@ -1,5 +1,5 @@
 import type { StorageGateway } from "../../platform/storage.ts";
-import { replaceStored } from "../../platform/storage-lock.ts";
+import { mutateStored } from "../../platform/storage-lock.ts";
 
 export const QUERY_REGISTRY_KEY = "aviary.queryIds.v1";
 
@@ -16,9 +16,7 @@ const QUERY_REGEX = /(?:\/i\/api|\/\/api\.(?:x|twitter)\.com)\/graphql\/([A-Za-z
 const MAX_INLINE_SCRIPT_BYTES = 256_000;
 
 export async function discoverQueryIds(storage: StorageGateway): Promise<QueryRegistry> {
-  const fallback: QueryRegistry = { queries: {}, observedAt: null };
-  const existing = await storage.get<QueryRegistry>(QUERY_REGISTRY_KEY, fallback);
-  const queries = { ...existing.queries };
+  const queries: Record<string, string> = {};
 
   if (typeof document !== "undefined") {
     // Only inline script text is scanned. The full-document `outerHTML` serialisation this used
@@ -37,16 +35,19 @@ export async function discoverQueryIds(storage: StorageGateway): Promise<QueryRe
     }
   }
 
-  const result: QueryRegistry = {
-    queries,
-    observedAt: new Date().toISOString()
-  };
+  const observedAt = new Date().toISOString();
   try {
-    await replaceStored(storage, QUERY_REGISTRY_KEY, result);
+    // Added to what is stored. When that can't be read this throws, and nothing is written.
+    return await mutateStored<QueryRegistry>(
+      storage,
+      QUERY_REGISTRY_KEY,
+      { queries: {}, observedAt: null },
+      (stored) => ({ queries: { ...stored?.queries, ...queries }, observedAt })
+    );
   } catch {
-    // best effort
+    // Best effort. What this page showed is still good for this page.
+    return { queries, observedAt };
   }
-  return result;
 }
 
 function mergeFromString(target: Record<string, string>, source: string): void {

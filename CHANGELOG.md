@@ -87,6 +87,7 @@
 - **Crossposts arrive whole.** Links, hashtags and mentions of Bluesky accounts are clickable on Bluesky, and splitting a long post no longer cuts a link in half. The description on your last downloaded photo goes with it. If a photo's too big for the service, a smaller copy is used, or you're told the limit before anything is posted. Mastodon posts can be as long as your own server allows, and a video finishes processing before the post goes out.
 - **Photos nobody described aren't captioned "Image".** X fills in that word itself, and exports and the media gallery took it for the author's description.
 - **Polls, Community Notes and link cards are saved on X's new site again.** X's rebuilt site dropped the labels Aviary found them by, so exports and snapshots left them out and said nothing. Poll choices, their shares and the vote count, the note's text, and a link card's title and address are now read from both sites. A Community Note also keeps its line breaks, where the heading used to run straight into the note.
+- **An outage no longer wipes the aria2 history or the list of X's query names.** When Aviary couldn't read either one, it took that for an empty list and could save the empty list back over the real one. It now waits for a read that works. Files you send to aria2 in the meantime are added once it does.
 
 ## 1.54.3 (2026-12-22)
 

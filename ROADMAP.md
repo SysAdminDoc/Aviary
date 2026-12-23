@@ -120,13 +120,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: A 70,000 entry archive opens with a standard ZIP reader and lists every entry. Smaller archives stay byte for byte the same.
   Complexity: S
 
-- [ ] P3 — F493: Don't replace the query list or the aria2 history after a failed read
-  Why: Both load a fallback when storage can't be read, remember it as the truth and later write it back, which erases what was stored.
-  Evidence: `src/features/export/query-discovery.ts` (`get`, then `replaceStored`) and `Aria2History.load` in `src/features/integrations/aria2.ts`.
-  Touches: those two files, `tests/storage-outage.test.mjs`.
-  Acceptance: After a failed read, neither key is written until a read has worked.
-  Complexity: S
-
 - [ ] P3 — F494: Stop counting old bookmarks as removed each time a full library is synced
   Why: At the size limit, syncing X's older bookmarks adds and drops the same ones on every visit, and the removed count grows each time.
   Evidence: `mirror` in `src/features/library/bookmarks.ts` adds first and trims after.

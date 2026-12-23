@@ -1,5 +1,5 @@
 import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
-import type { StorageGateway } from "../../platform/storage.ts";
+import { tryRead, type StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
 import { describeLoopbackFailure } from "../../platform/loopback-permission.ts";
@@ -119,12 +119,13 @@ export class Aria2History {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const fallback: Aria2HistorySnapshot = { entries: [] };
-    const raw = await this.#storage.get<Aria2HistorySnapshot>(ARIA2_HISTORY_KEY, fallback);
-    const entries = Array.isArray(raw?.entries) ? raw.entries : [];
-    this.#entries = entries
-      .filter(isHistoryEntry)
-      .slice(-this.#limit);
+    const { value, ok } = await tryRead<Aria2HistorySnapshot>(this.#storage, ARIA2_HISTORY_KEY, { entries: [] });
+    // Not an empty history. Nothing is saved until a read works, and the next call tries again.
+    if (!ok) return;
+    const stored = (Array.isArray(value?.entries) ? value.entries : []).filter(isHistoryEntry);
+    // Files sent while the history couldn't be read are only in this tab.
+    const sent = this.#entries.filter((entry) => !stored.some(({ url }) => url === entry.url));
+    this.#entries = [...stored, ...sent].slice(-this.#limit);
     this.#loaded = true;
   }
 
@@ -192,6 +193,7 @@ export class Aria2History {
    * write landing in the middle of this one's read-modify-write.
    */
   async #persist(): Promise<void> {
+    if (!this.#loaded) return;
     try {
       await replaceStored<Aria2HistorySnapshot>(this.#storage, ARIA2_HISTORY_KEY, this.snapshot());
     } catch {
