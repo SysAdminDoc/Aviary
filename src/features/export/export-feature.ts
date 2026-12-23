@@ -1,6 +1,7 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { openStore } from "../../platform/storage.ts";
 import { errorDetails } from "../../platform/errors.ts";
+import { isStorageFenceError } from "../../platform/storage-fence.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { storageCapReport } from "../../platform/durable-storage.ts";
@@ -53,6 +54,10 @@ let sessionSequence = 0;
 let manuallyPausedJobId: string | undefined;
 let unsubscribeVanished: (() => void) | undefined;
 let captureSavesFailing = false;
+/** The session closed because the page looked like it was going. If it stays, that one goes on. */
+let leftJobId: string | undefined;
+/** Posts that passed by meanwhile. X takes a post off the page again once it scrolls away. */
+let passedWhileLeaving: ExportRecord[] = [];
 
 export const exportFeature: FeatureModule = {
   id: "export.core",
@@ -69,6 +74,8 @@ export const exportFeature: FeatureModule = {
     lifecycleQueue = Promise.resolve();
     manuallyPausedJobId = undefined;
     captureSavesFailing = false;
+    leftJobId = undefined;
+    passedWhileLeaving = [];
     const opened = new CheckpointStore(ctx.storage);
     checkpointStore = opened;
     let retention = { removedJobs: 0, removedRecords: 0 };
@@ -100,7 +107,10 @@ export const exportFeature: FeatureModule = {
   },
 
   async leave(ctx) {
-    lifecycleQueue = lifecycleQueue.then(() => finishCaptureSession(ctx));
+    lifecycleQueue = lifecycleQueue.then(async () => {
+      leftJobId = activeJobId ?? leftJobId;
+      await finishCaptureSession(ctx);
+    });
     await lifecycleQueue;
   },
 
@@ -119,6 +129,8 @@ export const exportFeature: FeatureModule = {
     manuallyPausedJobId = undefined;
     lifecycleQueue = Promise.resolve();
     captureSavesFailing = false;
+    leftJobId = undefined;
+    passedWhileLeaving = [];
     removeFeatureToast("export.core");
     ctx.diagnostics.info("Export core destroyed");
   },
@@ -783,10 +795,15 @@ async function reconcileExportState(
       await finishCaptureSession(ctx);
     }
     lastExportEnabled = false;
+    leftJobId = undefined;
+    passedWhileLeaving = [];
     return;
   }
 
-  if (ctx.leaving) return;
+  if (ctx.leaving) {
+    if (leftJobId) passedWhileLeaving.push(...collectExportRecords(root, ctx.route.surface));
+    return;
+  }
 
   // Capture-as-you-scroll stays open for the enabled session. A missing active id is also a
   // recoverable start failure, so the next apply may retry without duplicating a healthy job.
@@ -806,7 +823,7 @@ async function reconcileExportState(
   if (!activeJobId) {
     return;
   }
-  const records = collectExportRecords(root, ctx.route.surface);
+  const records = [...passedWhileLeaving, ...collectExportRecords(root, ctx.route.surface)];
   if (records.length === 0) {
     return;
   }
@@ -816,6 +833,7 @@ async function reconcileExportState(
     noteCaptureSave(ctx, error);
     return;
   }
+  passedWhileLeaving = [];
   noteCaptureSave(ctx);
   if (addedNodes) {
     ctx.diagnostics.info("Export captured nodes", { count: records.length });
@@ -827,6 +845,11 @@ async function reconcileExportState(
  * Capture runs on every scroll, so a message per failure would never leave the screen.
  */
 export function noteCaptureSave(ctx: FeatureContext, error?: unknown): void {
+  if (isStorageFenceError(error)) {
+    // Another tab was faster, or this page slept. The posts are kept and go in with the next save.
+    ctx.diagnostics.info("Captured posts wait for the next save", errorDetails(error));
+    return;
+  }
   const failed = error !== undefined;
   if (failed && !captureSavesFailing) {
     ctx.diagnostics.warn("Captured posts couldn't be saved", errorDetails(error));
@@ -852,6 +875,15 @@ async function discoverQueryIdsForContext(ctx: FeatureContext): Promise<void> {
 async function startCaptureSession(ctx: FeatureContext): Promise<void> {
   if (!checkpointStore || activeJobId) {
     return;
+  }
+  if (leftJobId) {
+    const jobId = leftJobId;
+    const reopened = await checkpointStore.reopen(jobId);
+    leftJobId = undefined;
+    if (reopened) {
+      activeJobId = jobId;
+      return;
+    }
   }
   const resumable = checkpointStore.listResumable()
     .filter((job) => job.surface === ctx.route.surface)

@@ -42,8 +42,11 @@ before(async () => {
       "/other": ["text/html; charset=utf-8", "<!doctype html><title>Somewhere else</title>"],
       "/aviary.js": ["text/javascript; charset=utf-8", outputFiles[0].text]
     }[request.url] ?? [];
-    response.writeHead(type ? 200 : 204, type ? { "content-type": type } : {});
-    response.end(body);
+    // An answer in no time at all, which no real site gives, can cut the last save short.
+    setTimeout(() => {
+      response.writeHead(type ? 200 : 204, type ? { "content-type": type } : {});
+      response.end(body);
+    }, request.url === "/other" ? 400 : 0);
   });
   await new Promise((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
@@ -63,6 +66,16 @@ beforeEach(async () => {
   page = await context.newPage();
   await page.goto(`${origin}/home`);
   await page.evaluate(async () => {
+    window.placePost = (tweetId) => {
+      const cell = document.querySelector("article").closest('[data-testid="cellInnerDiv"]') ?? document.querySelector("article");
+      const copy = cell.cloneNode(true);
+      copy.querySelectorAll("[data-av-media-slot], [class^='av-']").forEach((node) => node.remove());
+      copy.querySelectorAll('a[href*="/status/"]').forEach((link) => {
+        link.href = link.getAttribute("href").replace(/status\/\d+/, `status/${tweetId}`);
+      });
+      cell.after(copy);
+      return copy;
+    };
     window.app = await Aviary.boot({ source: "userscript" });
     app.context.settings.export.enabled = true;
     await app.context.saveSettings();
@@ -79,15 +92,16 @@ const look = () => page.evaluate(() => ({
   sessions: (Aviary.getCheckpointStore()?.list() ?? []).map((job) => job.status)
 }));
 
+const jobs = () => page.evaluate(() => {
+  const store = Aviary.getCheckpointStore();
+  return store.list().map(({ jobId, status }) => ({
+    jobId, status, posts: store.records(jobId).map((record) => record.tweetId)
+  }));
+});
+
 /** Adds a post the way X does, and waits for Aviary to find it. */
 const addPost = (id) => page.evaluate(async (tweetId) => {
-  const cell = document.querySelector("article").closest('[data-testid="cellInnerDiv"]') ?? document.querySelector("article");
-  const copy = cell.cloneNode(true);
-  copy.querySelectorAll("[data-av-media-slot], [class^='av-']").forEach((node) => node.remove());
-  copy.querySelectorAll('a[href*="/status/"]').forEach((link) => {
-    link.href = link.getAttribute("href").replace(/status\/\d+/, `status/${tweetId}`);
-  });
-  cell.after(copy);
+  placePost(tweetId);
   const found = () => Aviary.getCheckpointStore()?.list()
     .some((job) => Aviary.getCheckpointStore().records(job.jobId).some((record) => record.tweetId === tweetId)) === true;
   const deadline = Date.now() + 8000;
@@ -149,6 +163,33 @@ test("a page the browser brings back still has Aviary", async () => {
   }
   const after = await look();
   assert.deepEqual([after.ready, after.panels, after.features], [before.ready, before.panels, before.features]);
+});
+
+test("a page that stays goes on with the same capture and keeps the posts that passed by", async () => {
+  assert.equal(await addPost("1900000000000000506"), true);
+  const before = await jobs();
+  assert.equal(before.length, 1, "the test needs one capture under way");
+
+  for (const [passed, next] of [["1900000000000000507", "1900000000000000508"], ["1900000000000000509", "1900000000000000510"]]) {
+    await page.evaluate(async (tweetId) => {
+      const pause = (ms) => new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
+      dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      await pause(300);
+      const passing = placePost(tweetId);
+      await pause(400);
+      passing.remove();
+      dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    }, passed);
+    assert.equal(await addPost(next), true);
+  }
+  const after = await jobs();
+  assert.deepEqual(after.map(({ jobId, status }) => [jobId, status]), [[before[0].jobId, "running"]]);
+  for (const id of ["506", "507", "508", "509", "510"]) {
+    assert.ok(after[0].posts.includes(`1900000000000000${id}`), `${id} is missing from ${after[0].posts}`);
+  }
+  assert.equal(new Set(after[0].posts).size, after[0].posts.length, "each post is stored once");
 });
 
 test("the browser's last word that a page is gone still shuts Aviary down", async () => {
@@ -290,6 +331,28 @@ test("while the page may be closing, the response being saved is finished and la
   await wait(300);
   assert.equal(saved("UserTweets"), true, "nothing X sent in between may be lost when the page stays");
   await capture.destroy(ctx);
+});
+
+test("a page that stays keeps every response, however many came in during the wait", async () => {
+  const { capture, ctx, respond, saved } = await openCapture();
+  ctx.leaving = true;
+  await capture.leave(ctx);
+  const names = Array.from({ length: 40 }, (_, index) => `Timeline${index}x`);
+  names.forEach(respond);
+  ctx.leaving = false;
+  capture.apply(ctx);
+  const deadline = Date.now() + 10_000;
+  while (!saved(names.at(-1)) && Date.now() < deadline) await wait(50);
+  assert.deepEqual(names.filter((name) => !saved(name)), []);
+  await capture.destroy(ctx);
+});
+
+test("losing a save to another tab isn't reported as a full disk", async () => {
+  const { noteCaptureSave } = await importSourceEntry(["src/features/export/export-feature.ts"]);
+  const warnings = [];
+  const ctx = { diagnostics: { info() {}, warn: (text) => warnings.push(text) } };
+  noteCaptureSave(ctx, Object.assign(new Error("Another tab saved this first."), { code: "storage-fence-lost" }));
+  assert.deepEqual(warnings, []);
 });
 
 test("a page that closes while responses wait still shuts down", async () => {

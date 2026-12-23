@@ -215,13 +215,15 @@ function enqueueCaptured(payload: unknown, epoch: number, ctx: FeatureContext): 
     rejectCapture(ctx, "session byte limit reached");
     return;
   }
-  if (pendingPayloads >= MAX_PENDING_PAYLOADS) {
+  // One that waits for the page to stay isn't a sign that saving is falling behind.
+  const counted = !hold;
+  if (counted && pendingPayloads >= MAX_PENDING_PAYLOADS) {
     rejectCapture(ctx, "capture backpressure limit reached");
     return;
   }
   sessionPayloads += 1;
   sessionBytes += sanitized.bytes;
-  pendingPayloads += 1;
+  if (counted) pendingPayloads += 1;
   captureTail = captureTail
     .then(() => onCaptured(sanitized, epoch))
     .catch((error: unknown) => {
@@ -230,7 +232,7 @@ function enqueueCaptured(payload: unknown, epoch: number, ctx: FeatureContext): 
       });
     })
     .finally(() => {
-      if (captureEpoch === epoch) {
+      if (counted && captureEpoch === epoch) {
         pendingPayloads = Math.max(0, pendingPayloads - 1);
       }
     });

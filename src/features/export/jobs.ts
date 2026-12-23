@@ -292,6 +292,15 @@ export class CheckpointStore {
     return true;
   }
 
+  /** Goes on with a job that was finished because the page looked like it was closing. */
+  async reopen(jobId: string): Promise<boolean> {
+    await this.load();
+    const job = this.#state.jobs[jobId];
+    if (job?.status !== "completed") return false;
+    await this.#update(jobId, { status: "running", done: false, progress: { ...job.progress, total: null } });
+    return true;
+  }
+
   async cancel(jobId: string): Promise<boolean> {
     await this.load();
     const job = this.#state.jobs[jobId];
