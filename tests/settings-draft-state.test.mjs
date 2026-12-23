@@ -417,7 +417,7 @@ test("all destinations share one clean transaction bar and all locales translate
       revertDisabled: true
     });
   }
-  assert.equal(result.locales.length, 10);
+  assert.equal(result.locales.length, 11);
   for (const locale of result.locales) {
     assert.equal(locale.dir, AviaryDraftsDirection(locale.code));
     assert.equal(locale.save, locale.expectedSave);

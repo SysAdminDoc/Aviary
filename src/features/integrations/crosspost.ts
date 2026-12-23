@@ -218,6 +218,8 @@ async function postToBluesky(
   let firstUri: string | null = null;
   let posted = 0;
   try {
+    // Before signing in: a post that can't go out has no reason to contact the service.
+    if (attachment) assertSafeAttachmentUrl(attachment.url);
     const session = await callBluesky(config.service, "com.atproto.server.createSession", {
       identifier: config.handle,
       password: config.appPassword
@@ -380,6 +382,7 @@ async function postToMastodon(
   let firstUrl: string | null = null;
   let posted = 0;
   try {
+    if (request.attachment) assertSafeAttachmentUrl(request.attachment.url);
     const limits = await readMastodonLimits(config);
     const segments = segmentsForTarget(request.text, "mastodon", request.asThread === true, limits.characters, {
       linkCost: limits.linkCost

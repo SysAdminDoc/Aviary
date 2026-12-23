@@ -225,17 +225,22 @@ export function safeFilename(value) {
 }
 
 /** What `yt-dlp --version` answers, or null when it can't be started or says something else. */
-export function readYtDlpVersion(spawnProcess = spawn) {
+export function readYtDlpVersion(spawnProcess = spawn, activeChildren = new Set()) {
   return new Promise((resolve) => {
     const child = spawnProcess("yt-dlp", ["--ignore-config", "--version"], {
       shell: false, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], timeout: 15_000
     });
+    activeChildren.add(child);
+    const finish = (version) => {
+      activeChildren.delete(child);
+      resolve(version);
+    };
     let output = "";
     child.stdout?.on("data", (chunk) => {
       output = `${output}${String(chunk)}`.slice(0, 80);
     });
-    child.on("error", () => resolve(null));
-    child.on("close", () => resolve(/^\d{4}(?:\.\d+){2,3}/.exec(output.trim())?.[0] ?? null));
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(/^\d{4}(?:\.\d+){2,3}/.exec(output.trim())?.[0] ?? null));
   });
 }
 
@@ -243,7 +248,7 @@ async function runJob(job, input, { outputDir, spawnProcess, activeChildren, isC
   try {
     await mkdir(outputDir, { recursive: true });
     // Read for each job, so an update counts without restarting the helper.
-    const version = await readYtDlpVersion(spawnProcess);
+    const version = await readYtDlpVersion(spawnProcess, activeChildren);
     if (version) job.ytDlpVersion = version;
     if (isClosing?.()) {
       job.state = "failed";

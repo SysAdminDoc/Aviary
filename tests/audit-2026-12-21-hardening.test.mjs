@@ -310,6 +310,7 @@ test("crosspost attachment validation blocks trailing-dot FQDN loopback and firs
       token: "tok",
       visibility: "public"
     };
+    integrations.bluesky = { ...integrations.bluesky, enabled: true, service: "https://bsky.example", handle: "me.example", appPassword: "tok" };
     for (const blockedUrl of [
       "https://localhost./img.png",
       "https://x.com./img.png",
@@ -317,13 +318,15 @@ test("crosspost attachment validation blocks trailing-dot FQDN loopback and firs
       "https://twitter.com./img.png",
       "https://printer.local./img.png"
     ]) {
-      const result = await crosspost(integrations, {
-        target: "mastodon",
-        text: "hello",
-        attachment: { url: blockedUrl, kind: "photo" }
-      });
-      assert.equal(result.ok, false, `expected ${blockedUrl} to be rejected`);
-      assert.match(result.error ?? "", /host is not allowed/i);
+      for (const target of ["mastodon", "bluesky"]) {
+        const result = await crosspost(integrations, {
+          target,
+          text: "hello",
+          attachment: { url: blockedUrl, kind: "photo" }
+        });
+        assert.equal(result.ok, false, `expected ${blockedUrl} to be rejected`);
+        assert.match(result.error ?? "", /host is not allowed/i);
+      }
     }
     assert.equal(fetched.length, 0);
   } finally {
