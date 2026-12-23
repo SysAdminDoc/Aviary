@@ -38,6 +38,10 @@
 - **Delete X activity won't delete a post it couldn't save first.** When "Keep a copy before deleting" was on and the copy failed to save, the post was deleted anyway. The run now skips that post and tells you. If Saved posts is full, the run pauses so you can export or clear some room, and trimming the library never drops a copy of a post you've already deleted from X.
 - **Like and repost limits work in every language X uses.** Counts such as "1,2 Mio.", "1.2万" or "3,4 mil" were read as tiny numbers, so a keep rule could miss a popular post and the low-engagement filter could hide one. If a count can't be read at all, the post is kept.
 - **Accurate totals when a cleanup run finishes.** Resuming a run no longer counts the same kept post twice, and the "couldn't reach" number only shows when posts, replies and reposts are all part of the run, since that's what X's profile count covers.
+- **Posts from X's new web app are saved with their text and date.** X is moving people to a rebuilt site, and everything captured or mirrored there came through blank. Posts already saved blank fill in the next time X shows them to you.
+- **Long posts are saved whole.** Captured posts and mirrored bookmarks stopped at the opening lines, on both versions of X.
+- **Only your own bookmarks are mirrored.** A post quoted inside a bookmark was saved as if you'd bookmarked it too.
+- **"Q&A" no longer turns into "Q&amp;amp;A".** Captured text kept X's codes for &, < and >.
 
 ## 1.54.3 (2026-12-22)
 

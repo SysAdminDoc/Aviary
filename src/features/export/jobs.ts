@@ -217,17 +217,8 @@ export class CheckpointStore {
     await this.load();
     const job = this.#state.jobs[jobId];
     if (!job || isTerminal(job.status)) return;
-    const seen = new Set(this.#state.records[jobId]?.map((entry) => recordKey(entry)) ?? []);
     const records = this.#state.records[jobId] ?? [];
-    const added: ExportRecord[] = [];
-    for (const record of batch) {
-      const key = recordKey(record);
-      if (!seen.has(key)) {
-        seen.add(key);
-        records.push(record);
-        added.push(record);
-      }
-    }
+    const added = mergeRecords(records, batch);
     if (added.length === 0) return;
     const retained = this.#policy.maxRecordsPerJob > 0
       ? records.slice(-this.#policy.maxRecordsPerJob)
@@ -449,14 +440,7 @@ function applyCheckpointChange(
     const job = state.jobs[change.jobId];
     if (job && !isTerminal(job.status)) {
       const records = state.records[change.jobId] ?? [];
-      const seen = new Set(records.map((entry) => recordKey(entry)));
-      for (const record of change.records) {
-        const key = recordKey(record);
-        if (!seen.has(key)) {
-          seen.add(key);
-          records.push(cloneRecord(record));
-        }
-      }
+      mergeRecords(records, change.records.map(cloneRecord));
       const retained = policy.maxRecordsPerJob > 0
         ? records.slice(-policy.maxRecordsPerJob)
         : records;
@@ -619,6 +603,49 @@ function compareJobs(left: ExportCheckpoint, right: ExportCheckpoint): number {
 
 function emptySweep(policy: RetentionPolicy, retainedJobs: number): RetentionSweepResult {
   return { removedJobs: 0, removedRecords: 0, retainedJobs, policy: { ...policy } };
+}
+
+/**
+ * Adds what's new to `records` and returns it. A post seen again with its full text takes the
+ * place of a copy that was saved blank or cut off, and a blank or cut-off copy never joins a
+ * full one.
+ */
+function mergeRecords(records: ExportRecord[], batch: readonly ExportRecord[]): ExportRecord[] {
+  const seen = new Set<string>();
+  const byPost = new Map<string, number[]>();
+  const index = (record: ExportRecord, position: number): void => {
+    seen.add(recordKey(record));
+    if (record.tweetId) {
+      const positions = byPost.get(record.tweetId);
+      if (positions) positions.push(position);
+      else byPost.set(record.tweetId, [position]);
+    }
+  };
+  records.forEach(index);
+  const added: ExportRecord[] = [];
+  for (const record of batch) {
+    if (seen.has(recordKey(record))) continue;
+    const copies = record.tweetId ? byPost.get(record.tweetId) ?? [] : [];
+    if (copies.some((position) => isPartOf(record.text, records[position]!.text))) continue;
+    const partial = copies.find((position) => isPartOf(records[position]!.text, record.text));
+    if (partial === undefined) {
+      index(record, records.length);
+      records.push(record);
+    } else {
+      seen.add(recordKey(record));
+      records[partial] = record;
+    }
+    added.push(record);
+  }
+  return added;
+}
+
+/** True for a blank text, or an opening that ends in "…" with or without X's own link after it. */
+function isPartOf(part: string, whole: string): boolean {
+  if (part.length >= whole.length) return false;
+  if (part.trim().length === 0) return true;
+  const opening = /^([\s\S]*\S)\s*(?:…|\.\.\.)(?:\s*https:\/\/t\.co\/\w+)?\s*$/.exec(part)?.[1];
+  return opening !== undefined && whole.startsWith(opening);
 }
 
 function recordKey(record: ExportRecord): string {

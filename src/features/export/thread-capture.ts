@@ -1,5 +1,13 @@
 import type { ExportRecord } from "./types.ts";
 import { normalizePostLanguage } from "./language.ts";
+import {
+  asFields as asRecord,
+  dateFromPostId,
+  hasPostDetails,
+  readPostDate,
+  readPostText,
+  readReplyParentId
+} from "../../platform/post-fields.ts";
 
 const MAX_NODES = 30_000;
 const MAX_RECORDS = 2_000;
@@ -40,7 +48,7 @@ export function parseCapturedThreadRecords(
     const candidate = readTweet(record, fallbackCapturedAt, createdAt, operationName);
     if (candidate?.tweetId) {
       const previous = found.get(candidate.tweetId);
-      if (!previous || recordRichness(candidate) > recordRichness(previous)) {
+      if (!previous || isFuller(candidate, previous)) {
         found.set(candidate.tweetId, candidate);
       }
     }
@@ -63,7 +71,7 @@ function readTweet(
 ): ExportRecord | null {
   const legacy = asRecord(value.legacy);
   const tweetId = cleanId(value.rest_id) ?? cleanId(legacy?.id_str) ?? cleanId(value.id_str);
-  const text = cleanText(legacy?.full_text) ?? cleanText(legacy?.text) ?? cleanText(value.text) ?? "";
+  const text = cleanText(readPostText(value)) ?? "";
   if (!tweetId || !looksLikeTweet(value, legacy)) return null;
 
   const user = findUser(value, legacy);
@@ -88,12 +96,8 @@ function readTweet(
   const conversationId = cleanId(
     legacy?.conversation_id_str ?? legacy?.conversationId ?? value.conversation_id_str ?? value.conversationId
   );
-  const parentId = cleanId(
-    legacy?.in_reply_to_status_id_str ?? legacy?.inReplyToId ?? value.in_reply_to_status_id_str ?? value.inReplyToId ?? value.in_reply_to_id
-  );
-  const createdAt = normalizeTimestamp(
-    legacy?.created_at ?? legacy?.createdAt ?? value.created_at ?? value.createdAt
-  ) ?? inheritedCreatedAt;
+  const parentId = cleanId(readReplyParentId(value));
+  const createdAt = normalizeTimestamp(readPostDate(value)) ?? dateFromPostId(tweetId) ?? inheritedCreatedAt;
   const permalink = handle
     ? `https://x.com/${handle}/status/${tweetId}`
     : `https://x.com/i/web/status/${tweetId}`;
@@ -130,6 +134,7 @@ function looksLikeTweet(value: Record<string, unknown>, legacy: Record<string, u
   // Since X dropped the user legacy object, a user result is `core` plus `rest_id` with no legacy,
   // which the `core` rule below would otherwise read as an empty post under the user's id.
   if (value.__typename === "User") return false;
+  if (hasPostDetails(value)) return true;
   if (legacy && (
     typeof legacy.full_text === "string" ||
     typeof legacy.text === "string" ||
@@ -151,10 +156,13 @@ function findUser(value: Record<string, unknown>, legacy: Record<string, unknown
 }
 
 function findCreatedAt(value: Record<string, unknown>): string | null {
-  const legacy = asRecord(value.legacy);
-  return normalizeTimestamp(
-    legacy?.created_at ?? legacy?.createdAt ?? value.created_at ?? value.createdAt
-  );
+  return normalizeTimestamp(readPostDate(value));
+}
+
+/** More fields wins, then more text: X can send a long post's opening before the whole of it. */
+function isFuller(candidate: ExportRecord, previous: ExportRecord): boolean {
+  const gained = recordRichness(candidate) - recordRichness(previous);
+  return gained > 0 || (gained === 0 && candidate.text.length > previous.text.length);
 }
 
 function recordRichness(record: ExportRecord): number {
@@ -207,10 +215,4 @@ function timestampValue(value: string | null | undefined): number {
 
 function safeOperation(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "unknown";
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
 }

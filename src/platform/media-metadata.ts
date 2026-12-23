@@ -1,3 +1,5 @@
+import { readRepostedPost } from "./post-fields.ts";
+
 import {
   mergeVideoVariant,
   mergeVideoVariants,
@@ -241,7 +243,7 @@ function collectMetadata(
   // Unwrap repost wrappers so reposted media always attributes tweetId, authorHandle, and
   // authorId to the original authored post rather than the retweeter, while keeping the outer
   // repost tweet id so DOM lookups keyed on the repost wrapper still find the entry.
-  const retweetedResult = readRetweetedTweetResult(record);
+  const retweetedResult = readRepostedPost(record);
   if (retweetedResult) {
     const outerTweetId = readTweetId(record) ?? inherited.tweetId;
     collectMetadata(
@@ -281,20 +283,6 @@ function collectMetadata(
       return;
     }
   }
-}
-
-function readRetweetedTweetResult(record: Record<string, unknown>): Record<string, unknown> | null {
-  const legacy = isRecord(record.legacy) ? record.legacy : null;
-  const wrapper = isRecord(legacy?.retweeted_status_result)
-    ? legacy.retweeted_status_result
-    : isRecord(record.retweeted_status_result)
-      ? record.retweeted_status_result
-      : null;
-  const result = isRecord(wrapper?.result) ? wrapper.result : null;
-  if (!result) {
-    return null;
-  }
-  return isRecord(result.tweet) ? result.tweet : result;
 }
 
 function readTweetContext(
@@ -368,6 +356,7 @@ function looksLikeTweet(record: Record<string, unknown>): boolean {
     "conversation_id_str" in record ||
     "full_text" in record ||
     "note_tweet" in record ||
+    "details" in record ||
     "quoted_status_result" in record
   );
 }

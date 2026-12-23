@@ -66,20 +66,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P0
 
-- [ ] P0 — F452: Read post text, dates and reply parents from X's new response shape
-  Why: Every post captured or mirrored on X's rebuilt client is stored with no text and no date, so it can't be searched or dated. Long posts lose everything past the opening on both clients.
-  Evidence: Public samples gave text for 20 of 20 old-client bookmarks and 0 of 22, 0 of 6 and 0 of 35 new-client posts. `src/features/export/thread-capture.ts:66` and `src/features/library/bookmark-capture.ts` read only `legacy`. Twitter Web Exporter's `src/utils/api.ts` reads `details.full_text`, `details.created_at_ms`, `note_tweet`, `reply_to_results` and `quoted_tweet_results`.
-  Touches: one shared post reader used by `thread-capture.ts`, `bookmark-capture.ts` and `media-metadata.ts`; `tests/` with invented samples of both shapes.
-  Acceptance: Old-shape and new-shape samples of the same post give the same text, ISO date, author, parent and media. A post with a 1,000-character `note_tweet` keeps 1,000 characters. A post with no date uses the time in its ID. `retweeted_status_results` is unwrapped to the original author. An empty capture never replaces stored text.
-  Complexity: M
-
-- [ ] P0 — F453: Stop saving quoted posts as bookmarks
-  Why: The bookmark mirror adds posts the user never bookmarked, and nothing marks them as extra.
-  Evidence: A public new-client page of 20 bookmarks produced 22 entries, and the old-client page produced 20. `src/features/library/bookmark-capture.ts:62` skips only `quoted_status` and `quoted_status_result`.
-  Touches: `src/features/library/bookmark-capture.ts`, its tests.
-  Acceptance: A sample with 20 bookmarks, two of them quoting other posts, stores exactly 20 under both response shapes.
-  Complexity: S
-
 - [ ] P0 — F454: Never save over a library that couldn't be read
   Why: One failed message to the extension background can erase saved posts, notes and captures, sometimes with no click at all.
   Evidence: Script against the real modules: 200 saved posts became 1 after one failed read, one save and a reload, and 500 captured posts became 0 with no action. `src/platform/durable-storage.ts` returns defaults after a failure and never retries, `src/platform/storage-lock.ts` saves the changed default, and `src/features/export/jobs.ts:95` saves during load.
@@ -141,8 +127,8 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - [ ] P1 — F462: Show view counts on the timeline again
   Why: X removed them in December 2026 and people want them back. Control Panel for Twitter's maintainer has declined to restore them (`#1021`).
   Evidence: All 35 posts in a public new-client Home sample still include `views.count`. At least 12 projects to restore them were created from 2026-12-14 to 2026-12-21, including `liyupi/yupi-x-helper` and `xiangningzz/x-views-restore`. Aviary can only hide counts.
-  Touches: the shared post reader from `F452`, a new layout feature, `src/platform/settings.ts`, the Page cleanup section, nine translations, tests.
-  Acceptance: Off by default. When on, each post shows its count beside X's actions with an accessible name, using only responses X already requested. Posts with no known count show nothing. "Hide view counts" takes priority. Turning it off removes every trace. Depends on `F452` and `F455`.
+  Touches: `src/platform/post-fields.ts`, a new layout feature, `src/platform/settings.ts`, the Page cleanup section, nine translations, tests.
+  Acceptance: Off by default. When on, each post shows its count beside X's actions with an accessible name, using only responses X already requested. Posts with no known count show nothing. "Hide view counts" takes priority. Turning it off removes every trace. Depends on `F455`.
   Complexity: M
 
 - [ ] P1 — F463: Bring back the browser's right-click menu on photos and videos

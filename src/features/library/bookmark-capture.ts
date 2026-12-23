@@ -1,4 +1,11 @@
 import type { CapturedBookmarkInput } from "./bookmarks.ts";
+import {
+  QUOTED_POST_KEYS,
+  asFields as asRecord,
+  hasPostDetails,
+  readPostText,
+  readRepostedPost
+} from "../../platform/post-fields.ts";
 
 const MAX_NODES = 25_000;
 const MAX_TEXT = 20_000;
@@ -42,7 +49,7 @@ export function parseCapturedBookmarks(
     const record = value as Record<string, unknown>;
     const timestamp =
       findBookmarkTimestamp(record) ?? findBookmarkTimestamp(asRecord(record.legacy)) ?? inheritedTimestamp;
-    const retweeted = unwrapRetweetedStatus(record);
+    const retweeted = readRepostedPost(record);
     if (retweeted) {
       visit(retweeted, timestamp);
       return;
@@ -53,20 +60,17 @@ export function parseCapturedBookmarks(
       if (
         !previous ||
         previous.capturedAt < candidate.capturedAt ||
-        (previous.capturedAt === candidate.capturedAt && !previous.handle && Boolean(candidate.handle))
+        (previous.capturedAt === candidate.capturedAt && !previous.handle && Boolean(candidate.handle)) ||
+        (previous.capturedAt === candidate.capturedAt && (candidate.text ?? "").length > (previous.text ?? "").length)
       ) {
         found.set(candidate.tweetId, candidate);
       }
     }
     for (const [key, child] of Object.entries(record)) {
-      if (key === "quoted_status") {
+      // Someone else's post inside this one was never bookmarked. The older response could also
+      // wrap a real timeline item in `quoted_status_result`, which a `tweet_results` key gives away.
+      if (QUOTED_POST_KEYS.has(key) && !(key === "quoted_status_result" && "tweet_results" in (asRecord(child) ?? {}))) {
         continue;
-      }
-      if (key === "quoted_status_result") {
-        const nested = asRecord(child);
-        if (!nested || !("tweet_results" in nested)) {
-          continue;
-        }
       }
       // Tweet text can contain large entity objects. Traversing the object is bounded above, and
       // ignoring primitive values keeps the parser focused on the response tree itself.
@@ -80,14 +84,6 @@ export function parseCapturedBookmarks(
   return [...found.values()].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
 }
 
-function unwrapRetweetedStatus(record: Record<string, unknown>): Record<string, unknown> | null {
-  const legacy = asRecord(record.legacy);
-  const wrapper = asRecord(legacy?.retweeted_status_result) ?? asRecord(record.retweeted_status_result);
-  const result = asRecord(wrapper?.result);
-  if (!result) return null;
-  return asRecord(result.tweet) ?? result;
-}
-
 function readTweet(
   value: Record<string, unknown>,
   fallbackTimestamp: string,
@@ -95,14 +91,20 @@ function readTweet(
 ): CapturedBookmarkInput | null {
   const legacy = asRecord(value.legacy);
   const tweetId = cleanId(value.rest_id) ?? cleanId(legacy?.id_str) ?? cleanId(value.id_str);
-  const text = cleanText(legacy?.full_text) ?? cleanText(legacy?.text) ?? cleanText(value.text) ?? "";
+  const text = cleanText(readPostText(value)) ?? "";
   if (!tweetId) return null;
   // User objects also have id_str. A tweet-like object has the legacy text field, or the
   // GraphQL core/tweet result shape that carries a tweet's user relationship.
   // A user result has `core` and `rest_id` but, since X dropped the user legacy object in July
   // 2026, no legacy either; without this it would become a bookmark under the user's id.
   if (value.__typename === "User") return null;
-  if (!legacy && !asRecord(value.core)?.user_results && !value.tweet_results && !value.conversation_id_str) {
+  if (
+    !legacy &&
+    !hasPostDetails(value) &&
+    !asRecord(value.core)?.user_results &&
+    !value.tweet_results &&
+    !value.conversation_id_str
+  ) {
     return null;
   }
   const user = findUser(value, legacy);
@@ -157,12 +159,6 @@ function timestampValue(value: unknown): string | null {
 function validTimestamp(value: string): string | null {
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
 }
 
 function cleanId(value: unknown): string | null {
