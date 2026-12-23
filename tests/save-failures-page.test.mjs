@@ -34,7 +34,7 @@ before(async () => {
     entry,
     [
       `export { controlCenterFeature } from ${abs("src/features/core/control-center.ts")};`,
-      `export { exportFeature, getCheckpointStore, runExportOfVisibleTweets } from ${abs("src/features/export/export-feature.ts")};`,
+      `export { exportFeature, exportStandaloneHtmlSnapshot, getCheckpointStore, rebuildCapturedThreads, runExportOfVisibleTweets } from ${abs("src/features/export/export-feature.ts")};`,
       `export { networkCaptureFeature, getRecentCapturedPayloads } from ${abs("src/features/export/network-capture.ts")};`,
       `export { bookmarksFeature, getBookmarks } from ${abs("src/features/library/bookmarks-feature.ts")};`,
       `export { DEFAULT_SETTINGS, cloneSettings } from ${abs("src/platform/settings.ts")};`
@@ -70,6 +70,8 @@ before(async () => {
         values,
         /** Keys that refuse to be written, or "*" for all of them. */
         full: new Set(),
+        /** Nothing can be read, the way it is while the extension restarts. */
+        outage: false,
         errors: [],
         route: { surface: "home", path: "/home", href: "https://x.com/home" },
         storage: {
@@ -82,6 +84,9 @@ before(async () => {
           },
           async remove(key) {
             values.delete(key);
+          },
+          async read(key, fallback) {
+            return ctx.outage ? { value: fallback, ok: false } : { value: await this.get(key, fallback), ok: true };
           }
         },
         auditLog: { snapshot: () => ({ entries: [] }), size: () => 0, async clear() {}, async record() {} },
@@ -145,6 +150,31 @@ test("an export still gives the file when the job list can't be saved", async ()
   assert.equal(result.artifacts, 1);
   assert.ok(result.bytes > 0);
   assert.equal(result.running, 0, "no job may look busy after the export is over");
+});
+
+test("an export or a snapshot still gives the file when the job list can't be read", async () => {
+  const result = await page.evaluate(async (html) => {
+    document.body.innerHTML = `<main data-testid="primaryColumn">${html}</main>`;
+    const ctx = window.makeCtx();
+    ctx.outage = true;
+    const run = await Aviary.runExportOfVisibleTweets(ctx);
+    const snapshot = await Aviary.exportStandaloneHtmlSnapshot(ctx);
+    const threads = await Aviary.rebuildCapturedThreads(ctx).then(() => "built", (error) => error.name);
+    ctx.outage = false;
+    const later = await Aviary.runExportOfVisibleTweets(ctx);
+    const jobs = Aviary.getCheckpointStore().list().map((job) => job.status);
+    await Aviary.exportFeature.destroy(ctx);
+    return { records: run.records, artifacts: run.artifacts.length, snapshot: snapshot.records, threads, later: later.records, jobs };
+  }, post(1) + post(2));
+
+  assert.deepEqual(result, {
+    records: 2,
+    artifacts: 1,
+    snapshot: 2,
+    threads: "StorageUnreadableError",
+    later: 2,
+    jobs: ["completed"]
+  });
 });
 
 test("capture says once that posts aren't being saved, then saves them when it can", async () => {

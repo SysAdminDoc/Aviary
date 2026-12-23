@@ -30,7 +30,7 @@ import {
   createProfileStorageGateway,
   PROFILE_REGISTRY_KEY
 } from "../../platform/profile.ts";
-import type { StorageGateway } from "../../platform/storage.ts";
+import { tryRead, type StorageGateway } from "../../platform/storage.ts";
 import { WACZ_SIGNING_KEY } from "../export/wacz-signing.ts";
 import { sha256Hex } from "../export/assets.ts";
 
@@ -254,8 +254,8 @@ const RAW_RESPONSES_LOST =
 
 /** A backup that quietly leaves out what it couldn't read is worse than none. */
 async function readForBackup(storage: StorageGateway, key: string): Promise<unknown> {
-  const value = await storage.get<unknown>(key, undefined);
-  if (storage.isUnreadable?.(key)) {
+  const { value, ok } = await tryRead<unknown>(storage, key, undefined);
+  if (!ok) {
     throw new LibraryBackupError(
       "Your saved data couldn't be read just now, so no backup was made. Try again in a moment.",
       "unreadable"

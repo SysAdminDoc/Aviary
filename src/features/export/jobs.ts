@@ -300,7 +300,11 @@ export class CheckpointStore {
 
   /** Never rejects: whoever calls it is already reporting `error`, and that is the one to show. */
   async fail(jobId: string, error: unknown): Promise<boolean> {
-    await this.load();
+    try {
+      await this.load();
+    } catch {
+      return false;
+    }
     const job = this.#state.jobs[jobId];
     if (!job || isTerminal(job.status)) return false;
     const set: Partial<ExportCheckpoint> = {

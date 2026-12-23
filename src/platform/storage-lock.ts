@@ -1,4 +1,4 @@
-import { refuseUnreadable, type StorageGateway } from "./storage.ts";
+import { readStored, type StorageGateway } from "./storage.ts";
 import {
   hasExtensionFenceTransport,
   sendStorageFenceControl,
@@ -596,11 +596,9 @@ export async function mutateStored<T>(
   options: { restoreGate?: boolean } = {}
 ): Promise<T> {
   return withStorageLock(key, async (fence) => {
-    const stored = await storage.get<T>(key, fallback);
-    // `fallback` after a failed read is not what is stored. Changing it and writing it back would
-    // replace a whole library with the one entry being added.
-    refuseUnreadable(storage, key, "write");
-    const next = await mutate(stored);
+    // Throws when the read fails. Changing `fallback` and writing it back would replace a whole
+    // library with the one entry being added.
+    const next = await mutate(await readStored(storage, key, fallback, "write"));
     await storage.set(key, next, fence);
     return next;
   }, options);

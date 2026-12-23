@@ -1,4 +1,4 @@
-import type { StorageGateway } from "./storage.ts";
+import { tryRead, type StorageGateway } from "./storage.ts";
 import { inferStorageFence, type StorageLockFence } from "./storage-fence.ts";
 import { mutateStored, withStorageLock } from "./storage-lock.ts";
 import { hashStorageValue } from "./storage-value-hash.ts";
@@ -527,8 +527,8 @@ export function createProfileStorageGateway(base: StorageGateway, profileId: str
     remove(key: string, fence?: StorageLockFence): Promise<void> {
       return base.remove(scoped(key), fence ?? inferStorageFence(key));
     },
-    isUnreadable(key: string): boolean {
-      return base.isUnreadable?.(scoped(key)) ?? false;
+    read<T>(key: string, fallback: T) {
+      return tryRead(base, scoped(key), fallback);
     },
     async measureCollections() {
       const measured = await base.measureCollections?.();

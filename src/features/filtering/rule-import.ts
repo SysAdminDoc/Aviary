@@ -7,7 +7,7 @@ import {
   SETTINGS_KEY,
   type AviarySettings
 } from "../../platform/settings.ts";
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { withStorageLock } from "../../platform/storage-lock.ts";
 import {
   previewRuleSetImport,
@@ -51,7 +51,7 @@ export async function applyFilterRuleImportAtomic(
   }
 
   return withStorageLock(SETTINGS_KEY, async (fence) => {
-    const current = await ctx.storage.get<unknown>(SETTINGS_KEY, cloneSettings(ctx.settings));
+    const current = await readStored<unknown>(ctx.storage, SETTINGS_KEY, cloneSettings(ctx.settings), "write");
     const envelope = readSettingsEnvelope(current);
     const latest = envelope.settings;
     const plan = previewRuleSetImport(payload, latest.filter.rules)[mode];

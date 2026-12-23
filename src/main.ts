@@ -72,7 +72,7 @@ import {
   SETTINGS_KEY,
   SETTINGS_SCHEMA_VERSION
 } from "./platform/settings.ts";
-import { createStorageGateway, setStorageErrorSink } from "./platform/storage.ts";
+import { createStorageGateway, readStored, setStorageErrorSink, tryRead } from "./platform/storage.ts";
 import { createDurableStorageGateway, DURABLE_STORAGE_KEYS } from "./platform/durable-storage.ts";
 import { createProfileStorageGateway, ProfileManager } from "./platform/profile.ts";
 import { mutateStored, withStorageLock } from "./platform/storage-lock.ts";
@@ -329,8 +329,8 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   await integrationUsage.load();
   // A profile with no stored settings has never run Aviary. That is what distinguishes a fresh
   // install from an upgrade, and an upgrade must not be shown a "here is what changed" first run.
-  const storedSettings = await storage.get<unknown>(SETTINGS_KEY, undefined);
-  const freshInstall = storedSettings === undefined;
+  const { value: storedSettings, ok: settingsRead } = await tryRead<unknown>(storage, SETTINGS_KEY, undefined);
+  const freshInstall = settingsRead && storedSettings === undefined;
   const settingsEnvelope = readSettingsEnvelope(storedSettings ?? DEFAULT_SETTINGS);
   const settings = settingsEnvelope.settings;
   const resumeAccountCleanup = EXTENSION_LAZY && accountCleanupNeedsResume(
@@ -611,7 +611,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
         let committed: AviarySettings | undefined;
         let syncFn: ((target: AviarySettings, committed: AviarySettings) => void) | undefined;
         await withStorageLock(SETTINGS_KEY, async (fence) => {
-          const current = await storage.get<unknown>(SETTINGS_KEY, undefined);
+          const current = await readStored<unknown>(storage, SETTINGS_KEY, undefined, "write");
           const envelope =
             current === undefined
               ? { settings: cloneSettings(DEFAULT_SETTINGS), fromFuture: false, future: undefined }

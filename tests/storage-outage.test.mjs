@@ -16,6 +16,9 @@ const load = async () => ({
   ...(await importSourceModule("src/features/export/jobs.ts")),
   ...(await importSourceModule("src/features/export/wacz-signing.ts")),
   ...(await importSourceModule("src/features/core/library-backup.ts")),
+  ...(await importSourceModule("src/features/filtering/quick-mute.ts")),
+  ...(await importSourceModule("src/features/integrations/usage.ts")),
+  ...(await importSourceModule("src/platform/settings.ts")),
   ...(await importSourceModule("src/platform/storage-value-hash.ts"))
 });
 
@@ -40,10 +43,13 @@ class Backend {
   failures = 0;
   /** Keys that fail on their own while the rest of the store works. */
   broken = new Set();
+  /** The background answers, and its answer is that the database can't be opened. */
+  closed = false;
   hash;
 
   constructor(hash) { this.hash = hash; }
   #call(key) {
+    if (this.closed) throw Object.assign(new Error("IndexedDB could not open"), { code: "durable-storage-closed" });
     if (this.failures > 0) {
       this.failures -= 1;
       throw new Error("The message port closed before a response was received.");
@@ -104,7 +110,7 @@ async function library(count = 200) {
   const backend = new Backend(api.hashStorageValue);
   const boot = async () => {
     const gateway = api.createDurableStorageGateway(legacy, { backend, retryDelaysMs: [0, 0], recoverAfterMs: 0 });
-    await gateway.initialize([api.BOOKMARKS_KEY, api.CHECKPOINT_KEY]);
+    await gateway.initialize([api.BOOKMARKS_KEY, api.CHECKPOINT_KEY, api.SETTINGS_KEY]);
     return gateway;
   };
   const gateway = await boot();
@@ -127,8 +133,12 @@ async function library(count = 200) {
     }))
   });
   const saved = () => backend.records.get(api.BOOKMARKS_KEY)?.value.entries.length ?? 0;
+  /** What the first start after an update looks like: the same library, and no note that it's there. */
+  const justUpdated = () => {
+    for (const key of [...legacy.values.keys()]) if (key.includes("durable.ready")) legacy.values.delete(key);
+  };
   assert.equal(saved(), count);
-  return { api, legacy, backend, boot, saved };
+  return { api, legacy, backend, boot, saved, justUpdated };
 }
 
 test("one dropped message during a save keeps the whole library", async () => {
@@ -292,7 +302,7 @@ test("a browser where the database never worked can still save", async () => {
   const api = await load();
   const legacy = legacyStore();
   const backend = new Backend(api.hashStorageValue);
-  backend.failures = 1_000_000;
+  backend.closed = true;
   const gateway = api.createDurableStorageGateway(legacy, { backend, retryDelaysMs: [], recoverAfterMs: 0 });
   await gateway.initialize([api.BOOKMARKS_KEY]);
   await new api.BookmarkStore(gateway).upsert({ tweetId: "1", text: "first" });
@@ -302,16 +312,138 @@ test("a browser where the database never worked can still save", async () => {
   assert.equal(store.size(), 2);
 });
 
+test("the first start after an update never saves over a library nobody answered for", async () => {
+  const { api, legacy, backend, boot, justUpdated } = await library();
+  justUpdated();
+  backend.failures = 1_000;
+  const gateway = await boot();
+  const store = new api.BookmarkStore(gateway);
+  await assert.rejects(store.load(), { name: "StorageUnreadableError" });
+  await assert.rejects(store.upsert({ tweetId: "9999", text: "one more" }), { name: "StorageUnreadableError" });
+  assert.equal((legacy.values.get(api.PENDING_WRITES_KEY)?.entries ?? []).length, 0);
+
+  backend.failures = 0;
+  await store.upsert({ tweetId: "9999", text: "one more" });
+  const reloaded = new api.BookmarkStore(await boot());
+  await reloaded.load();
+  assert.equal(reloaded.size(), 201);
+});
+
+test("a save made while the database couldn't open never replaces the library found later", async () => {
+  const { api, backend, boot, saved, justUpdated } = await library();
+  justUpdated();
+  backend.closed = true;
+  const gateway = await boot();
+  await new api.BookmarkStore(gateway).upsert({ tweetId: "9999", text: "one more" });
+  await gateway.set("aviary.userNotes.v1", { notes: { alice: "new here" } });
+
+  backend.closed = false;
+  const reported = [];
+  api.setStorageErrorSink((key) => reported.push(key));
+  try {
+    const next = await boot();
+    assert.equal(saved(), 200);
+    assert.ok(reported.includes(api.BOOKMARKS_KEY), "a save that was passed over has to be reported");
+    assert.deepEqual((await next.get("aviary.userNotes.v1", null)).notes, { alice: "new here" }, "nothing was there to protect");
+    assert.equal(next.getStatus().pendingWrites, 0);
+  } finally {
+    api.setStorageErrorSink(undefined);
+  }
+});
+
+test("a save still waiting to go in is shown, and the next save keeps it", async () => {
+  const { api, backend, boot } = await library();
+  const gateway = await boot();
+  const store = new api.BookmarkStore(gateway);
+  await store.load();
+  // Reads work and writes don't, so the save lands in the journal with the whole library in it.
+  backend.put = async () => { throw new Error("The message port closed before a response was received."); };
+  await store.upsert({ tweetId: "7777", text: "saved in the outage" });
+  delete backend.put;
+
+  const stage = backend.stagePendingWrite;
+  backend.stagePendingWrite = async () => { throw new Error("The message port closed before a response was received."); };
+  const next = await boot();
+  backend.stagePendingWrite = stage;
+  assert.equal(next.getStatus().pendingWrites, 1);
+  const again = new api.BookmarkStore(next);
+  await again.load();
+  assert.ok(again.findByTweetId("7777"));
+  await again.upsert({ tweetId: "8888", text: "another" });
+  assert.equal(next.getStatus().pendingWrites, 0);
+
+  const last = new api.BookmarkStore(await boot());
+  await last.load();
+  assert.equal(last.size(), 202);
+  assert.ok(last.findByTweetId("7777"));
+});
+
+test("a read that works doesn't vouch for another one that failed", async () => {
+  const { api, backend, boot, saved } = await library();
+  const gateway = await boot();
+  const read = backend.read.bind(backend);
+  let failing = 3;
+  backend.read = async (key) => {
+    if (key === api.BOOKMARKS_KEY && failing-- > 0) throw new Error("The message port closed before a response was received.");
+    return read(key);
+  };
+  const getMeta = backend.getMeta.bind(backend);
+  backend.getMeta = async () => {
+    await gateway.get(api.BOOKMARKS_KEY, null);
+    return getMeta();
+  };
+  await assert.rejects(
+    api.mutateStored(gateway, api.BOOKMARKS_KEY, { entries: [] }, (stored) => ({ entries: [...stored.entries, { id: "x" }] })),
+    { name: "StorageUnreadableError" }
+  );
+  assert.equal(saved(), 200);
+});
+
+test("settings that couldn't be read aren't replaced when the database comes back mid-save", async () => {
+  const { api, backend, boot } = await library(1);
+  const gateway = await boot();
+  const stored = api.cloneSettings(api.DEFAULT_SETTINGS);
+  stored.filter.rules = ["hide: text contains \"one\"", "hide: text contains \"two\""];
+  await gateway.set(api.SETTINGS_KEY, stored);
+  const ctx = { settings: api.cloneSettings(api.DEFAULT_SETTINGS), storage: gateway };
+  // Three tries at the value and one at the database fail. The write that follows would work.
+  backend.failures = 4;
+  await assert.rejects(api.applyQuickMuteAddAtomic(ctx, "hide: text contains \"three\""), { name: "StorageUnreadableError" });
+  assert.equal(backend.records.get(api.SETTINGS_KEY).value.filter.rules.length, 2);
+  await api.applyQuickMuteAddAtomic(ctx, "hide: text contains \"three\"");
+  assert.equal(backend.records.get(api.SETTINGS_KEY).value.filter.rules.length, 3);
+});
+
+test("a daily AI budget that can't be read blocks the request instead of starting from zero", async () => {
+  const { api, backend, boot } = await library(1);
+  const gateway = await boot();
+  const budget = { maxRequestBytes: 1_000, dailyBytes: 1_000 };
+  const first = new api.IntegrationUsageLedger(gateway);
+  assert.equal((await first.reserveAi(900, budget)).allowed, true);
+
+  const second = new api.IntegrationUsageLedger(gateway);
+  backend.failures = 1_000;
+  assert.equal((await second.reserveAi(900, budget)).allowed, false);
+  backend.failures = 0;
+  assert.equal((await second.reserveAi(900, budget)).allowed, false, "900 of today's 1,000 are already spent");
+  assert.equal((await second.reserveAi(50, budget)).allowed, true);
+});
+
+test("marking a job as failed never throws, even when the job list can't be read", async () => {
+  const { api, backend, boot } = await library(1);
+  const store = new api.CheckpointStore(await boot());
+  backend.failures = 1_000;
+  assert.equal(await store.fail("job-1", new Error("no room")), false);
+});
+
 test("a failed read of one post list is passed through profiles", async () => {
   const { api, backend, boot } = await library(1);
   const gateway = await boot();
   const scoped = api.createProfileStorageGateway(gateway, "main");
   await scoped.set(PROBE, { version: 1, seen: ["1"] });
   backend.failures = 1_000;
-  await scoped.get(PROBE, null);
-  assert.equal(scoped.isUnreadable(PROBE), true);
+  assert.deepEqual(await scoped.read(PROBE, null), { value: null, ok: false });
   await assert.rejects(scoped.set(PROBE, { version: 1, seen: [] }), { name: "StorageUnreadableError" });
   backend.failures = 0;
-  assert.deepEqual(await scoped.get(PROBE, null), { version: 1, seen: ["1"] });
-  assert.equal(scoped.isUnreadable(PROBE), false);
+  assert.deepEqual(await scoped.read(PROBE, null), { value: { version: 1, seen: ["1"] }, ok: true });
 });

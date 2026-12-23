@@ -36,10 +36,16 @@ export interface StorageGateway {
    */
   measureCollections?(): Promise<DurableStorageBreakdown | null>;
   /**
-   * True when the last read of this key failed, so what `get` returned was the caller's own
-   * default and not what is stored. Writing back something built on it would erase the real value.
+   * `get`, and whether the answer came from storage. When `ok` is false the read failed and
+   * `value` is only the caller's default, so writing back something built on it would erase what
+   * is really stored. Read through `readStored` or `mutateStored`, which refuse to.
    */
-  isUnreadable?(key: string): boolean;
+  read?<T>(key: string, fallback: T): Promise<StoredRead<T>>;
+}
+
+export interface StoredRead<T> {
+  value: T;
+  ok: boolean;
 }
 
 /** Thrown in place of a write that would replace stored data nobody managed to read. */
@@ -143,21 +149,31 @@ export function reportStorageError(key: string, error: unknown, op: "read" | "wr
   onWriteError?.(key, error, op);
 }
 
-/** Reports and throws when the read just made of `key` failed. */
-export function refuseUnreadable(storage: StorageGateway, key: string, op: "read" | "write"): void {
-  if (!storage.isUnreadable?.(key)) return;
+/** Reports that `key` couldn't be read, and gives back the error to throw. */
+export function unreadable(key: string, op: "read" | "write"): StorageUnreadableError {
   const error = new StorageUnreadableError(key);
   reportStorageError(key, error, op);
-  throw error;
+  return error;
+}
+
+/** For a caller that has something sensible to do when the read fails. */
+export async function tryRead<T>(storage: StorageGateway, key: string, fallback: T): Promise<StoredRead<T>> {
+  return storage.read ? storage.read(key, fallback) : { value: await storage.get(key, fallback), ok: true };
 }
 
 /**
- * A read for a store that keeps what it loaded. A failed read throws here instead of passing for
- * an empty store, so the caller can try again rather than remember "nothing saved".
+ * A read for anything that keeps what it loaded or writes it back changed. A failed read throws
+ * here instead of passing for an empty store, so the caller can try again rather than remember
+ * "nothing saved". Pass `"write"` when the read is the first half of a change.
  */
-export async function readStored<T>(storage: StorageGateway, key: string, fallback: T): Promise<T> {
-  const value = await storage.get<T>(key, fallback);
-  refuseUnreadable(storage, key, "read");
+export async function readStored<T>(
+  storage: StorageGateway,
+  key: string,
+  fallback: T,
+  op: "read" | "write" = "read"
+): Promise<T> {
+  const { value, ok } = await tryRead(storage, key, fallback);
+  if (!ok) throw unreadable(key, op);
   return value;
 }
 

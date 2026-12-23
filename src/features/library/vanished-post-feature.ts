@@ -1,5 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { mutateStored } from "../../platform/storage-lock.ts";
 import { postStatusId } from "../../platform/x-dom-adapter.ts";
 import { isStatusPageMissing } from "../account-cleanup/dom.ts";
@@ -209,14 +209,14 @@ interface StoredVanishedIndex {
 }
 
 async function readUnavailableIndex(storage: StorageGateway): Promise<Set<string>> {
-  const storedIndex = await storage.get<StoredVanishedIndex | undefined>(VANISHED_INDEX_KEY, undefined);
+  const storedIndex = await readStored<StoredVanishedIndex | undefined>(storage, VANISHED_INDEX_KEY, undefined);
   if (storedIndex && storedIndex.version === 1 && Array.isArray(storedIndex.ids)) {
     return new Set(storedIndex.ids.filter((id): id is string => typeof id === "string" && id.length > 0));
   }
   // One-time seed from existing stores so legacy or restored marked posts are still cleared when
   // revisited, while subsequent live status navigations read only this tiny single key.
   const ids = new Set<string>();
-  const bmSnapshot = await storage.get<StoredBookmarksLike>(BOOKMARKS_KEY, { entries: [] });
+  const bmSnapshot = await readStored<StoredBookmarksLike>(storage, BOOKMARKS_KEY, { entries: [] });
   if (Array.isArray(bmSnapshot?.entries)) {
     for (const entry of bmSnapshot.entries) {
       if (typeof entry?.tweetId === "string" && typeof entry.lastSeenUnavailableAt === "string" && entry.lastSeenUnavailableAt.length > 0) {
@@ -224,7 +224,7 @@ async function readUnavailableIndex(storage: StorageGateway): Promise<Set<string
       }
     }
   }
-  const cpSnapshot = await storage.get<StoredCheckpointsLike>(CHECKPOINT_KEY, { jobs: {}, records: {} });
+  const cpSnapshot = await readStored<StoredCheckpointsLike>(storage, CHECKPOINT_KEY, { jobs: {}, records: {} });
   if (cpSnapshot?.records && typeof cpSnapshot.records === "object") {
     for (const list of Object.values(cpSnapshot.records)) {
       if (!Array.isArray(list)) continue;

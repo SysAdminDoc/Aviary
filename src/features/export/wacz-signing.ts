@@ -135,7 +135,7 @@ export class WaczSigningKeyStore implements WaczDigestSigner {
       throw new Error("The stored WACZ signing keypair is invalid and was not replaced");
     }
     const identity = await withStorageLock(WACZ_SIGNING_KEY, async (fence) => {
-      const stored = await this.#storage.get<unknown>(WACZ_SIGNING_KEY, undefined);
+      const stored = await readStored<unknown>(this.#storage, WACZ_SIGNING_KEY, undefined, "write");
       if (stored !== undefined && stored !== null) {
         return readIdentity(stored);
       }

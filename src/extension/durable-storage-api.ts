@@ -1,4 +1,5 @@
 import {
+  DURABLE_CLOSED_CODE,
   DURABLE_DATABASE_NAME,
   DURABLE_META_KEY,
   DURABLE_OBJECT_STORE,
@@ -325,7 +326,9 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
       if (candidate.code === "storage-fence-lost") {
         throw new StorageFenceLostError(candidate.error);
       }
-      throw new Error(candidate.error ?? "The extension storage request failed");
+      throw Object.assign(new Error(candidate.error ?? "The extension storage request failed"), {
+        code: DURABLE_CLOSED_CODE
+      });
     }
     return candidate.result;
   }

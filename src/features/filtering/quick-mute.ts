@@ -7,7 +7,7 @@ import {
   SETTINGS_KEY,
   type AviarySettings
 } from "../../platform/settings.ts";
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { withStorageLock } from "../../platform/storage-lock.ts";
 import { compileRules } from "./rules.ts";
 
@@ -115,7 +115,7 @@ export async function applyQuickMuteAddAtomic(
   if (ctx.storage) {
     const storage = ctx.storage;
     return withStorageLock(SETTINGS_KEY, async (fence) => {
-      const current = await storage.get<unknown>(SETTINGS_KEY, cloneSettings(ctx.settings));
+      const current = await readStored<unknown>(storage, SETTINGS_KEY, cloneSettings(ctx.settings), "write");
       const envelope = readSettingsEnvelope(current);
       const latest = envelope.settings;
       if (latest.filter.rules.some((entry) => entry.trim().toLowerCase() === normalizedCandidate)) {
@@ -197,7 +197,7 @@ export async function applyQuickMuteUndoAtomic(
   if (ctx.storage) {
     const storage = ctx.storage;
     await withStorageLock(SETTINGS_KEY, async (fence) => {
-      const current = await storage.get<unknown>(SETTINGS_KEY, cloneSettings(ctx.settings));
+      const current = await readStored<unknown>(storage, SETTINGS_KEY, cloneSettings(ctx.settings), "write");
       const envelope = readSettingsEnvelope(current);
       const latest = envelope.settings;
       const next = cloneSettings(latest);

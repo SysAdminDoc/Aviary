@@ -169,13 +169,16 @@ export interface ExportJobActionResult {
   error?: string;
 }
 
-export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<ExportRunResult> {
-  if (!checkpointStore) {
-    checkpointStore = new CheckpointStore(ctx.storage);
-    await checkpointStore.load();
-  }
+/** The job list, read again if it couldn't be read the last time. */
+async function openJobs(ctx: FeatureContext): Promise<CheckpointStore> {
+  const jobs = checkpointStore ??= new CheckpointStore(ctx.storage);
+  await jobs.load();
+  return jobs;
+}
 
-  const jobs = checkpointStore;
+export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<ExportRunResult> {
+  // Each step below loads the list itself, under `track`.
+  const jobs = checkpointStore ??= new CheckpointStore(ctx.storage);
   const jobId = `job-${Date.now()}`;
   const formats = selectSupportedFormats(ctx.settings.export.formats);
   // The file is what was asked for. A browser with no room left can still make one, and that's
@@ -263,10 +266,11 @@ export interface StandaloneHtmlSnapshotRunResult {
 export async function exportStandaloneHtmlSnapshot(
   ctx: FeatureContext
 ): Promise<StandaloneHtmlSnapshotRunResult> {
-  if (!checkpointStore) {
-    checkpointStore = new CheckpointStore(ctx.storage);
-    await checkpointStore.load();
-  }
+  // The posts are on the page. Without the job list they only miss what was saved about them.
+  const jobs = await openJobs(ctx).catch((error: unknown) => {
+    ctx.diagnostics.warn("Saved posts couldn't be read for the snapshot", errorDetails(error));
+    return null;
+  });
 
   const initialRecords = collectExportRecords(document, ctx.route.surface, {
     mediaMetadata: getCapturedMediaMetadata
@@ -292,9 +296,9 @@ export async function exportStandaloneHtmlSnapshot(
     initialRecords.map((record) => record.tweetId).filter((id): id is string => Boolean(id))
   );
   const matchedStored: ExportRecord[] = [];
-  if (visibleIds.size > 0) {
-    for (const job of checkpointStore.list()) {
-      for (const stored of checkpointStore.records(job.jobId)) {
+  if (jobs && visibleIds.size > 0) {
+    for (const job of jobs.list()) {
+      for (const stored of jobs.records(job.jobId)) {
         if (stored.tweetId && visibleIds.has(stored.tweetId)) {
           matchedStored.push(stored);
         }
@@ -400,13 +404,10 @@ function snapshotHtmlFilename(folderHint: string): string {
 
 /** Builds a local-only reader from every captured post already in the checkpoint store. */
 export async function rebuildCapturedThreads(ctx: FeatureContext): Promise<CapturedThreadExportResult> {
-  if (!checkpointStore) {
-    checkpointStore = new CheckpointStore(ctx.storage);
-    await checkpointStore.load();
-  }
+  const jobs = await openJobs(ctx);
   const byKey = new Map<string, ExportRecord>();
-  for (const job of checkpointStore.list()) {
-    for (const record of checkpointStore.records(job.jobId)) {
+  for (const job of jobs.list()) {
+    for (const record of jobs.records(job.jobId)) {
       if (!record.tweetId) continue;
       const key = `tweet:${record.tweetId}`;
       const previous = byKey.get(key);

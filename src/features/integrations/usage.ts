@@ -1,5 +1,5 @@
 import type { IntegrationSettings } from "../../platform/settings.ts";
-import type { StorageGateway } from "../../platform/storage.ts";
+import { tryRead, type StorageGateway } from "../../platform/storage.ts";
 import { replaceStored, withStorageLock } from "../../platform/storage-lock.ts";
 
 export const INTEGRATION_USAGE_KEY = "aviary.integration.usage.v1";
@@ -75,6 +75,8 @@ const EMPTY: UsageState = { schemaVersion: 1, days: [] };
  * Stores counters only. No provider, endpoint, credential, prompt, post text, or embedding
  * content enters this record, so a usage history can be inspected or backed up safely.
  */
+const USAGE_NOT_SAVED = "Today's usage couldn't be saved, so the request was stopped.";
+
 export class IntegrationUsageLedger {
   readonly #storage: StorageGateway;
   #state: UsageState = { schemaVersion: 1, days: [] };
@@ -176,15 +178,16 @@ export class IntegrationUsageLedger {
     // than replaced by it: the counters only ever go up within a day, so taking the higher of the
     // two can never under-count -- which keeps the budget exact even on a backend whose read lags
     // its own write.
-    this.#state = mergeHighest(
-      this.#state,
-      normalizeState(await this.#storage.get<unknown>(INTEGRATION_USAGE_KEY, EMPTY))
-    );
+    const { value: stored, ok } = await tryRead<unknown>(this.#storage, INTEGRATION_USAGE_KEY, EMPTY);
+    this.#state = mergeHighest(this.#state, normalizeState(stored));
     const bytes = Math.max(0, Math.floor(Number.isFinite(requestBytes) ? requestBytes : 0));
     const maxRequestBytes = finiteLimit(budget.maxRequestBytes);
     const dailyLimitBytes = finiteLimit(budget.dailyBytes);
     const current = this.snapshot();
     const usedBytes = kind === "ai" ? current.ai.bytes : current.embedding.bytes;
+    if (!ok) {
+      return this.blocked(kind, bytes, usedBytes, dailyLimitBytes, USAGE_NOT_SAVED);
+    }
     if (overBudget(maxRequestBytes, bytes)) {
       return this.blocked(
         kind,
@@ -228,7 +231,7 @@ export class IntegrationUsageLedger {
         bytes,
         usedBytes,
         dailyLimitBytes,
-        "Today's usage couldn't be saved, so the request was stopped."
+        USAGE_NOT_SAVED
       );
     }
     this.#lastBlocked = null;
