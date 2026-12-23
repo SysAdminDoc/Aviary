@@ -130,8 +130,11 @@ notice, network status, and budget before provider work begins. Per-request and 
 limits are configurable in Integrations; profile-scoped usage history stores counters only, never
 API keys or raw prompts. Local-only mode and disabled integrations make zero provider requests.
 
-Aviary can also refuse X's general analytics beacons, the tracking pings sent as you scroll,
-click and pause. That broader privacy control is off by default. Ad protection is separate: the
+Aviary can also refuse X's usage and speed reports, the ones sent as you scroll, click and pause.
+It covers the old site and the rebuilt one, and only the reports themselves: reading the timeline
+from the same address still works. X gets an empty "delivered" answer, because a failed report is
+one its client sends again. The setting is off by default. If X shows its ad blocker notice in place
+of For You, Aviary names the setting that's the likely cause and offers to turn it off. Ad protection is separate: the
   userscript answers only X's exact promoted-content logger locally at document start when the
   manager exposes the page world, while the
   extension blocks the same URL before a connection through one host-scoped session rule for each

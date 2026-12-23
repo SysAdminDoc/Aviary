@@ -64,6 +64,7 @@
 - **Long posts no longer save half their text without telling you.** If you save a post before pressing Show more, Aviary marks the copy and fills it in once the full text appears. Exported pages label those posts too.
 - **You'll know if X stops sending readable posts.** The Export section shows how many of the last 100 captured posts came without text, without a date or cut off, and a message appears if most of them have no text.
 - **Reposts keep all their buttons and details.** When X puts the original post inside the repost, Aviary now reads both as one post, so saving, downloads, account cleanup and exact times keep working on it.
+- **"Refuse X's analytics beacons" works on X's new site.** X moved its usage and speed reports to new addresses, so most of them were going out with the setting on. They're refused again, and only the reports are. If X answers with its ad blocker notice, Aviary tells you which setting is the likely cause and gives you a button to turn it off.
 
 ## 1.54.3 (2026-12-22)
 

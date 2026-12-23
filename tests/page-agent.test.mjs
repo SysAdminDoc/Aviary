@@ -601,7 +601,8 @@ test("XHR capture accepts text responses and ignores non-GraphQL API traffic", a
   try {
     sendConfig(target, PAGE_CHANNEL, {
       blockAds: true,
-      blockBeacons: true,
+      // Off: a POST to viewer_context is a speed report, which this setting refuses.
+      blockBeacons: false,
       captureGraphql: false,
       captureMediaMetadata: true,
       forceVideoQuality: false
@@ -665,8 +666,12 @@ function sendConfig(target, channel, config) {
 // at OPENED. The sibling paths deliberately fake benign completion — fetch answers 204, sendBeacon
 // returns true — precisely so X's client does not sit waiting or retry. The XHR path did neither,
 // so anything gating a retry queue on completion would have waited for good.
+//
+// It then finished as a network error (status 0, `error`). X's rebuilt client puts a failed report
+// back in its queue and counts it as an ad blocker, so that expectation was wrong: the XHR has to
+// answer the way fetch does.
 
-test("a refused XHR completes as a network error instead of hanging", async () => {
+test("a refused XHR completes as delivered instead of hanging", async () => {
   const { installPageAgent, PAGE_CHANNEL } = await importSourceModule("src/page/page-agent.ts");
   const target = fakeWindow(async (input) => new Response(`served:${String(input)}`, { status: 200 }));
   const uninstall = installPageAgent(target);
@@ -683,6 +688,7 @@ test("a refused XHR completes as a network error instead of hanging", async () =
     const events = [];
     const xhr = Object.create(target.XMLHttpRequest.prototype);
     xhr.onreadystatechange = () => events.push(`readystatechange:${xhr.readyState}`);
+    xhr.onload = () => events.push("load");
     xhr.onerror = () => events.push("error");
     xhr.onloadend = () => events.push("loadend");
 
@@ -691,11 +697,11 @@ test("a refused XHR completes as a network error instead of hanging", async () =
 
     assert.equal(target.calls.xhrSend.length, 0, "the request itself must never leave");
     assert.equal(xhr.readyState, 4, "a refused request must reach DONE, not sit at OPENED");
-    assert.equal(xhr.status, 0, "status 0 is how an offline request presents");
+    assert.equal(xhr.status, 204, "the same empty answer a refused fetch gets");
     assert.deepEqual(
       events,
-      ["readystatechange:4", "error", "loadend"],
-      "the completion sequence must match a failed network request"
+      ["readystatechange:4", "load", "loadend"],
+      "the completion sequence must match a request that worked"
     );
   } finally {
     uninstall();
@@ -721,12 +727,12 @@ test("a listener throwing during refusal does not stop the remaining completion 
     xhr.onreadystatechange = () => {
       throw new Error("a page handler that throws");
     };
-    xhr.onerror = () => seen.push("error");
+    xhr.onload = () => seen.push("load");
     xhr.onloadend = () => seen.push("loadend");
 
     xhr.open("POST", "https://x.com/i/api/1.1/promoted_content/log.json");
     assert.doesNotThrow(() => xhr.send("event=impression"), "the refusal must not surface as a throw");
-    assert.deepEqual(seen, ["error", "loadend"], "later events still have to fire");
+    assert.deepEqual(seen, ["load", "loadend"], "later events still have to fire");
   } finally {
     uninstall();
   }

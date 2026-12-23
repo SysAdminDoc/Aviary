@@ -47,6 +47,7 @@ import { postCardFeature } from "./features/media/post-card-feature.ts";
 import { mediaPresentationFeature } from "./features/media/media-presentation.ts";
 import { FeatureRegistry, type FeatureContext } from "./features/registry.ts";
 import { setLocalOnlyPolicy } from "./features/integrations/network-policy.ts";
+import { adBlockerNoticeFeature } from "./features/privacy/ad-blocker-notice.ts";
 import { pageHookCounters, pageHooksFeature } from "./features/privacy/page-hooks.ts";
 import {
   adProtectionCounters,
@@ -521,6 +522,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   registry.register(mobileTouchFeature);
   // Registered before networkCapture: it owns the page-side config that switches capture on.
   registry.register(pageHooksFeature);
+  registry.register(adBlockerNoticeFeature);
   if (!EXTENSION_LAZY) {
     for (const feature of optionalFeatureModules) {
       if (feature.id === "export.networkCapture" || feature.id === "ai.commandMenu") {

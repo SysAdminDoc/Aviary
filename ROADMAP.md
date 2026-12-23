@@ -59,7 +59,7 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - Hide "More From This Author": Control Panel for Twitter matches the block by its `/i/user/` "See more" link (`#904`).
 - `F132` (ad labels in more languages): X publishes its own translations, so no live captures are needed. Replaced by `F466`.
 - `F374` (ad request matcher): X's code sends signed-in requests to `x.com/i/api/…`, which the matcher covers. Only a live check is left.
-- Detect X's ad-blocker warning: X's code has a "client events are blocked" state and an ad-blocker notice. See `F465`.
+- Detect X's ad-blocker warning: X's code has a "client events are blocked" state and an ad-blocker notice with its own icon. Aviary now looks for it; seeing the real one is still owed.
 - `F439` (Firefox consent): required for new add-ons since 2025-11-03, not yet for updates to existing ones. Changing the add-on ID leaves every current library behind, see `F473`.
 - `F125` (distribution): Greasy Fork's 2 MB limit and OpenUserJS's 1 MB limit rule out the current 3.2 MB script. `awesome-userscripts` accepts one script per pull request.
 - `F375` (missing CRX key): Chrome installs packages hosted outside its store only on Linux or through company policy, so releasing without the CRX affects few people.
@@ -67,13 +67,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 ### P0
 
 ### P1
-
-- [ ] P1 — F465: Make "Refuse X's analytics beacons" work on the new client without breaking X
-  Why: The setting promises to stop tracking pings, and X's main ones now use addresses it doesn't match.
-  Evidence: X's public code sends client events to `/1.1/flow/timeline.json` and performance logs to `/1.1/graphql/viewer_context.json`. `TELEMETRY_PATTERNS` in `src/page/page-agent.ts` covers neither. uBlock Origin's rule for the first broke x.com (`uBlockOrigin/uAssets#34405`), and its current list covers only the second. X's code also tracks when client events are blocked and contains an ad-blocker notice.
-  Touches: `page-agent.ts`, `docs/FAQ.md`, `docs/FEATURES.md`, the privacy section, nine translations, tests.
-  Acceptance: POST requests to both addresses get an empty success answer through fetch, XHR and beacons, and GET requests pass. The timeline, search and posting work with the setting on in a signed-in session. If X's ad-blocker notice appears, Aviary says which setting is the likely cause and offers to turn it off. Until that session passes, the setting's text states what it covers.
-  Complexity: M
 
 - [ ] P1 — F466: Match ads using X's own wording
   Why: In six of the nine languages Aviary says it covers, X's exact ad, promoted or partnership label isn't in the list, so ads can stay visible.

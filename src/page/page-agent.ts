@@ -203,6 +203,11 @@ export function sanitizeCapturedGraphqlPayload(
  * analytics host. GraphQL lives at `/i/api/graphql/`, which none of these can match -- that
  * separation is asserted directly in tests/page-agent.test.mjs, because a matcher that is one
  * character too greedy here would silently break the timeline rather than fail a check.
+ *
+ * The rebuilt client has no `jot` call. It posts usage events to `flow/timeline.json` and speed
+ * reports to `graphql/viewer_context.json`, on x.com or api.x.com. Only the POST is a report: a
+ * filter list that refused the first address outright took the timeline down with it in September
+ * 2026, so a GET always passes.
  */
 const TELEMETRY_PATTERNS: RegExp[] = [
   /\/i\/api\/[^/]+\/jot(?:\/|$)/i,
@@ -210,11 +215,31 @@ const TELEMETRY_PATTERNS: RegExp[] = [
   /^https?:\/\/analytics\.twitter\.com\//i
 ];
 
-export function isTelemetryUrl(url: string): boolean {
+const REPORT_PATHS = new Set(["/1.1/flow/timeline.json", "/1.1/graphql/viewer_context.json"]);
+const AD_LOG_PATH = "/1.1/promoted_content/log.json";
+
+export function isTelemetryUrl(url: string, method = "GET"): boolean {
   if (!url) {
     return false;
   }
-  return TELEMETRY_PATTERNS.some((pattern) => pattern.test(url));
+  if (TELEMETRY_PATTERNS.some((pattern) => pattern.test(url))) {
+    return true;
+  }
+  return method.toUpperCase() === "POST" && REPORT_PATHS.has(xApiPath(url) ?? "");
+}
+
+/** The API path X's client asked for, whichever of its two addresses it used, or null off X. */
+function xApiPath(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl, "https://x.com");
+    const host = url.hostname.toLowerCase();
+    if (host === "api.x.com" || host === "api.twitter.com") {
+      return url.pathname;
+    }
+    return X_GRAPHQL_HOSTNAMES.has(host) && url.pathname.startsWith("/i/api/") ? url.pathname.slice("/i/api".length) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -226,27 +251,16 @@ export function isTelemetryUrl(url: string): boolean {
  * traffic. Keep this matcher deliberately narrower than the DOM detector.
  */
 export function isAdRequestUrl(rawUrl: string): boolean {
-  if (!rawUrl) {
-    return false;
-  }
-  try {
-    const url = new URL(rawUrl, "https://x.com");
-    return (
-      X_GRAPHQL_HOSTNAMES.has(url.hostname.toLowerCase()) &&
-      url.pathname === "/i/api/1.1/promoted_content/log.json"
-    );
-  } catch {
-    return false;
-  }
+  return Boolean(rawUrl) && xApiPath(rawUrl) === AD_LOG_PATH;
 }
 
 /**
- * Finishes a refused XMLHttpRequest the way a failed network request finishes: readyState DONE,
- * status 0, then `readystatechange`, `error`, and `loadend`. Every field is written defensively --
+ * Finishes a refused XMLHttpRequest the way an accepted report finishes: readyState DONE, an empty
+ * 204, then `readystatechange`, `load`, and `loadend`. Every field is written defensively --
  * a real XHR's readyState and status are read-only accessors, so this defines them on the instance
  * and gives up quietly if the object refuses, which is no worse than the previous behaviour.
  */
-function completeAsNetworkError(xhr: Record<string, unknown>): void {
+function completeAsDelivered(xhr: Record<string, unknown>): void {
   const define = (name: string, value: unknown): void => {
     try {
       Object.defineProperty(xhr, name, { configurable: true, value });
@@ -255,10 +269,10 @@ function completeAsNetworkError(xhr: Record<string, unknown>): void {
     }
   };
   define("readyState", 4);
-  define("status", 0);
-  define("statusText", "");
+  define("status", 204);
+  define("statusText", "No Content");
   define("responseText", "");
-  define("response", "");
+  define("response", xhr.responseType === "" || xhr.responseType === "text" || xhr.responseType === undefined ? "" : null);
 
   const dispatch = (type: string): void => {
     try {
@@ -277,7 +291,7 @@ function completeAsNetworkError(xhr: Record<string, unknown>): void {
     }
   };
   dispatch("readystatechange");
-  dispatch("error");
+  dispatch("load");
   dispatch("loadend");
 }
 
@@ -624,7 +638,7 @@ export function installPageAgent(
         return originalSendBeacon.call(target.navigator, url, data);
       }
       try {
-        const category = blockedRequestCategory(ownState.config, String(url));
+        const category = blockedRequestCategory(ownState.config, String(url), "POST");
         if (category) {
           emit("blocked", { url: String(url), via: "sendBeacon", at: now(), category });
           // Report success: a refused beacon must look delivered, or X's client retries it.
@@ -645,6 +659,7 @@ export function installPageAgent(
       if (state === ownState) {
         try {
           this.__aviaryUrl = requestUrl(String(args[1] ?? ""), target.location?.origin);
+          this.__aviaryMethod = String(args[0] ?? "GET");
         } catch {
           // a frozen XHR instance is not worth failing the request over
         }
@@ -658,15 +673,13 @@ export function installPageAgent(
       try {
         const url = String(this.__aviaryUrl ?? "");
         const config = ownState.config;
-        const category = blockedRequestCategory(config, url);
+        const category = blockedRequestCategory(config, url, String(this.__aviaryMethod ?? "GET"));
         if (category) {
           emit("blocked", { url, via: "xhr", at: now(), category });
-          completeAsNetworkError(this);
-          // A refused request still has to finish. The fetch path answers 204 and the beacon path
-          // returns true precisely so X's client sees a completed call; returning here left the
-          // XHR in state OPENED forever, so any caller waiting on completion -- a retry queue, a
-          // promise wrapper -- would wait for good. Present it the way an offline request does:
-          // DONE with status 0, then error and loadend.
+          // The same answer the fetch path gives. An offline-looking failure is worse than none:
+          // X's client puts a failed report back in its queue and sends it again, and counts the
+          // failures as an ad blocker.
+          completeAsDelivered(this);
           return;
         }
         armXhrGraphqlCapture(this, url, config);
@@ -810,7 +823,7 @@ function makePatchedFetch(
 
     const config = ownState.config;
 
-    const blockedCategory = blockedRequestCategory(config, url);
+    const blockedCategory = blockedRequestCategory(config, url, requestMethod(input, init));
     if (blockedCategory) {
       emit("blocked", { url, via: "fetch", at: now(), category: blockedCategory });
       // 204 rather than a rejection: a thrown fetch surfaces in X's own error reporting, which is
@@ -1351,14 +1364,20 @@ function normalizeConfig(payload: unknown): PageAgentConfig {
   };
 }
 
+function requestMethod(input: RequestInfo | URL, init: RequestInit | undefined): string {
+  const own = typeof input === "object" && "method" in input ? input.method : undefined;
+  return String(init?.method ?? own ?? "GET");
+}
+
 function blockedRequestCategory(
   config: PageAgentConfig,
-  url: string
+  url: string,
+  method: string
 ): "ad" | "analytics" | null {
   if (config.blockAds && isAdRequestUrl(url)) {
     return "ad";
   }
-  if (config.blockBeacons && isTelemetryUrl(url)) {
+  if (config.blockBeacons && isTelemetryUrl(url, method)) {
     return "analytics";
   }
   return null;

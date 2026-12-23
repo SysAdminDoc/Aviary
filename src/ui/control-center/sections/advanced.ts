@@ -22,7 +22,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
       ),
       ctx.toggleRow(
         "Refuse X's analytics beacons",
-        "Stops the tracking pings X sends as you scroll, click and pause. Only the analytics endpoints are refused. Timeline, media and login traffic is untouched.",
+        "Stops the usage and speed reports X sends as you scroll, click and pause, on its old site and its new one. Nothing else is refused, so posts, media and signing in work as usual.",
         ctx.options.settings.privacy.blockAnalyticsBeacons,
         async (checked) => {
           ctx.options.settings.privacy.blockAnalyticsBeacons = checked;

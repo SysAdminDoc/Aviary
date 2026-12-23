@@ -518,7 +518,7 @@ Every control Aviary offers, by Control Center page. 169 controls across 15 page
 | Control | What it does |
 | --- | --- |
 | Local-only mode | Blocks Aria2, crossposting, AI and embedding requests. Photos and videos still come from X. Turning on a connection turns this off. |
-| Refuse X's analytics beacons | Stops the tracking pings X sends as you scroll, click and pause. Only the analytics endpoints are refused. Timeline, media and login traffic is untouched. |
+| Refuse X's analytics beacons | Stops the usage and speed reports X sends as you scroll, click and pause, on its old site and its new one. Nothing else is refused, so posts, media and signing in work as usual. |
 | Monitor selector health | Checks whether the parts of X that Aviary relies on are still there. |
 | Switch profile | A choice control. |
 | New profile | Starts empty. Useful for a second account or another archive. |

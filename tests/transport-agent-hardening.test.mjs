@@ -18,9 +18,9 @@ test("uninstallPageAgent leaves wrapped fetch/XHR/sendBeacon inert even when ano
   class FakeXhr {
     constructor() {
       this.events = [];
-      this.onerrorCount = 0;
-      this.onerror = () => {
-        this.onerrorCount += 1;
+      this.onloadCount = 0;
+      this.onload = () => {
+        this.onloadCount += 1;
       };
     }
     open() {}
@@ -65,7 +65,7 @@ test("uninstallPageAgent leaves wrapped fetch/XHR/sendBeacon inert even when ano
 
   installPageAgent(target);
 
-  // Verify XHR error handler fires once (not twice) when blocking while installed,
+  // Verify the XHR load handler fires once (not twice) when blocking while installed,
   // and aborted GraphQL fetch does not leak unhandledrejection.
   const origProgressEvent = globalThis.ProgressEvent;
   if (typeof globalThis.ProgressEvent !== "function") {
@@ -84,8 +84,8 @@ test("uninstallPageAgent leaves wrapped fetch/XHR/sendBeacon inert even when ano
     const blockedXhr = new FakeXhr();
     blockedXhr.open("POST", "https://x.com/i/api/1.1/promoted_content/log.json");
     blockedXhr.send();
-    assert.equal(blockedXhr.onerrorCount, 1, "XHR onerror must fire exactly once via dispatchEvent");
-    assert.ok(blockedXhr.events.includes("error"), "ProgressEvent dispatchEvent branch must have executed");
+    assert.equal(blockedXhr.onloadCount, 1, "XHR onload must fire exactly once via dispatchEvent");
+    assert.ok(blockedXhr.events.includes("load"), "ProgressEvent dispatchEvent branch must have executed");
 
     await target.fetch("https://api.x.com/graphql/abc/HomeTimeline");
     await new Promise((r) => setTimeout(r, 20));

@@ -33,6 +33,7 @@ Also owed here: open a repost on a signed-in Home timeline and note whether X ke
 Also owed on the same session:
 - **Use the browser's right-click menu** (Downloads): on Home and on one open post, right-click a photo and a video. The browser's menu should open with Save image and "Download media with Aviary". Then right-click a picture in X Chat, where X's own menu should still open. Tests cover a page whose handlers sit on the document, as X's do.
 - **Clean tracking from links** (Library): with it on, use Share, then Copy link on a post and paste it somewhere. It should be `https://x.com/<handle>/status/<id>` and nothing more. Tests cover all three ways a page can copy, so this only says which one X uses.
+- **Refuse X's analytics beacons** (Advanced): turn it on, reload, then scroll Home and For You, run a search and open the composer. All of it should work, and the Network tab should show no POST to `flow/timeline.json` or `viewer_context.json`. Post something only on a test account. If X's ad blocker notice turns up, Aviary's message should name the setting. Tests cover both addresses, all three ways of sending, and a copy of how X's client reads the answer.
 
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check before cutting `v1.55.0`.
 
@@ -303,14 +304,17 @@ X began testing a warning in July 2026 that tells browser users an ad blocker is
 half of its ad protection behind `privacy.networkShield`, so a user who meets that warning can drop
 to structural-only hiding without losing ad suppression.
 
-What is blocked is the *automatic* part: detecting the warning and reporting it in Trust. The
-warning is behind a limited rollout, appears in no `_decoded/` capture, and its container, copy, and
-whether it carries any stable test id are all unknown. A selector written from a news screenshot is
-exactly the speculative contract this repository refuses.
+Updated 2026-12-23: the message half is built. X's public code shows when the notice appears (its
+client recorded blocked usage reports, the tab is For You, and an experiment flag is on) and that the
+notice carries the icon `icon-person-sparkle` in every language. `src/features/privacy/ad-blocker-notice.ts`
+looks for that icon on Home and names the setting that's the likely cause.
+
+What's still blocked is seeing the real notice: the experiment is off for most accounts and it
+appears in no `_decoded/` capture, so the selector comes from X's code and not from a live page.
 
 Re-entry condition: an operator-authenticated session that actually renders the warning, captured
-privacy-safely into `_decoded/`. Then add it to `SURFACE_SELECTORS`, report it through selector
-health beside the ad-contract observations, and offer the shield toggle from that notice.
+privacy-safely into `_decoded/`. Then confirm the icon selector, add it to `SURFACE_SELECTORS` and
+report it through selector health beside the ad-contract observations.
 
 Also unverified: whether Aviary's exact promoted-logger block is what triggers the warning at all.
 It may key on uBlock-scale request blocking that Aviary does not do. Do not claim causation in UI

@@ -39,7 +39,7 @@ These are the only Aviary-triggered network paths:
 | Semantic search | When you rebuild the index, explicitly add semantic ranking to a query, or enable auto-embedding | Your configured embeddings endpoint; the model and record text sent for each embedding request. The Control Center shows the destination, fields, retention notice, and byte budget before auto-indexing. |
 | Bookmark mirror | Never; it reads only GraphQL responses already delivered to the page when **Keep X's raw responses** is enabled | No new destination. Matching bookmark timeline payloads are parsed locally and the tweet text, handle, permalink, operation name, and timestamp are stored in `aviary.library.bookmarks.v1`. |
 | Captured thread reader | Never; it reads only records already stored in the local export checkpoints | No destination. Root, parent, author, and creation metadata are parsed from captured GraphQL bodies, and missing parents remain local gaps. |
-| Analytics refusal | When beacon blocking is enabled | No new destination; matching analytics beacons are intercepted before they leave the page. |
+| Analytics refusal | When **Refuse X's analytics beacons** is on | No new destination. X's usage and speed reports are answered inside the page, so they never leave it. That covers both the old site's addresses and the ones its rebuilt site uses. |
 
 Every integration is disabled by default and requires an explicit setting, endpoint/credential,
 and (for actions) a user gesture. Local prompt building works without an AI key. The options page
