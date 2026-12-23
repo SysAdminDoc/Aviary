@@ -110,11 +110,13 @@ test("credential fields are masked and offer an explicit reveal", async () => {
     "AI API key",
     "Embedding API key"
   ]) {
-    const index = source.indexOf(`"${label}"`);
-    assert.ok(index > 0, `${label} row is missing`);
-    const call = source.slice(Math.max(0, index - 80), index);
-    assert.ok(
-      call.includes("secretInputRow("),
+    // The panel also names these rows where it nests them under their switch, so look at every row
+    // call that draws the label, not at the first place it is written.
+    const builders = [...source.matchAll(new RegExp(`(\\w+)\\(\\s*"${label}",`, "g"))].map((match) => match[1]);
+    assert.ok(builders.length > 0, `${label} row is missing`);
+    assert.deepEqual(
+      [...new Set(builders)],
+      ["secretInputRow"],
       `${label} must render through secretInputRow, not a plain text field`
     );
   }

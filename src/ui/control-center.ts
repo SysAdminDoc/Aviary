@@ -7,7 +7,7 @@ import {
   isThemeId,
   cloneSettings
 } from "../platform/settings.ts";
-import { formatSize } from "../platform/size.ts";
+import { formatCount, formatSize } from "../platform/size.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
 import { CONTROL_CENTER_CSS, NAV_LAUNCHER_CSS } from "./control-center/styles.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
@@ -465,6 +465,8 @@ export interface ControlCenterOptions {
     followers: number;
     following: number;
     lists: number;
+    /** The most entries any one of these lists keeps. Posts and likes have no such limit. */
+    limit?: number;
     profile: number;
     account: number;
     repairs: {
@@ -516,6 +518,9 @@ export interface BookmarkStatus {
   tags: string[];
   folders: string[];
   mirrored?: number;
+  limit?: number;
+  /** Set once the limit has pushed saved posts out of the library. */
+  trimmed?: { count: number; at: string } | null;
 }
 
 /** One entry in the settings rail: a heading group, a title, and the rows it owns. */
@@ -2511,7 +2516,10 @@ function t(text: string): string {
 function formatCopy(template: string, values: Record<string, string | number>): string {
   const filled = Object.entries(values).reduce(
     (result, [key, value]) =>
-      (value === 1 && panelLocale === "en" ? singularAfter(result, key) : result).replaceAll(`{${key}}`, String(value)),
+      (value === 1 && panelLocale === "en" ? singularAfter(result, key) : result).replaceAll(
+        `{${key}}`,
+        typeof value === "number" ? formatCount(value, panelLocale) : value
+      ),
     template
   );
   return isolateHandles(filled, localeDirection(panelLocale));

@@ -49,7 +49,14 @@ try {
   const { panelCatalog } = await import(pathToFileURL(catOut).href);
 
   const merged = {};
-  for (const locale of LOCALES) merged[locale] = { ...(panelCatalog()[locale] ?? {}) };
+  for (const locale of LOCALES) merged[locale] = {};
+
+  // The built-in file is a fallback for a string the catalog lacks. It used to be applied last, so
+  // every sync put its older wording back over translations that had been corrected since.
+  const applyCatalog = () => {
+    for (const locale of LOCALES) Object.assign(merged[locale], panelCatalog()[locale] ?? {});
+  };
+  if (!additionFiles.includes(builtInAdditions)) applyCatalog();
 
   for (const file of additionFiles) {
     const resolved = path.resolve(file);
@@ -64,6 +71,7 @@ try {
       }
       Object.assign(merged[locale], entries);
     }
+    if (file === builtInAdditions) applyCatalog();
   }
 
   let incomplete = false;

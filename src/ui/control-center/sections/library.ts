@@ -512,6 +512,17 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         })
       )
     );
+    if (status.trimmed && status.limit !== undefined) {
+      rows.push(
+        ctx.dataRow(
+          "Older saved posts removed",
+          ctx.localizedCopy(
+            "{count} so far, most recently {when}. This library holds {limit} posts. Old posts from X go first, and any post with your note, tag, folder or reminder stays.",
+            { count: status.trimmed.count, when: ctx.formatWhen(status.trimmed.at), limit: status.limit }
+          )
+        )
+      );
+    }
 
     const bookmarkRow = ctx.el("div", "av-row av-row-stack");
     bookmarkRow.dataset.avLabel = "Find local bookmarks";

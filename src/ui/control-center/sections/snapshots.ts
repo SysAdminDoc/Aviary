@@ -150,6 +150,27 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
         )
       )
     );
+    const { limit } = archiveLibraryStatus;
+    if (
+      limit !== undefined &&
+      [
+        archiveLibraryStatus.directMessages,
+        archiveLibraryStatus.media,
+        archiveLibraryStatus.followers,
+        archiveLibraryStatus.following,
+        archiveLibraryStatus.lists
+      ].some((count) => count >= limit)
+    ) {
+      rows.push(
+        ctx.dataRow(
+          "Some lists are full",
+          ctx.localizedCopy(
+            "Messages, media, followers, following and lists hold {limit} entries each. The rest are still in the ZIP from X.",
+            { limit }
+          )
+        )
+      );
+    }
     if (archiveLibraryStatus.hasImport) {
       rows.push(
         ctx.dataRow(

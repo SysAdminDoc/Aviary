@@ -13,10 +13,12 @@ import {
 import {
   buildBookmarkExportArtifacts,
   buildBookmarkManagerArtifacts,
+  BOOKMARKS_LIMIT,
   BookmarkStore,
   type BookmarkInput,
   type BookmarkRecord,
-  type CapturedBookmarkInput
+  type CapturedBookmarkInput,
+  type TrimmedBookmarks
 } from "./bookmarks.ts";
 import { extractTweet } from "../media/extract.ts";
 import { postActionBar, postPermalink } from "../../platform/x-dom-adapter.ts";
@@ -119,6 +121,8 @@ export function bookmarkStatus(): {
   tags: string[];
   folders: string[];
   mirrored: number;
+  limit: number;
+  trimmed: TrimmedBookmarks | null;
 } {
   const entries = store?.list() ?? [];
   return {
@@ -126,7 +130,9 @@ export function bookmarkStatus(): {
     due: store?.dueReminders().length ?? 0,
     tags: store?.tags() ?? [],
     folders: store?.folders() ?? [],
-    mirrored: entries.filter((entry) => entry.source === "captured").length
+    mirrored: entries.filter((entry) => entry.source === "captured").length,
+    limit: store?.limit() ?? BOOKMARKS_LIMIT,
+    trimmed: store?.trimmed() ?? null
   };
 }
 

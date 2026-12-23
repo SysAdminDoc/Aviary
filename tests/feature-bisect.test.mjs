@@ -428,7 +428,7 @@ test("the Trust section asks the question, takes the answer, and names the culpr
 
     const click = async (label) => {
       const button = [...shadow.querySelectorAll(".av-button")].find(
-        (candidate) => candidate.textContent === label
+        (candidate) => candidate.dataset.avAction === label || candidate.textContent === label
       );
       if (!button) throw new Error(`missing action: ${label}`);
       button.click();

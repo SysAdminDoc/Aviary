@@ -21,6 +21,7 @@
 - **Settings fit a phone.** The panel fills a small screen, each switch stays beside its label, and long lists of buttons wrap instead of squeezing the text. Between a phone and a full window, fields keep their button on the same line.
 - **Buttons rest when there's nothing to do.** Clear, retry, resume and undo buttons are off until they'd change something, so an empty list doesn't offer to clear itself.
 - **A shorter extension options page.** Each permission says what it's for in a sentence, and the troubleshooting tools sit apart from the permissions.
+- Large counts in the panel use your language's number format, so 12345 reads as 12,345. The same goes for the lists an X archive fills, which now say when they're full.
 
 ### Fixed
 
@@ -50,6 +51,8 @@
 - **Imports count what was kept.** The total used to be what the file held, even when nothing had been stored. Trying a failed import again works now too. It used to report success and store nothing.
 - **An export still downloads when your library is full.** Only the job list falls behind.
 - **X archives with photos and videos import.** One video over 25 MB, or a few thousand photos, was enough to turn the whole archive away with only "Archive import failed." Aviary now reads just the data files, so size doesn't matter much, even past 4 GB. When something is too big, the message names the file, its size and the limit. A cancelled import says it was cancelled, and the summary names the kind of archive it read.
+- **Saved posts with your own notes stay.** Once the library reached 5,000 posts, scrolling through your bookmarks pushed out the oldest ones, notes and all. A post with a note, tag, folder or reminder is never removed now, and posts you saved by hand outlast the ones copied from X. When something does go, the library says how many and when. The FAQ lists what every local list can hold.
+- Japanese, Portuguese, French and German used two different words for a post in some places. They use one now.
 
 ## 1.54.3 (2026-12-22)
 

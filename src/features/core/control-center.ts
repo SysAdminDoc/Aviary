@@ -90,7 +90,7 @@ import {
   ArchiveImportJobStore,
   type ArchiveImportJobActionResult
 } from "../library/archive-import-jobs.ts";
-import { ArchiveLibraryStore } from "../library/archive-library.ts";
+import { ARCHIVE_COLLECTION_LIMIT, ArchiveLibraryStore } from "../library/archive-library.ts";
 import {
   classifyScrollmarkSource,
   importScrollmarkBundle,
@@ -991,6 +991,7 @@ export const controlCenterFeature: FeatureModule = {
           followers: snapshot?.followers.length ?? 0,
           following: snapshot?.following.length ?? 0,
           lists: snapshot?.lists.length ?? 0,
+          limit: ARCHIVE_COLLECTION_LIMIT,
           profile: snapshot?.profile ? 1 : 0,
           account: snapshot?.account ? 1 : 0,
           repairs: snapshot?.lastRepair ?? {

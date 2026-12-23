@@ -254,6 +254,24 @@ Aria2 history, snapshots, bookmarks, notes, cleanup candidates, an account-clean
 jobs, archive-library data, and an optional WACZ signing identity. See the complete key table and clearing guidance in
 [PRIVACY.md](PRIVACY.md).
 
+Most lists have a limit, so they can't grow forever. When one is full, its oldest entries make room.
+
+| List | Holds |
+| --- | --- |
+| Saved posts | 5,000. Anything with your note, tag, folder or reminder always stays. |
+| Direct messages, media, followers, following and lists from an X archive | 10,000 of each. Posts and likes from an archive have no limit. |
+| Exported and captured posts | No limit, unless you set one in Import & export |
+| Follower and following snapshots | 24 |
+| Algorithm label reports | 24 |
+| Cleanup review queue | 5,000 |
+| Hidden posts | 5,000, or the number you pick (100 to 50,000) |
+| Catch-up posts | 4,000, for up to 30 days |
+| Posts marked as seen | 4,000 |
+| Download history | 1,500 |
+| Search by meaning | 400 posts |
+| Action log | 500 |
+| Account notes | No limit |
+
 ## Can Aviary save my X bookmarks locally?
 
 Yes. Turn on **Export → Keep X's raw responses**, then open or scroll through the X bookmark feed.

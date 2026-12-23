@@ -23,6 +23,11 @@ export function formatSize(bytes: number, locale: string): string {
   return numberFormat(locale, options).format(value).replace("kB", "KB");
 }
 
+/** A count in the reader's own number format: "12,345", "12.345", "12 345". */
+export function formatCount(value: number, locale: string): string {
+  return numberFormat(locale, {}).format(value);
+}
+
 function numberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
   try {
     return new Intl.NumberFormat(locale, options);

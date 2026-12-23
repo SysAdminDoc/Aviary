@@ -330,8 +330,8 @@ test("every outcome the AI menu and snippets can reach is copy the user will act
     "result copied to the clipboard.",
     "The result couldn't be copied",
     "The prompt couldn't be copied",
-    "the provider sent back an empty answer",
-    "this would go over your AI limit",
+    "The provider sent back an empty answer",
+    "This would go over your AI limit",
     "Prompt copied to the clipboard",
     "Click into the composer first"
   ];

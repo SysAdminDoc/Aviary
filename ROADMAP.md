@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F458: Keep saved posts that carry the user's own notes
-  Why: Mirroring bookmarks silently deletes older saved posts, including ones the user annotated.
-  Evidence: After mirroring 5,000 posts, a bookmark with a note and tags was gone. `src/features/library/bookmarks.ts` trims the oldest at 5,000 and spares only cleanup copies. No public page mentions the limit.
-  Touches: `bookmarks.ts`, the library section, `docs/FEATURES.md`, tests.
-  Acceptance: Entries with a note, tag, folder or reminder are never trimmed. When others are, the library shows how many and why. The docs state every library limit.
-  Complexity: S
-
 - [ ] P1 — F459: Mark captures that arrive empty, undated or cut off
   Why: Blank posts were stored for weeks with no sign that X had changed its data, and posts saved from the page stop at "Show more" without saying so.
   Evidence: All 63 new-client sample posts were stored blank and no counter changed. `src/features/media/extract.ts:454` saves the visible text with no check for a "Show more" control.

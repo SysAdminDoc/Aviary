@@ -485,7 +485,10 @@ The Control Center "Library" section exposes:
   downloads a Netscape bookmark file (browsers, Karakeep, Linkwarden, linkding, Shaarli) with each
   bookmark's permalink, date, tags, folder and notes, plus the `url,folder,title,note,tags,created`
   CSV Raindrop.io imports. A bookmark with no link at all is left out of both. Removing a bookmark affects only
-  Aviary's local library and leaves X's own bookmark action untouched.
+  Aviary's local library and leaves X's own bookmark action untouched. The library holds 5,000 posts.
+  Past that, the oldest posts from X go first and then the oldest plain saves. A post with a note,
+  tag, folder or reminder is never removed, even if that takes the library over 5,000. The section
+  says how many were removed and when.
 - **Composer snippets**, reusable replies / templates edited in Library and inserted into the focused
   composer from the Snippets toolbar button.
 

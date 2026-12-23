@@ -79,6 +79,7 @@ test("secondary Control Center sections render stable copy through every locale"
           followers: 5,
           following: 6,
           lists: 1,
+          limit: 6,
           profile: 1,
           account: 1,
           repairs: {
@@ -100,6 +101,7 @@ test("secondary Control Center sections render stable copy through every locale"
         retryArchiveImport: async () => ({ ok: true }),
         getIntegrationStatus: () => ({
           aria2: { enabled: true, configured: true },
+          ytDlp: { enabled: true, configured: true },
           bluesky: { enabled: true, configured: true },
           mastodon: { enabled: true, configured: true },
           ai: { enabled: true, configured: true },
@@ -113,7 +115,14 @@ test("secondary Control Center sections render stable copy through every locale"
         semanticSearchQuery: async () => [],
         clearSemanticIndex: async () => {},
         recentIntegrationErrors: () => [],
-        getBookmarkStatus: () => ({ total: 3, due: 1, tags: ["one"], folders: ["folder"] }),
+        getBookmarkStatus: () => ({
+          total: 3,
+          due: 1,
+          tags: ["one"],
+          folders: ["folder"],
+          limit: 5000,
+          trimmed: { count: 12, at: "2026-08-12T12:00:00.000Z" }
+        }),
         searchBookmarks: () => [],
         offlineSearch: () => [],
         offlineSemanticSearch: async () => [],
@@ -187,6 +196,9 @@ test("secondary Control Center sections render stable copy through every locale"
   assert.match(English.text.export, /2 exports kept · 5 query IDs saved/);
   assert.match(English.text.library, /3 saved · 0 from X · 1 due · 1 tag · 1 folder/);
   assert.match(English.text.library, /Search all local collections/);
+  // Both limits used to drop records without a word.
+  assert.match(English.text.library, /12 so far, most recently Aug 12, 2026.*holds 5,000 posts/);
+  assert.match(English.text.snapshots, /Some lists are full.*hold 6 entries each/);
   const expectedControlNames = {
     "av-import-archive": "Import official X archive",
     "av-search-archive": "Search captured records",

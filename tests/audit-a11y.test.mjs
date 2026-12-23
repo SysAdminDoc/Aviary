@@ -76,7 +76,11 @@ test("archive search waits for the typing to stop before it walks the records", 
 
       const input = shadow.querySelector("#av-search-archive");
       if (!input) return { missing: true };
-      const empty = shadow.querySelector(".av-search-results").textContent;
+      const row = input.closest(".av-row");
+      const empty = {
+        description: row.querySelector(".av-row-description").textContent,
+        results: row.querySelector(".av-search-results").textContent
+      };
 
       window.__searches.length = 0;
       for (const char of "alice") {
@@ -98,7 +102,9 @@ test("archive search waits for the typing to stop before it walks the records", 
     });
 
     assert.ok(!result.missing, "the panel no longer draws an archive search field");
-    assert.match(result.empty, /Type to search the records captured by export runs/);
+    // The row's own description says what is searched. The results area used to repeat it.
+    assert.match(result.empty.description, /Searches the posts from your latest export/);
+    assert.equal(result.empty.results, "", "an empty search says the same thing twice");
     assert.equal(result.duringTyping, 0, `${result.duringTyping} searches ran while the user was typing`);
     assert.deepEqual(result.afterTyping, ["alice"], "typing five characters must run one search");
     assert.equal(result.hits, 1, "the hit was not rendered");

@@ -50,8 +50,15 @@ export interface BookmarkRecord {
   lastSeenUnavailableAt?: string | null;
 }
 
+/** How many saved posts the limit has pushed out so far, and when it last did. */
+export interface TrimmedBookmarks {
+  count: number;
+  at: string;
+}
+
 interface BookmarksState {
   entries: BookmarkRecord[];
+  trimmed?: TrimmedBookmarks;
 }
 
 /** A fresh object per call -- one shared constant would hand every store the same array. */
@@ -105,7 +112,7 @@ export class BookmarkStore {
   async load(): Promise<void> {
     if (this.#loaded) return;
     const stored = await readStored<BookmarksState>(this.#storage, BOOKMARKS_KEY, emptyState());
-    this.#state = { entries: readBookmarks(stored).slice(-this.#limit) };
+    this.#state = readState(stored);
     this.#loaded = true;
   }
 
@@ -127,8 +134,8 @@ export class BookmarkStore {
       }
       saved = this.#newManualEntry(input, now);
       entries.push(saved);
-      return trimToLimit(entries, this.#limit, new Set([saved.id]));
-    });
+      return entries;
+    }, () => new Set([saved!.id]));
     return cloneBookmark(saved!);
   }
 
@@ -150,20 +157,20 @@ export class BookmarkStore {
         BOOKMARKS_KEY,
         { entries: [] },
         (stored) => {
-          const entries = readBookmarks(stored);
-          const existing = entries.find((entry) => entry.tweetId === tweetId);
+          const state = readState(stored);
+          const existing = state.entries.find((entry) => entry.tweetId === tweetId);
           if (existing) {
             applyInput(existing, input);
             existing.updatedAt = now;
-            return { entries };
+            return state;
           }
-          full = entries.length >= this.#limit;
-          if (full) return { entries };
-          entries.push(this.#newManualEntry(input, now));
-          return { entries };
+          full = state.entries.length >= this.#limit;
+          if (full) return state;
+          state.entries.push(this.#newManualEntry(input, now));
+          return state;
         }
       );
-      this.#state = { entries: readBookmarks(merged) };
+      this.#state = readState(merged);
     } catch {
       return "failed";
     }
@@ -187,6 +194,8 @@ export class BookmarkStore {
   /**
    * Mirrors bookmark timeline records in one locked write. User-authored metadata stays attached
    * to the tweet when a later GraphQL response refreshes its text or capture timestamp.
+   *
+   * Returns how many of these posts are in the library afterwards.
    */
   async mirror(inputs: readonly CapturedBookmarkInput[]): Promise<number> {
     await this.load();
@@ -237,9 +246,10 @@ export class BookmarkStore {
         byTweetId.set(entry.tweetId!, entry);
       }
       entries.sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
-      return trimToLimit(entries, this.#limit);
+      return entries;
     });
-    return normalized.length;
+    const held = new Set(this.#state.entries.map((entry) => entry.tweetId));
+    return normalized.filter((input) => held.has(input.tweetId)).length;
   }
 
   async markUnavailable(tweetId: string, observedAt = new Date().toISOString()): Promise<boolean> {
@@ -255,8 +265,8 @@ export class BookmarkStore {
         BOOKMARKS_KEY,
         { entries: [] },
         (stored) => {
-          const entries = readBookmarks(stored);
-          for (const entry of entries) {
+          const state = readState(stored);
+          for (const entry of state.entries) {
             if (entry.tweetId !== id) continue;
             if (entry.lastSeenUnavailableAt) {
               const prevMs = Date.parse(entry.lastSeenUnavailableAt);
@@ -265,10 +275,10 @@ export class BookmarkStore {
             entry.lastSeenUnavailableAt = ts;
             updated = true;
           }
-          return { entries: entries.slice(-this.#limit) };
+          return state;
         }
       );
-      this.#state = { entries: readBookmarks(merged) };
+      this.#state = readState(merged);
     } catch {
       return false;
     }
@@ -286,16 +296,16 @@ export class BookmarkStore {
         BOOKMARKS_KEY,
         { entries: [] },
         (stored) => {
-          const entries = readBookmarks(stored);
-          for (const entry of entries) {
+          const state = readState(stored);
+          for (const entry of state.entries) {
             if (entry.tweetId !== id || !entry.lastSeenUnavailableAt) continue;
             entry.lastSeenUnavailableAt = null;
             cleared = true;
           }
-          return { entries: entries.slice(-this.#limit) };
+          return state;
         }
       );
-      this.#state = { entries: readBookmarks(merged) };
+      this.#state = readState(merged);
     } catch {
       return false;
     }
@@ -355,6 +365,16 @@ export class BookmarkStore {
 
   size(): number {
     return this.#state.entries.length;
+  }
+
+  /** How many saved posts the library holds before it starts removing old ones. */
+  limit(): number {
+    return this.#limit;
+  }
+
+  /** What the limit has pushed out, or null when it never has. */
+  trimmed(): TrimmedBookmarks | null {
+    return this.#state.trimmed ? { ...this.#state.trimmed } : null;
   }
 
   tags(): string[] {
@@ -428,29 +448,54 @@ export class BookmarkStore {
       for (const id of delta.removed) {
         byId.delete(id);
       }
-      const ordered = [...byId.values()].sort((left, right) =>
+      return [...byId.values()].sort((left, right) =>
         left.capturedAt < right.capturedAt ? -1 : left.capturedAt > right.capturedAt ? 1 : 0
       );
-      return trimToLimit(ordered, this.#limit, new Set(delta.added.map((entry) => entry.id)));
-    });
+    }, () => new Set(delta.added.map((entry) => entry.id)));
   }
 
-  /** Changes what is stored under the lock. Memory follows only once the write has landed. */
-  async #mutate(change: (entries: BookmarkRecord[]) => BookmarkRecord[]): Promise<void> {
+  /**
+   * Changes what is stored under the lock, then brings it back within the limit and counts what
+   * that cost. Memory follows only once the write has landed.
+   *
+   * `justAdded` is read after `change` has run, so it can name an entry that call created.
+   */
+  async #mutate(
+    change: (entries: BookmarkRecord[]) => BookmarkRecord[],
+    justAdded: () => ReadonlySet<string> = () => new Set()
+  ): Promise<void> {
     const merged = await mutateStored<BookmarksState>(
       this.#storage,
       BOOKMARKS_KEY,
       emptyState(),
-      (stored) => ({ entries: change(readBookmarks(stored)) })
+      (stored) => {
+        const before = readState(stored);
+        const changed = change(before.entries);
+        const entries = trimToLimit(changed, this.#limit, justAdded());
+        const dropped = changed.length - entries.length;
+        if (dropped === 0) return { ...before, entries };
+        return {
+          entries,
+          trimmed: { count: (before.trimmed?.count ?? 0) + dropped, at: new Date().toISOString() }
+        };
+      }
     );
-    this.#state = { entries: readBookmarks(merged) };
+    this.#state = readState(merged);
   }
 }
 
 /**
- * Drops the oldest entries past the limit, sparing copies of deleted posts for as long as anything
- * else can go. A mirrored bookmark can be captured again; the copy of a post that no longer exists
- * on X is the only one there is.
+ * Whether the user put something of their own on this post. The limit never removes one of these: a
+ * post can be captured again, but the note, tag, folder or reminder on it exists nowhere else. That
+ * covers the copies Delete X activity keeps too, which carry `CLEANUP_COPY_TAG`.
+ */
+function isAnnotated(entry: BookmarkRecord): boolean {
+  return entry.notes.length > 0 || entry.tags.length > 0 || entry.folder !== null || entry.remindAt !== null;
+}
+
+/**
+ * Drops the oldest entries past the limit: posts mirrored from X first, then plain saves, then what
+ * this call just added. When everything left is annotated the library is allowed past the limit.
  */
 function trimToLimit(
   entries: BookmarkRecord[],
@@ -463,14 +508,13 @@ function trimToLimit(
   const drop = (eligible: (entry: BookmarkRecord) => boolean): void => {
     for (const entry of entries) {
       if (excess <= 0) return;
-      if (dropped.has(entry.id) || !eligible(entry)) continue;
+      if (dropped.has(entry.id) || isAnnotated(entry) || !eligible(entry)) continue;
       dropped.add(entry.id);
       excess -= 1;
     }
   };
-  drop((entry) => !justAdded.has(entry.id) && !entry.tags.includes(CLEANUP_COPY_TAG));
+  drop((entry) => !justAdded.has(entry.id) && entry.source === "captured");
   drop((entry) => !justAdded.has(entry.id));
-  drop(() => true);
   return entries.filter((entry) => !dropped.has(entry.id));
 }
 
@@ -756,6 +800,15 @@ function fileStamp(value: string): string {
 }
 
 /** The stored shape is user-writable through a backup import, so every read validates it. */
+function readState(stored: BookmarksState | undefined): BookmarksState {
+  const entries = readBookmarks(stored);
+  const count = stored?.trimmed?.count;
+  const at = normalizeTimestamp(stored?.trimmed?.at);
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 && at
+    ? { entries, trimmed: { count, at } }
+    : { entries };
+}
+
 function readBookmarks(stored: BookmarksState | undefined): BookmarkRecord[] {
   const entries = Array.isArray(stored?.entries) ? stored.entries : [];
   return entries.filter(isBookmark).map(normalizeBookmark);
