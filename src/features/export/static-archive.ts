@@ -366,7 +366,7 @@ function mediaBlock(
     // Each kind gets the element that can actually play it. An audio track or a subtitle file in
     // an img is a broken image on a page whose whole point is that a broken image means the bytes
     // are gone -- and here the bytes are right beside it.
-    const caption = media.altText ? `<figcaption>${escapeText(media.altText)}</figcaption>` : "";
+    const caption = media.altText ? `<figcaption dir="auto">${escapeText(media.altText)}</figcaption>` : "";
     if (media.kind === "video") return `  <figure><video controls preload="none" src="${src}"></video>${caption}</figure>`;
     if (media.kind === "audio") return `  <figure><audio controls preload="none" src="${src}"></audio></figure>`;
     if (media.kind === "subtitle") {

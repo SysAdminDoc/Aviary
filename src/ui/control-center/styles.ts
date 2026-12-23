@@ -2081,6 +2081,15 @@ input[type="checkbox"]:disabled {
   min-width: 0;
 }
 
+/* Half a page is too narrow for a menu beside its description. */
+.av-cleanup-advanced-body > .av-row:has(> .av-select) {
+  flex-wrap: wrap;
+}
+
+.av-cleanup-advanced-body > .av-row:has(> .av-select) > .av-row-copy {
+  flex-basis: 100%;
+}
+
 .av-transaction-bar {
   display: flex;
   align-items: center;

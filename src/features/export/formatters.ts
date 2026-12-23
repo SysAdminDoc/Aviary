@@ -16,6 +16,9 @@ import {
   contextMarkdown,
   documentCopy,
   fillCopy,
+  markdownBody,
+  markdownLabel,
+  markdownUrl,
   mediaKindLabel,
   postCountLabel,
   postTime,
@@ -241,7 +244,7 @@ function packagedMedia(entry: ExportMedia, record: ExportRecord, copy: DocumentC
   ].filter(Boolean).join(" ");
   const kind = mediaKindLabel(copy, entry.kind);
   const local = capture.packagePath ? safeRelativePath(capture.packagePath) : "";
-  const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
+  const caption = entry.altText ? `<figcaption dir="auto">${escapeHtml(entry.altText)}</figcaption>` : "";
   if (local) {
     const src = escapeHtml(local);
     if (entry.kind === "video") {
@@ -326,13 +329,13 @@ function markdownArtifact(records: ExportRecord[], locale: string, generatedAt: 
     const permalink = record.permalink ? safeHref(record.permalink) : "";
     const byline = [
       when?.label ?? "",
-      permalink ? `[${copy.viewOnX}](${escapeMarkdownUrl(permalink)})` : ""
+      permalink ? `[${copy.viewOnX}](${markdownUrl(permalink)})` : ""
     ].filter(Boolean).join(" · ");
     // Facts for tools, in a comment a Markdown reader doesn't show. They used to sit between two
     // `---` lines, which Markdown reads as a heading: every post opened with a large "language: en".
     const facts = `<!-- language: ${normalizePostLanguage(record.language) ?? "null"}; audience: ${normalizeAudience(record.audience)} -->`;
     const note = textNote(record, copy);
-    const body = record.text.trim() ? record.text.split("\n").map((line) => `> ${line}`).join("\n") : "";
+    const body = record.text.trim() ? markdownBody(record.text).split("\n").map((line) => `> ${line}`).join("\n") : "";
     return [
       `## ${markdownAuthor(record, copy)}`,
       byline,
@@ -359,7 +362,7 @@ function markdownArtifact(records: ExportRecord[], locale: string, generatedAt: 
 }
 
 function markdownAuthor(record: ExportRecord, copy: DocumentCopy): string {
-  const name = record.displayName?.replace(/\s+/g, " ").trim();
+  const name = markdownLabel(record.displayName ?? "");
   if (!record.handle) return name || copy.unknownAuthor;
   return name ? `${name} (@${record.handle})` : `@${record.handle}`;
 }
@@ -374,19 +377,15 @@ function markdownMedia(entry: ExportMedia, record: ExportRecord, copy: DocumentC
   ].filter(Boolean).join("; ")} -->`;
   const local = capture.packagePath ? safeRelativePath(capture.packagePath) : "";
   if (local) {
-    const target = escapeMarkdownUrl(local);
+    const target = markdownUrl(local);
     const isPicture = entry.kind === "photo" || entry.kind === "thumbnail";
-    const label = escapeMarkdownLabel(entry.altText || entry.label || entry.language || kind);
+    const label = markdownLabel(entry.altText || entry.label || entry.language || kind);
     return `${isPicture ? "!" : ""}[${label}](${target}) ${facts}`;
   }
   const source = safeHref(capture.sourceUrl);
-  const link = source ? ` [${copy.openOriginal}](${escapeMarkdownUrl(source)})` : "";
-  const description = entry.altText ? `\n\n${fillCopy(copy.imageDescription, { text: entry.altText.replace(/\s+/g, " ") })}` : "";
+  const link = source ? ` [${copy.openOriginal}](${markdownUrl(source)})` : "";
+  const description = entry.altText ? `\n\n${fillCopy(copy.imageDescription, { text: markdownLabel(entry.altText) })}` : "";
   return `${fillCopy(copy.fileNotSaved, { kind })}${link} ${facts}${description}`;
-}
-
-function escapeMarkdownLabel(value: string): string {
-  return value.replace(/\s+/g, " ").trim().replace(/[\\[\]]/g, "\\$&");
 }
 
 function escapeHtml(value: string): string {
@@ -522,7 +521,7 @@ export function formatStandaloneHtmlSnapshot(
     inlinedBytes += byteLength;
     inlinedMedia += 1;
     const dataUri = `data:${mime};base64,${bytesToBase64(entry.bytes)}`;
-    const caption = entry.altText ? `<figcaption>${escapeHtml(entry.altText)}</figcaption>` : "";
+    const caption = entry.altText ? `<figcaption dir="auto">${escapeHtml(entry.altText)}</figcaption>` : "";
     if (mime.startsWith("video/")) {
       return `<figure><video controls preload="metadata" src="${dataUri}"></video>${caption}</figure>`;
     }
@@ -567,6 +566,3 @@ export function formatStandaloneHtmlSnapshot(
   };
 }
 
-function escapeMarkdownUrl(value: string): string {
-  return value.replace(/\\/g, "%5C").replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20");
-}

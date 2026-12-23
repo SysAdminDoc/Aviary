@@ -123,6 +123,26 @@ test("Markdown carries the same, and a quoted line can't start a heading or a po
   assert.match(markdown, /!\[A "red" mug\]\(media\/b\.jpg\)/);
 });
 
+test("a link card shows its title and address, and a tag in a post stays text in Markdown", () => {
+  const card = { ...plain, displayName: "Al <img src=x>", text: "I <3 this <img src=x onerror=1>", article: { title: "Tea <i>news</i>", url: "https://t.co/abc" } };
+  for (const render of Object.values(PAGES)) {
+    const html = render([card]);
+    assert.match(html, /href="https:\/\/t\.co\/abc"[^>]*>Tea &lt;i&gt;news&lt;\/i&gt;<\/a>/);
+    assert.doesNotMatch(render([{ ...card, article: { title: "Bad", url: "javascript:alert(1)" } }]), /javascript:/);
+  }
+  const copies = [
+    decode(formatExport("markdown", [card]).data),
+    decode(readStoreZip(renderForExternalTarget("obsidian", [card]).artifact.data)[0].data),
+    decode(renderForExternalTarget("notion", [card]).artifact.data),
+    renderForExternalTarget("clipboard-markdown", [card]).payload
+  ];
+  for (const text of copies) {
+    assert.match(text, /^> \[Tea &lt;i>news&lt;\/i>\]\(https:\/\/t\.co\/abc\)$/m);
+    assert.match(text, /I <3 this &lt;img/);
+    assert.doesNotMatch(text.replace(/^display_name: ".*"$/m, ""), /<img/);
+  }
+});
+
 test("the copies made for Obsidian, Notion and the clipboard have the quote, the poll and the note", () => {
   const obsidian = decode(readStoreZip(renderForExternalTarget("obsidian", [post]).artifact.data)[0].data);
   const notion = decode(renderForExternalTarget("notion", [post]).artifact.data);

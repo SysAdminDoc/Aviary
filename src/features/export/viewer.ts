@@ -480,7 +480,11 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
       const block = document.createElement("aside");
       block.className = "context";
       block.append(text("p", [labels[part.label], part.detail].filter(Boolean).join(" · "), "context-title"));
-      const lines = part.lines.map((line) => text(part.list ? "li" : "p", line));
+      const lines = part.lines.map((line) => {
+        const node = text(part.list ? "li" : "p", part.href ? "" : line);
+        if (part.href) node.append(outsideLink(part.href, line));
+        return node;
+      });
       // A list takes one direction as a whole, or its bullets land outside it.
       const parent = part.list ? document.createElement("ul") : block;
       (part.list ? [parent] : lines).forEach((node) => { node.dir = "auto"; });

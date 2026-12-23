@@ -7,7 +7,7 @@
  */
 import type { ExportMedia, ExportRecord } from "./types.ts";
 import { documentTime } from "./document-format.ts";
-import { escapeXmlText, parseExportDate } from "./text-safety.ts";
+import { escapeXmlText, parseExportDate, safeExternalHref } from "./text-safety.ts";
 import { translateText } from "../../platform/i18n.ts";
 
 const DOCUMENT_COPY = {
@@ -26,6 +26,7 @@ const DOCUMENT_COPY = {
   quotedPost: "Quoted post",
   poll: "Poll",
   communityNote: "Community note",
+  linkCard: "Link",
   textShortened: "Only the opening was saved. Open the post on X for the rest.",
   textMissing: "Aviary couldn't read this post's text.",
   postCountSingular: "{count} post",
@@ -99,20 +100,25 @@ export function textNote(record: ExportRecord, copy: DocumentCopy): string {
 
 /** Something a post carries besides its own words. `detail` follows the label in its title. */
 export interface PostContext {
-  label: "quotedPost" | "poll" | "communityNote";
+  label: "quotedPost" | "poll" | "linkCard" | "communityNote";
   detail: string;
   lines: string[];
   list?: true;
+  /** Where the part's only line leads. */
+  href?: string;
 }
 
 export function postContext(record: ExportRecord): PostContext[] {
-  const { quote, poll, birdwatch } = record;
+  const { quote, poll, article, birdwatch } = record;
+  const cardHref = safeExternalHref(article?.url ?? "");
+  const cardTitle = article?.title?.replace(/\s+/g, " ").trim() || cardHref;
   const lines = (text: string): string[] => text.split(/\r?\n/).filter((line) => line.trim());
   return [
     ...(quote && (quote.handle || quote.text)
       ? [{ label: "quotedPost" as const, detail: quote.handle ? `@${quote.handle}` : "", lines: lines(quote.text) }]
       : []),
     ...(poll ? [{ label: "poll" as const, detail: pollTotal(poll), lines: pollLines(poll), list: true as const }] : []),
+    ...(cardTitle ? [{ label: "linkCard" as const, detail: "", lines: [cardTitle], ...(cardHref ? { href: cardHref } : {}) }] : []),
     ...(birdwatch ? [{ label: "communityNote" as const, detail: "", lines: lines(birdwatch) }] : [])
   ];
 }
@@ -123,18 +129,57 @@ const contextTitle = ({ label, detail }: PostContext, copy: DocumentCopy): strin
 export function contextHtml(record: ExportRecord, copy: DocumentCopy): string {
   return postContext(record)
     .map((part) => {
-      const { lines, list } = part;
+      const { lines, list, href } = part;
+      const inline = (line: string): string =>
+        href ? `<a href="${escapeXmlText(href)}" rel="noopener noreferrer">${escapeXmlText(line)}</a>` : escapeXmlText(line);
       // A list takes one direction as a whole, or its bullets land outside it on a page read the other way.
-      const items = lines.map((line) => (list ? `<li>${escapeXmlText(line)}</li>` : `<p dir="auto">${escapeXmlText(line)}</p>`)).join("");
+      const items = lines.map((line) => (list ? `<li>${escapeXmlText(line)}</li>` : `<p dir="auto">${inline(line)}</p>`)).join("");
       return `  <aside class="context"><p class="meta">${escapeXmlText(contextTitle(part, copy))}</p>${list ? `<ul dir="auto">${items}</ul>` : items}</aside>`;
     })
     .join("\n");
 }
 
+/**
+ * A post's words in a Markdown file. Its Markdown is kept, but a tag in it stays text: a reader that
+ * draws HTML would otherwise load whatever image or frame the post named.
+ */
+export function markdownBody(value: string): string {
+  return value.replace(/<(?=[A-Za-z/!?])/g, "&lt;");
+}
+
+/** Text for one line Aviary builds itself: a name in a heading, or the words of a link. */
+export function markdownLabel(value: string): string {
+  return markdownBody(value.replace(/\s+/g, " ").trim().replace(/[\\[\]`]/g, "\\$&"));
+}
+
+/**
+ * A URL that cannot end its own link early or start a second one.
+ *
+ * Escaping only the closing paren left an unbalanced opening one able to nest, and square
+ * brackets able to begin a link label, so an archive whose id_str carried a bracket-paren pair
+ * produced a second destination the author never wrote.
+ */
+export function markdownUrl(value: string): string {
+  return value
+    .replace(/\\/g, "%5C")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29")
+    .replace(/\[/g, "%5B")
+    .replace(/\]/g, "%5D")
+    .replace(/\s/g, "%20");
+}
+
 /** Every line is quoted, so nothing in it can start a heading or a rule in the file around it. */
 export function contextMarkdown(record: ExportRecord, copy: DocumentCopy): string {
   return postContext(record)
-    .map((part) => [`**${contextTitle(part, copy)}**`, "", ...part.lines.map((line) => (part.list ? `- ${line}` : line))].map((line) => `> ${line}`.trimEnd()).join("\n"))
+    .map((part) => [
+      `**${markdownBody(contextTitle(part, copy))}**`,
+      "",
+      ...part.lines.map((line) => {
+        if (part.href) return `[${markdownLabel(line)}](${markdownUrl(part.href)})`;
+        return part.list ? `- ${markdownBody(line)}` : markdownBody(line);
+      })
+    ].map((line) => `> ${line}`.trimEnd()).join("\n"))
     .join("\n\n");
 }
 

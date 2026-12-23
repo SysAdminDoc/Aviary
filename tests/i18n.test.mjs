@@ -97,9 +97,9 @@ test("translations are not just the English string echoed back", async () => {
   // each one leaves no slack: a new match has to be translated or listed here on purpose.
   const sameWord = {
     es: ["Chat", "error", "Audio", "Original"],
-    pt: ["Downloads", "Chat", "Reposts", "1 item", "Original"],
+    pt: ["Downloads", "Chat", "Reposts", "1 item", "Original", "Link"],
     fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "source", "Original"],
-    de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Tags", "Thread", "News", "Trends", "Original"]
+    de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Tags", "Thread", "News", "Trends", "Original", "Link"]
   };
 
   // Two rows are built only from placeholders and punctuation, so an identical translation is the
