@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F479: Stop a second copy of Aviary from running on the same page
-  Why: With the userscript and an extension both on, each keeps its own library and they fight over the same buttons.
-  Evidence: The guard in `src/main.ts` is a variable that the other build can't see, and the second panel removes the first (`src/ui/control-center.ts:788`). Needs live validation.
-  Touches: `src/main.ts`, first-run notice, `docs/INSTALL.md`, tests.
-  Acceptance: The second build to start stops before changing the page and shows one notice naming the build that's running. After the first is turned off, a reload starts the other.
-  Complexity: S
-
 - [ ] P2 — F480: Let people pinch to zoom on X
   Why: X blocks zooming, which leaves people with low vision unable to enlarge posts on touch screens.
   Evidence: x.com's page sets `maximum-scale=1,user-scalable=0`. WCAG 2.2 criterion 1.4.4 asks for text to reach 200 percent. Nothing in `src/` touches it.

@@ -1,3 +1,5 @@
+import type { AviaryBuild } from "./page-claim.ts";
+
 const NOTICE_ID = "av-boot-notice";
 
 /**
@@ -11,6 +13,32 @@ const NOTICE_ID = "av-boot-notice";
  * shadow tree.
  */
 export function showBootFailureNotice(reason: string): void {
+  showNotice({
+    title: "Aviary didn't start",
+    copy: "X still works. Reload the page to try again.",
+    reason
+  });
+}
+
+/** Two copies on one page keep separate libraries and fight over the same buttons. */
+export function showAlreadyRunningNotice(running: AviaryBuild | null, starting: AviaryBuild): void {
+  const names = { userscript: "userscript", extension: "browser extension" };
+  const first = running === null || running === starting
+    ? "Another copy of Aviary"
+    : `The ${names[running]}`;
+  showNotice({
+    title: "Aviary is already running here",
+    copy: `${first} started first, so the ${names[starting]} is off on this page. ` +
+      "Each keeps its own library, so turn off the one you don't use, then reload."
+  });
+}
+
+function showNotice({ title: heading, copy: message, reason }: {
+  title: string;
+  copy: string;
+  /** What went wrong. Without it, nothing did. */
+  reason?: string;
+}): void {
   if (typeof document === "undefined" || document.getElementById(NOTICE_ID)) {
     return;
   }
@@ -35,7 +63,7 @@ export function showBootFailureNotice(reason: string): void {
       align-items: flex-start;
       max-width: 380px;
       padding: 12px 14px;
-      border: 1px solid #f4212e;
+      border: 1px solid #536471;
       border-radius: 10px;
       background: #15181c;
       color: #e7e9ea;
@@ -44,6 +72,7 @@ export function showBootFailureNotice(reason: string): void {
       line-height: 1.45;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
     }
+    .failed { border-color: #f4212e; }
     .body { flex: 1; }
     .title { font-weight: 700; margin-bottom: 2px; }
     .reason {
@@ -72,11 +101,12 @@ export function showBootFailureNotice(reason: string): void {
     /* X puts its own color-scheme on <html>, and that's the only thing this notice can go by. */
     @supports (color: light-dark(#fff, #000)) {
       .card {
-        border-color: light-dark(#c4161f, #f4212e);
+        border-color: light-dark(#8b98a5, #536471);
         background: light-dark(#ffffff, #15181c);
         color: light-dark(#0f1419, #e7e9ea);
         box-shadow: 0 8px 24px light-dark(rgba(15, 20, 25, 0.18), rgba(0, 0, 0, 0.5));
       }
+      .failed { border-color: light-dark(#c4161f, #f4212e); }
       .reason { color: light-dark(#536471, #8b98a5); }
       button { border-color: light-dark(#8b98a5, #536471); }
       button:focus-visible { outline-color: light-dark(#0b6cb0, #1d9bf0); }
@@ -87,20 +117,23 @@ export function showBootFailureNotice(reason: string): void {
   `;
 
   const card = document.createElement("div");
-  card.className = "card";
-  card.setAttribute("role", "alert");
+  card.className = reason === undefined ? "card" : "card failed";
+  card.setAttribute("role", reason === undefined ? "status" : "alert");
 
   const body = document.createElement("div");
   body.className = "body";
   const title = document.createElement("div");
   title.className = "title";
-  title.textContent = "Aviary didn't start";
+  title.textContent = heading;
   const copy = document.createElement("div");
-  copy.textContent = "X still works. Reload the page to try again.";
-  const detail = document.createElement("div");
-  detail.className = "reason";
-  detail.textContent = reason;
-  body.append(title, copy, detail);
+  copy.textContent = message;
+  body.append(title, copy);
+  if (reason !== undefined) {
+    const detail = document.createElement("div");
+    detail.className = "reason";
+    detail.textContent = reason;
+    body.append(detail);
+  }
 
   const dismiss = document.createElement("button");
   dismiss.type = "button";

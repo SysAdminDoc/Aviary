@@ -664,7 +664,9 @@ export function createPageBridge(options: {
         clearTimeout(handshakeTimer);
         handshakeTimer = undefined;
       }
-      if (status === "connected") {
+      // While connecting too: the agent reads this right after the `hello` it hasn't seen yet.
+      // Otherwise a page script that was already there would stay in place with nobody to ask.
+      if (status !== "unavailable") {
         send(makeEnvelope("teardown"));
       }
       uninstallAgent?.();

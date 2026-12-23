@@ -81,6 +81,7 @@
 - **Library storage shows a real number again.** In the extension it always read 0 bytes, so the storage limit you can set never warned you either. Both count your library now.
 - **Large libraries keep saving.** Every new post used to rewrite everything you'd captured, which got slower as your library grew. In the userscript, saving stopped for good at 16 MB. Now only the newest piece is written. Your existing library moves over by itself the first time a post is saved, and nothing is lost if you close the browser halfway.
 - **Big archives import, and big libraries open in search.** Both failed somewhere past 120,000 posts.
+- **The userscript and the extension no longer run on top of each other.** With both on, they fought over the same buttons and split your saved posts between two libraries. Now the first to start gets the page. The other stays off and shows a message saying which one is running.
 
 ## 1.54.3 (2026-12-22)
 

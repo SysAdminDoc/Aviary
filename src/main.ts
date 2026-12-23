@@ -59,7 +59,8 @@ import {
 } from "./features/privacy/ad-protection.ts";
 import { Diagnostics } from "./platform/diagnostics.ts";
 import { DiagnosticsStore } from "./platform/diagnostics-store.ts";
-import { showBootFailureNotice } from "./platform/boot-notice.ts";
+import { showAlreadyRunningNotice, showBootFailureNotice } from "./platform/boot-notice.ts";
+import { claimPage } from "./platform/page-claim.ts";
 import { createPageBridge, type PageBridge } from "./platform/page-bridge.ts";
 import { observeAddedElements } from "./platform/observer.ts";
 import { TokenBucket } from "./platform/rate-limit.ts";
@@ -190,6 +191,8 @@ let bootingApp: Promise<AviaryApp | undefined> | undefined;
  * teardown the inner one would have done.
  */
 let pendingBridge: PageBridge | undefined;
+/** Lets another copy of Aviary start on this page. */
+let releasePage = (): void => undefined;
 
 export function boot(options: BootOptions): Promise<AviaryApp | undefined> {
   if (typeof document === "undefined") {
@@ -204,6 +207,17 @@ export function boot(options: BootOptions): Promise<AviaryApp | undefined> {
     return bootingApp;
   }
 
+  const claim = claimPage(options.source);
+  if (!claim.granted) {
+    // The extension's page script starts on its own, before this does.
+    if (options.source === "extension") {
+      createPageBridge({ source: "extension", diagnostics: new Diagnostics() }).destroy();
+    }
+    showAlreadyRunningNotice(claim.running, options.source);
+    return Promise.resolve(undefined);
+  }
+
+  releasePage = claim.release;
   bootingApp = bootInternal(options)
     .catch((error: unknown) => {
       // `bootInternal` reports and cleans up anything that fails once features are starting. This
@@ -214,6 +228,7 @@ export function boot(options: BootOptions): Promise<AviaryApp | undefined> {
       }
       pendingBridge?.destroy();
       pendingBridge = undefined;
+      releasePage();
       throw error;
     })
     .finally(() => {
@@ -753,6 +768,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
         pageBridge.destroy();
         delete document.documentElement.dataset.avReady;
         delete document.documentElement.dataset.avSource;
+        releasePage();
         activeApp = undefined;
       }
     };

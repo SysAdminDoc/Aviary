@@ -3,6 +3,9 @@
 Aviary ships as a readable userscript and as Manifest V3 extensions. Both builds run on X pages;
 the extensions also provide a dedicated options page for optional browser permissions.
 
+Install one of them, not both. Each keeps its own library, so posts you save in one don't show up in
+the other. If both are on, the first to start gets the page. The other stays off and says so.
+
 Start with the [latest release downloads](https://github.com/SysAdminDoc/Aviary/releases/latest).
 You don't need Node or a source checkout to load the ZIP packages. The Chromium extension is the
 most complete path; Firefox requires temporary loading, and userscript managers have the limits
