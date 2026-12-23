@@ -26,11 +26,18 @@ const load = async () => ({
 
 const PROBE = "aviary.seenPosts.v1";
 
+/** The browser's own storage. Like the real gateway, `get` answers a failed read with the fallback. */
 function legacyStore() {
   const values = new Map();
   return {
     values,
-    async get(key, fallback) { return values.has(key) ? structuredClone(values.get(key)) : fallback; },
+    /** Says which reads fail. */
+    fails: () => false,
+    async read(key, fallback) {
+      if (this.fails(key)) return { value: fallback, ok: false };
+      return { value: values.has(key) ? structuredClone(values.get(key)) : fallback, ok: true };
+    },
+    async get(key, fallback) { return (await this.read(key, fallback)).value; },
     async set(key, value) { values.set(key, structuredClone(value)); },
     async remove(key) { values.delete(key); },
     async keys() { return [...values.keys()]; }
@@ -470,6 +477,222 @@ test("a tab that saves while part of a capture is waiting keeps every post", asy
     const found = new Set(next.records("capture").map((entry) => entry.tweetId));
     assert.equal(found.size, 403, stage);
     assert.deepEqual(["6000", "6001", "7000"].filter((id) => !found.has(id)), [], stage);
+  }
+});
+
+const refused = /could not be read|couldn't be read/i;
+const dropped = async () => { throw new Error("The message port closed before a response was received."); };
+
+test("no failed look at the journal, whichever one it is, drops what is waiting there", async () => {
+  // A save looks before it starts and again as it adds its own entry.
+  for (const nth of [0, 1]) {
+    const { api, backend, boot, legacy } = await library(3);
+    const store = new api.BookmarkStore(await boot());
+    await store.load();
+    backend.put = dropped;
+    backend.stagePendingWrite = dropped;
+    await store.upsert({ tweetId: "7777", text: "saved in the outage" });
+    const other = await boot();
+    let looks = 0;
+    legacy.fails = (key) => key === api.PENDING_WRITES_KEY && looks++ === nth;
+    await other.set("aviary.userNotes.v1", { notes: { alice: "met in May" } });
+    legacy.fails = () => false;
+    assert.ok(looks > nth, `look ${nth + 1} happened`);
+    delete backend.put;
+    delete backend.stagePendingWrite;
+
+    const next = await boot();
+    const last = new api.BookmarkStore(next);
+    await last.load();
+    assert.ok(last.findByTweetId("7777"), `look ${nth + 1}`);
+    assert.equal(last.size(), 4, `look ${nth + 1}`);
+    assert.deepEqual((await next.get("aviary.userNotes.v1", null))?.notes, { alice: "met in May" }, `look ${nth + 1}`);
+  }
+});
+
+test("while the journal can't be read a save is refused, and what waits there is kept", async () => {
+  const { api, backend, boot, legacy } = await library(3);
+  const here = new api.BookmarkStore(await boot());
+  await here.load();
+  const elsewhere = await boot();
+  const there = new api.BookmarkStore(elsewhere);
+  await there.load();
+  backend.put = dropped;
+  await here.upsert({ tweetId: "7777", text: "saved in the outage" });
+  delete backend.put;
+
+  legacy.fails = (key) => key === api.PENDING_WRITES_KEY;
+  await assert.rejects(there.upsert({ tweetId: "8888", text: "another tab" }), refused);
+  await assert.rejects(elsewhere.set("aviary.userNotes.v1", { notes: {} }), refused);
+  await assert.rejects(elsewhere.remove(api.BOOKMARKS_KEY), refused);
+  assert.equal((await elsewhere.read(api.BOOKMARKS_KEY, null, true)).ok, false);
+  const started = await boot();
+  assert.equal((await started.read(api.BOOKMARKS_KEY, null, true)).ok, false);
+  legacy.fails = () => false;
+
+  await there.upsert({ tweetId: "8888", text: "another tab" });
+  const last = new api.BookmarkStore(await boot());
+  await last.load();
+  assert.equal(last.size(), 5);
+  assert.ok(last.findByTweetId("7777"));
+});
+
+test("a journal that can't be read during an outage isn't replaced by the next save", async () => {
+  const { api, backend, boot, legacy } = await library(3);
+  const gateway = await boot();
+  backend.put = dropped;
+  await gateway.set("aviary.userNotes.v1", { notes: { alice: "met in May" } });
+  legacy.fails = (key) => key === api.PENDING_WRITES_KEY;
+  const reads = await gateway.read("aviary.userNotes.v1", null);
+  assert.equal(reads.ok, false, "what is waiting is newer than the database");
+  await assert.rejects(gateway.set("aviary.settings.v1", {}), refused);
+  legacy.fails = () => false;
+  assert.deepEqual((await gateway.read("aviary.userNotes.v1", null)), { value: { notes: { alice: "met in May" } }, ok: true });
+  await gateway.set("aviary.userNotes.v1", { notes: { alice: "met in June" } });
+  delete backend.put;
+  assert.deepEqual((await (await boot()).get("aviary.userNotes.v1", null)).notes, { alice: "met in June" });
+});
+
+test("a waiting save that can't be looked up reads as failed, then as itself", async () => {
+  const { api, backend, boot, legacy } = await library(3);
+  const NOTES = "aviary.userNotes.v1";
+  const gateway = await boot();
+  backend.put = dropped;
+  await gateway.set(NOTES, { notes: { alice: "met in May" } });
+  delete backend.put;
+  // Reads work again, and the waiting save still can't go in.
+  backend.stagePendingWrite = dropped;
+  const next = await boot();
+  delete backend.stagePendingWrite;
+  assert.equal(next.getStatus().pendingWrites, 1);
+
+  legacy.fails = (key) => key === api.PENDING_WRITES_KEY;
+  assert.deepEqual(await next.read(NOTES, null), { value: null, ok: false });
+  legacy.fails = () => false;
+  assert.deepEqual(await next.read(NOTES, null), { value: { notes: { alice: "met in May" } }, ok: true });
+  await next.set(NOTES, { notes: { alice: "met in June" } });
+  assert.deepEqual((await (await boot()).get(NOTES, null)).notes, { alice: "met in June" });
+});
+
+test("a library still in the browser's storage survives a first start that can't read it", async () => {
+  const { api, backend, legacy, boot } = await library(50);
+  // As an older release left it: nothing in the database yet.
+  legacy.values.clear();
+  legacy.values.set(api.BOOKMARKS_KEY, backend.records.get(api.BOOKMARKS_KEY).value);
+  backend.records.clear();
+  backend.meta = undefined;
+
+  legacy.fails = (key) => key === api.BOOKMARKS_KEY;
+  const gateway = await boot();
+  assert.deepEqual(await gateway.read(api.BOOKMARKS_KEY, "nothing"), { value: "nothing", ok: false });
+  const store = new api.BookmarkStore(gateway);
+  await assert.rejects(store.upsert({ tweetId: "9999", text: "new" }), refused);
+  await assert.rejects((await boot()).set(api.BOOKMARKS_KEY, { entries: [] }), refused, "nor by a save that never read it");
+  assert.ok(legacy.values.has(api.BOOKMARKS_KEY));
+  legacy.fails = () => false;
+
+  await store.upsert({ tweetId: "9999", text: "new" });
+  const last = new api.BookmarkStore(await boot());
+  await last.load();
+  assert.equal(last.size(), 51);
+});
+
+test("a journal from an old version waits when one of its values can't be read", async () => {
+  const { api, legacy, boot } = await library(3);
+  const NOTES = "aviary.userNotes.v1";
+  legacy.values.set(NOTES, { notes: { alice: "met in May" } });
+  legacy.values.set(api.PENDING_WRITES_KEY, [NOTES]);
+  legacy.fails = (key) => key === NOTES;
+  const during = await boot();
+  assert.equal((await during.read(NOTES, null, true)).ok, false);
+  legacy.fails = () => false;
+  assert.deepEqual((await (await boot()).get(NOTES, null)).notes, { alice: "met in May" });
+});
+
+test("a closed database counts as holding data when nobody can say it doesn't", async () => {
+  const { api, backend, legacy, boot } = await library(3);
+  backend.closed = true;
+  legacy.fails = (key) => key.includes("durable.ready");
+  const gateway = await boot();
+  assert.equal((await gateway.read(api.BOOKMARKS_KEY, null)).ok, false);
+});
+
+test("with the database closed, a failed read of the browser's own copy is still a failed read", async () => {
+  const { api, backend, legacy, boot, justUpdated } = await library(3);
+  justUpdated();
+  backend.closed = true;
+  const gateway = await boot();
+  assert.equal((await gateway.read(api.BOOKMARKS_KEY, null)).ok, true, "nothing says the database holds any");
+  legacy.fails = (key) => key === api.BOOKMARKS_KEY;
+  assert.equal((await gateway.read(api.BOOKMARKS_KEY, null)).ok, false);
+});
+
+test("a failed read of something kept outside the database is reported as failed", async () => {
+  const { boot, legacy } = await library(1);
+  const gateway = await boot();
+  legacy.fails = (key) => key === "aviary.somethingSmall";
+  assert.deepEqual(await gateway.read("aviary.somethingSmall", 7), { value: 7, ok: false });
+});
+
+test("a tab closed halfway through a save doesn't hide the part another tab has waiting", async () => {
+  const { api, backend, legacy, boot } = await library(1);
+  const post = (id) => ({
+    tweetId: String(id), handle: "alice", displayName: "Alice", text: `post ${id} `.padEnd(400, "text "),
+    capturedAt: "2026-12-20T12:00:00.000Z", surface: "graphql:HomeTimeline", media: [], permalink: null
+  });
+  const open = async (gateway) => new api.CheckpointStore(gateway ?? await boot());
+  const one = await open();
+  await one.open("capture", "capture", ["json"], true);
+  await one.append("capture", [post(1001)]);
+
+  // Tab two closes between its two writes: the part that grew is in, the index isn't.
+  let gone = false;
+  const closing = (target) => new Proxy(target, {
+    get(of, name) {
+      const member = Reflect.get(of, name, of);
+      if (typeof member !== "function") return member;
+      return async (...args) => {
+        if (gone) throw new Error("The tab closed.");
+        const result = await member.apply(of, args);
+        if (name === "put" && /\.part\d+\./.test(args[0])) gone = true;
+        return result;
+      };
+    }
+  });
+  const dying = api.createDurableStorageGateway(closing(legacy), {
+    backend: closing(backend), retryDelaysMs: [0, 0], recoverAfterMs: 0
+  });
+  await dying.initialize([api.CHECKPOINT_KEY]);
+  await (await open(dying)).append("capture", [post(2000)]).catch(() => undefined);
+  assert.equal(gone, true, "the part went in");
+  const between = await open();
+  await between.load();
+  assert.deepEqual(between.records("capture").map((entry) => entry.tweetId), ["1001"], "the index still counts one");
+
+  const threeOwn = await boot();
+  const three = await open(threeOwn);
+  const { put, commitPendingWrite } = Backend.prototype;
+  const full = (key, value) => /\.part\d+\./.test(key) && value.items.some((item) => item.tweetId === "6000");
+  backend.put = async function limited(key, value, ...rest) {
+    if (full(key, value)) throw new Error("QuotaExceededError");
+    return put.call(this, key, value, ...rest);
+  };
+  backend.commitPendingWrite = async function limited(write) {
+    if (write.kind === "put" && full(write.key, write.value)) throw new Error("QuotaExceededError");
+    return commitPendingWrite.call(this, write);
+  };
+  await one.append("capture", [post(6000)]);
+  delete backend.put;
+  delete backend.commitPendingWrite;
+  legacy.fails = (key) => key === api.PENDING_WRITES_KEY;
+  assert.equal((await threeOwn.read(api.CHECKPOINT_KEY, null)).ok, false, "a part is missing and nobody can say why");
+  legacy.fails = () => false;
+  await three.append("capture", [post(7000)]);
+
+  for (const stage of ["the next start", "the one after"]) {
+    const next = await open();
+    await next.load();
+    assert.deepEqual(next.records("capture").map((entry) => entry.tweetId), ["1001", "6000", "7000"], stage);
   }
 });
 

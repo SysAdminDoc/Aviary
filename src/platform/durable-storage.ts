@@ -1,5 +1,6 @@
 import {
   reportStorageError,
+  StorageUnreadableError,
   tryRead,
   unreadable,
   type StorageGateway,
@@ -260,6 +261,7 @@ export class DurableStorageGateway implements StorageGateway {
     read: (key) => this.#read<unknown>(key, undefined),
     set: (key, value, fence) => this.#set(key, value, fence),
     remove: (key, fence) => this.#remove(key, fence),
+    lookAgain: (key) => this.#noteWaiting(key),
     takesParts: () => !this.#backend || this.#usable
   });
   #status: StorageStatus = {
@@ -342,9 +344,12 @@ export class DurableStorageGateway implements StorageGateway {
             migratedKeys.add(key);
             continue;
           }
-          const legacy = await this.#legacy.get<unknown | undefined>(key, undefined);
-          if (legacy !== undefined) {
-            entries.push([key, legacy]);
+          const legacy = await tryRead<unknown>(this.#legacy, key, undefined);
+          if (!legacy.ok) {
+            // It stays where it is for now. The next read of it tries again.
+            this.#unreadable.add(key);
+          } else if (legacy.value !== undefined) {
+            entries.push([key, legacy.value]);
             migratedKeys.add(key);
           }
         }
@@ -448,7 +453,7 @@ export class DurableStorageGateway implements StorageGateway {
 
   async read<T>(key: string, fallback: T, forChange = false): Promise<StoredRead<T>> {
     const scopedKey = this.#scope(key);
-    if (forChange) await this.#noteWaiting(scopedKey);
+    if (forChange && !(await this.#noteWaiting(scopedKey))) return { value: fallback, ok: false };
     if (!isSplitKey(scopedKey)) return this.#read(key, fallback);
     const { value, ok } = await this.#split.read(scopedKey);
     return { value: value === undefined ? fallback : value as T, ok };
@@ -462,7 +467,7 @@ export class DurableStorageGateway implements StorageGateway {
   ): Promise<void> {
     const scopedKey = this.#scope(key);
     const effectiveFence = fence ?? inferStorageFence(scopedKey);
-    await this.#noteWaiting(scopedKey);
+    if (!(await this.#noteWaiting(scopedKey))) throw unreadable(key, "write");
     if (isSplitKey(scopedKey)) {
       if (options?.strict) throw new Error(`${key} is kept in parts, which can't be written strictly.`);
       await this.#split.write(scopedKey, value, effectiveFence);
@@ -474,14 +479,14 @@ export class DurableStorageGateway implements StorageGateway {
   async remove(key: string, fence?: StorageLockFence): Promise<void> {
     const scopedKey = this.#scope(key);
     const effectiveFence = fence ?? inferStorageFence(scopedKey);
-    await this.#noteWaiting(scopedKey);
+    if (!(await this.#noteWaiting(scopedKey))) throw unreadable(key, "write");
     if (isSplitKey(scopedKey)) await this.#split.remove(scopedKey, effectiveFence);
     else await this.#remove(key, effectiveFence);
   }
 
   async #read<T>(key: string, fallback: T): Promise<StoredRead<T>> {
     if (!this.#isDurable(key)) {
-      return { value: await this.#legacy.get(key, fallback), ok: true };
+      return tryRead(this.#legacy, key, fallback);
     }
     await this.#ensureInitialized();
     if (!this.#backend || !this.#usable) {
@@ -492,7 +497,12 @@ export class DurableStorageGateway implements StorageGateway {
     try {
       if (this.#waiting.has(scopedKey)) {
         const write = await this.#waitingWrite(key);
-        if (write) return { value: write.kind === "put" ? write.value as T : fallback, ok: true };
+        // The journal holds something newer than the database, and it can't be read right now.
+        if (write === null) return this.#cantRead(scopedKey, fallback);
+        if (write) {
+          this.#unreadable.delete(scopedKey);
+          return { value: write.kind === "put" ? write.value as T : fallback, ok: true };
+        }
       }
       const stored = await this.#readBackend(scopedKey);
       if (!stored) {
@@ -501,7 +511,8 @@ export class DurableStorageGateway implements StorageGateway {
       if (stored.found) {
         return { value: stored.removed ? fallback : stored.value as T, ok: true };
       }
-      const legacy = await this.#legacy.get<T | undefined>(key, undefined);
+      const { value: legacy, ok } = await tryRead<T | undefined>(this.#legacy, key, undefined);
+      if (!ok) return this.#cantRead(scopedKey, fallback);
       if (legacy !== undefined) {
         await this.#backend.put(scopedKey, legacy, undefined, createDurableOperation());
         await verifyBackendValue(this.#backend, scopedKey, legacy);
@@ -517,6 +528,12 @@ export class DurableStorageGateway implements StorageGateway {
       this.#fallback(error);
       return this.#readFallback(key, fallback);
     }
+  }
+
+  /** Nothing is saved over a value whose last read failed. */
+  #cantRead<T>(scopedKey: string, fallback: T): StoredRead<T> {
+    this.#unreadable.add(scopedKey);
+    return { value: fallback, ok: false };
   }
 
   async #set(
@@ -688,7 +705,8 @@ export class DurableStorageGateway implements StorageGateway {
   async #mayHoldData(): Promise<boolean> {
     if (this.#ready || !this.#closed) return true;
     try {
-      return (await this.#legacy.get<unknown>(DURABLE_READY_KEY, null)) === true;
+      const { value, ok } = await tryRead<unknown>(this.#legacy, DURABLE_READY_KEY, null);
+      return !ok || value === true;
     } catch {
       return true;
     }
@@ -697,13 +715,16 @@ export class DurableStorageGateway implements StorageGateway {
   /**
    * Looks at the journal before a change. Another tab may have saved there while the database was
    * out of its reach, and a change built on the database alone would then replace what it saved.
+   * False when the journal can't be read, and then the change has to wait.
    */
-  async #noteWaiting(scopedKey: string): Promise<void> {
-    if (!this.#backend || !this.#isDurable(scopedKey)) return;
+  async #noteWaiting(scopedKey: string): Promise<boolean> {
+    if (!this.#backend || !this.#isDurable(scopedKey)) return true;
     await this.#ensureInitialized();
     // While the database is out, reads and writes go through the journal anyway.
-    if (!this.#usable) return;
-    this.#waiting = this.#newerThanDatabase((await this.#readPendingWrites()).values());
+    if (!this.#usable) return true;
+    const pending = await this.#readPendingWrites();
+    if (pending) this.#waiting = this.#newerThanDatabase(pending.values());
+    return pending !== null;
   }
 
   /** A blind change was made without knowing what the database holds, so it isn't newer than that. */
@@ -711,13 +732,19 @@ export class DurableStorageGateway implements StorageGateway {
     return new Set([...writes].filter((write) => !write.blind).map((write) => this.#scope(write.key)));
   }
 
-  /** The newest value of a key whose journaled change isn't in the database yet. */
-  async #waitingWrite(key: string): Promise<DurablePendingWrite | undefined> {
-    return withStorageLock(
-      PENDING_WRITES_LOCK,
-      async () => (await this.#readPendingWrites()).get(key),
-      { restoreGate: false }
-    );
+  /** The newest value of a key whose journaled change isn't in the database yet, or null when that can't be read. */
+  async #waitingWrite(key: string): Promise<DurablePendingWrite | undefined | null> {
+    return withStorageLock(PENDING_WRITES_LOCK, async () => {
+      const pending = await this.#readPendingWrites();
+      return pending && pending.get(key);
+    }, { restoreGate: false });
+  }
+
+  /** The journal, for a change to it. One built on a failed read would drop everything in it. */
+  async #pendingWritesToChange(): Promise<Map<string, DurablePendingWrite>> {
+    const pending = await this.#readPendingWrites();
+    if (!pending) throw new StorageUnreadableError(PENDING_WRITES_KEY);
+    return pending;
   }
 
   /** The database now holds something newer than the change that was waiting. */
@@ -725,7 +752,7 @@ export class DurableStorageGateway implements StorageGateway {
     if (!this.#waiting.delete(this.#scope(key))) return;
     try {
       this.#status.pendingWrites = await withStorageLock(PENDING_WRITES_LOCK, async (fence) => {
-        const pending = await this.#readPendingWrites();
+        const pending = await this.#pendingWritesToChange();
         if (pending.delete(key)) await this.#writePendingWrites(pending, fence);
         return pending.size;
       }, { restoreGate: false });
@@ -774,7 +801,7 @@ export class DurableStorageGateway implements StorageGateway {
   ): Promise<void> {
     try {
       this.#status.pendingWrites = await withStorageLock(PENDING_WRITES_LOCK, async (fence) => {
-        const pending = await this.#readPendingWrites();
+        const pending = await this.#pendingWritesToChange();
         // A change to a journaled value stands on whatever that value stood on.
         const held = pending.get(key);
         const blind = held ? held.blind : !(await this.#mayHoldData());
@@ -804,7 +831,7 @@ export class DurableStorageGateway implements StorageGateway {
       return;
     }
     await withStorageLock(PENDING_WRITES_LOCK, async (fence) => {
-      const pending = await this.#readPendingWrites();
+      const pending = await this.#pendingWritesToChange();
       this.#status.pendingWrites = pending.size;
       if (pending.size === 0) return;
 
@@ -857,31 +884,44 @@ export class DurableStorageGateway implements StorageGateway {
   async #readFallback<T>(key: string, fallback: T): Promise<StoredRead<T>> {
     return withStorageLock(PENDING_WRITES_LOCK, async () => {
       const pending = await this.#readPendingWrites();
+      if (!pending) return this.#cantRead(this.#scope(key), fallback);
       const write = pending.get(key);
       if (write) {
         // Written during this outage, so it is the newest value there is.
         this.#unreadable.delete(this.#scope(key));
         return { value: write.kind === "put" ? write.value as T : fallback, ok: true };
       }
-      const ok = !(await this.#mayHoldData());
+      const legacy = await tryRead(this.#legacy, key, fallback);
+      const ok = legacy.ok && !(await this.#mayHoldData());
       if (ok) {
         this.#unreadable.delete(this.#scope(key));
       } else {
         this.#unreadable.add(this.#scope(key));
       }
-      return { value: await this.#legacy.get(key, fallback), ok };
+      return { value: legacy.value, ok };
     }, { restoreGate: false });
   }
 
-  async #readPendingWrites(): Promise<Map<string, DurablePendingWrite>> {
-    const stored = await this.#legacy.get<unknown>(PENDING_WRITES_KEY, []);
+  /** Null when the journal can't be read, which is never the same as an empty one. */
+  async #readPendingWrites(): Promise<Map<string, DurablePendingWrite> | null> {
+    let read = await tryRead<unknown>(this.#legacy, PENDING_WRITES_KEY, []);
+    for (const wait of this.#retryDelaysMs) {
+      if (read.ok) break;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, wait);
+      });
+      read = await tryRead<unknown>(this.#legacy, PENDING_WRITES_KEY, []);
+    }
+    if (!read.ok) return null;
+    const stored = read.value;
     const pending = new Map<string, DurablePendingWrite>();
     if (Array.isArray(stored)) {
       // v1 stored only a key array and kept each value under its legacy key. Normalize it in
       // memory so an interrupted upgrade can continue without a destructive ledger rewrite.
       for (const key of stored) {
         if (typeof key !== "string" || !this.#isDurable(key) || pending.has(key)) continue;
-        const value = await this.#legacy.get<unknown | undefined>(key, undefined);
+        const { value, ok } = await tryRead<unknown>(this.#legacy, key, undefined);
+        if (!ok) return null;
         const kind = value === undefined ? "remove" : "put";
         const fingerprint = await hashStorageValue({ key, kind, value });
         addPendingWrite(pending, {

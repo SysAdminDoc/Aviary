@@ -25,13 +25,19 @@ export interface PieceStorage {
   read(key: string): Promise<StoredRead<unknown>>;
   set(key: string, value: unknown, fence?: StorageLockFence): Promise<void>;
   remove(key: string, fence?: StorageLockFence): Promise<void>;
+  /** Notes what is waiting in the journal now, so the next read finds it. False when it can't tell. */
+  lookAgain(key: string): Promise<boolean>;
   /** False while writes go to a journal that is saved whole each time, where parts cost more. */
   takesParts(): boolean;
 }
 
 interface PartEntry {
   id: number;
-  /** Written into the part as well, so an index can't be read with a part from another write. */
+  /**
+   * New whenever what's in the part changes, and written into the part as well, so an index can't
+   * be read with a part from another write. A part that grew also keeps the one it grew from: when
+   * its index never followed, it still holds everything the older index counts.
+   */
   revision: string;
   count: number;
   size: number;
@@ -147,6 +153,8 @@ export class SplitValues {
       const last = wait === MISSING_PART_WAITS_MS.at(-1);
       if (lacking > 0 && (!last || index.revision !== seen)) {
         seen = index.revision;
+        // With the disk nearly full the small index can go in while the part that grew waits.
+        if (!(await this.#storage.lookAgain(key))) return null;
         continue;
       }
       if (lacking > 0) {
@@ -181,8 +189,8 @@ export class SplitValues {
       for (const [place, entry] of batch.entries()) {
         const stored = reads[place]!;
         if (!stored.ok) return null;
-        const { revision, items } = asRecord(stored.value);
-        if (revision !== entry.revision || !Array.isArray(items) || items.length === 0) continue;
+        const { revision, grewFrom, items } = asRecord(stored.value);
+        if (![revision, grewFrom].includes(entry.revision) || !Array.isArray(items) || items.length === 0) continue;
         // It may hold more than the index counts: a post whose save stopped halfway.
         const found = items.slice(0, entry.count).map(freeze);
         parts.set(entry.id, { ...entry, count: found.length, items: found });
@@ -219,7 +227,7 @@ export class SplitValues {
         taken.add(id);
         return {
           id,
-          revision: part.kept?.revision ?? revision,
+          revision: part.kept && !part.changed ? part.kept.revision : revision,
           count: part.items.length,
           size: part.size,
           items: part.items
@@ -239,7 +247,8 @@ export class SplitValues {
       for (const [at, part] of plan.parts.entries()) {
         if (!part.changed) continue;
         const { id, revision: written, items } = next[place]!.parts[at]!;
-        await this.#storage.set(partKey(key, id), { revision: written, items }, fence);
+        const grown = part.kept && { grewFrom: part.kept.revision };
+        await this.#storage.set(partKey(key, id), { revision: written, ...grown, items }, fence);
       }
     }
 
