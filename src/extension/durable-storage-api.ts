@@ -131,9 +131,11 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
     if (result.found !== true) {
       return { found: false, removed: false };
     }
-    return result.removed === true
-      ? { found: true, removed: true }
-      : { found: true, removed: false, value: result.value };
+    return {
+      found: true,
+      ...(result.removed === true ? { removed: true } : { removed: false, value: result.value }),
+      ...(isDurableOperation(result.operation) ? { operation: result.operation } : {})
+    };
   }
 
   async put(

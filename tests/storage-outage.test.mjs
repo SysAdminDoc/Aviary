@@ -69,9 +69,12 @@ class Backend {
     this.#call(key);
     const record = this.records.get(key);
     if (!record) return { found: false, removed: false };
-    return record.removed
-      ? { found: true, removed: true }
-      : { found: true, removed: false, value: structuredClone(record.value) };
+    const { operationId, operationOrder } = record;
+    return {
+      found: true,
+      ...(record.removed ? { removed: true } : { removed: false, value: structuredClone(record.value) }),
+      ...(operationId ? { operation: { operationId, operationOrder } } : {})
+    };
   }
   async get(key) {
     const record = await this.read(key);
@@ -88,20 +91,25 @@ class Backend {
   async getMeta() { this.#call("meta"); return this.meta; }
   async putMany(entries, meta) {
     this.#call("meta");
+    const skipped = [];
     for (const [key, value] of entries) {
-      if (!this.records.has(key)) this.records.set(key, { value: structuredClone(value), operationOrder: 1 });
+      if (this.records.has(key)) skipped.push(key);
+      else this.records.set(key, { value: structuredClone(value), operationOrder: 1 });
     }
     this.meta = structuredClone(meta);
-    return [];
+    return skipped;
   }
   async stagePendingWrite(write) { this.#call(write.key); }
   async commitPendingWrite(write) {
     this.#call(write.key);
     const current = this.records.get(write.key);
     if (!current || (current.operationOrder ?? 0) < (write.operationOrder ?? 0)) {
-      this.records.set(write.key, write.kind === "put"
-        ? { value: structuredClone(write.value), operationOrder: write.operationOrder }
-        : { removed: true, operationOrder: write.operationOrder });
+      const { operationId, operationOrder } = write;
+      this.records.set(write.key, {
+        ...(write.kind === "put" ? { value: structuredClone(write.value) } : { removed: true }),
+        operationId,
+        operationOrder
+      });
     }
     return {
       id: write.id,
@@ -478,6 +486,206 @@ test("a tab that saves while part of a capture is waiting keeps every post", asy
     assert.equal(found.size, 403, stage);
     assert.deepEqual(["6000", "6001", "7000"].filter((id) => !found.has(id)), [], stage);
   }
+});
+
+/** Everything after `stop` says so fails, as when a tab is closed there. */
+function closing(target, stop) {
+  return new Proxy(target, {
+    get(of, name) {
+      const member = Reflect.get(of, name, of);
+      if (typeof member !== "function") return member;
+      return async (...args) => {
+        if (stop.closed) throw new Error("The tab was closed.");
+        const result = await member.apply(of, args);
+        stop.after?.(name, args[0]);
+        return result;
+      };
+    }
+  });
+}
+
+test("a save that went in after a waiting one is kept when the waiting one couldn't be cleared", async () => {
+  for (const how of ["the look at the journal fails", "the journal can't be written", "the tab closes there"]) {
+    const { api, backend, boot, legacy } = await library(1);
+    const here = new api.BookmarkStore(await boot());
+    await here.load();
+    const later = new api.BookmarkStore(await boot());
+    await later.load();
+    const stop = { closed: false };
+    const there = new api.BookmarkStore(
+      await (async () => {
+        const gateway = api.createDurableStorageGateway(closing(legacy, stop), {
+          backend: closing(backend, stop), retryDelaysMs: [0, 0], recoverAfterMs: 0
+        });
+        await gateway.initialize([api.BOOKMARKS_KEY]);
+        return gateway;
+      })()
+    );
+    await there.load();
+
+    backend.put = dropped;
+    await here.upsert({ tweetId: "7777", text: "saved in the outage" });
+    delete backend.put;
+
+    const { remove } = legacy;
+    stop.after = (name, key) => {
+      if (name !== "put" || key !== api.BOOKMARKS_KEY) return;
+      if (how.startsWith("the look")) legacy.fails = (asked) => asked === api.PENDING_WRITES_KEY;
+      if (how.startsWith("the journal")) {
+        legacy.remove = async (asked) => {
+          if (asked === api.PENDING_WRITES_KEY) throw new Error("The browser's storage is full.");
+          return remove.call(legacy, asked);
+        };
+      }
+      if (how.startsWith("the tab")) stop.closed = true;
+    };
+    await there.upsert({ tweetId: "8888", text: "saved over it" }).catch(() => undefined);
+    legacy.fails = () => false;
+    legacy.remove = remove;
+    assert.equal(legacy.values.get(api.PENDING_WRITES_KEY)?.entries.length, 1, `${how}: the old change is still there`);
+    assert.equal(backend.records.get(api.BOOKMARKS_KEY).value.entries.length, 3, how);
+
+    // A tab that was open all along is the next to save.
+    await later.upsert({ tweetId: "9999", text: "the next save" });
+    const last = new api.BookmarkStore(await boot());
+    await last.load();
+    assert.deepEqual(["1000", "7777", "8888", "9999"].filter((id) => !last.findByTweetId(id)), [], how);
+  }
+});
+
+test("the same goes for the part of a capture that was waiting", async () => {
+  const { api, backend, boot, legacy } = await library(1);
+  const post = (id) => ({
+    tweetId: String(id), handle: "alice", displayName: "Alice", text: `post ${id}`,
+    capturedAt: "2026-12-20T12:00:00.000Z", surface: "graphql:HomeTimeline", media: [], permalink: null
+  });
+  const store = async () => {
+    const opened = new api.CheckpointStore(await boot());
+    await opened.load();
+    return opened;
+  };
+  const here = await store();
+  await here.open("capture", "capture", ["json"], true);
+  await here.append("capture", [post(6001)]);
+  const there = await store();
+  const later = await store();
+  const part = (key) => /\.part\d+\./.test(key);
+  const { put, commitPendingWrite } = Backend.prototype;
+  backend.put = async function full(key, ...rest) {
+    if (part(key)) throw new Error("QuotaExceededError");
+    return put.call(this, key, ...rest);
+  };
+  backend.commitPendingWrite = async function full(write) {
+    if (part(write.key)) throw new Error("QuotaExceededError");
+    return commitPendingWrite.call(this, write);
+  };
+  await here.append("capture", [post(6002)]);
+  delete backend.commitPendingWrite;
+  // The other tab's part goes in, and then it can't get to the journal until its index is written.
+  let missed = false;
+  backend.put = async function thenLost(key, ...rest) {
+    if (!part(key)) legacy.fails = () => false;
+    await put.call(this, key, ...rest);
+    if (part(key)) {
+      missed = true;
+      legacy.fails = (asked) => asked === api.PENDING_WRITES_KEY;
+    }
+  };
+  await there.append("capture", [post(6003)]);
+  delete backend.put;
+  legacy.fails = () => false;
+  assert.equal(missed, true);
+  assert.ok(legacy.values.get(api.PENDING_WRITES_KEY)?.entries.some((entry) => part(entry.key)), "the old part is still waiting");
+
+  await later.append("capture", [post(6004)]);
+  const last = await store();
+  assert.deepEqual(last.records("capture").map((entry) => entry.tweetId), ["6001", "6002", "6003", "6004"]);
+});
+
+test("a save outranks the waiting change it was built on, even after the clock was set back", async () => {
+  const { api, backend, boot, legacy } = await library(1);
+  const gateway = await boot();
+  const notes = "aviary.userNotes.v1";
+  const hourAhead = (Date.now() + 3_600_000) * 1000;
+  legacy.values.set(api.PENDING_WRITES_KEY, {
+    schemaVersion: 2,
+    entries: [{ id: "waiting", key: notes, kind: "put", value: { notes: { alice: "waiting" } }, operationId: "waiting", operationOrder: hourAhead }]
+  });
+  const { remove } = legacy;
+  legacy.remove = async (key) => {
+    if (key === api.PENDING_WRITES_KEY) throw new Error("The browser's storage is full.");
+    return remove.call(legacy, key);
+  };
+  await gateway.set(notes, { notes: { alice: "newer" } });
+  legacy.remove = remove;
+  assert.ok(backend.records.get(notes).operationOrder > hourAhead);
+  assert.deepEqual((await gateway.get(notes, null)).notes, { alice: "newer" });
+  assert.deepEqual((await (await boot()).get(notes, null)).notes, { alice: "newer" });
+});
+
+test("a part that couldn't be read once doesn't stop captures after it's gone", async () => {
+  const { api, backend, boot } = await library(1);
+  const post = (id) => ({
+    tweetId: String(id), handle: "alice", displayName: "Alice", text: `post ${id}`,
+    capturedAt: "2026-12-20T12:00:00.000Z", surface: "graphql:HomeTimeline", media: [], permalink: null
+  });
+  const here = new api.CheckpointStore(await boot());
+  await here.open("capture", "capture", ["json"], true);
+  await here.append("capture", [post(6001)]);
+  const gateway = await boot();
+  backend.broken.add("aviary.export.checkpoints.part0.v1");
+  assert.equal((await gateway.read(api.CHECKPOINT_KEY, null)).ok, false);
+  backend.broken.clear();
+  await here.remove("capture");
+
+  const there = new api.CheckpointStore(gateway);
+  await there.open("capture", "capture", ["json"], true);
+  await there.append("capture", [post(6002)]);
+  const last = new api.CheckpointStore(await boot());
+  await last.load();
+  assert.deepEqual(last.records("capture").map((entry) => entry.tweetId), ["6002"]);
+});
+
+test("clearing something works again as soon as it can be read, and not before", async () => {
+  const { api, backend, boot } = await library(1);
+  const gateway = await boot();
+  const notes = "aviary.userNotes.v1";
+  await gateway.set(notes, { notes: { alice: "met in May" } });
+  backend.broken.add(notes);
+  assert.equal((await gateway.read(notes, null)).ok, false);
+  await assert.rejects(api.replaceStored(gateway, notes, { notes: {} }), refused);
+  backend.broken.clear();
+  // A value that may have been built on the failed read is still refused.
+  await assert.rejects(gateway.set(notes, { notes: { bob: "new" } }), refused);
+  await api.replaceStored(gateway, notes, { notes: {} });
+  assert.deepEqual(backend.records.get(notes).value, { notes: {} });
+});
+
+test("an old library that is moved late doesn't replace what another tab saved since", async () => {
+  const { backend, boot, legacy } = await library(1);
+  const notes = "aviary.userNotes.v1";
+  legacy.values.set(notes, { notes: { alice: "from before the update" } });
+  // The first tab misses the old copy as it starts, and finds it on a later read.
+  legacy.fails = (key) => key === notes;
+  const slow = await boot();
+  legacy.fails = () => false;
+  let saved = false;
+  const { read } = legacy;
+  legacy.read = async function meanwhile(key, fallback) {
+    const found = await read.call(this, key, fallback);
+    if (key === notes && !saved) {
+      saved = true;
+      const other = await boot();
+      assert.deepEqual((await other.get(notes, null)).notes, { alice: "from before the update" });
+      await other.set(notes, { notes: { alice: "from before the update", bob: "new" } });
+    }
+    return found;
+  };
+  const seen = await slow.read(notes, null);
+  legacy.read = read;
+  assert.equal(saved, true);
+  assert.deepEqual(seen, { value: { notes: { alice: "from before the update", bob: "new" } }, ok: true });
+  assert.deepEqual(backend.records.get(notes).value.notes, { alice: "from before the update", bob: "new" });
 });
 
 const refused = /could not be read|couldn't be read/i;

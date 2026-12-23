@@ -158,6 +158,8 @@ export interface DurableStorageRead {
   found: boolean;
   removed: boolean;
   value?: unknown;
+  /** The change that put it there, which says whether it or a waiting change is newer. */
+  operation?: DurableOperation;
 }
 
 /** Small interface keeps migration logic testable without shipping an IndexedDB dependency. */
@@ -252,14 +254,20 @@ export class DurableStorageGateway implements StorageGateway {
   /** Whether the last failure was the background saying the database won't open. */
   #closed = false;
   /**
-   * Keys whose newest value is in the journal and not in the database. Every tab shares the
-   * journal, so this is read again before each change and is only a guess in between.
+   * Keys with a change in the journal that may not be in the database, and that change's order.
+   * Every tab shares the journal, so this is read again before each change and is only a guess in
+   * between.
    */
-  #waiting = new Set<string>();
+  #waiting = new Map<string, number>();
   /** The captured posts are one value to every caller and many small ones underneath. */
   readonly #split = new SplitValues({
     read: (key) => this.#read<unknown>(key, undefined),
-    set: (key, value, fence) => this.#set(key, value, fence),
+    set: (key, value, fence) => {
+      // Parts are only written once the index that lists them was read, and one whose number was
+      // free holds nothing. So a read of it that failed earlier says nothing about this write.
+      if (ownerOfPiece(key) !== key) this.#unreadable.delete(key);
+      return this.#set(key, value, fence);
+    },
     remove: (key, fence) => this.#remove(key, fence),
     lookAgain: (key) => this.#noteWaiting(key),
     takesParts: () => !this.#backend || this.#usable
@@ -495,18 +503,16 @@ export class DurableStorageGateway implements StorageGateway {
 
     const scopedKey = this.#scope(key);
     try {
-      if (this.#waiting.has(scopedKey)) {
-        const write = await this.#waitingWrite(key);
-        // The journal holds something newer than the database, and it can't be read right now.
-        if (write === null) return this.#cantRead(scopedKey, fallback);
-        if (write) {
-          this.#unreadable.delete(scopedKey);
-          return { value: write.kind === "put" ? write.value as T : fallback, ok: true };
-        }
-      }
+      const write = this.#waiting.has(scopedKey) ? await this.#waitingWrite(key) : undefined;
+      // The journal may hold something newer than the database, and it can't be read right now.
+      if (write === null) return this.#cantRead(scopedKey, fallback);
       const stored = await this.#readBackend(scopedKey);
       if (!stored) {
         return { value: fallback, ok: false };
+      }
+      // Clearing the journal can fail after a newer save went in, or its tab can close in between.
+      if (write && !(stored.found && receiptDominates(stored.operation, write))) {
+        return { value: write.kind === "put" ? write.value as T : fallback, ok: true };
       }
       if (stored.found) {
         return { value: stored.removed ? fallback : stored.value as T, ok: true };
@@ -514,7 +520,17 @@ export class DurableStorageGateway implements StorageGateway {
       const { value: legacy, ok } = await tryRead<T | undefined>(this.#legacy, key, undefined);
       if (!ok) return this.#cantRead(scopedKey, fallback);
       if (legacy !== undefined) {
-        await this.#backend.put(scopedKey, legacy, undefined, createDurableOperation());
+        // Only if there's still nothing there: another tab may have moved it by now and saved since.
+        const skipped = await this.#backend.putMany([[scopedKey, legacy]], {
+          schemaVersion: DURABLE_STORAGE_SCHEMA_VERSION,
+          migratedKeys: [scopedKey],
+          migratedAt: new Date().toISOString()
+        });
+        if (skipped?.includes(scopedKey)) {
+          const newer = await this.#readBackend(scopedKey);
+          if (!newer) return { value: fallback, ok: false };
+          return { value: newer.found && !newer.removed ? newer.value as T : fallback, ok: true };
+        }
         await verifyBackendValue(this.#backend, scopedKey, legacy);
         try {
           await this.#legacy.remove(key);
@@ -548,8 +564,10 @@ export class DurableStorageGateway implements StorageGateway {
     }
     await this.#ensureInitialized();
     // The second net, for a value that was read and is being replaced by hand.
-    if (this.#unreadable.has(this.#scope(key))) throw unreadable(key, "write");
-    const operation = createDurableOperation();
+    if (this.#unreadable.has(this.#scope(key))) {
+      if (!options?.replace || !(await this.#read(key, null)).ok) throw unreadable(key, "write");
+    }
+    const operation = createDurableOperation(this.#waiting.get(this.#scope(key)));
     if (!this.#backend || !this.#usable) {
       if (this.#backend) {
         if (options?.strict) throw new Error(`${key} can't be confirmed on disk right now.`);
@@ -587,7 +605,7 @@ export class DurableStorageGateway implements StorageGateway {
       return;
     }
     await this.#ensureInitialized();
-    const operation = createDurableOperation();
+    const operation = createDurableOperation(this.#waiting.get(this.#scope(key)));
     if (!this.#backend || !this.#usable) {
       if (this.#backend) {
         await this.#markPending(key, "remove", undefined, effectiveFence, operation);
@@ -728,11 +746,13 @@ export class DurableStorageGateway implements StorageGateway {
   }
 
   /** A blind change was made without knowing what the database holds, so it isn't newer than that. */
-  #newerThanDatabase(writes: Iterable<DurablePendingWrite>): Set<string> {
-    return new Set([...writes].filter((write) => !write.blind).map((write) => this.#scope(write.key)));
+  #newerThanDatabase(writes: Iterable<DurablePendingWrite>): Map<string, number> {
+    return new Map([...writes]
+      .filter((write) => !write.blind)
+      .map((write) => [this.#scope(write.key), write.operationOrder ?? 0]));
   }
 
-  /** The newest value of a key whose journaled change isn't in the database yet, or null when that can't be read. */
+  /** The change waiting for a key, or null when the journal can't be read. */
   async #waitingWrite(key: string): Promise<DurablePendingWrite | undefined | null> {
     return withStorageLock(PENDING_WRITES_LOCK, async () => {
       const pending = await this.#readPendingWrites();
@@ -757,7 +777,7 @@ export class DurableStorageGateway implements StorageGateway {
         return pending.size;
       }, { restoreGate: false });
     } catch (error) {
-      // It is older than what was just stored, so the next start drops it.
+      // It is older than what was just stored, so reads pass over it and the next start drops it.
       reportStorageError(PENDING_WRITES_KEY, error, "write");
     }
   }
@@ -1044,9 +1064,12 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
     if (!record) {
       return { found: false, removed: false };
     }
-    return record.removed
-      ? { found: true, removed: true }
-      : { found: true, removed: false, value: record.value };
+    const operation = operationFromRecord(record);
+    return {
+      found: true,
+      ...(record.removed ? { removed: true } : { removed: false, value: record.value }),
+      ...(operation ? { operation } : {})
+    };
   }
 
   async put(
@@ -1569,7 +1592,8 @@ function createPendingWriteId(): string {
 let durableOperationSequence = 0;
 let lastDurableOperationOrder = 0;
 
-function createDurableOperation(): DurableOperation {
+/** `after` is the order of a change it has to outrank, in case the computer's clock was set back. */
+function createDurableOperation(after = 0): DurableOperation {
   const now = Math.max(0, Math.floor(Date.now()));
   // Milliseconds provide a stable cross-restart clock. The in-process floor keeps two writes made
   // in one millisecond ordered even when the host clock does not advance. IndexedDB still bumps a
@@ -1577,7 +1601,7 @@ function createDurableOperation(): DurableOperation {
   const requestedOrder = now * 1000;
   const operationOrder = Math.min(
     Number.MAX_SAFE_INTEGER,
-    Math.max(requestedOrder, lastDurableOperationOrder + 1)
+    Math.max(requestedOrder, lastDurableOperationOrder + 1, after + 1)
   );
   lastDurableOperationOrder = operationOrder;
   return {
@@ -1651,7 +1675,11 @@ function currentReceiptDominates(
   current: DurableIndexedValue | undefined,
   pending: DurablePendingWrite
 ): boolean {
-  const applied = operationFromRecord(current);
+  return receiptDominates(operationFromRecord(current), pending);
+}
+
+/** Whether what's in the database is the waiting change itself or something saved after it. */
+function receiptDominates(applied: DurableOperation | undefined, pending: DurablePendingWrite): boolean {
   if (!applied) return false;
   const requested = operationFromWrite(pending);
   // A legacy operation has no ordering proof. Any durable receipt is therefore newer than it and

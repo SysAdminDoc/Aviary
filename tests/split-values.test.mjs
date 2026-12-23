@@ -337,6 +337,44 @@ test("a tab reading during a save sees the old or the new library, never a mix",
   assert.equal(value.records.first.length, after.records.first.length - 5);
 });
 
+test("a tab reading while an old library is moved into parts sees the old or the new one", async () => {
+  const before = library({ kept: 2, cleared: 2 });
+  const after = { jobs: { kept: before.jobs.kept }, records: { kept: [...before.records.kept, long(777)] } };
+  const views = new Set();
+  // The whole save runs after one of the reader's own reads, a later one each time.
+  for (let nth = 0; ; nth += 1) {
+    const backend = new MemoryBackend([[KEY, before]]);
+    const writer = open(backend);
+    let reads = -Infinity;
+    let saved = false;
+    const reader = open(new Proxy(backend, {
+      get(target, name) {
+        const member = Reflect.get(target, name, target);
+        if (name !== "read") return typeof member === "function" ? member.bind(target) : member;
+        return async (key) => {
+          const record = await target.read(key);
+          if (key.startsWith("aviary.export.checkpoints") && reads++ === nth) {
+            saved = true;
+            await writer.set(KEY, after);
+          }
+          return record;
+        };
+      }
+    }));
+    // Both have to be up and running first, because a starting tab makes the others wait.
+    await reader.initialize();
+    await writer.initialize();
+    reads = 0;
+    const { value, ok } = await reader.read(KEY, null);
+    if (!saved) break;
+    assert.equal(ok, true);
+    const seen = JSON.stringify(value);
+    assert.ok([before, after].some((expected) => JSON.stringify(expected) === seen), `a mix after read ${nth}: ${seen.slice(0, 300)}`);
+    views.add(seen);
+  }
+  assert.equal(views.size, 2);
+});
+
 test("a tab that slept through its turn can't remove parts a newer save still uses", async () => {
   const backend = new MemoryBackend([[KEY, library({ first: 40 })]]);
   const sleeper = open(backend);

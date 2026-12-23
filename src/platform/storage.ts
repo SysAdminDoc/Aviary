@@ -58,6 +58,11 @@ export interface StorageWriteOptions {
    * manager has no such setting and stores the value as usual.
    */
   strict?: boolean;
+  /**
+   * The value stands on its own and nothing in it came from what's stored. A key whose last read
+   * failed is then looked at again, where another write to it would be refused.
+   */
+  replace?: boolean;
 }
 
 export interface StoredRead<T> {

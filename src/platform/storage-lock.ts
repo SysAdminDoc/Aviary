@@ -618,7 +618,7 @@ export async function replaceStored<T>(
   value: T
 ): Promise<void> {
   await withStorageLock(key, async (fence) => {
-    await storage.set(key, value, fence);
+    await storage.set(key, value, fence, { replace: true });
   });
 }
 

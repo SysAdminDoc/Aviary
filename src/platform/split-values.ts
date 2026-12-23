@@ -98,10 +98,14 @@ export class SplitValues {
 
   async read(key: string): Promise<StoredRead<unknown>> {
     // Whole first. It is removed only after the index is there, so one of the two is always found.
-    const whole = await this.#storage.read(key);
-    if (!whole.ok) return { value: undefined, ok: false };
-    const held = await this.#load(key);
-    if (!held) return { value: undefined, ok: false };
+    let whole = await this.#storage.read(key);
+    let held = whole.ok ? await this.#load(key) : null;
+    if (held && whole.value !== undefined) {
+      whole = await this.#storage.read(key);
+      // Moved over in the meantime, and what was read first may list posts removed since.
+      if (whole.ok && whole.value === undefined) held = await this.#load(key);
+    }
+    if (!held || !whole.ok) return { value: undefined, ok: false };
     return { value: fold(compose(held), whole.value), ok: true };
   }
 

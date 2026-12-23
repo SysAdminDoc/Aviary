@@ -70,6 +70,24 @@ test("a copy the database can't confirm doesn't count as saved", async () => {
   assert.doesNotMatch(keptAside, /about to be deleted/);
 });
 
+test("the database says which save a value came from, so an older one left waiting doesn't win", async () => {
+  const { api, storage, legacy, database } = await openLibrary();
+  const notes = "aviary.userNotes.v1";
+  for (const [ahead, expected] of [[-60_000, "saved later"], [60_000, "still waiting"]]) {
+    await storage.set(notes, { notes: { alice: "saved later" } });
+    assert.deepEqual(database.values.get(notes).value.notes, { alice: "saved later" });
+    const operationId = "waiting-change";
+    const operationOrder = (Date.now() + ahead) * 1000;
+    legacy.values.set(api.PENDING_WRITES_KEY, {
+      schemaVersion: 2,
+      entries: [{ id: operationId, key: notes, kind: "put", value: { notes: { alice: "still waiting" } }, operationId, operationOrder }]
+    });
+    const { value, ok } = await storage.read(notes, null, true);
+    assert.equal(ok, true);
+    assert.deepEqual(value.notes, { alice: expected });
+  }
+});
+
 test("the bridge refuses a strict flag it doesn't know", async () => {
   const { api } = await openLibrary();
   const put = { type: api.DURABLE_STORAGE_MESSAGE, operation: "put", key: BOOKMARKS_KEY, value: {} };
