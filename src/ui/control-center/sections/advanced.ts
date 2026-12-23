@@ -20,15 +20,18 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
         "Blocks Aria2, crossposting, AI, embedding and version check requests. Photos and videos still come from X. Turning on a connection turns this off.",
         ctx.options.settings.privacy.localOnly,
         async (checked) => {
+          // Set by hand, so nothing that's turned off later changes it back.
+          ctx.state.localOnlyHeldOffBy.clear();
           ctx.options.settings.privacy.localOnly = checked;
           await ctx.save(checked ? "Local-only mode on." : "Local-only mode off.");
         }
       );
+  ctx.state.localOnlySwitch = localOnlyRow.querySelector("input");
   const rows = [
       ctx.storageStatusRow(),
       ctx.storageHealthRow(),
       localOnlyRow,
-      ...(ctx.options.canCheckForUpdates ? [updateCheckRow(ctx, localOnlyRow)] : []),
+      ...(ctx.options.canCheckForUpdates ? [updateCheckRow(ctx)] : []),
       ctx.toggleRow(
         "Refuse X's analytics beacons",
         "Stops the usage and speed reports X sends as you scroll, click and pause, on its old site and its new one. Nothing else is refused, so posts, media and signing in work as usual.",
@@ -301,27 +304,33 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   return rows;
 }
 
-function updateCheckRow(ctx: PanelContext, localOnlyRow: HTMLElement): HTMLElement {
+/**
+ * Connections and the update check can't work in Local-only mode, so turning one on turns that off.
+ * Turning off the last one that did so puts it back.
+ */
+function holdLocalOnlyOff(ctx: PanelContext, what: string, on: boolean): void {
   const { privacy } = ctx.options.settings;
-  localOnlyRow.addEventListener("change", () => {
-    ctx.state.updateCheckTookLocalOnly = false;
-  });
+  const { localOnlyHeldOffBy: heldBy, localOnlySwitch } = ctx.state;
+  if (on) {
+    // Whatever is still listed while the mode is on is from a change that was discarded.
+    if (privacy.localOnly) heldBy.clear();
+    if (privacy.localOnly || heldBy.size > 0) heldBy.add(what);
+    privacy.localOnly = false;
+  } else if (heldBy.delete(what) && heldBy.size === 0) {
+    privacy.localOnly = true;
+  }
+  // Search can show it next to the switch that changed it.
+  if (localOnlySwitch) localOnlySwitch.checked = privacy.localOnly;
+}
+
+function updateCheckRow(ctx: PanelContext): HTMLElement {
   return ctx.toggleRow(
     "Tell me about new versions",
     "Reads Aviary's latest version number from GitHub once a day and shows one message when there's a newer one. No ID, account or settings are sent. Turning this on turns Local-only mode off.",
-    privacy.updateCheck,
+    ctx.options.settings.privacy.updateCheck,
     async (checked) => {
-      const current = ctx.options.settings.privacy;
-      current.updateCheck = checked;
-      if (checked) {
-        ctx.state.updateCheckTookLocalOnly = current.localOnly;
-        current.localOnly = false;
-      } else if (ctx.state.updateCheckTookLocalOnly) {
-        ctx.state.updateCheckTookLocalOnly = false;
-        current.localOnly = true;
-      }
-      const input = localOnlyRow.querySelector("input");
-      if (input) input.checked = ctx.options.settings.privacy.localOnly;
+      ctx.options.settings.privacy.updateCheck = checked;
+      holdLocalOnlyOff(ctx, "updateCheck", checked);
       await ctx.save(checked ? "New version messages on." : "New version messages off.");
     }
   );
@@ -491,34 +500,6 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   const status = ctx.options.getIntegrationStatus?.();
   const usage = ctx.options.getIntegrationUsage?.();
   const integrations = ctx.options.settings.integrations;
-  const initialLocalOnly = ctx.options.settings.privacy.localOnly;
-  const initiallyEnabled = {
-    aria2: integrations.aria2.enabled,
-    ytDlp: integrations.ytDlp.enabled,
-    bluesky: integrations.bluesky.enabled,
-    mastodon: integrations.mastodon.enabled,
-    ai: integrations.ai.enabled,
-    semanticSearch: integrations.semanticSearch.enabled
-  };
-  const syncLocalOnlyOnToggle = (checked: boolean): void => {
-    if (checked) {
-      // A connection needs it off from here on, whatever turned it off first.
-      ctx.state.updateCheckTookLocalOnly = false;
-      ctx.options.settings.privacy.localOnly = false;
-      return;
-    }
-    const anyNewlyEnabled =
-      (!initiallyEnabled.aria2 && integrations.aria2.enabled) ||
-      (!initiallyEnabled.ytDlp && integrations.ytDlp.enabled) ||
-      (!initiallyEnabled.bluesky && integrations.bluesky.enabled) ||
-      (!initiallyEnabled.mastodon && integrations.mastodon.enabled) ||
-      (!initiallyEnabled.ai && integrations.ai.enabled) ||
-      (!initiallyEnabled.semanticSearch && integrations.semanticSearch.enabled);
-    if (!anyNewlyEnabled) {
-      ctx.options.settings.privacy.localOnly = initialLocalOnly;
-    }
-  };
-
   // Aria2
   rows.push(
     ctx.toggleRow(
@@ -527,7 +508,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.aria2.enabled,
       async (checked) => {
         integrations.aria2.enabled = checked;
-        syncLocalOnlyOnToggle(checked);
+        holdLocalOnlyOff(ctx, "aria2", checked);
         await ctx.save(checked ? "Aria2 handoff on." : "Aria2 handoff off.");
       }
     )
@@ -677,7 +658,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.ytDlp.enabled,
       async (checked) => {
         integrations.ytDlp.enabled = checked;
-        syncLocalOnlyOnToggle(checked);
+        holdLocalOnlyOff(ctx, "ytDlp", checked);
         await ctx.save(checked ? "yt-dlp handoff on." : "yt-dlp handoff off.");
       }
     )
@@ -713,7 +694,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.bluesky.enabled,
       async (checked) => {
         integrations.bluesky.enabled = checked;
-        syncLocalOnlyOnToggle(checked);
+        holdLocalOnlyOff(ctx, "bluesky", checked);
         await ctx.save(checked ? "Bluesky on." : "Bluesky off.");
       }
     )
@@ -760,7 +741,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.mastodon.enabled,
       async (checked) => {
         integrations.mastodon.enabled = checked;
-        syncLocalOnlyOnToggle(checked);
+        holdLocalOnlyOff(ctx, "mastodon", checked);
         await ctx.save(checked ? "Mastodon on." : "Mastodon off.");
       }
     )
@@ -886,7 +867,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.ai.enabled,
       async (checked) => {
         integrations.ai.enabled = checked;
-        syncLocalOnlyOnToggle(checked);
+        holdLocalOnlyOff(ctx, "ai", checked);
         await ctx.save(checked ? "AI provider on." : "AI provider off.");
       }
     )
@@ -995,7 +976,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       integrations.semanticSearch.enabled,
       async (checked) => {
         integrations.semanticSearch.enabled = checked;
-        syncLocalOnlyOnToggle(checked);
+        holdLocalOnlyOff(ctx, "semanticSearch", checked);
         await ctx.save(checked ? "Semantic search on." : "Semantic search off.");
       }
     )

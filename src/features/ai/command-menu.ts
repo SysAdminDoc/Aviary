@@ -27,6 +27,7 @@ import {
 } from "./on-device-translation.ts";
 import { labelled, localeDirection } from "../../platform/i18n-runtime.ts";
 import { errorDetails } from "../../platform/errors.ts";
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { NETWORK_TIMEOUTS } from "../../platform/network.ts";
 import { formatSize } from "../../platform/size.ts";
 import { postActionBar } from "../../platform/x-dom-adapter.ts";
@@ -253,7 +254,7 @@ function openMenu(
   menu.setAttribute("aria-labelledby", trigger.id);
   trigger.setAttribute("aria-expanded", "true");
   openMenuTrigger = trigger;
-  const text = (article.querySelector('[data-testid="tweetText"]')?.textContent ?? article.textContent ?? "").trim();
+  const text = readInlineDisplayRaw(article.querySelector('[data-testid="tweetText"]') ?? article).trim();
   const aiEnabled = ctx.settings.integrations.ai.enabled && hasRequiredKey(ctx.settings.integrations.ai);
   // The same four commands either ask a provider or only copy a prompt, so say which before a click.
   const note = document.createElement("p");

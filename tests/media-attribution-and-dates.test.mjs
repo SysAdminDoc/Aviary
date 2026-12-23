@@ -7,6 +7,8 @@ function makeFakeElement(tag, attrs = {}, children = []) {
     tagName: tag.toUpperCase(),
     attributes: { ...attrs },
     children: [...children],
+    childNodes: attrs.textContent ? [{ nodeType: 3, textContent: attrs.textContent }, ...children] : [...children],
+    nodeType: 1,
     parentElement: null,
     textContent: attrs.textContent ?? "",
     src: attrs.src ?? "",

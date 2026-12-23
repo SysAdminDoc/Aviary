@@ -55,13 +55,13 @@ const FIRST_STRONG_ISOLATE = String.fromCharCode(0x2068);
 const POP_ISOLATE = String.fromCharCode(0x2069);
 
 /**
- * Keeps "@name", a filename field such as "{handle}/", a rule's "dim:" and "utm_*" whole inside right-to-left
- * text. The signs around the word have no direction of their own, so they take the line's and the reader sees
- * "name@". Left-to-right text comes back untouched.
+ * Keeps "@name", a filename field such as "{handle}/", a file ending such as ".txt", a rule's "dim:" and "utm_*"
+ * whole inside right-to-left text. The signs around the word have no direction of their own, so they take the
+ * line's and the reader sees "name@". Left-to-right text comes back untouched.
  */
 export function isolateHandles(text: string, direction: "ltr" | "rtl"): string {
   if (direction !== "rtl") return text;
-  return text.replace(/(?<![\w.@\u2066])@\w+|(?<!\u2066)\{\w+\}\/?|(?<!\u2066)\b(?:(?:hide|dim):|utm_\*)/g, (handle) => `${LEFT_TO_RIGHT_ISOLATE}${handle}${POP_ISOLATE}`);
+  return text.replace(/(?<![\w.@\u2066])@\w+|(?<!\u2066)\{\w+\}\/?|(?<!\u2066)\b(?:(?:hide|dim):|utm_\*)|(?<![\w.\u2066])\.[a-z]\w{1,4}\b/g, (handle) => `${LEFT_TO_RIGHT_ISOLATE}${handle}${POP_ISOLATE}`);
 }
 
 /** Someone else's words quoted inside a right-to-left sentence keep their own reading order. */

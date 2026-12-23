@@ -250,6 +250,7 @@ test("handles, tags, links and emoji stay as they are, and the words around them
   }
 
   const laugh = String.fromCodePoint(0x1f602);
+  const england = String.fromCodePoint(0x1f3f4, 0xe0067, 0xe0062, 0xe0065, 0xe006e, 0xe0067, 0xe007f);
   for (const [words, says, text] of [
     // A sentence reads best whole, so it stays whole when nothing in it was lost.
     ["今日は@anaと話した", { "今日は@anaと話した": "I talked with @ana today" }, "I talked with @ana today"],
@@ -258,7 +259,19 @@ test("handles, tags, links and emoji stay as they are, and the words around them
     // One handle for another isn't the same.
     ["ven @ana y @bob", { "ven @ana y @bob": "come @ana and @ana", ven: "come", y: "and" }, "come @ana and @bob"],
     // Without a space the handle would seem to go on.
-    ["@ana今日は@bobと", { "今日は": "today", "と": "and" }, "@ana today @bob and"]
+    ["@ana今日は@bobと", { "今日は": "today", "と": "and" }, "@ana today @bob and"],
+    // The other language says "de @ana" where this one says "@ana's", and has its own comma.
+    ["I love @ana's house", { "I love @ana's house": "Me encanta la casa de @ana" }, "Me encanta la casa de @ana"],
+    [`Lee ${link}, es genial`, { [`Lee ${link}, es genial`]: `\u8bfb ${link}\uff0c\u5f88\u68d2` }, `\u8bfb ${link}\uff0c\u5f88\u68d2`],
+    // The flag of England is a black flag and six invisible letters.
+    [`hola ${england} amigos`, { [`hola ${england} amigos`]: `hello ${england.slice(0, 2)} friends`, hola: "hello", amigos: "friends" }, `hello ${england} friends`],
+    [`hola ${england}`, { hola: "hello" }, `hello ${england}`],
+    // Japanese puts no space after a sentence. Most languages need one before a link or a tag.
+    [`今日は。${link}`, { "今日は。": "Hello." }, `Hello. ${link}`],
+    ["今日は！#東京", { "今日は！": "Hello!" }, "Hello! #東京"],
+    ["今日は！@anaと", { "今日は！": "Hello!", "と": "talked" }, "Hello! @ana talked"],
+    ["今日は@ana", { "今日は": "\u0928\u092e\u0938\u094d\u0924\u0947" }, "\u0928\u092e\u0938\u094d\u0924\u0947 @ana"],
+    [`今日は！${laugh}`, { "今日は！": "Hello!" }, `Hello!${laugh}`]
   ]) {
     assert.equal((await asked(words, says)).text, text, words);
   }

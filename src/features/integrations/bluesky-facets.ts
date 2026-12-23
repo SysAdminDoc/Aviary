@@ -4,10 +4,12 @@ export interface BlueskyFacet {
   features: [{ $type: string; uri?: string; did?: string; tag?: string }];
 }
 
-// Mentions and tags use the patterns of Bluesky's own composer (`rich-text/detection.ts` in
+// Mentions use the pattern of Bluesky's own composer (`rich-text/detection.ts` in
 // bluesky-social/atproto, read 2026-12-23), so a post reads the same as one written there.
 const MENTION = /(^|\s|\()@([a-zA-Z0-9.-]+)\b/g;
-const TAG = /(^|\s)[#＃]((?!\ufe0f)[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]*[^\d\s\p{P}\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]+[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]*)/gu;
+// The text was written for X, where a tag is letters, digits and "_", so "#映画。面白かった" is one tag
+// and a sentence. Bluesky's composer would take all of it.
+const TAG = /(^|\s)[#＃]((?!\ufe0f)[\p{M}\p{N}_]*\p{L}[\p{L}\p{M}\p{N}_]*)/gu;
 const CASHTAG = /(^|\s|\()\$([A-Za-z][A-Za-z0-9]{0,4})(?=\s|$|[.,;:!?)"'\u2019])/g;
 
 /**
@@ -29,10 +31,10 @@ const HOST =
   String.raw`(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z0-9-]+|[a-z0-9]+` +
   String.raw`|(?<!\.(?:${[...LINKED_ENDINGS].join("|")})\.)(?:(?![a-z])[\p{L}\p{M}])+)(?![a-z0-9@])`;
 // Without "https://", what follows the name has to be a path or the end of the word. An address
-// such as "me.dev@example.com" and a missing space ("done.it's") aren't links.
+// such as "me.dev@example.com" and a missing space ("done.it's", "done.it’s") aren't links.
 const LINK = new RegExp(
   String.raw`(?<![a-z0-9@＠$#＃])https?:\/\/${HOST}(?::\d+)?(?:${PATH})?` +
-    String.raw`|(?<=^|[\s(]|[^\0-\u04ff])([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)(?![a-z0-9-])(?::\d+)?(?:${PATH}|(?![.,;:!?)]*[(${IN_PATH}]))`,
+    String.raw`|(?<=^|[\s(]|[^\0-\u04ff])([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)(?![a-z0-9-])(?::\d+)?(?:${PATH}|(?![.,;:!?)]*[(${IN_PATH}]|\u2019\p{L}))`,
   "giu"
 );
 
@@ -62,7 +64,8 @@ export function findLinks(text: string, fullLinks: ReadonlyMap<string, string> =
       continue;
     }
     const domain = match[1];
-    if (domain && !LINKED_ENDINGS.has(domain.split(".").at(-1)!.toLowerCase())) continue;
+    // "it.No" and "Thanks.Me" are a missing space, and Bluesky takes its endings in small letters too.
+    if (domain && !LINKED_ENDINGS.has(domain.split(".").at(-1)!)) continue;
     const shown = withoutTrailingMarks(match[0]);
     links.push({ index, shown, uri: domain ? `https://${shown}` : shown, bare: domain !== undefined });
   }

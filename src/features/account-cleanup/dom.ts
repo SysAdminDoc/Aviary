@@ -1,3 +1,4 @@
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { parseMetricCount, readMetricControl, type MetricReading } from "../../platform/metric-count.ts";
 import {
   ACCOUNT_CLEANUP_TIMING,
@@ -643,9 +644,8 @@ export function extractAccountCleanupRecord(
 ): AccountCleanupCapturedRecord {
   const article = target.article;
   const hasDom = Boolean(article && typeof article.querySelector === "function");
-  const text = hasDom
-    ? (queryOwnCleanupElement(article, '[data-testid="tweetText"]')?.textContent?.trim() ?? "")
-    : "";
+  const words = hasDom ? queryOwnCleanupElement(article, '[data-testid="tweetText"]') : null;
+  const text = words ? readInlineDisplayRaw(words).trim() : "";
   const createdAtMs = hasDom
     ? readTargetCreatedAtMs(article, target.id)
     : parseSnowflakeMs(target.id);

@@ -42,7 +42,8 @@ function readCard(ctx: FeatureContext, article: Element, theme: "dark" | "light"
       video: ft(ctx, "Video"),
       quoted: ft(ctx, "Quoted post"),
       linkPreview: ft(ctx, "Link preview"),
-      noText: ft(ctx, "This post has no text.")
+      noText: ft(ctx, "This post has no text."),
+      unknownAuthor: ft(ctx, "Unknown author")
     }
   };
 }

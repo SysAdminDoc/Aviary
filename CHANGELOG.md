@@ -121,6 +121,10 @@
 - **Hebrew and Arabic lines with numbers read in order.** A count next to an English name could land on the wrong side of it, so "from X: 0" showed as "from 0 :X".
 - **The download history dates say which is which.** The two date boxes had no visible label. They now read Start date and End date.
 - **Slow page frames are counted once.** "Page update timing" could report more slow frames linked to Aviary than there were slow frames.
+- **Posts keep their emoji.** X draws every emoji as a picture, and Aviary skipped them. Exports, polls, cleanup records, image cards and AI prompts left them out, a post of nothing but emoji was saved as if it had no words, and a keyword such as 🚀 never matched anything.
+- **Image cards start on the right side.** One Arabic or Hebrew word in an English post used to push the whole post to the right. The first word decides now, the way X does it. If the page doesn't say who wrote a post, the card says that in your language.
+- **Local-only mode's switch tells the truth.** When you had it on screen next to a connection, turning the connection on switched the mode off while its own switch still said on.
+- **The note on a hidden or dimmed post follows your language.** After you picked another language, posts already on the page kept the old one.
 
 ## 1.54.3 (2026-12-22)
 

@@ -15,6 +15,12 @@ test("a handle in right-to-left text keeps its @ in front", () => {
   );
 });
 
+test("a file ending in right-to-left text keeps its dot in front", () => {
+  assert.equal(isolateHandles("تصدير .txt", "rtl"), `تصدير ${LRI}.txt${PDI}`);
+  assert.equal(isolateHandles("(.mp4)", "rtl"), `(${LRI}.mp4${PDI})`);
+  for (const whole of ["notes.txt", "x.com", "...more", "نص. ثم"]) assert.equal(isolateHandles(whole, "rtl"), whole);
+});
+
 test("left-to-right text, email addresses and text that's already isolated are left alone", () => {
   assert.equal(isolateHandles("Posted by @alice", "ltr"), "Posted by @alice");
   assert.equal(isolateHandles("me@example.org", "rtl"), "me@example.org");

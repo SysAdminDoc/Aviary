@@ -127,6 +127,28 @@ test("text that only looks like a link, a mention or a hashtag stays plain", asy
   // An X handle has no dot, so it can't be a Bluesky one and there's nothing to look up.
   assert.deepEqual(seen.lookups, ["gone.example", "odd.example"]);
   assert.ok(!("facets" in seen.records[0]));
+
+  // Two sentences without the space between them aren't an address.
+  for (const text of ["I can't believe it.No way", "Thanks.Me too", "oh yes.In time", "costs 3.50.No thanks", "I'm done.it’s over"]) {
+    assert.deepEqual(linked((await toBluesky(text)).seen.records[0]), [], text);
+  }
+});
+
+test("a hashtag on Bluesky ends where X ends it", async () => {
+  const party = String.fromCodePoint(0x1f389);
+  for (const [text, ...tags] of [
+    ["今日は #映画。面白かった", "映画"],
+    ["#映画、最高 でした", "映画"],
+    ["#news,sport", "news"],
+    ["#one,#two #three_3!", "one", "three_3"],
+    [`#tag${party} yes`, "tag"],
+    ["#2026goals and #100", "2026goals"],
+    ["#हिन्दी में", "हिन्दी"],
+    [`#1${String.fromCodePoint(0xfe0f, 0x20e3)} and #${String.fromCodePoint(0xfe0f, 0x20e3)}`]
+  ]) {
+    const { seen } = await toBluesky(text);
+    assert.deepEqual(linked(seen.records[0]), tags.map((tag) => [`#${tag}`, "tag", tag]), text);
+  }
 });
 
 test("a link on Bluesky ends where X ends it, next to Japanese text, quotes and brackets", async () => {

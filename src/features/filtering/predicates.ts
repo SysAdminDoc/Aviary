@@ -1,5 +1,6 @@
 import { quotedPost } from "../media/extract.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { readMetricControl } from "../../platform/metric-count.ts";
 import { checkRegexBudget } from "./regex-budget.ts";
 import { describeRuleProblem, invalidPattern, type RuleProblem } from "./rule-problem.ts";
@@ -462,9 +463,7 @@ function readEngagement(article: Element): EngagementCounts {
  */
 function readText(article: Element): string {
   const textNodes = article.querySelectorAll('[data-testid="tweetText"]');
-  return Array.from(textNodes)
-    .map((node) => node.textContent ?? "")
-    .join("\n");
+  return Array.from(textNodes, readInlineDisplayRaw).join("\n");
 }
 
 function readMedia(article: Element): Record<FilterMediaKey, boolean> {

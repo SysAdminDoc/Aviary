@@ -319,6 +319,7 @@ function readHandle(article: Element): string | null {
   return null;
 }
 
+/** Part of the key a hidden post without an id is remembered by, so the way it's read has to stay. */
 function readText(article: Element): string {
   const nodes = article.querySelectorAll('[data-testid="tweetText"]');
   if (nodes.length > 0) {

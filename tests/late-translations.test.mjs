@@ -169,3 +169,33 @@ test("a language picked in the panel reaches what's already on the page once its
   assert.deepEqual(await labels(true), { count, wrong: [] });
   await page.close();
 });
+
+test("the note on a filtered post follows the language too", async () => {
+  const { page } = await start("en");
+  await page.evaluate(async () => {
+    const { context } = await window.__booted;
+    const words = document.querySelector('article [data-testid="tweetText"]').textContent.trim().split(/\s+/).find((word) => word.length > 3);
+    Object.assign(context.settings.filter, { enabled: true, showReason: "all", keywordRules: [words.toLowerCase()] });
+    await context.saveSettings();
+    await context.requestApply();
+  });
+  /** The words before the keyword, once they are what they should be. */
+  const note = async (wanted) => {
+    const read = () => page.evaluate(() => document.querySelector("[data-av-filter-reason]")?.getAttribute("data-av-filter-reason").split(/:(?! *Hidden)/)[0]);
+    for (let tries = 0; tries < 40 && await read() !== wanted; tries += 1) await page.waitForTimeout(50);
+    return read();
+  };
+  assert.equal(await note("Hidden by your keyword"), "Hidden by your keyword");
+  // Picked before its translations are here, then they arrive.
+  await page.evaluate(async () => {
+    const { context } = await window.__booted;
+    context.settings.i18n.locale = "de";
+    await context.requestApply();
+    document.querySelector("#av-control-center").shadowRoot.querySelector(".av-launcher").click();
+  });
+  await page.waitForFunction(() => window.__arrive);
+  assert.equal(await note("Hidden by your keyword"), "Hidden by your keyword");
+  await page.evaluate(() => window.__arrive());
+  assert.equal(await note("de:Hidden by your keyword"), "de:Hidden by your keyword");
+  await page.close();
+});

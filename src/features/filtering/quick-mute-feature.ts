@@ -3,6 +3,7 @@ import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { collectArticles } from "../../platform/article-dom.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { postActionBar, postOf } from "../../platform/x-dom-adapter.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast, type ToastHandle } from "../core/feature-toast.ts";
@@ -158,7 +159,7 @@ function readOwnPostText(article: Element): string {
     if (postOf(node) !== article) continue;
     const nestedCard = node.closest(NESTED_QUOTE_SELECTOR);
     if (nestedCard && nestedCard !== article) continue;
-    return (node.textContent ?? "").trim();
+    return readInlineDisplayRaw(node).trim();
   }
   return "";
 }
@@ -170,7 +171,11 @@ function readSelectionInside(article: Element): string {
   const focus = selection.focusNode;
   if (!anchor || !focus) return "";
   if (!article.contains(anchor) || !article.contains(focus)) return "";
-  return selection.toString().replace(/[\r\n\t]+/g, " ").trim().slice(0, QUICK_MUTE_MAX_PHRASE_LENGTH);
+  const range = selection.getRangeAt(0);
+  const holder = range.commonAncestorContainer;
+  const inPost = (holder instanceof Element ? holder : holder.parentElement)?.closest(TWEET_TEXT_SELECTOR);
+  const words = inPost ? readInlineDisplayRaw(range.cloneContents()) : selection.toString();
+  return words.replace(/[\r\n\t]+/g, " ").trim().slice(0, QUICK_MUTE_MAX_PHRASE_LENGTH);
 }
 
 function decorate(ctx: FeatureContext, scope: ParentNode | Element): void {

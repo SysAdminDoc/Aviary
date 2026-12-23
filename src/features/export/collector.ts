@@ -9,6 +9,7 @@ import type {
   ExportRecord
 } from "./types.ts";
 import { normalizePostLanguage } from "./language.ts";
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { isPostShortened } from "../../platform/post-expansion.ts";
 import { POLL_CHOICE_SELECTOR } from "../../platform/x-dom-adapter.ts";
 
@@ -156,7 +157,8 @@ function readPoll(article: Element): ExportPoll | null {
     if (!whole) continue;
     // The share is its own element after the choice. A choice can say "50%" itself.
     const parts = Array.from(bar.querySelectorAll("*")).filter((part) => part.childElementCount === 0 && readFirstText(part));
-    const percentMatch = parts.length > 1 ? /^([0-9]+(?:\.[0-9]+)?)\s*%$/.exec(readFirstText(parts.at(-1)) ?? "") : null;
+    const last = readFirstText(parts.at(-1));
+    const percentMatch = last && last !== whole ? /^([0-9]+(?:\.[0-9]+)?)\s*%$/.exec(last) : null;
     const label = percentMatch ? whole.slice(0, whole.lastIndexOf(percentMatch[0])).trim() : whole;
     const choice: ExportPoll["choices"][number] = { label };
     if (percentMatch) {
@@ -212,8 +214,8 @@ function readQuote(article: Element): ExportQuoteSummary | null {
   }
   const handleLink = quote.querySelector<HTMLAnchorElement>('a[href^="/"]');
   const handle = handleLink ? /\/([A-Za-z0-9_]{1,15})/.exec(handleLink.getAttribute("href") ?? "")?.[1] ?? null : null;
-  const text = quote.querySelector('[data-testid="tweetText"]')?.textContent?.trim() ?? "";
-  return { handle, text };
+  const words = quote.querySelector('[data-testid="tweetText"]');
+  return { handle, text: words ? readInlineDisplayRaw(words).trim() : "" };
 }
 
 function readArticle(article: Element): ExportArticleSummary | null {
@@ -250,9 +252,7 @@ function readBirdwatch(article: Element): string | undefined {
 }
 
 function readFirstText(node: Element | null | undefined): string | null {
-  if (!node) return null;
-  const text = node.textContent?.trim() ?? "";
-  return text.length > 0 ? text : null;
+  return (node && readInlineDisplayRaw(node).trim()) || null;
 }
 
 function readDisplayName(article: Element): string | null {
@@ -262,7 +262,7 @@ function readDisplayName(article: Element): string | null {
   }
   const spans = Array.from(userName.querySelectorAll("span"));
   for (const span of spans) {
-    const text = span.textContent?.trim() ?? "";
+    const text = readInlineDisplayRaw(span).trim();
     if (text.length > 0 && !text.startsWith("@") && !text.startsWith("·")) {
       return text;
     }

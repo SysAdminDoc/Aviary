@@ -327,6 +327,56 @@ test("undoing the switch puts Local-only mode back after a save and a visit to a
   assert.equal(await row("Local-only mode").isChecked(), false);
 });
 
+test("Local-only mode stays off while a connection or the version check needs it off, and its switch says so", async () => {
+  const flip = (label) => row(label).evaluate((input) => input.click());
+  const [VERSIONS, ARIA, BLUESKY, LOCAL] = ["Tell me about new versions", "Aria2 handoff", "Bluesky crosspost", "Local-only mode"];
+  /** Search shows switches from several sections at once. */
+  const searchAll = async (localOnly = true) => {
+    await openTrust({ canCheckForUpdates: true, localOnly });
+    await page.evaluate(() => {
+      const search = [...document.querySelector("#av-control-center").shadowRoot.querySelectorAll('input[type="search"]')].find((input) => !input.closest(".av-row"));
+      search.value = "a";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    for (const label of [VERSIONS, ARIA, BLUESKY, LOCAL]) await row(label).waitFor({ state: "attached" });
+  };
+  const localOnly = () => row(LOCAL).isChecked();
+
+  await searchAll();
+  await flip(ARIA);
+  assert.equal(await localOnly(), false, "a connection turns it off, and the switch shows it");
+  await flip(VERSIONS);
+  await flip(ARIA);
+  assert.equal(await localOnly(), false, "the version check still needs it off");
+  await flip(VERSIONS);
+  assert.equal(await localOnly(), true, "nothing needs it off any more");
+
+  await flip(VERSIONS);
+  await flip(BLUESKY);
+  await flip(ARIA);
+  await flip(BLUESKY);
+  await flip(VERSIONS);
+  assert.equal(await localOnly(), false, "Aria2 still needs it off");
+  await page.locator("#av-control-center .av-transaction-save").evaluate((button) => button.click());
+  await page.waitForFunction(() => window.saved.integrations.aria2.enabled);
+  assert.deepEqual(
+    await page.evaluate(() => [window.saved.privacy.localOnly, window.saved.privacy.updateCheck, window.saved.integrations.bluesky.enabled]),
+    [false, false, false]
+  );
+
+  await searchAll();
+  await flip(ARIA);
+  await flip(LOCAL);
+  await flip(LOCAL);
+  await flip(ARIA);
+  assert.equal(await localOnly(), false, "switched off by hand, so it stays off");
+
+  await searchAll(false);
+  await flip(ARIA);
+  await flip(ARIA);
+  assert.equal(await localOnly(), false, "it was off before");
+});
+
 test("undoing the switch leaves Local-only mode alone once the reader has set it", async () => {
   const flip = (label) => row(label).evaluate((input) => input.click());
   const localOnly = () => row("Local-only mode").isChecked();

@@ -2,6 +2,7 @@ import { describedAlt } from "./alt-text.ts";
 import { normalizeImageUrl, tweetIdFromHref, type NormalizedImage } from "./urls.ts";
 import type { CapturedMediaMetadata } from "./media-metadata.ts";
 import { handleFromProfileHref } from "../../platform/handles.ts";
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { POST_TIME_SELECTOR, postStatusId, snowflakeTime } from "../../platform/x-dom-adapter.ts";
 import {
   extractVideo,
@@ -461,7 +462,7 @@ function readText(article: Element, skipNested = true): string {
     if (skipNested && boundaryFor(article, node)) {
       continue;
     }
-    return node.textContent?.trim() ?? "";
+    return readInlineDisplayRaw(node).trim();
   }
   return "";
 }

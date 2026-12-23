@@ -1,3 +1,4 @@
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import {
   POST_TIME_SELECTOR,
   postPermalink,
@@ -23,6 +24,7 @@ export interface PostCardLabels {
   quoted: string;
   linkPreview: string;
   noText: string;
+  unknownAuthor: string;
 }
 
 const ENGLISH_LABELS: PostCardLabels = {
@@ -30,11 +32,13 @@ const ENGLISH_LABELS: PostCardLabels = {
   video: "Video",
   quoted: "Quoted post",
   linkPreview: "Link preview",
-  noText: "This post has no text."
+  noText: "This post has no text.",
+  unknownAuthor: "Unknown author"
 };
 
 export interface PostCardInput {
   tweetId: string | null;
+  /** Empty when the page doesn't say who wrote it. */
   displayName: string;
   handle: string;
   text: string;
@@ -89,26 +93,6 @@ function findQuoteContainer(node: Element, article: Element): Element | null {
     cursor = cursor.parentElement;
   }
   return null;
-}
-
-/** A node's text the way it reads on screen: X draws every emoji as an image, so its `alt` counts. */
-export function readInlineDisplayRaw(node: Element): string {
-  let out = "";
-  for (const child of Array.from(node.childNodes)) {
-    if (child.nodeType === 3) {
-      out += child.textContent ?? "";
-    } else if (child.nodeType === 1) {
-      const el = child as Element;
-      const tag = el.tagName.toLowerCase();
-      if (tag === "img") {
-        const alt = el.getAttribute("alt")?.trim() ?? "";
-        if (alt) out += alt;
-      } else if (tag !== "time") {
-        out += readInlineDisplayRaw(el);
-      }
-    }
-  }
-  return out;
 }
 
 function readInlineDisplayText(node: Element): string {
@@ -209,7 +193,7 @@ export function extractPostCardFromArticle(
       }
     }
   }
-  if (!displayName) displayName = handle ? `@${handle}` : "Unknown author";
+  if (!displayName && handle) displayName = `@${handle}`;
 
   const timeEl = queryOwn(article, POST_TIME_SELECTOR) ?? queryOwn(article, "time[datetime]");
   const rawDt = timeEl?.getAttribute("datetime")?.trim() ?? (parsed.tweetId ? snowflakeTime(parsed.tweetId) : null);
@@ -218,7 +202,7 @@ export function extractPostCardFromArticle(
     : null;
 
   const textNode = queryOwn(article, '[data-testid="tweetText"]');
-  const text = (textNode?.textContent ?? "").trim();
+  const text = textNode ? readInlineDisplayRaw(textNode).trim() : "";
 
   const media: PostCardMediaItem[] = [];
   const seenKeys = new Set<string>();
@@ -256,7 +240,7 @@ export function extractPostCardFromArticle(
   return {
     tweetId: parsed.tweetId,
     displayName,
-    handle: handle || "unknown",
+    handle,
     text,
     timestamp,
     permalink,
@@ -296,6 +280,13 @@ const CARD_PALETTES: Record<"dark" | "light", CardPalette> = {
   }
 };
 
+/** Characters as the reader sees them, so a long line never breaks inside a flag or a family. */
+function graphemes(text: string): string[] {
+  const { Segmenter } = Intl as { Segmenter?: typeof Intl.Segmenter };
+  if (!Segmenter) return Array.from(text);
+  return Array.from(new Segmenter(undefined, { granularity: "grapheme" }).segment(text), ({ segment }) => segment);
+}
+
 function wrapLines(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -319,7 +310,7 @@ function wrapLines(
         // Break overly long unspaced tokens (such as URLs) so they never overflow the card edge.
         if (ctx.measureText(word).width > maxWidth) {
           let chunk = "";
-          for (const ch of word) {
+          for (const ch of graphemes(word)) {
             if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
               lines.push(chunk);
               chunk = ch;
@@ -354,9 +345,8 @@ function fitTextWithEllipsis(
   maxWidth: number
 ): string {
   if (ctx.measureText(text).width <= maxWidth) return text;
-  const chars = [...text];
   let out = "";
-  for (const ch of chars) {
+  for (const ch of graphemes(text)) {
     if (ctx.measureText(`${out}${ch}…`).width > maxWidth) break;
     out += ch;
   }
@@ -378,6 +368,14 @@ function appendTruncationEllipsis(
 const MEDIA_GAP = 10;
 
 const RTL_CHAR_RE = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
+/** X gives links, tags and handles a direction of their own, so they don't decide the post's. */
+const OWN_DIRECTION_RE = /\u2066[^\u2069]*\u2069|https?:\/\/\S+|[@#\uff03\uff20][\p{L}\p{M}\p{N}_]+/gu;
+
+/** The side the text starts on: its first letter decides, as on X. */
+function readsRightToLeft(text: string): boolean {
+  const letter = /\p{L}/u.exec(text.replace(OWN_DIRECTION_RE, " ")) ?? /\p{L}/u.exec(text);
+  return letter !== null && RTL_CHAR_RE.test(letter[0]);
+}
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -409,7 +407,7 @@ function drawLines(
   width: number,
   lineHeight: number
 ): number {
-  const rtl = RTL_CHAR_RE.test(lines.join(" "));
+  const rtl = readsRightToLeft(lines.join(" "));
   ctx.save();
   ctx.direction = rtl ? "rtl" : "ltr";
   ctx.textAlign = rtl ? "right" : "left";
@@ -518,11 +516,16 @@ export function renderPostCardCanvas(
   // Author header
   ctx.fillStyle = palette.text;
   ctx.font = `700 18px ${fontStack}`;
-  ctx.fillText(fitTextWithEllipsis(ctx, input.displayName, innerWidth), contentX, cursorY + 18, innerWidth);
+  ctx.fillText(
+    fitTextWithEllipsis(ctx, input.displayName || labels.unknownAuthor, innerWidth),
+    contentX,
+    cursorY + 18,
+    innerWidth
+  );
 
   ctx.fillStyle = palette.muted;
   ctx.font = `400 14px ${fontStack}`;
-  const metaLine = input.timestamp ? `@${input.handle} · ${input.timestamp}` : `@${input.handle}`;
+  const metaLine = [input.handle && `@${input.handle}`, input.timestamp].filter(Boolean).join(" · ");
   ctx.fillText(fitTextWithEllipsis(ctx, metaLine, innerWidth), contentX, cursorY + 40, innerWidth);
   cursorY += headerHeight + 14;
 
@@ -648,7 +651,7 @@ export async function downloadPostCardPng(
   documentObject: Document = document
 ): Promise<string> {
   const blob = await renderPostCardPng(input, documentObject);
-  const slug = safeFileSlug(`${input.handle}_${input.tweetId ?? "post"}`);
+  const slug = safeFileSlug(`${input.handle || "unknown"}_${input.tweetId ?? "post"}`);
   const filename = `aviary-card-${slug}.png`;
   const url = URL.createObjectURL(blob);
   try {

@@ -203,6 +203,9 @@ function filterSignature(ctx: FeatureContext): string {
     // Not an input to any predicate, but the reason attribute is written per article and the
     // generation stamp is what allows it to be rewritten when the setting changes.
     filter.showReason,
+    // Its words too: the language can change, and its translations can arrive after the first scan.
+    ctx.settings.i18n.locale,
+    ft(ctx, "Hidden by your rule"),
     filter.enabled
   ]);
 }

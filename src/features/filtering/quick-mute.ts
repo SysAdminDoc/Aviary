@@ -249,7 +249,7 @@ export function extractQuickMuteSuggestions(postText: string, maxSuggestions = 6
   const seen = new Set<string>();
   const results: string[] = [];
 
-  for (const rawToken of withoutUrls.split(/\s+/)) {
+  for (const rawToken of withoutUrls.split(/[\s\p{Extended_Pictographic}]+/u)) {
     if (results.length >= maxSuggestions) break;
     if (!rawToken || rawToken.startsWith("@")) continue;
     const cleaned = rawToken.replace(/^[^\p{L}\p{N}#]+|[^\p{L}\p{N}]+$/gu, "");

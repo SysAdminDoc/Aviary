@@ -3,7 +3,7 @@ import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { POST_CONTROL_CLASS } from "../core/post-control.ts";
 import { normalizePostLanguage } from "../export/language.ts";
-import { readInlineDisplayRaw } from "../media/post-card.ts";
+import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { matchLocale } from "../../platform/i18n-locales.ts";
 
@@ -208,7 +208,7 @@ export async function showTranslation(ctx: FeatureContext, plan: TranslationPlan
   }
 }
 
-const EMOJI = String.raw`\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f`;
+const EMOJI = String.raw`\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f\u{e0020}-\u{e007f}`;
 /**
  * What stays as the author typed it: handles, tags, links and emoji. Chrome's translator drops the
  * emoji and rewrites the rest (measured in Chrome 159: "#libros" came back as "#books"). As on X, a
@@ -257,7 +257,9 @@ function cutLine(line: string): LinePiece[] {
   return pieces;
 }
 
-const keptIn = (text: string): string => (text.match(KEPT) ?? []).sort().join(" ");
+/** The other language can write "@ana" where this one has "@ana's", and put another mark after a link. */
+const keptIn = (text: string): string =>
+  (text.match(KEPT) ?? []).map((kept) => kept.replace(/(?:['\u2019]\p{L}+|[.,;:!?)\]}'"]+)$/u, "")).sort().join(" ");
 
 /**
  * A sentence with a handle or a tag in the middle reads best translated in one go, so that's tried
@@ -281,11 +283,15 @@ async function translateLine(line: string, translate: (words: string) => Promise
   return joined(translated);
 }
 
-/** Japanese and Chinese put no space between a handle and the next word. Most languages need one. */
+/** Japanese and Chinese put no space between a sentence, a handle and a link. Most languages need one. */
 function joined(pieces: LinePiece[]): string {
   let line = "";
   pieces.forEach(({ text, words }, index) => {
-    const meets = (words || pieces[index - 1]?.words) && /[\p{L}\p{N}_]$/u.test(line) && /^[\p{L}\p{N}@＠#＃]/u.test(text);
+    const meets =
+      (words || pieces[index - 1]?.words) &&
+      (/[\p{L}\p{M}\p{N}_]$/u.test(line)
+        ? /^[\p{L}\p{N}@＠#＃]/u.test(text)
+        : /[.,;:!?…]$/u.test(line) && /^(?:[@＠#＃]|https?:)/u.test(text));
     line += (meets ? " " : "") + text;
   });
   return line;

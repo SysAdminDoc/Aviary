@@ -50,8 +50,9 @@ export interface PanelState {
   libraryQuery: string;
   unifiedSemantic: boolean;
   meaningQuestion: MeaningQuestion | null;
-  /** "Tell me about new versions" is what turned Local-only mode off, so undoing it puts that back. */
-  updateCheckTookLocalOnly: boolean;
+  /** The switches that turned Local-only mode off, so undoing them puts it back. */
+  localOnlyHeldOffBy: Set<string>;
+  localOnlySwitch: HTMLInputElement | null;
   pendingFilterRuleImport: string;
   pendingFilterRulePreview: RuleSetImportPreview | null;
   pendingLibraryBackupPayload: string | null;
