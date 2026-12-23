@@ -252,6 +252,46 @@ test("a ticked box is filled in both color modes", async () => {
   }
 });
 
+test("colored labels stay above the AA floor in both color modes", async () => {
+  const { context, page } = await openPage();
+  try {
+    const ratios = await page.evaluate((mount) => {
+      const shadow = eval(mount);
+      const host = document.getElementById("av-control-center");
+      const row = shadow.querySelector(".av-row");
+      const label = (parent, className, dataset = {}) => {
+        const node = parent.appendChild(document.createElement("span"));
+        node.className = className;
+        Object.assign(node.dataset, dataset);
+        node.style.transition = "none";
+        return node;
+      };
+      const hit = label(row, "av-search-hit");
+      const labels = {
+        plain: label(hit, "av-pill"),
+        unavailable: label(hit, "av-pill", { avUnavailable: "true" }),
+        kept: label(label(hit, "av-bookmark-kept"), "av-row-description"),
+        caption: label(hit, "av-bookmark-caption"),
+        problems: label(row, "av-line-problems"),
+        dirty: label(shadow.querySelector(".av-transaction-bar"), "av-status", { state: "dirty" }),
+        error: label(shadow.querySelector(".av-transaction-bar"), "av-status", { state: "error" })
+      };
+      return ["dark", "light"].flatMap((mode) => {
+        host.dataset.avColorMode = mode;
+        return Object.entries(labels).map(([name, node]) => [
+          `${mode} ${name}`,
+          window.contrast(window.parseColor(getComputedStyle(node).color), window.effectiveBackground(node))
+        ]);
+      });
+    }, MOUNT("(settings) => { settings.appearance.theme = 'dim'; }"));
+
+    assert.equal(ratios.length, 14);
+    for (const [name, ratio] of ratios) assert.ok(ratio >= 4.5, `${name} is ${ratio.toFixed(2)}:1`);
+  } finally {
+    await context.close();
+  }
+});
+
 test("a coarse pointer gets rows big enough to hit", async () => {
   const { context, page } = await openPage({
     viewport: { width: 1280, height: 900 },

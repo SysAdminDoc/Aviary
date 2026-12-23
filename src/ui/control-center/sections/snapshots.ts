@@ -1,6 +1,7 @@
 import { isArchiveRefusal } from "../../../features/library/archive-refusal.ts";
 import { jobErrorNote, jobStatusName } from "../job-names.ts";
 import type { PanelContext } from "../panel-context.ts";
+import { postHeading } from "../post-heading.ts";
 
 /**
  * What each archive layout is called in the import report.
@@ -382,11 +383,11 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
         return;
       }
       results.setAttribute("role", "list");
-      for (const hit of hits.slice(0, 10)) {
+      for (const hit of hits) {
         const item = ctx.el("div", "av-search-hit");
         item.setAttribute("role", "listitem");
-        const head = ctx.el("span", "av-row-label", `@${hit.handle ?? "anon"} · ${hit.tweetId ?? "unknown"}`);
-        const body = ctx.el("span", "av-row-description", hit.text.slice(0, 140));
+        const head = ctx.el("span", "av-row-label", postHeading(ctx, hit.handle, hit.at));
+        const body = ctx.el("span", "av-row-description", hit.text.slice(0, 140) || ctx.t("(no text)"));
         item.append(head, body);
         results.append(item);
       }

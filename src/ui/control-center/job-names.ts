@@ -1,3 +1,5 @@
+import { ROUTE_NAMES } from "./page-part-names.ts";
+
 /**
  * How a saved job's state reads in the panel. The stores keep the short internal words, because
  * those are written to disk and into exported reports.
@@ -14,6 +16,13 @@ export const JOB_STATUS_NAMES: Record<string, string> = {
   removed: "Removed",
   running: "Running",
   waiting: "Waiting"
+};
+
+/** Where a job's posts came from: a page of X, an archive, or the data X itself loads. */
+export const JOB_SOURCES: Record<string, string> = {
+  ...ROUTE_NAMES,
+  archive: "X archive",
+  capture: "Captured posts"
 };
 
 const INTERRUPTED = /^Interrupted before\b/;

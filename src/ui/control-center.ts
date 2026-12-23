@@ -500,7 +500,9 @@ export interface ControlCenterOptions {
   resumeArchiveImport?: (jobId: string) => Promise<{ ok: boolean; error?: string }>;
   cancelArchiveImport?: (jobId: string) => Promise<{ ok: boolean; error?: string }>;
   retryArchiveImport?: (jobId: string) => Promise<{ ok: boolean; error?: string }>;
-  searchArchive?: (query: string) => Array<{ handle: string | null; tweetId: string | null; text: string; score: number }>;
+  searchArchive?: (
+    query: string
+  ) => Array<{ handle: string | null; tweetId: string | null; at?: string | null; text: string; score: number }>;
   downloadReport?: () => Promise<void>;
   /**
    * The feature bisect: turn features off in halves until the one breaking the page is named.
@@ -948,6 +950,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const panelState: PanelState = {
     bookmarkQuery: "",
     bookmarkReviewHandleless: false,
+    bookmarksOpen: new Set<string>(),
     bookmarkFilterUnavailable: false,
     libraryQuery: "",
     unifiedSemantic: false,
@@ -3442,14 +3445,14 @@ function textareaRow(
   return row;
 }
 
-function bookmarkField(label: string, value: string, placeholder: string): HTMLInputElement {
+/** The input of a field drawn as `caption` over a box. Its label is `parentElement`. */
+function bookmarkField(caption: string, value: string): HTMLInputElement {
   const input = document.createElement("input");
   input.type = "text";
   input.className = "av-text-input av-bookmark-field";
   input.value = value;
-  input.placeholder = t(placeholder);
-  input.setAttribute("aria-label", t(label));
   input.spellcheck = false;
+  el("label", "av-bookmark-caption", caption).append(input);
   return input;
 }
 

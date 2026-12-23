@@ -190,7 +190,7 @@ export const CONTROL_CENTER_CSS = `
   --av-danger: rgb(183, 36, 50);
   --av-danger-fill: rgb(179, 28, 44);
   --av-danger-fill-hover: rgb(148, 20, 34);
-  --av-warn: rgb(139, 91, 0);
+  --av-warn: rgb(122, 79, 0);
   --av-ok: rgb(0, 115, 75);
   color-scheme: light;
 }
@@ -1137,7 +1137,7 @@ label.av-row:hover {
   padding-inline: 12px;
 }
 
-.av-replay-link {
+a.av-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1380,8 +1380,12 @@ label.av-row:hover {
 .av-search-results {
   display: grid;
   gap: 6px;
-  max-height: 220px;
+  max-height: min(420px, 56vh);
   overflow: auto;
+}
+
+.av-bookmark-search > .av-search-results {
+  max-height: min(560px, 62vh);
 }
 
 .av-row-stack > .av-search-note,
@@ -1423,24 +1427,54 @@ label.av-row:hover {
 
 .av-search-hit > .av-pill {
   justify-self: start;
-  margin-inline-start: 0;
-  margin-top: 2px;
+  margin: 2px 0;
+}
+
+.av-bookmark-kept {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  overflow-wrap: anywhere;
+}
+
+.av-bookmark-kept > .av-row-description {
+  color: color-mix(in srgb, var(--av-text) 82%, var(--av-muted));
 }
 
 .av-bookmark-editor {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
   margin-top: 6px;
 }
 
-.av-bookmark-editor .av-bookmark-notes {
+.av-bookmark-editor[hidden] {
+  display: none;
+}
+
+.av-bookmark-editor > .av-button {
+  justify-self: start;
+}
+
+.av-bookmark-caption {
+  display: grid;
+  gap: 4px;
+  color: var(--av-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.av-bookmark-wide {
   grid-column: 1 / -1;
+}
+
+.av-bookmark-notes {
   min-height: 54px;
 }
 
 .av-bookmark-hit > .av-inline-controls {
-  margin-top: 2px;
+  flex-wrap: wrap;
+  margin-top: 4px;
 }
 
 .av-textarea:focus-visible {
@@ -2587,6 +2621,14 @@ input[type="checkbox"]:disabled {
 
   .av-row-stack > .av-row-copy {
     padding-inline-end: 0;
+  }
+
+  .av-bookmark-editor {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .av-bookmark-reminder {
+    grid-column: 1 / -1;
   }
 
   .av-row:not(.av-row-stack) > :is(.av-button, .av-inline-controls) {

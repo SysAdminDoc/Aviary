@@ -194,6 +194,8 @@ test("secondary Control Center sections render stable copy through every locale"
   assert.match(English.text.snapshots, /2 archive links \+ 3 captured links expanded/);
   assert.match(English.text.integrations, /Aria2 active downloads/);
   assert.match(English.text.export, /2 exports kept · 5 query IDs saved/);
+  assert.match(English.text.export, /Running · 2 records · Home · Aug 12, 2026/);
+  assert.match(English.text.export, /Resume export jobSearch · Aug 12, 2026/);
   assert.match(English.text.library, /3 saved · 0 from X · 1 due · 1 tag · 1 folder/);
   assert.match(English.text.library, /Search all local collections/);
   // Both limits used to drop records without a word.
@@ -224,12 +226,16 @@ test("secondary Control Center sections render stable copy through every locale"
     "2 entries · latest followers of 3",
     "2 archive links + 3 captured links expanded · 4 participant IDs resolved · 1 kept as unresolved IDs · no requests made",
     "2 exports kept · 5 query IDs saved",
+    "2 records · Home",
     "3 saved · 0 from X · 1 due · 1 tags · 1 folders",
     "Search all local collections",
     "Search posts, likes, bookmarks, notes, tags, folders, and snapshots with filters.",
     "Rank by meaning",
     "Try source:bookmarks, tag:reading, or has:media."
   ];
+  for (const locale of locales) {
+    assert.doesNotMatch(results[locale].text.export, /export-(?:running|paused|queued)/, `${locale} shows a job's internal name`);
+  }
   for (const locale of locales.slice(1)) {
     assert.notEqual(results[locale].dialog, "Aviary settings", `${locale} dialog label stayed English`);
     for (const [id, name] of Object.entries(expectedControlNames)) {

@@ -3,9 +3,11 @@ import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../p
 import { explainServiceError } from "../../../features/integrations/service-error.ts";
 import { isHandlelessMirroredBookmark, isUnavailableBookmark } from "../../../features/library/bookmarks.ts";
 import { lineLimits } from "../line-limits.ts";
+import { postHeading, postLink } from "../post-heading.ts";
 import type { MeaningQuestion, PanelContext } from "../panel-context.ts";
 
 const TYPING_PAUSE_MS = 400;
+const BOOKMARKS_SHOWN = 30;
 
 /** Sends one question when the typing stops, or keeps it until the reader is back at the search. */
 async function askByMeaning(ctx: PanelContext, question: MeaningQuestion, pause: number): Promise<void> {
@@ -610,6 +612,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     unavailableToggle.setAttribute("aria-label", ctx.t("Only posts that are gone from X"));
     unavailableLabel.append(unavailableToggle, ctx.el("span", "", ctx.t("Only posts that are gone from X")));
 
+    const { locale } = ctx.options.settings.i18n;
     const selectedReviewIds = new Set<string>();
     const removeSelected = ctx.el(
       "button",
@@ -623,6 +626,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
     const bookmarkResults = ctx.el("div", "av-search-results");
     bookmarkResults.setAttribute("aria-live", "polite");
+    const bookmarkNote = ctx.el("div", "av-row-description av-search-note");
 
     const syncRemoveSelected = (): void => {
       removeSelected.hidden = !ctx.state.bookmarkReviewHandleless;
@@ -632,6 +636,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     const renderBookmarks = (): void => {
       bookmarkResults.replaceChildren();
       bookmarkResults.removeAttribute("role");
+      bookmarkNote.hidden = true;
       selectedReviewIds.clear();
       syncRemoveSelected();
       const rawMatches = ctx.options.searchBookmarks!(ctx.state.bookmarkQuery);
@@ -640,13 +645,20 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         if (ctx.state.bookmarkFilterUnavailable && !isUnavailableBookmark(entry)) return false;
         return true;
       });
-      const matches = filteredMatches.slice(0, 30);
+      const matches = filteredMatches.slice(0, BOOKMARKS_SHOWN);
+      if (filteredMatches.length > matches.length) {
+        bookmarkNote.textContent = ctx.localizedCopy("Showing {count} of {total}. Search to find the rest.", {
+          count: matches.length,
+          total: filteredMatches.length
+        });
+        bookmarkNote.hidden = false;
+      }
       const bookmarkTweetIds = new Set(matches.map((entry) => entry.tweetId).filter(Boolean));
       const capturedUnavailable =
         ctx.state.bookmarkFilterUnavailable && !ctx.state.bookmarkReviewHandleless
           ? (ctx.options.searchUnavailableCapturedPosts?.(ctx.state.bookmarkQuery) ?? [])
               .filter((record) => !record.tweetId || !bookmarkTweetIds.has(record.tweetId))
-              .slice(0, Math.max(0, 30 - matches.length))
+              .slice(0, BOOKMARKS_SHOWN - matches.length)
           : [];
       if (matches.length === 0 && capturedUnavailable.length === 0) {
         // An empty library and an unmatched search are different problems and need different
@@ -665,28 +677,22 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       for (const entry of matches) {
         const item = ctx.el("div", "av-search-hit av-bookmark-hit");
         item.setAttribute("role", "listitem");
+        const heading = postHeading(ctx, entry.handle, entry.capturedAt);
         if (ctx.state.bookmarkReviewHandleless) {
           const selectLabel = ctx.el("label", "av-inline-toggle");
           const selectBox = document.createElement("input");
           selectBox.type = "checkbox";
           selectBox.value = entry.id;
-          selectBox.setAttribute(
-            "aria-label",
-            `${ctx.t("Select bookmark")} ${entry.tweetId ?? entry.id}`
-          );
+          selectBox.setAttribute("aria-label", labelled(ctx.t("Select bookmark"), heading, locale));
           selectBox.addEventListener("change", () => {
             if (selectBox.checked) selectedReviewIds.add(entry.id);
             else selectedReviewIds.delete(entry.id);
             syncRemoveSelected();
           });
-          selectLabel.append(
-            selectBox,
-            ctx.el("span", "av-row-label", `@${entry.handle ?? "anon"} · ${entry.tweetId ?? entry.id}`)
-          );
+          selectLabel.append(selectBox, ctx.el("span", "av-row-label", heading));
           item.append(selectLabel);
         } else {
-          const head = ctx.el("span", "av-row-label", `@${entry.handle ?? "anon"} · ${entry.tweetId ?? entry.id}`);
-          item.append(head);
+          item.append(ctx.el("span", "av-row-label", heading));
         }
         const body = ctx.el(
           "span",
@@ -705,22 +711,43 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         }
         item.append(body);
 
+        const kept = ctx.el("div", "av-bookmark-kept");
+        const keep = (name: string, value: string | null): void => {
+          if (value) kept.append(ctx.el("span", "av-row-description", labelled(name, value, locale)));
+        };
+        keep(ctx.t("Tags"), entry.tags.join(", "));
+        keep(ctx.t("Folder"), entry.folder);
+        keep(ctx.t("Reminder"), entry.remindAt && ctx.formatWhen(entry.remindAt));
+        keep(ctx.t("Notes"), entry.notes);
+        if (kept.childElementCount > 0) item.append(kept);
+
         const editor = ctx.el("div", "av-bookmark-editor");
-        const tags = ctx.bookmarkField("Bookmark tags", entry.tags.join(", "), "Tags, comma-separated");
-        const folder = ctx.bookmarkField("Bookmark folder", entry.folder ?? "", "Folder");
-        const reminder = ctx.bookmarkField(
-          "Bookmark reminder",
-          ctx.toDatetimeLocal(entry.remindAt),
-          "Reminder"
-        );
+        editor.id = `av-bookmark-${entry.id}`;
+        editor.setAttribute("role", "group");
+        editor.setAttribute("aria-label", heading);
+        const tags = ctx.bookmarkField(ctx.t("Tags, comma-separated"), entry.tags.join(", "));
+        const folder = ctx.bookmarkField(ctx.t("Folder"), entry.folder ?? "");
+        const reminder = ctx.bookmarkField(ctx.t("Reminder"), ctx.toDatetimeLocal(entry.remindAt));
         reminder.type = "datetime-local";
+        reminder.parentElement!.classList.add("av-bookmark-reminder");
         const notes = document.createElement("textarea");
         notes.className = "av-textarea av-bookmark-notes";
         notes.rows = 2;
         notes.value = entry.notes;
-        notes.placeholder = ctx.t("Notes");
-        notes.setAttribute("aria-label", ctx.t("Bookmark notes"));
-        editor.append(tags, folder, reminder, notes);
+        const notesLabel = ctx.el("label", "av-bookmark-caption av-bookmark-wide", ctx.t("Notes"));
+        notesLabel.append(notes);
+
+        const edit = ctx.el("button", "av-button av-button-secondary", ctx.t("Edit")) as HTMLButtonElement;
+        edit.type = "button";
+        edit.setAttribute("aria-controls", editor.id);
+        const showEditor = (open: boolean): void => {
+          editor.hidden = !open;
+          edit.setAttribute("aria-expanded", String(open));
+          if (open) ctx.state.bookmarksOpen.add(entry.id);
+          else ctx.state.bookmarksOpen.delete(entry.id);
+        };
+        showEditor(ctx.state.bookmarksOpen.has(entry.id));
+        edit.addEventListener("click", () => showEditor(!ctx.state.bookmarksOpen.has(entry.id)));
 
         const controls = ctx.el("div", "av-inline-controls");
         const saveButton = ctx.el("button", "av-button av-button-secondary", ctx.t("Save")) as HTMLButtonElement;
@@ -736,6 +763,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               notes: notes.value
             })
             .then(() => {
+              ctx.state.bookmarksOpen.delete(entry.id);
               ctx.setStatus("Bookmark updated.");
               ctx.render();
             })
@@ -764,8 +792,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               remove.removeAttribute("aria-busy");
             });
         });
-        controls.append(saveButton, remove);
-        item.append(editor, controls);
+        const link = postLink(ctx, entry, heading);
+        controls.append(...(link ? [link] : []), edit, remove);
+        editor.append(tags.parentElement!, folder.parentElement!, reminder.parentElement!, notesLabel, saveButton);
+        item.append(controls, editor);
         bookmarkResults.append(item);
       }
       for (const record of capturedUnavailable) {
@@ -774,7 +804,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         const head = ctx.el(
           "span",
           "av-row-label",
-          `@${record.handle ?? "anon"} · ${record.tweetId ?? ctx.t("Captured in library")}`
+          postHeading(ctx, record.handle, record.createdAt ?? record.capturedAt)
         );
         const badge = ctx.el("span", "av-pill", ctx.t("Unavailable on X"));
         badge.dataset.avUnavailable = "true";
@@ -823,7 +853,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     });
     renderBookmarks();
     bookmarkRow.classList.add("av-bookmark-search");
-    bookmarkRow.append(bookmarkCopy, bookmarkInput, reviewBar, bookmarkResults);
+    bookmarkRow.append(bookmarkCopy, bookmarkInput, reviewBar, bookmarkResults, bookmarkNote);
     rows.push(bookmarkRow);
 
     if (ctx.options.exportBookmarks) {

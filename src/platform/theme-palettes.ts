@@ -138,7 +138,7 @@ export const LIGHT_PAGE_VARS = `
   --av-accent: rgb(0, 108, 114);
   --av-accent-secondary: rgb(0, 108, 114);
   --av-danger: rgb(179, 28, 44);
-  --av-warn: rgb(139, 91, 0);
+  --av-warn: rgb(122, 79, 0);
   --av-ok: rgb(0, 115, 75);
   --av-on-accent: rgb(255, 255, 255);
   --av-on-danger: rgb(255, 255, 255);

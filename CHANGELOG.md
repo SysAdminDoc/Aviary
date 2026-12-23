@@ -57,6 +57,7 @@
 - **Accents are back in Spanish, Portuguese, French and German.** About 28 labels had lost theirs, and French used the same word for hiding a post and muting a word.
 - **Right-to-left text keeps names and dates straight.** In Arabic and Hebrew, "@handle" came out as "handle@" in the settings, dialogs, messages and exports, and exported dates got mixed up with the author's name. Arabic and Hebrew posts now start from the right in exported pages. They used to sit on the left.
 - **Catch up's time choices are translated.** They stayed in English in every language.
+- **Amber labels are readable in light mode.** "Unavailable on X" and the unsaved changes note were too pale on a white page.
 - **The "Aviary didn't start" notice follows light mode.** It was always a dark box, even on a white page.
 - **A typo in Account notes can't delete a note.** A line that lost its colon was skipped when you saved, and the note it held went with it. Now the save waits and tells you which line to fix. Lists also say when they're too long to save in full, where the extra lines used to disappear quietly.
 - **A settings page opens at its top.** Switching pages kept the old scroll position, so a long page could open halfway down. Changing a setting still leaves you where you were.
@@ -116,6 +117,8 @@
 - **Two open tabs no longer undo each other's saves.** With the disk nearly full, a save can wait its turn. If another X tab saved in the meantime, the waiting posts, bookmarks or notes could be dropped for good. Every tab now counts what the others still have waiting before it writes.
 - **The userscript no longer takes a failed read for an empty library.** If your userscript manager couldn't answer for a moment, the next save could start your library over. Aviary waits for a read that works, as the extension already did.
 - **Reading hours say what they do.** Focus mode covers the timeline outside your reading hours, but the two time settings described it the other way round. The panel also shows the hours the way your language writes them, such as 9:00 AM.
+- **Saved posts are easier to look through.** The list showed one post at a time under a 19-digit number. Now each one shows who wrote it and when, with a "View on X" link and whatever you've added to it. The tags, folder, reminder and notes open with Edit. A long list also tells you when there's more to find.
+- **Export jobs say which export they are.** Several could sit there under the same name, and the Resume and Cancel buttons showed an internal ID. They now give the page and the time each one started.
 - **The storage list uses names you know.** "Largest collections" listed internal names like `aviary.library.bookmarks.v1`. It now says Saved posts, Captured posts, X archive and so on, with the small leftovers added up at the end.
 - **The cleanup folder is named in your language.** Copies kept before a deletion went to a folder with an English name, whatever language Aviary was in.
 - **Hebrew and Arabic lines with numbers read in order.** A count next to an English name could land on the wrong side of it, so "from X: 0" showed as "from 0 :X".

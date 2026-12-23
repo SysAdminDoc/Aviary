@@ -1,5 +1,5 @@
 import type { AviarySettings } from "../../../platform/settings.ts";
-import { jobErrorNote, jobStatusName } from "../job-names.ts";
+import { JOB_SOURCES, jobErrorNote, jobStatusName } from "../job-names.ts";
 import type { PanelContext } from "../panel-context.ts";
 
 /** File format names read the same in every language, except where one is a plain word. */
@@ -281,19 +281,23 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       );
     }
     for (const job of (status.jobs ?? []).slice(-3)) {
+      const which = ctx.formatCopy("{surface} · {when}", {
+        surface: ctx.t(JOB_SOURCES[job.surface] ?? job.surface),
+        when: ctx.formatWhen(job.startedAt)
+      });
       rows.push(
         ctx.dataRow(
           "Export job",
           `${ctx.localizedCopy("{status} · {records} records · {surface}", {
             status: jobStatusName(ctx.t, job.status),
             records: job.recordCount,
-            surface: job.surface
+            surface: which
           })}${jobErrorNote(ctx.t, job.error)}`
         )
       );
       if (job.status === "running" && ctx.options.pauseExportJob) {
         rows.push(
-          ctx.actionRow("Pause export job", { source: "Pause {jobId}.", values: { jobId: job.jobId } }, async () => {
+          ctx.actionRow("Pause export job", which, async () => {
             const result = await ctx.options.pauseExportJob!(job.jobId);
             if (!result.ok) throw new Error(result.error ?? "Export job could not be paused");
             ctx.render();
@@ -304,7 +308,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       }
       if (job.status === "paused" && ctx.options.resumeExportJob) {
         rows.push(
-          ctx.actionRow("Resume export job", { source: "Resume {jobId}.", values: { jobId: job.jobId } }, async () => {
+          ctx.actionRow("Resume export job", which, async () => {
             const result = await ctx.options.resumeExportJob!(job.jobId);
             if (!result.ok) throw new Error(result.error ?? "Export job could not be resumed");
             ctx.render();
@@ -315,7 +319,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       }
       if ((job.status === "running" || job.status === "paused" || job.status === "queued") && ctx.options.cancelExportJob) {
         rows.push(
-          ctx.actionRow("Cancel export job", { source: "Cancel {jobId}.", values: { jobId: job.jobId } }, async () => {
+          ctx.actionRow("Cancel export job", which, async () => {
             const result = await ctx.options.cancelExportJob!(job.jobId);
             if (!result.ok) throw new Error(result.error ?? "Export job could not be cancelled");
             ctx.render();
@@ -502,7 +506,7 @@ function preservationArchiveRow(ctx: PanelContext): HTMLElement {
     actions.append(cancelWacz);
   }
 
-  const replay = ctx.el("a", "av-button av-button-secondary av-replay-link", ctx.t("Open replayweb.page"));
+  const replay = ctx.el("a", "av-button av-button-secondary", ctx.t("Open replayweb.page"));
   replay.href = "https://replayweb.page/";
   replay.target = "_blank";
   replay.rel = "noopener noreferrer";

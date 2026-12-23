@@ -217,19 +217,19 @@ test("Library exposes editable bookmark metadata and removal", async () => {
     shadow.querySelector('[data-av-section="library"]').click();
     const hit = () => shadow.querySelector(".av-bookmark-hit");
     const fields = () => [...hit().querySelectorAll(".av-bookmark-field")];
+    const press = (name) => [...hit().querySelectorAll("button")].find((node) => node.textContent === name).click();
     fields()[0].value = "research, #saved";
     fields()[1].value = "reading";
     fields()[2].value = "2026-08-20T10:30";
     hit().querySelector(".av-bookmark-notes").value = "Review this later";
-    hit().querySelector(".av-inline-controls .av-button").click();
+    press("Save");
     await new Promise((resolve) => setTimeout(resolve, 20));
     const updated = AviaryBookmarks.getBookmarks()[0];
 
     shadow.querySelector('[data-av-label="Export local bookmarks"] button').click();
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    const removeButtons = () => [...shadow.querySelectorAll(".av-bookmark-hit .av-inline-controls .av-button")];
-    removeButtons()[1].click();
+    press("Remove");
     await new Promise((resolve) => setTimeout(resolve, 20));
     const afterRemove = AviaryBookmarks.getBookmarks().length;
     panel.destroy();
@@ -243,6 +243,111 @@ test("Library exposes editable bookmark metadata and removal", async () => {
   assert.equal(result.updated.notes, "Review this later");
   assert.equal(result.afterRemove, 0);
   assert.equal(result.exportCalls, 1);
+});
+
+test("saved posts show author and date, lead back to X, and keep their form behind Edit", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    document.querySelector("#av-control-center")?.remove();
+    const id = (n) => `19000000000000001${String(n).padStart(2, "0")}`;
+    const bookmark = (n, extra = {}) => ({
+      id: `b${n}`, tweetId: id(n), handle: "alice", text: `Post ${n}`, url: `https://x.com/alice/status/${id(n)}`, tags: [],
+      folder: null, remindAt: null, notes: "", capturedAt: "2026-08-10T12:00:00Z", updatedAt: "2026-08-10T12:00:00Z",
+      source: "local", sourceOperation: null, ...extra
+    });
+    const entries = [
+      bookmark(1, { tags: ["reading", "maps"], folder: "Trips", notes: "Ask Sam", remindAt: "2026-09-01T15:00:00Z" }),
+      bookmark(2, { handle: null, url: "javascript:alert(1)" }),
+      bookmark(3, { url: null, tweetId: null }),
+      ...Array.from({ length: 28 }, (_, at) => bookmark(at + 4))
+    ];
+    const updates = [];
+    const panel = AviaryBookmarks.mountControlCenter({
+      settings: AviaryBookmarks.cloneSettings(AviaryBookmarks.DEFAULT_SETTINGS),
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {},
+      getBookmarkStatus: () => ({ total: entries.length, due: 0, tags: [], folders: [], mirrored: 0 }),
+      searchBookmarks: (query) => entries.filter((entry) => entry.text.includes(query)),
+      updateBookmark: async (entry, change) => updates.push([entry, change]),
+      removeBookmark: async () => true
+    });
+    const shadow = document.getElementById("av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="library"]').click();
+    const hits = () => [...shadow.querySelectorAll(".av-bookmark-hit")];
+    const button = (name, at = 0) => [...hits()[at].querySelectorAll("button")].find((node) => node.textContent === name);
+    const note = () => shadow.querySelector(".av-bookmark-search > .av-search-note");
+    const form = (at = 0) => hits()[at].querySelector(".av-bookmark-editor");
+    const link = (at) => hits()[at].querySelector("a");
+    const read = () => ({
+      shown: form().checkVisibility(), expanded: button("Edit").getAttribute("aria-expanded"),
+      controls: button("Edit").getAttribute("aria-controls") === form().id
+    });
+
+    const out = {
+      headings: hits().slice(0, 3).map((hit) => hit.querySelector(".av-row-label").textContent),
+      links: [0, 1, 2].map((at) => link(at) && [link(at).href, link(at).getAttribute("aria-label"), link(at).rel, link(at).target]),
+      linkMiddle: (() => {
+        const words = document.createRange();
+        words.selectNodeContents(link(0));
+        const [box, text] = [link(0).getBoundingClientRect(), words.getBoundingClientRect()];
+        return Math.round((box.top + box.bottom - text.top - text.bottom) / 2);
+      })(),
+      kept: hits().slice(0, 2).map((hit) => [...hit.querySelectorAll(".av-bookmark-kept > span")].map((node) => node.textContent)),
+      count: hits().length, note: note().hidden ? null : note().textContent, closed: read()
+    };
+    button("Edit").click();
+    out.open = read();
+    out.others = form(1).checkVisibility();
+    out.captions = [...form().querySelectorAll("label")].map((node) => [node.firstChild.textContent, node.control?.value, node.control?.checkVisibility()]);
+    panel.refresh();
+    out.redrawn = read();
+    button("Edit").click();
+    out.shut = read();
+    button("Edit").click();
+    form().querySelector("textarea").value = "Asked";
+    button("Save").click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    out.saved = [updates.length, updates[0][0], updates[0][1].notes, updates[0][1].tags.join()];
+    out.afterSave = read();
+    const search = shadow.querySelector('input[aria-label="Find local bookmarks"]');
+    search.value = "Post 31";
+    search.dispatchEvent(new Event("input"));
+    out.found = [hits().length, note().hidden];
+    panel.destroy();
+    return out;
+  });
+
+  assert.deepEqual(result.headings.map((text) => text.replace(/\s/g, " ")), [
+    "@alice · Aug 10, 2026, 8:00 AM",
+    "Unknown author · Aug 10, 2026, 8:00 AM",
+    "@alice · Aug 10, 2026, 8:00 AM"
+  ]);
+  const [first, unsafe, none] = result.links;
+  assert.equal(first[0], "https://x.com/alice/status/1900000000000000101");
+  assert.match(first[1], /^View on X: @alice · Aug 10/);
+  assert.deepEqual(first.slice(2), ["noopener noreferrer", "_blank"]);
+  assert.ok(Math.abs(result.linkMiddle) <= 1, `a link drawn as a button keeps its words in the middle: ${result.linkMiddle}`);
+  assert.equal(unsafe[0], "https://x.com/i/status/1900000000000000102", "a stored address that isn't a web page is never offered");
+  assert.equal(none, null, "nothing to open without an address or a number");
+  assert.deepEqual(result.kept.map((lines) => lines.map((text) => text.replace(/\s/g, " "))), [
+    ["Tags: reading, maps", "Folder: Trips", "Reminder: Sep 1, 2026, 11:00 AM", "Notes: Ask Sam"],
+    []
+  ]);
+  assert.equal(result.count, 30);
+  assert.equal(result.note, "Showing 30 of 31. Search to find the rest.");
+  assert.deepEqual(result.closed, { shown: false, expanded: "false", controls: true });
+  assert.deepEqual(result.open, { shown: true, expanded: "true", controls: true });
+  assert.equal(result.others, false, "only the post being edited opens");
+  assert.deepEqual(result.captions.map(([caption]) => caption), ["Tags, comma-separated", "Folder", "Reminder", "Notes"]);
+  assert.deepEqual(result.captions.map(([, value]) => value), ["reading, maps", "Trips", "2026-09-01T11:00", "Ask Sam"]);
+  assert.ok(result.captions.every(([, , visible]) => visible));
+  assert.equal(result.redrawn.shown, true, "the panel redrawing itself doesn't close the form");
+  assert.equal(result.shut.shown, false);
+  assert.deepEqual(result.saved, [1, "b1", "Asked", "reading,maps"]);
+  assert.equal(result.afterSave.shown, false);
+  assert.deepEqual(result.found, [1, true]);
 });
 
 test("malformed persisted bookmarks are repaired or ignored before Library search sorts them", async () => {

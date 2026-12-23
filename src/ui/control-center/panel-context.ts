@@ -47,6 +47,8 @@ export interface PanelState {
   bookmarkQuery: string;
   bookmarkReviewHandleless: boolean;
   bookmarkFilterUnavailable: boolean;
+  /** The saved posts whose tags and notes are open for editing. */
+  bookmarksOpen: Set<string>;
   libraryQuery: string;
   unifiedSemantic: boolean;
   meaningQuestion: MeaningQuestion | null;
@@ -166,7 +168,7 @@ export interface PanelContext {
     onChange: (next: FilterSurface[]) => Promise<void>,
     exclude?: readonly FilterSurface[]
   ) => HTMLElement;
-  readonly bookmarkField: (label: string, value: string, placeholder: string) => HTMLInputElement;
+  readonly bookmarkField: (caption: string, value: string) => HTMLInputElement;
   readonly splitBookmarkTags: (value: string) => string[];
   readonly toDatetimeLocal: (value: string | null) => string;
   readonly fromDatetimeLocal: (value: string) => string | null;

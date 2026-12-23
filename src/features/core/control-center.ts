@@ -2076,12 +2076,14 @@ function matchingCapturedRecords(query: string): Array<import("../export/types.t
 function formatHit(hit: import("../library/local-search.ts").SearchHit): {
   handle: string | null;
   tweetId: string | null;
+  at: string | null;
   text: string;
   score: number;
 } {
   return {
     handle: hit.record.handle,
     tweetId: hit.record.tweetId,
+    at: hit.record.createdAt ?? hit.record.capturedAt,
     text: hit.record.text,
     score: hit.score
   };
