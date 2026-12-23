@@ -1,3 +1,4 @@
+import { describedAlt } from "./alt-text.ts";
 import { normalizeImageUrl, tweetIdFromHref, type NormalizedImage } from "./urls.ts";
 import type { CapturedMediaMetadata } from "./media-metadata.ts";
 import { handleFromProfileHref } from "../../platform/handles.ts";
@@ -25,6 +26,8 @@ export interface ExtractedMedia {
   kind: "photo" | "thumbnail" | "video" | "audio" | "subtitle";
   source: HTMLElement;
   image?: NormalizedImage;
+  /** What the photo's author wrote about it. Kept with the address, because X reuses `source`. */
+  altText?: string;
   video?: ExtractedVideo;
   audio?: ExtractedAudio;
   subtitle?: ExtractedSubtitle;
@@ -149,10 +152,12 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
       const photoPostDate = unwrappedRepostPhoto
         ? (snowflakeTime(photoOwner.tweetId!) ?? resolved.postDate)
         : (resolved.postDate ?? (photoOwner.tweetId ? snowflakeTime(photoOwner.tweetId) : null));
+      const altText = describedAlt(img.alt);
       media.push({
         kind: "photo",
         source: img,
         image: normalizeImageUrl(img.src, { ...imageOptions, uploadedAs: capturedPhoto?.poster ?? null }) ?? normalized,
+        ...(altText ? { altText } : {}),
         owner: photoOwner,
         ownerPostDate: photoPostDate
       });

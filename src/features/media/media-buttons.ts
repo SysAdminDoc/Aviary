@@ -54,7 +54,6 @@ import { MediaHistory, type MediaMatchKind } from "./history.ts";
 import { rememberLastDownload } from "./last-download.ts";
 import { DownloadQueue } from "./queue.ts";
 import { renderFilename } from "./template.ts";
-import { describedAlt } from "./alt-text.ts";
 import { imageFilename, isOriginalImageUrl } from "./urls.ts";
 import { mediaSidecarRequest, saveMediaSidecar } from "./sidecar.ts";
 import {
@@ -1546,12 +1545,11 @@ async function performMediaDownload(
     ): Promise<void> => {
       activeQueue.mark(activeJob.id, "completed");
       activeQueue.setQuality(activeJob.id, quality);
-      const altText = media.source instanceof HTMLImageElement ? describedAlt(media.source.alt) : "";
       await rememberLastDownload(ctx.storage, {
-        url: target.url,
-        filename,
+        url: savedUrl(target, quality),
+        filename: imageFilename(filename, quality.mime),
         kind: media.kind,
-        ...(altText ? { altText } : {})
+        ...(media.altText ? { altText: media.altText } : {})
       });
       if (ctx.settings.media.downloadHistory) {
         if (reservationToken) {
@@ -1850,6 +1848,14 @@ function qualityReceiptLabel(receipt: DownloadQualityReceipt, ctx: FeatureContex
   if (receipt.label === "fallback") return ft(ctx, "Fallback quality. Click to retry original");
   if (receipt.label === "best-direct") return ft(ctx, "Best direct quality");
   return ft(ctx, "Quality unknown");
+}
+
+/** Which of a target's addresses gave the file, since the first is a guess for a photo shown as WebP. */
+function savedUrl(target: ResolvedTarget, saved: DownloadQualityReceipt): string {
+  const found = [target.quality, ...(target.fallbackQualities ?? [])].findIndex(
+    ({ label, mime }) => label === saved.label && mime === saved.mime
+  );
+  return [target.url, ...(target.fallbackUrls ?? [])][found] ?? target.url;
 }
 
 function saveSidecarOrWarn(

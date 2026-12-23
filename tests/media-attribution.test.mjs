@@ -320,6 +320,49 @@ test("an export record says whose the quoted media is instead of listing it as i
   assert.deepEqual(record.quote, { handle: "quoted", text: "what the quoted account said" });
 });
 
+test("the last save remembers the photo that was clicked and the address that worked", async () => {
+  const remembered = await page.evaluate(async () => {
+    const photo = (id) =>
+      `<div data-testid="tweetPhoto" style="width: 400px; height: 240px;"><img src="https://pbs.twimg.com/media/${id}?format=webp&name=small" alt="About ${id}"></div>`;
+    document.body.innerHTML = `
+      <article data-testid="tweet">
+        <div data-testid="User-Name"><a href="/outer">Outer</a><a href="/outer/status/1900000000000000001"><time datetime="2026-12-01T10:00:00.000Z"></time></a></div>
+        <div data-testid="tweetText">two photos</div>
+        ${photo("FirstPhoto1")}${photo("SecondPhoto2")}
+        <div role="group"><button data-testid="reply">Reply</button></div>
+      </article>`;
+    // The first is a PNG and the second only exists smaller. X shows other photos in the same
+    // elements while they're fetched.
+    const exists = [/FirstPhoto1.*format=png/, /SecondPhoto2.*name=4096x4096/];
+    window.GM_download = (options) => {
+      for (const image of document.querySelectorAll("img")) image.alt = "Somebody else's photo";
+      if (exists.some((address) => address.test(options.url))) options.onload?.();
+      else options.onerror?.({ error: "404" });
+    };
+    const ctx = window.mediaCtx();
+    const saved = [];
+    const set = ctx.storage.set.bind(ctx.storage);
+    ctx.storage.set = async (key, value, ...rest) => {
+      if (key === "aviary.media.last-download.v1") saved.push([value.url, value.filename.split(".").at(-1), value.altText]);
+      return set(key, value, ...rest);
+    };
+    await AviaryAttribution.mediaButtonsFeature.init(ctx);
+    await AviaryAttribution.mediaButtonsFeature.apply(ctx, document);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    document.querySelector("[data-av-media-action]").click();
+    for (let tries = 0; saved.length < 2 && tries < 100; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await AviaryAttribution.mediaButtonsFeature.destroy(ctx);
+    delete window.GM_download;
+    return saved;
+  });
+  assert.deepEqual(remembered, [
+    ["https://pbs.twimg.com/media/FirstPhoto1?format=png&name=orig", "png", "About FirstPhoto1"],
+    ["https://pbs.twimg.com/media/SecondPhoto2?format=jpg&name=4096x4096", "jpg", "About SecondPhoto2"]
+  ]);
+});
+
 test("a photo's description is kept with its record and its save, and X's stand-in word isn't", async () => {
   const observed = await page.evaluate(async (fixture) => {
     document.body.innerHTML = fixture;
