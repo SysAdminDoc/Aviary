@@ -40,6 +40,8 @@ export interface PageAgentConfig {
   captureMediaMetadata: boolean;
   /** Absent means off, so a config from an older half of the bridge still reads. */
   captureViewCounts?: boolean;
+  /** Which posts X marked as ads. Absent means off, for the same reason. */
+  captureAdMarks?: boolean;
   cleanCopiedLinks?: boolean;
   forceVideoQuality: boolean;
 }
@@ -419,6 +421,7 @@ const INITIAL_CONFIG: PageAgentConfig = {
   blockBeacons: false,
   captureGraphql: false,
   captureMediaMetadata: true,
+  captureAdMarks: true,
   forceVideoQuality: false
 };
 
@@ -1346,9 +1349,14 @@ function parseGraphqlRoute(
   return { href: url.href, operation: match[2] ?? "" };
 }
 
-/** Three features read X's responses. Any one of them is reason enough to pass them on. */
+/** Four features read X's responses. Any one of them is reason enough to pass them on. */
 function wantsResponses(config: PageAgentConfig): boolean {
-  return config.captureGraphql || config.captureMediaMetadata || config.captureViewCounts === true;
+  return (
+    config.captureGraphql ||
+    config.captureMediaMetadata ||
+    config.captureViewCounts === true ||
+    config.captureAdMarks === true
+  );
 }
 
 function normalizeConfig(payload: unknown): PageAgentConfig {
@@ -1359,6 +1367,7 @@ function normalizeConfig(payload: unknown): PageAgentConfig {
     captureGraphql: value.captureGraphql === true,
     captureMediaMetadata: value.captureMediaMetadata === true,
     captureViewCounts: value.captureViewCounts === true,
+    captureAdMarks: value.captureAdMarks === true,
     cleanCopiedLinks: value.cleanCopiedLinks === true,
     forceVideoQuality: value.forceVideoQuality === true
   };

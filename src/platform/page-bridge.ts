@@ -17,6 +17,7 @@ import {
   type CapturedMediaMetadata
 } from "./media-metadata.ts";
 import type { Diagnostics } from "./diagnostics.ts";
+import { extractAdMarks, type AdPlacement } from "./ad-marks.ts";
 import { extractViewCounts } from "./view-counts.ts";
 
 /**
@@ -77,6 +78,9 @@ export const EARLY_RESPONSE_OVERFLOW_CODE = "early-response-overflow";
 /** Enough for a long scroll. Past it the posts seen longest ago lose their number first. */
 export const VIEW_COUNT_LIMIT = 4_000;
 
+/** The same for which posts were ads. */
+export const AD_MARK_LIMIT = 4_000;
+
 export interface PageBridge {
   status(): PageScopeStatus;
   reason(): PageScopeReason;
@@ -99,6 +103,11 @@ export interface PageBridge {
   /** Called after new view counts arrive. Says nothing about which posts they belong to. */
   onViewCounts(handler: () => void): void;
   offViewCounts(handler: () => void): void;
+  /** How X placed a post, or undefined when it has never sent it as an ad. */
+  adPlacement(postId: string): AdPlacement | undefined;
+  /** Called as soon as a response changes how any post was placed. Says nothing about which. */
+  onAdMarks(handler: () => void): void;
+  offAdMarks(handler: () => void): void;
   destroy(): void;
 }
 
@@ -213,6 +222,45 @@ export function createPageBridge(options: {
   let viewCountsWanted: boolean | undefined;
   const viewCounts = new Map<string, number>();
   const viewCountHandlers = new Set<() => void>();
+
+  let adMarksWanted = false;
+  const adMarks = new Map<string, { ad: boolean; ordinary: boolean }>();
+  const adMarkHandlers = new Set<() => void>();
+
+  function noteAdMarks(payloads: readonly unknown[]): void {
+    let changed = false;
+    for (const payload of payloads) {
+      for (const [id, ad] of extractAdMarks(payload)) {
+        const known = adMarks.get(id);
+        const next = { ad: ad || known?.ad === true, ordinary: !ad || known?.ordinary === true };
+        // An ordinary post nobody has seen as an ad changes nothing on the page.
+        changed ||= next.ad && (known?.ad !== next.ad || known.ordinary !== next.ordinary);
+        adMarks.delete(id);
+        adMarks.set(id, next);
+      }
+    }
+    for (const id of adMarks.keys()) {
+      if (adMarks.size <= AD_MARK_LIMIT) break;
+      adMarks.delete(id);
+    }
+    if (!changed) return;
+    for (const handler of adMarkHandlers) {
+      try {
+        handler();
+      } catch (error) {
+        options.diagnostics.error("Page bridge ad mark handler failed", {
+          message: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+
+  function setAdMarksWanted(next: boolean): void {
+    if (!next) {
+      adMarks.clear();
+    }
+    adMarksWanted = next;
+  }
 
   function noteViewCounts(payloads: readonly unknown[]): void {
     let noted = 0;
@@ -429,6 +477,9 @@ export function createPageBridge(options: {
       if (viewCountsWanted ?? (listening || !earlyResponses)) {
         noteViewCounts([sanitized]);
       }
+      if (adMarksWanted) {
+        noteAdMarks([sanitized]);
+      }
     }
     for (const handler of handlers.get(envelope.kind) ?? []) {
       deliver(envelope.kind, handler, payload);
@@ -536,6 +587,8 @@ export function createPageBridge(options: {
         // Before the held responses go: they carry the counts of the first posts on the page.
         setViewCountsWanted(config.captureViewCounts === true);
       }
+      // Ad blocking is on before the settings are read, so this one doesn't wait for them.
+      setAdMarksWanted(config.captureAdMarks === true);
       if (!provisional && !config.captureGraphql) {
         earlyResponses = undefined;
         earlyResponseBytes = 0;
@@ -596,6 +649,16 @@ export function createPageBridge(options: {
     offViewCounts(handler) {
       viewCountHandlers.delete(handler);
     },
+    adPlacement(postId) {
+      const known = adMarks.get(postId);
+      return known?.ad ? (known.ordinary ? "both" : "ad") : undefined;
+    },
+    onAdMarks(handler) {
+      adMarkHandlers.add(handler);
+    },
+    offAdMarks(handler) {
+      adMarkHandlers.delete(handler);
+    },
     destroy() {
       if (handshakeTimer) {
         clearTimeout(handshakeTimer);
@@ -616,6 +679,8 @@ export function createPageBridge(options: {
       mediaMetadataHandlers.clear();
       viewCountHandlers.clear();
       viewCounts.clear();
+      adMarkHandlers.clear();
+      adMarks.clear();
       clearMediaMetadataReplay();
       earlyResponses = undefined;
       status = "unavailable";

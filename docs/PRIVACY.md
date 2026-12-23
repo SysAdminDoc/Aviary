@@ -11,7 +11,9 @@ the page world, and blocks it with
 a host-scoped session request rule for the enabled X tab in the extension before a network connection; it does
 not block HomeTimeline, media, login, or unrelated analytics traffic. Native sponsored records are
 delivered inside the same first-party timeline response as ordinary posts, so Aviary suppresses
-their rendering but cannot truthfully claim those bytes were absent. Optional page-world capture
+their rendering but cannot truthfully claim those bytes were absent. With ad blocking on, it reads
+that response for which posts X marked as ads and keeps only their post IDs, in memory, until the
+page closes. Optional page-world capture
 only observes bounded first-party GraphQL responses across X's `fetch`, `XMLHttpRequest`, and
 initial TanStack Router SSR (`$R.tsr`) hydration data after you enable the relevant capture setting.
 

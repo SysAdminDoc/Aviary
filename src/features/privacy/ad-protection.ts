@@ -1,5 +1,12 @@
 import type { FeatureContext, FeatureModule, FeatureStatus } from "../registry.ts";
-import { POST_TIME_SELECTOR } from "../../platform/x-dom-adapter.ts";
+import type { PageBridge } from "../../platform/page-bridge.ts";
+import {
+  POST_TIME_SELECTOR,
+  X_DOM_STAMP_ATTRIBUTE,
+  adaptXDom,
+  postOf,
+  postStatusId
+} from "../../platform/x-dom-adapter.ts";
 import { AD_LABELS, VIDEO_AD_LINES, endsLikePromotedTrend, hasAdLabels, isPromotedTrendLine } from "./ad-labels.ts";
 
 const STYLE_ID = "av-ad-protection";
@@ -41,6 +48,9 @@ const VIDEO_AD_MARKERS = [
 let hiddenPlacements = 0;
 let suppressedVideoAds = 0;
 
+let marks: PageBridge | undefined;
+let marksObserver: MutationObserver | undefined;
+
 export interface AdMarkerCounts {
   native: number;
   trend: number;
@@ -55,10 +65,11 @@ export interface AdMarkerCounts {
  * modern :has() selectors can collapse those nodes in the first style calculation. The runtime
  * scanner below handles exact localized labels, counters, SPA reinsertion, and reversible opt-out.
  */
-export function installEarlyAdShield(): void {
+export function installEarlyAdShield(bridge?: PageBridge): void {
   if (typeof document === "undefined") return;
   document.documentElement.classList.add("av-block-ads");
   ensureStyle();
+  if (bridge) readMarks(bridge);
 }
 
 export const adProtectionFeature: FeatureModule = {
@@ -77,6 +88,7 @@ export const adProtectionFeature: FeatureModule = {
   },
 
   destroy(ctx) {
+    stopReadingMarks();
     document.documentElement.classList.remove("av-block-ads");
     clearMarked(document);
     document.getElementById(STYLE_ID)?.remove();
@@ -126,15 +138,17 @@ function applyAdProtection(
   const enabled = ctx.settings.privacy.blockAds;
   document.documentElement.classList.toggle("av-block-ads", enabled);
   if (!enabled) {
+    stopReadingMarks();
     clearMarked(document);
     return;
   }
+  readMarks(ctx.pageBridge);
 
   const scopes: ParentNode[] = addedNodes && addedNodes.length > 0 ? addedNodes : [root];
   for (const scope of scopes) {
     const detected = detectPlacements(scope);
     for (const article of detected.native) {
-      hidePlacement(article, "post");
+      hidePlacement(article, isMarkedArticle(article) ? "marked" : "post");
     }
     for (const trend of detected.trend) {
       hidePlacement(trend, "trend");
@@ -151,6 +165,105 @@ function applyAdProtection(
       }
     }
   }
+}
+
+/**
+ * Hides the ads X names in its own responses, the one test that needs no label or language.
+ *
+ * The shared observer batches its work and can deliver after a paint, which shows the ad and then
+ * collapses it. A mutation callback runs before the browser paints, so an ad a response has already
+ * named is never drawn.
+ */
+function readMarks(bridge: PageBridge | undefined): void {
+  if (marks === bridge) {
+    showUnmarkedPosts();
+    return;
+  }
+  stopReadingMarks();
+  marks = bridge;
+  if (!bridge) return;
+  bridge.onAdMarks(hideMarkedPosts);
+  marksObserver = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of Array.from(record.addedNodes)) {
+        if (node instanceof Element && node.isConnected) hideMarkedIn(node);
+      }
+    }
+  });
+  marksObserver.observe(document.documentElement, { childList: true, subtree: true });
+  hideMarkedPosts();
+}
+
+function stopReadingMarks(): void {
+  marks?.offAdMarks(hideMarkedPosts);
+  marks = undefined;
+  marksObserver?.disconnect();
+  marksObserver = undefined;
+}
+
+function hideMarkedPosts(): void {
+  hideMarkedIn(document.documentElement);
+  showUnmarkedPosts();
+}
+
+const EMBEDDED_POST_PARENT = 'article, [data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]';
+/** The rewritten client's ad label has a part of its own, whatever language it's in. */
+const NAMED_AD_LABEL = `[${X_DOM_STAMP_ATTRIBUTE}="placementTracking"]`;
+const STATUS_LINK_SELECTOR = 'a[href*="/status/"], [data-href*="/status/"]';
+
+function hideMarkedIn(root: Element): void {
+  const links = Array.from(root.querySelectorAll(STATUS_LINK_SELECTOR));
+  if (root.matches(STATUS_LINK_SELECTOR)) links.push(root);
+  const articles = new Set<Element>();
+  for (const link of links) {
+    const id = statusId(link.getAttribute("href") ?? link.getAttribute("data-href"));
+    if (!id || !marks?.adPlacement(id)) continue;
+    const article = postOf(link) ?? link.querySelector("article");
+    if (article) articles.add(article);
+  }
+  for (const article of articles) {
+    // On X's rewritten client the row and the time are only known once they've been stamped.
+    adaptXDom(document, [article.closest("li[data-index]") ?? article]);
+    if (isMarkedArticle(article)) hidePlacement(article, "marked");
+  }
+}
+
+/** A post X turns out to show normally too, or a row it reused for another post, comes back. */
+function showUnmarkedPosts(): void {
+  for (const hidden of Array.from(document.querySelectorAll(`[${HIDDEN_ATTRIBUTE}="marked"]`))) {
+    const article = hidden.matches("article") ? hidden : hidden.querySelector("article");
+    if (!article || !isSponsoredArticle(article)) hidden.removeAttribute(HIDDEN_ATTRIBUTE);
+  }
+}
+
+function isMarkedArticle(article: Element): boolean {
+  // Somebody quoting an ad has written a post of their own.
+  if (article.parentElement?.closest(EMBEDDED_POST_PARENT)) return false;
+  const id = marks ? articleStatusId(article) : null;
+  const placement = id ? marks?.adPlacement(id) : undefined;
+  // Opening an advertiser's post is asking to see it.
+  if (!placement || id === statusId(location.pathname)) return false;
+  return (
+    placement === "ad" ||
+    article.querySelector(POST_TIME_SELECTOR) === null ||
+    article.querySelector(NAMED_AD_LABEL) !== null
+  );
+}
+
+/** An ad has no timestamp to link from, but its photo and its view count still lead to it. */
+function articleStatusId(article: Element): string | null {
+  const own = postStatusId(article);
+  if (own) return own;
+  for (const link of Array.from(article.querySelectorAll('a[href*="/status/"]'))) {
+    const nearest = link.closest('article, [data-testid="tweetText"], [data-testid="quoteTweet"], div[role="link"]');
+    const id = nearest === article ? statusId(link.getAttribute("href")) : null;
+    if (id) return id;
+  }
+  return null;
+}
+
+function statusId(path: string | null): string | null {
+  return path?.match(/\/status\/(\d+)/)?.[1] ?? null;
 }
 
 function detectPlacements(root: ParentNode): {
@@ -187,6 +300,7 @@ function candidates(root: ParentNode, selector: string): Element[] {
 }
 
 function isSponsoredArticle(article: Element): boolean {
+  if (isMarkedArticle(article)) return true;
   if (
     article.querySelector(
       'a[href*="twclid="], a[href*="ad.doubleclick.net"], a[href*="/rules-and-policies/paid-partnerships-policy"]'
@@ -237,9 +351,9 @@ function textLines(root: Element): string[] {
     .filter(Boolean);
 }
 
-function hidePlacement(element: Element, kind: "post" | "trend" | "house" | "video"): void {
+function hidePlacement(element: Element, kind: "post" | "marked" | "trend" | "house" | "video"): void {
   const target =
-    kind === "post" ? element.closest('[data-testid="cellInnerDiv"]') ?? element : element;
+    kind === "post" || kind === "marked" ? element.closest('[data-testid="cellInnerDiv"]') ?? element : element;
   if (target.hasAttribute(HIDDEN_ATTRIBUTE)) return;
   target.setAttribute(HIDDEN_ATTRIBUTE, kind);
   if (kind === "video") suppressedVideoAds += 1;

@@ -223,9 +223,6 @@ export function boot(options: BootOptions): Promise<AviaryApp | undefined> {
 }
 
 async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined> {
-  // Install default-on ad protection before the first await so sponsored cells cannot win the
-  // first paint.
-  installEarlyAdShield();
   // Stamp the authored default before storage opens. The theme stylesheet reads the same hook once
   // features start, which prevents X's canvas from flashing through on a fresh install. Persisted
   // settings replace this value after the awaited storage prelude.
@@ -240,6 +237,9 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   // starts with the same default-on ad guard, then this config is replaced by persisted settings.
   const pageBridge = createPageBridge({ source: options.source, diagnostics });
   pendingBridge = pageBridge;
+  // Install default-on ad protection before the first await so sponsored cells cannot win the
+  // first paint.
+  installEarlyAdShield(pageBridge);
   pageBridge.configure({
     blockAds: DEFAULT_SETTINGS.privacy.blockAds && DEFAULT_SETTINGS.privacy.networkShield,
     blockBeacons: false,
@@ -248,6 +248,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
     // timeline response. Waiting for storage to open misses the response that built the visible
     // MediaSource players; all the DOM can expose afterward is a tab-local `blob:` handle.
     captureMediaMetadata: DEFAULT_SETTINGS.media.buttons,
+    captureAdMarks: DEFAULT_SETTINGS.privacy.blockAds,
     forceVideoQuality: false
   }, { provisional: true });
   const extensionBackend =

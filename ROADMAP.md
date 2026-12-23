@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F470: Recognize ads from the mark in X's own response
-  Why: Label matching depends on language and runs after the post is drawn. X's code watches for promoted posts that shrink, so late hiding is also the more visible kind.
-  Evidence: A public Home sample marks 7 of 35 posts with `promotedMetadata`, and Aviary already receives that response. X's code has switches named `responsive_web_extension_compatibility_scribe` (on) and `…_size_threshold` (50). Whether Aviary's hiding is noticed needs live validation.
-  Touches: `page-agent.ts` metadata, `ad-protection.ts`, the early hide styles, tests.
-  Acceptance: A post marked in the response is hidden in any interface language and before it's first drawn when the response came first. Posts with no mark are unaffected. X's response is never changed.
-  Complexity: M
-
 - [ ] P2 — F473: Protect the library when an install's identity changes
   Why: Extracting an update to a new folder, switching build types or changing the Firefox add-on ID opens an empty library that looks like data loss.
   Evidence: `src/extension/manifest.chrome.json` has no `key`, and the ZIP name includes the version. A small Firefox 162 test add-on kept its data across restarts with a fixed ID and lost it after **Remove**.

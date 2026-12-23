@@ -88,6 +88,7 @@ export const pageHooksFeature: FeatureModule = {
       captureGraphql: false,
       captureMediaMetadata: false,
       captureViewCounts: false,
+      captureAdMarks: false,
       cleanCopiedLinks: false,
       forceVideoQuality: false
     });
@@ -144,6 +145,7 @@ function pushConfig(ctx: FeatureContext): void {
     captureGraphql: ctx.settings.export.preserveRawPayloads,
     captureMediaMetadata: ctx.settings.media.buttons,
     captureViewCounts: ctx.settings.appearance.showViewCounts,
+    captureAdMarks: ctx.settings.privacy.blockAds,
     cleanCopiedLinks: ctx.settings.links.cleanShareButtons,
     forceVideoQuality: ctx.settings.performance.forceVideoQuality
   });
