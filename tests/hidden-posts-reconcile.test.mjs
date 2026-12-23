@@ -212,3 +212,54 @@ test("a recycled article does not inherit the previous post's identity", async (
   );
   assert.notEqual(result.untouchedCellHidden, "1");
 });
+
+/**
+ * X's rebuilt list places each row by the heights above it, and it ignores a new height of zero
+ * unless the row is empty. This copies that rule, so a row that folds to nothing keeps its gap here
+ * exactly as it does on the site.
+ */
+test("hiding a post on X's rebuilt timeline moves the next post up", async () => {
+  await boot();
+
+  const tops = await page.evaluate(async () => {
+    const ids = ["333", "444", "555"];
+    const list = document.createElement("ul");
+    list.style.cssText = "position:relative;margin:0;padding:0;list-style:none";
+    list.innerHTML = ids
+      .map(
+        (id, index) => `
+          <li data-index="${index}" data-testid="cellInnerDiv"
+              style="position:absolute;top:0;left:0;width:100%">
+            <article data-testid="tweet" style="height:200px">
+              <a href="/someone/status/${id}"><time>now</time></a>
+              <div data-testid="tweetText">post ${id}</div>
+            </article>
+          </li>`
+      )
+      .join("");
+    document.body.replaceChildren(list);
+
+    const rows = [...list.children];
+    const heights = rows.map(() => 200);
+    const place = () => {
+      let top = 0;
+      rows.forEach((row, index) => {
+        const { width, height } = row.getBoundingClientRect();
+        if (height > 0 || (width > 0 && row.childElementCount === 0)) heights[index] = height;
+        row.style.transform = `translateY(${top}px)`;
+        top += heights[index];
+      });
+      return rows.map((row) => Math.round(row.getBoundingClientRect().top - list.getBoundingClientRect().top));
+    };
+
+    const before = place();
+    const store = AviaryHidden.getHiddenPostStore();
+    await store.hide({ key: "id:444", tweetId: "444", handle: null, text: "" }, 5000);
+    await AviaryHidden.hiddenPostsFeature.apply(window.__ctx, document);
+    return { before, after: place(), drawn: rows[1].querySelector("article").getClientRects().length };
+  });
+
+  assert.deepEqual(tops.before, [0, 200, 400]);
+  assert.deepEqual(tops.after, [0, 200, 201], "the post after the hidden one closes the gap");
+  assert.equal(tops.drawn, 0, "the hidden post itself is not drawn");
+});

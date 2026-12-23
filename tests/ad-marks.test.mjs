@@ -119,8 +119,9 @@ before(async () => {
       bridge.configure(wants(true), { provisional: true });
       window.ctx = { settings: { privacy: { blockAds: true } }, diagnostics, pageBridge: bridge };
     };
+    // Whether the post is drawn. A hidden row on the rebuilt client stays in the layout at one pixel.
     window.shown = () => Object.fromEntries([...document.querySelectorAll("[data-post]")].map((el) => [
-      el.dataset.post.slice(-1), getComputedStyle(el).display !== "none"
+      el.dataset.post.slice(-1), el.firstElementChild.checkVisibility()
     ]));
     window.draw = (html) => {
       const host = document.createElement("div");

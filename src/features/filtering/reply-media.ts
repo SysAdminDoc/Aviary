@@ -1,5 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { conversationPosts, focalPostIndex, routeStatusId } from "../../platform/conversation.ts";
+import { foldedRowCss } from "../../platform/folded-row.ts";
 import { structuralSelectorsFor } from "./predicates.ts";
 
 const STYLE_ID = "av-reply-media";
@@ -121,8 +122,11 @@ const MEDIA_SELECTORS = structuralSelectorsFor(["photo", "video", "gif"])
   .map((selector) => `${selector}:not([data-testid="quoteTweet"] *):not([aria-labelledby="quoted"] *):not(div[role="link"][tabindex="0"] *)`)
   .join(",\n");
 
+const REPLY_MEDIA_ROW = `[${COMMENT_ATTR}="1"]:has(${MEDIA_SELECTORS})`;
 const REPLY_MEDIA_CSS = `
-[${COMMENT_ATTR}="1"]:has(${MEDIA_SELECTORS}) {
+${REPLY_MEDIA_ROW} {
   display: none !important;
 }
+
+${foldedRowCss(REPLY_MEDIA_ROW)}
 `.trim();

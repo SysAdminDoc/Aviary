@@ -9,6 +9,7 @@ import {
 } from "../core/post-control.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { errorDetails } from "../../platform/errors.ts";
+import { foldedRowCss } from "../../platform/folded-row.ts";
 import {
   derivePostKey,
   handleFromHref,
@@ -332,8 +333,8 @@ function readText(article: Element): string {
 
 /**
  * X positions timeline rows absolutely inside a measured container, so hiding the
- * article alone leaves its slot reserved. Collapsing the owning cell drops the row
- * height to zero and the next post is promoted into view.
+ * article alone leaves its slot reserved. Collapsing the owning cell closes the row and
+ * the next post is promoted into view (see `foldedRowCss` for X's rebuilt list).
  */
 function collapseTarget(article: Element): Element {
   return article.closest(CELL_SELECTOR) ?? article;
@@ -634,6 +635,8 @@ const HIDDEN_CSS = `
 html.av-hide-posts-enabled [${HIDDEN_ATTR}="1"] {
   display: none !important;
 }
+
+${foldedRowCss(`html.av-hide-posts-enabled [${HIDDEN_ATTR}="1"]`)}
 
 /* Taller than the line it sits on, without making that line any taller. */
 .av-hide-button {

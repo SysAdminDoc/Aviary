@@ -1,5 +1,6 @@
 import type { FeatureContext, FeatureModule, FeatureStatus } from "../registry.ts";
 import type { PageBridge } from "../../platform/page-bridge.ts";
+import { foldedRowCss } from "../../platform/folded-row.ts";
 import {
   POST_TIME_SELECTOR,
   X_DOM_STAMP_ATTRIBUTE,
@@ -377,16 +378,20 @@ function ensureStyle(): void {
   (document.head ?? document.documentElement).append(style);
 }
 
+const AD_ROWS = [
+  `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="twclid="])`,
+  `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="ad.doubleclick.net"])`,
+  `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="/rules-and-policies/paid-partnerships-policy"])`,
+  `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} [data-testid="placementTracking"]):not(:has(${ARTICLE_SELECTOR} :is(${POST_TIME_SELECTOR})))`
+];
+
 export const AD_PROTECTION_CSS = `
 html.av-block-ads [${HIDDEN_ATTRIBUTE}] {
   display: none !important;
 }
 
 /* Collapse the virtualizer cell, not just its article, so an ad cannot leave a feed-sized gap. */
-html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="twclid="]),
-html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="ad.doubleclick.net"]),
-html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="/rules-and-policies/paid-partnerships-policy"]),
-html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} [data-testid="placementTracking"]):not(:has(${ARTICLE_SELECTOR} :is(${POST_TIME_SELECTOR}))),
+${AD_ROWS.join(",\n")},
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="twclid="]),
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="ad.doubleclick.net"]),
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="/rules-and-policies/paid-partnerships-policy"]),
@@ -397,4 +402,6 @@ html.av-block-ads [data-testid^="super-upsell"],
 html.av-block-ads aside[role="complementary"]:has(a[href*="grok.com"]) {
   display: none !important;
 }
+
+${foldedRowCss(`html.av-block-ads [${HIDDEN_ATTRIBUTE}]`, ...AD_ROWS)}
 `;

@@ -15,6 +15,7 @@ import {
 import { labelled } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
+import { foldedRowCss } from "../../platform/folded-row.ts";
 import { compileRules, type CompiledRule } from "./rules.ts";
 
 const STYLE_ID = "av-filter-engine";
@@ -408,6 +409,8 @@ function filterCss(filters: CompiledFilters | undefined, ctx?: FeatureContext): 
   const blocks = [
     `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="hide"] { ${HIDDEN} }`,
     `${ROOT} [${CELL_RESULT_ATTR}="1"] { ${HIDDEN} }`,
+    // With every reason shown, the row holds a one-line strip and has to keep its height.
+    foldedRowCss(`${ROOT}:not(.${EXPLAIN_ALL_CLASS}) [${CELL_RESULT_ATTR}="1"]`),
     `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"] > * { ${DIMMED} }`,
     `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"]:hover > *,\n${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"]:focus-within > * { ${REVEALED} }`,
     REASON_CSS
@@ -511,11 +514,8 @@ function structuralCss(filters: CompiledFilters, ctx?: FeatureContext): string[]
     // The row has to collapse with the post or X's absolutely-positioned virtualizer leaves a
     // full-height gap. `:has()` cannot nest, so the article condition and the media it must
     // contain are flattened into one descendant selector per member.
-    blocks.push(
-      `${ROOT} ${CELL_SELECTOR}:has(${hidden
-        .map((selector) => `${UNDECIDED} ${selector}`)
-        .join(", ")}) { ${HIDDEN} }`
-    );
+    const cells = `${ROOT} ${CELL_SELECTOR}:has(${hidden.map((selector) => `${UNDECIDED} ${selector}`).join(", ")})`;
+    blocks.push(`${cells} { ${HIDDEN} }`, foldedRowCss(cells));
   }
 
   const dimmed = structuralSelectorsFor(plan.dim);
