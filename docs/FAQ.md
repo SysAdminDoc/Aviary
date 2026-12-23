@@ -494,7 +494,7 @@ Every control Aviary offers, by Control Center page. 171 controls across 15 page
 | X Under the Hood | Reads the monthly report X gives you about labels on your posts. It doesn't show how posts are ranked. |
 | Search all local collections | Looks through posts, likes, bookmarks, notes and captures. |
 | Find local bookmarks | Search by text, handle, tag, folder or ID. Bookmarks from X show up here once you've scrolled past them. |
-| Show the AI button on posts | Adds a button with Translate, Summarize, Explain and Fact-check. Without an AI provider it copies the prompt for you to paste, and nothing is sent. |
+| Show the AI button on posts | Adds a button with Translate, Summarize, Explain and Fact-check. Where your browser has its own translator, Translate works right on your device. Without an AI provider, everything else copies a prompt for you to paste, and nothing is sent. |
 | Unshorten t.co links | Shows where a link really goes instead of X's t.co address. |
 | Clean tracking from links | Removes tracking tags such as utm_* and fbclid from links, so what you copy is the plain address. |
 | Copy post links as | Choose one: X (x.com), fxtwitter.com, vxtwitter.com, fixupx.com, xcancel.com. |

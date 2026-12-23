@@ -73,7 +73,8 @@ function findQuoteContainer(node: Element, article: Element): Element | null {
   return null;
 }
 
-function readInlineDisplayRaw(node: Element): string {
+/** A node's text the way it reads on screen: X draws every emoji as an image, so its `alt` counts. */
+export function readInlineDisplayRaw(node: Element): string {
   let out = "";
   for (const child of Array.from(node.childNodes)) {
     if (child.nodeType === 3) {

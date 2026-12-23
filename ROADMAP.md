@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F482: Translate a post on the device
-  Why: Translating needs a paid key today, and people object to X's automatic Grok translations.
-  Evidence: Chrome's Translator API has worked on desktop since version 138 and runs on the device. `insin/control-panel-for-twitter#869` has 7 reactions. Whether it works from Aviary on x.com needs live validation.
-  Touches: `src/features/ai/command-menu.ts`, the Connections section, nine translations, tests.
-  Acceptance: Where the browser supports it, Translate works with no key and sends nothing. The first use says a language pack will download. Other browsers keep today's behavior.
-  Complexity: M
-
 - [ ] P2 — F490: Read polls, Community Notes and link cards on X's rebuilt client
   Why: Exports and snapshots take these from the page by test ids that only the older client has, so on the rebuilt client they go missing without a word.
   Evidence: `src/features/export/collector.ts` looks for `cardPoll`, `birdwatch-pivot` and `card.wrapper`. The adapter in `src/platform/x-dom-adapter.ts` doesn't supply them.

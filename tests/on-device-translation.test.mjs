@@ -1,0 +1,361 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const abs = (file) => JSON.stringify(path.resolve(root, file).replace(/\\/g, "/"));
+
+let browser;
+let page;
+let temp;
+
+before(async () => {
+  temp = await mkdtemp(path.join(tmpdir(), "aviary-translate-"));
+  const entry = path.join(temp, "entry.ts");
+  await writeFile(
+    entry,
+    [
+      `export { aiCommandMenuFeature } from ${abs("src/features/ai/command-menu.ts")};`,
+      `export { collectExportRecords } from ${abs("src/features/export/collector.ts")};`
+    ].join("\n"),
+    "utf8"
+  );
+  const bundle = path.join(temp, "bundle.js");
+  await build({
+    entryPoints: [entry],
+    outfile: bundle,
+    bundle: true,
+    format: "iife",
+    globalName: "AviaryAi",
+    platform: "browser",
+    target: "es2022",
+    logLevel: "silent"
+  });
+  browser = await chromium.launch({ headless: true });
+  page = await browser.newPage({ viewport: { width: 900, height: 700 }, locale: "en-US" });
+  await page.setContent("<!doctype html><meta charset=utf-8><body></body>");
+  await page.addScriptTag({ path: bundle });
+  await page.evaluate(() => {
+    /** The shape of the browser's Translator, with everything it was asked written down. */
+    window.fakeTranslator = (options = {}) => {
+      const seen = { pairs: [], created: [], inputs: [], aborted: false, destroyed: 0 };
+      window.Translator = {
+        async availability(pair) {
+          seen.pairs.push(pair);
+          await options.answer?.();
+          return options.availability === undefined ? "available" : options.availability;
+        },
+        create({ monitor, signal, ...pair }) {
+          seen.created.push(pair);
+          signal?.addEventListener("abort", () => { seen.aborted = true; });
+          if (options.fails) return Promise.reject(new DOMException("no", options.fails));
+          if (options.progress !== undefined) {
+            const target = new EventTarget();
+            monitor?.(target);
+            target.dispatchEvent(Object.assign(new Event("downloadprogress"), { loaded: options.progress }));
+            return new Promise((_, reject) => {
+              signal?.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError")));
+            });
+          }
+          return Promise.resolve({
+            async translate(text) {
+              seen.inputs.push(text);
+              // The real one runs paragraphs together (measured in Chrome 159).
+              return `<${text.replace(/\s+/g, " ").toUpperCase()}>`;
+            },
+            destroy() { seen.destroyed += 1; }
+          });
+        }
+      };
+      return seen;
+    };
+    window.setUp = (options = {}) => {
+      const article = document.createElement("article");
+      article.setAttribute("data-testid", "tweet");
+      const text = document.createElement("div");
+      text.setAttribute("data-testid", "tweetText");
+      if (options.lang !== null) text.lang = options.lang ?? "es";
+      const emoji = document.createElement("img");
+      emoji.alt = String.fromCodePoint(0x1f44b);
+      text.append("@ana Hola ", emoji, `${String.fromCharCode(10, 10)}3.000 #adiós amigos${String.fromCodePoint(0x1f602)} #libros https://example.com/a`);
+      const group = document.createElement("div");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", "actions");
+      const link = document.createElement("a");
+      link.href = "/someone/status/1900000000000000001";
+      article.append(text, link, group);
+      document.body.append(article);
+      const clicks = [];
+      article.addEventListener("click", () => clicks.push(1));
+      const ctx = {
+        settings: {
+          ai: { commandMenu: true },
+          integrations: { ai: { enabled: options.provider === true, apiKey: "key", model: "m", provider: "openai", endpoint: "" } },
+          i18n: { locale: options.locale ?? "en" },
+          accessibility: { reduceMotion: "never" }
+        },
+        diagnostics: { info() {}, warn() {}, error() {} },
+        auditLog: { record() {} }
+      };
+      AviaryAi.aiCommandMenuFeature.apply(ctx, document, [article]);
+      return { article, text, ctx, clicks };
+    };
+    window.until = async (check, ms = 3000) => {
+      for (const end = performance.now() + ms; performance.now() < end;) {
+        const value = check();
+        if (value) return value;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return check();
+    };
+    window.openMenuOn = async (article) => {
+      article.querySelector("[data-av-ai-trigger]").click();
+      const menu = await window.until(() => document.querySelector(".av-ai-menu"));
+      return Array.from(menu.children, (child) =>
+        child.matches("[role=menuitem]")
+          ? { label: child.querySelector(".av-ai-option-label").textContent, hint: child.querySelector(".av-ai-option-description").textContent }
+          : { note: child.textContent }
+      );
+    };
+    window.choose = (label) => {
+      Array.from(document.querySelectorAll(".av-ai-menu [role=menuitem]"))
+        .find((item) => item.querySelector(".av-ai-option-label").textContent === label)
+        .click();
+    };
+    window.block = () => document.querySelector("[data-av-translation]");
+    window.toast = () => document.querySelector("#av-feature-toast")?.shadowRoot?.querySelector(".av-ftoast-text")?.textContent ?? "";
+    window.tearDown = ({ article, ctx }) => {
+      AviaryAi.aiCommandMenuFeature.destroy(ctx);
+      article.remove();
+      delete window.Translator;
+    };
+  });
+});
+
+after(async () => {
+  await browser?.close();
+  await rm(temp, { recursive: true, force: true });
+});
+
+const HERE = "Translate on this device";
+const TODAY = ["Translate", "Summarize", "Explain", "Fact-check prompt"];
+
+test("a post in another language is translated under its text, with nothing sent or copied", async () => {
+  const seen = await page.evaluate(async (label) => {
+    const translator = fakeTranslator();
+    const post = setUp();
+    let requests = 0;
+    const { fetch } = window;
+    window.fetch = async () => { requests += 1; throw new Error("nothing may be sent"); };
+    const menu = await openMenuOn(post.article);
+    choose(label);
+    const shown = await until(() => block()?.querySelector(".av-translation-text")?.textContent.includes("AMIGOS") && block());
+    const text = shown.querySelector(".av-translation-text");
+    const result = {
+      menu,
+      menuOpen: document.querySelectorAll(".av-ai-menu").length,
+      after: shown.previousElementSibling === post.text,
+      ours: shown.getAttribute("data-av-ui"),
+      text: text.textContent,
+      lang: text.lang,
+      busy: shown.getAttribute("aria-busy"),
+      foot: shown.querySelector(".av-translation-source").textContent,
+      buttons: Array.from(shown.querySelectorAll("button"), (button) => button.textContent),
+      captured: AviaryAi.collectExportRecords(document, "home").map((record) => record.text),
+      requests,
+      translator
+    };
+    window.fetch = fetch;
+    tearDown(post);
+    return result;
+  }, HERE);
+  const wave = String.fromCodePoint(0x1f44b);
+  assert.deepEqual(seen.translator.pairs[0], { sourceLanguage: "es", targetLanguage: "en-US" });
+  // Line by line, because the browser's translator drops line breaks. It also drops emoji and
+  // rewrites tags, so the ones around the words never reach it.
+  assert.deepEqual(seen.translator.inputs, ["Hola", "3.000 #adiós amigos"]);
+  assert.equal(
+    seen.text,
+    `@ana <HOLA> ${wave}\n\n<3.000 #ADIÓS AMIGOS>${String.fromCodePoint(0x1f602)} #libros https://example.com/a`
+  );
+  assert.deepEqual([seen.after, seen.lang, seen.busy, seen.menuOpen, seen.requests], [true, "en-US", null, 0, 0]);
+  assert.equal(seen.ours, "1", "the page observer has to know it as Aviary's own");
+  assert.match(seen.foot, /Spanish/);
+  assert.deepEqual(seen.buttons, ["Copy", "Hide"]);
+  assert.equal(seen.captured.length, 1);
+  assert.match(seen.captured[0], /Hola/);
+  assert.doesNotMatch(seen.captured[0], /HOLA|Spanish/, "a capture keeps the author's words only");
+  assert.equal(seen.translator.destroyed, 1);
+  // It heads the menu, above the note about the commands that do copy a prompt.
+  assert.deepEqual(seen.menu.map((entry) => entry.label ?? "note"), [HERE, "note", ...TODAY.slice(1)]);
+  assert.match(seen.menu[0].hint, /^Into English\./);
+  assert.doesNotMatch(seen.menu[0].hint, /download/i);
+});
+
+test("the first use says a language pack will be downloaded, and shows how far it is", async () => {
+  const seen = await page.evaluate(async (label) => {
+    const translator = fakeTranslator({ availability: "downloadable", progress: 0.4 });
+    const post = setUp();
+    const [first] = await openMenuOn(post.article);
+    choose(label);
+    const status = await until(() => block()?.textContent.includes("40%") && block());
+    const text = status.textContent;
+    const busy = status.getAttribute("aria-busy");
+    const buttons = Array.from(status.querySelectorAll("button"), (button) => button.textContent);
+    status.querySelector("button").click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const result = { hint: first.hint, text, busy, buttons, left: Boolean(block()), aborted: translator.aborted, toast: toast(), clicks: post.clicks.length };
+    tearDown(post);
+    return result;
+  }, HERE);
+  assert.match(seen.hint, /downloads a language pack/);
+  assert.match(seen.text, /Downloading the language pack/);
+  assert.equal(seen.busy, "true");
+  assert.deepEqual(seen.buttons, ["Hide"]);
+  assert.deepEqual([seen.left, seen.aborted, seen.toast], [false, true, ""], "Hide stops it without a message");
+  assert.equal(seen.clicks, 0, "a press inside the translation must not open the post");
+});
+
+test("a provider keeps its own Translate beside the one on this device", async () => {
+  const labels = await page.evaluate(async () => {
+    fakeTranslator();
+    const post = setUp({ provider: true });
+    const menu = await openMenuOn(post.article);
+    tearDown(post);
+    return menu.map((entry) => entry.label ?? "note");
+  });
+  assert.deepEqual(labels, [HERE, "note", ...TODAY]);
+});
+
+test("a browser that can't translate this post keeps the menu it has today", async () => {
+  const menus = await page.evaluate(async () => {
+    const read = async (translator, options) => {
+      if (translator) fakeTranslator(translator);
+      else delete window.Translator;
+      const post = setUp(options);
+      const menu = await openMenuOn(post.article);
+      tearDown(post);
+      return menu.map((entry) => entry.label ?? "note");
+    };
+    const started = performance.now();
+    const silent = await (async () => {
+      window.Translator = { availability: () => new Promise(() => {}), create() {} };
+      const post = setUp();
+      const menu = await openMenuOn(post.article);
+      tearDown(post);
+      return menu.map((entry) => entry.label ?? "note");
+    })();
+    const waited = performance.now() - started;
+    return {
+      waited,
+      menus: {
+        "no translator": await read(null),
+        "unsupported pair": await read({ availability: "unavailable" }),
+        "already in the reader's language": await read({}, { lang: "en" }),
+        "language unknown": await read({}, { lang: null }),
+        "no answer": silent
+      }
+    };
+  });
+  for (const [name, labels] of Object.entries(menus.menus)) assert.deepEqual(labels, ["note", ...TODAY], name);
+  assert.ok(menus.waited < 1_500, `the menu took ${Math.round(menus.waited)} ms to open`);
+});
+
+test("the reader's language is the one Aviary is set to, or the browser's while it's in English", async () => {
+  const targets = await page.evaluate(async () => {
+    const out = [];
+    for (const locale of ["de", "zh-CN", "en"]) {
+      const seen = fakeTranslator();
+      const post = setUp({ locale, lang: "ja" });
+      const [first] = await openMenuOn(post.article);
+      out.push([seen.pairs[0].targetLanguage, first.hint]);
+      tearDown(post);
+    }
+    return out;
+  });
+  assert.deepEqual(targets.map(([target]) => target), ["de", "zh-CN", "en-US"]);
+  assert.match(targets[0][1], /^Zielsprache: Deutsch\./);
+  assert.match(targets[2][1], /^Into English\./);
+});
+
+test("only the newest press opens a menu, and none opens for a post that's gone", async () => {
+  const seen = await page.evaluate(async () => {
+    const waiting = [];
+    fakeTranslator({ answer: () => new Promise((resolve) => waiting.push(resolve)) });
+    const answer = async (index) => {
+      waiting[index]();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    const [first, second, gone, off] = [setUp(), setUp(), setUp(), setUp()];
+    const trigger = (post) => post.article.querySelector("[data-av-ai-trigger]");
+    trigger(first).click();
+    trigger(second).click();
+    await answer(1);
+    await answer(0);
+    const owner = document.querySelector(".av-ai-menu")?.getAttribute("aria-labelledby");
+    const expected = trigger(second).id;
+    trigger(gone).click();
+    gone.article.remove();
+    document.querySelector(".av-ai-menu")?.hidePopover();
+    await answer(2);
+    const forGone = document.querySelectorAll(".av-ai-menu").length;
+    trigger(off).click();
+    AviaryAi.aiCommandMenuFeature.destroy(off.ctx);
+    await answer(3);
+    const afterDestroy = document.querySelectorAll(".av-ai-menu").length;
+    for (const post of [first, second, off]) tearDown(post);
+    return { newest: owner === expected, forGone, afterDestroy };
+  });
+  assert.deepEqual(seen, { newest: true, forGone: 0, afterDestroy: 0 });
+});
+
+test("a translation that fails says so and leaves nothing behind", async () => {
+  const seen = await page.evaluate(async (label) => {
+    const out = {};
+    for (const name of ["NetworkError", "NotSupportedError"]) {
+      fakeTranslator({ availability: "downloadable", fails: name });
+      const post = setUp();
+      await openMenuOn(post.article);
+      choose(label);
+      await until(() => toast());
+      out[name] = [toast(), Boolean(block())];
+      tearDown(post);
+    }
+    return out;
+  }, HERE);
+  assert.match(seen.NetworkError[0], /language pack couldn't be downloaded/);
+  assert.match(seen.NotSupportedError[0], /couldn't translate this post/);
+  assert.deepEqual([seen.NetworkError[1], seen.NotSupportedError[1]], [false, false]);
+});
+
+test("a translation goes when its post's text changes, and when the feature is switched off", async () => {
+  const seen = await page.evaluate(async (label) => {
+    fakeTranslator();
+    const post = setUp();
+    const translate = async () => {
+      await openMenuOn(post.article);
+      choose(label);
+      await until(() => block() && !block().hasAttribute("aria-busy"));
+    };
+    await translate();
+    await translate();
+    const again = document.querySelectorAll("[data-av-translation]").length;
+    AviaryAi.aiCommandMenuFeature.apply(post.ctx, document, [post.article]);
+    const kept = Boolean(block());
+    // X can put another post into a row it already has.
+    post.text.textContent = "Otra cosa";
+    AviaryAi.aiCommandMenuFeature.apply(post.ctx, document, [post.article]);
+    const stale = Boolean(block());
+    await translate();
+    AviaryAi.aiCommandMenuFeature.destroy(post.ctx);
+    const afterwards = Boolean(block());
+    tearDown(post);
+    return { again, kept, stale, afterwards };
+  }, HERE);
+  assert.deepEqual(seen, { again: 1, kept: true, stale: false, afterwards: false });
+});

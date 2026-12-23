@@ -838,7 +838,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Show the AI button on posts",
-      "Adds a button with Translate, Summarize, Explain and Fact-check. Without an AI provider it copies the prompt for you to paste, and nothing is sent.",
+      "Adds a button with Translate, Summarize, Explain and Fact-check. Where your browser has its own translator, Translate works right on your device. Without an AI provider, everything else copies a prompt for you to paste, and nothing is sent.",
       ctx.options.settings.ai.commandMenu,
       async (checked) => {
         ctx.options.settings.ai.commandMenu = checked;

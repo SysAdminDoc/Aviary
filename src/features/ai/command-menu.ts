@@ -16,6 +16,15 @@ import {
   usePostControlStyle
 } from "../core/post-control.ts";
 import { ft } from "../core/feature-i18n.ts";
+import {
+  clearTranslations,
+  dropStaleTranslations,
+  planTranslation,
+  showTranslation,
+  TRANSLATION_CSS,
+  translationHint,
+  type TranslationPlan
+} from "./on-device-translation.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { NETWORK_TIMEOUTS } from "../../platform/network.ts";
@@ -86,6 +95,7 @@ export const aiCommandMenuFeature: FeatureModule = {
       return;
     }
     ensureStyle();
+    dropStaleTranslations();
     if (!addedNodes || addedNodes.length === 0) {
       decorate(ctx, root);
       return;
@@ -112,6 +122,7 @@ function clearDecorations(): void {
   closeAiReview?.(false);
   closeAiReview = undefined;
   closeOpenMenu();
+  clearTranslations();
   removeFeatureToast(FEATURE_ID);
   releasePostControlStyle(FEATURE_ID);
   document.getElementById(STYLE_ID)?.remove();
@@ -164,7 +175,16 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
     trigger.addEventListener("click", (event) => {
       event.stopPropagation();
       event.preventDefault();
-      openMenu(article, trigger, ctx);
+      const plan = planTranslation(article, ctx);
+      const request = ++menuRequest;
+      if (!plan) {
+        openMenu(article, trigger, ctx);
+        return;
+      }
+      void plan.then((translation) => {
+        // Another button was pressed meanwhile, or X took the post away.
+        if (request === menuRequest && trigger.isConnected) openMenu(article, trigger, ctx, translation);
+      });
     });
     addPostControl(toolbar, trigger, POST_CONTROL_ORDER.ai);
     article.setAttribute(PROCESSED_ATTR, "1");
@@ -178,6 +198,8 @@ let openMenuTrigger: HTMLElement | undefined;
 let closeAiReview: ((approved: boolean) => void) | undefined;
 let aiRequestInFlight = false;
 let menuSequence = 0;
+/** Counts presses, so only the newest one opens a menu once the browser has answered. */
+let menuRequest = 0;
 
 function closeOpenMenu(restoreFocus = true): void {
   const menu = openMenuNode;
@@ -205,7 +227,12 @@ function closeOpenMenu(restoreFocus = true): void {
   }
 }
 
-function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): void {
+function openMenu(
+  article: Element,
+  trigger: HTMLElement,
+  ctx: FeatureContext,
+  translation?: TranslationPlan
+): void {
   closeOpenMenu();
   const menu = document.createElement("div");
   menu.className = `av-ai-menu ${MENU_CLASS}`;
@@ -233,22 +260,25 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
     ? ft(ctx, "Sends the post to {host} after you confirm.")
         .replace("{host}", () => endpointHost(aiEndpoint(ctx.settings.integrations.ai)))
     : ft(ctx, "Copies a prompt to paste into your AI assistant.");
-  menu.setAttribute("aria-describedby", note.id);
+  if (translation) {
+    // The note is about the commands below it, and this one neither copies nor sends.
+    const item = menuOption(menu, "device", ft(ctx, "Translate on this device"), translationHint(ctx, translation));
+    item.addEventListener("click", (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      closeOpenMenu();
+      void showTranslation(ctx, translation, trigger);
+    });
+    menu.append(item);
+  } else {
+    menu.setAttribute("aria-describedby", note.id);
+  }
   menu.append(note);
   for (const command of AI_COMMANDS) {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = `av-ai-option ${MENU_ITEM_CLASS}`;
-    item.setAttribute("role", "menuitem");
-    item.tabIndex = -1;
-    const description = document.createElement("span");
-    description.id = `${menu.id}-description-${command.id}`;
-    description.className = "av-ai-option-description";
-    description.textContent = ft(ctx, command.hint);
-    description.setAttribute("data-av-ai-description", "1");
-    item.setAttribute("aria-describedby", description.id);
-    item.append(description);
-    setOptionLabel(item, ft(ctx, command.label));
+    // Copying a translation prompt is only a stand-in for the translation offered above.
+    if (translation && !aiEnabled && command.id === "translate") continue;
+    const item = menuOption(menu, command.id, ft(ctx, command.label), ft(ctx, command.hint));
+    if (translation) item.setAttribute("aria-describedby", `${menu.id}-description-${command.id} ${note.id}`);
     item.addEventListener("click", async (event) => {
       event.stopPropagation();
       event.preventDefault();
@@ -590,6 +620,23 @@ function showAiRequestReview(
   });
 }
 
+function menuOption(menu: HTMLElement, id: string, label: string, hint: string): HTMLButtonElement {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = `av-ai-option ${MENU_ITEM_CLASS}`;
+  item.setAttribute("role", "menuitem");
+  item.tabIndex = -1;
+  const description = document.createElement("span");
+  description.id = `${menu.id}-description-${id}`;
+  description.className = "av-ai-option-description";
+  description.textContent = hint;
+  description.setAttribute("data-av-ai-description", "1");
+  item.setAttribute("aria-describedby", description.id);
+  item.append(description);
+  setOptionLabel(item, label);
+  return item;
+}
+
 function setOptionLabel(item: HTMLButtonElement, text: string): void {
   let label = item.querySelector<HTMLElement>(".av-ai-option-label");
   if (!label) {
@@ -648,7 +695,7 @@ function ensureStyle(): void {
   }
   const style = document.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = AI_CSS;
+  style.textContent = AI_CSS + TRANSLATION_CSS;
   (document.head ?? document.documentElement).append(style);
 }
 
@@ -680,6 +727,12 @@ const AI_CSS = `
   font-size: 13px;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.av-ai-option + .av-ai-menu-note {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--av-border, rgb(47, 51, 54));
 }
 
 .av-ai-review-button:focus-visible {

@@ -140,7 +140,7 @@ The default build sends no telemetry and loads no remote code. Text search, book
 backups don't require a provider account. Media downloads contact the selected media URL.
 Optional integrations can send data to an endpoint you configure; they are off by default.
 
-The **Local AI command menu is off by default**. On its own it builds a prompt locally. A separately
+The **Local AI command menu is off by default**. On its own it builds a prompt locally, and in Chrome 138 or later on a computer it can translate a post on your device with no key. A separately
 configured provider runner can send it after disclosure. Semantic search also uses an optional
 provider; ordinary text search does not. [Read the complete network and storage map](docs/PRIVACY.md).
 
