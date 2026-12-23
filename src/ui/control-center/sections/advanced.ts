@@ -296,16 +296,25 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
 
 function updateCheckRow(ctx: PanelContext, localOnlyRow: HTMLElement): HTMLElement {
   const { privacy } = ctx.options.settings;
-  const before = { localOnly: privacy.localOnly, updateCheck: privacy.updateCheck };
+  // Set while this switch is what turned Local-only mode off, so undoing it can put that back.
+  let turnedItOff = false;
+  localOnlyRow.addEventListener("change", () => {
+    turnedItOff = false;
+  });
   return ctx.toggleRow(
     "Tell me about new versions",
     "Reads Aviary's latest version number from GitHub once a day and shows one message when there's a newer one. No ID, account or settings are sent. Turning this on turns Local-only mode off.",
     privacy.updateCheck,
     async (checked) => {
-      ctx.options.settings.privacy.updateCheck = checked;
-      // Undoing the switch before saving undoes what it did to Local-only mode as well.
-      if (checked) ctx.options.settings.privacy.localOnly = false;
-      else if (!before.updateCheck) ctx.options.settings.privacy.localOnly = before.localOnly;
+      const current = ctx.options.settings.privacy;
+      current.updateCheck = checked;
+      if (checked) {
+        turnedItOff = current.localOnly;
+        current.localOnly = false;
+      } else if (turnedItOff) {
+        turnedItOff = false;
+        current.localOnly = true;
+      }
       const input = localOnlyRow.querySelector("input");
       if (input) input.checked = ctx.options.settings.privacy.localOnly;
       await ctx.save(checked ? "New version messages on." : "New version messages off.");
@@ -1203,10 +1212,14 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               results.removeAttribute("role");
               results.replaceChildren();
               countStatus.textContent = "";
+              const raw = errorText(error);
+              const cause = explainServiceError((text) => ctx.t(text), raw);
               const errNode = ctx.el(
                 "div",
                 "av-field-error",
-                ctx.t("Semantic search failed. Check the endpoint, key, and model in Connections.")
+                cause === raw
+                  ? ctx.t("Semantic search failed. Check the endpoint, key, and model in Connections.")
+                  : cause
               );
               errNode.setAttribute("role", "alert");
               results.append(errNode);

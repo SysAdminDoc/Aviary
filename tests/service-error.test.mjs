@@ -96,6 +96,30 @@ test("semantic search works with a local server that has no key, and says why wh
   assert.match(explain(refused.failure), /allows requests from https:\/\/x\.com/);
 });
 
+test("a search by meaning that got no answer says so, and isn't an empty result", async () => {
+  const config = {
+    ...integrations().semanticSearch,
+    enabled: true,
+    endpoint: "http://127.0.0.1:1234/v1/embeddings",
+    apiKey: "",
+    model: "embed"
+  };
+  answering(200, { data: [{ embedding: [0.1, 0.2] }] });
+  const index = new SemanticIndex({ get: async (_key, fallback) => fallback, set: async () => {}, remove: async () => {} });
+  await index.embedAndIndex(config, [{ tweetId: "1900000000000000922", handle: "a", text: "hello" }]);
+  assert.equal((await index.search(config, "hi")).length, 1);
+  const why = () => index.search(config, "hi").then(() => "answered", (error) => explain(error.message));
+
+  answering(500);
+  assert.equal(await why(), "The service is having trouble (HTTP 500). Try again later.");
+  answering(200, { data: [{ embedding: [0.1, 0.2, 0.3] }] });
+  assert.equal(await why(), "The service sent back something Aviary couldn't read. Try again.");
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+  assert.match(await why(), /^Couldn't reach the model server on this computer\./);
+});
+
 test("a local model server that refuses the page names the setting, and a hosted one doesn't", async () => {
   const ai = { ...integrations().ai, enabled: true, provider: "openai-compatible", apiKey: "", model: "m" };
   globalThis.fetch = async () => {
@@ -157,6 +181,30 @@ test("a model with a smaller limit is asked again for a short answer", async () 
     assert.equal(answer.text, "ok", provider);
     assert.deepEqual(limits, [16_000, 1024], provider);
   }
+});
+
+test("an answer limit refused over credit or tokens a minute is lowered once too", async () => {
+  const ai = { ...integrations().ai, enabled: true, provider: "openai-compatible", apiKey: "k", model: "m" };
+  const ask = async (status, message) => {
+    const limits = [];
+    globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(init.body);
+      limits.push(body.max_tokens ?? body.max_completion_tokens);
+      return limits.length === 1
+        ? new Response(JSON.stringify({ error: { message } }), { status })
+        : new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }));
+    };
+    await runAiPrompt({ ...ai, endpoint: "https://metered.example/v1/chat/completions" }, { prompt: "hi" });
+    return limits;
+  };
+  // OpenRouter, Groq and OpenAI, in their own words.
+  assert.deepEqual(await ask(402, "This request requires more credits, or fewer max_tokens. You requested up to 16000 tokens, but can only afford 5034."), [16_000, 1024]);
+  assert.deepEqual(await ask(413, "Request too large for model `llama-3.1-8b-instant` in organization `org_x` service tier `on_demand` on tokens per minute (TPM): Limit 6000, Requested 16050, please reduce your message size and try again."), [16_000, 1024]);
+  assert.deepEqual(await ask(429, "Request too large for gpt-4o in organization org-x on tokens per min (TPM): Limit 10000, Requested 16050. The input or output tokens must be reduced in order to run successfully."), [16_000, 1024]);
+  // Asking again right away only helps when the limit was the problem.
+  assert.deepEqual(await ask(429, "Rate limit reached for model `m` on tokens per minute (TPM): Limit 6000, Used 5900, Requested 700. Please try again in 6s."), [16_000]);
+  assert.deepEqual(await ask(402, "Insufficient credits. Add more to continue."), [16_000]);
+  assert.deepEqual(await ask(500, "max_tokens is too large: 16000."), [16_000]);
 });
 
 test("a model the provider doesn't have is told apart from a wrong address", async () => {

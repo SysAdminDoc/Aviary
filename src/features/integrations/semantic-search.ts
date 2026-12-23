@@ -165,6 +165,7 @@ export class SemanticIndex {
     }
   }
 
+  /** An empty list means nothing was asked or nothing matched. A service that didn't answer throws. */
   async search(
     config: IntegrationSettings["semanticSearch"],
     query: string,
@@ -184,10 +185,13 @@ export class SemanticIndex {
         utf8Bytes(query),
         defaultEmbeddingBudget(config)
       );
-      if (!decision.allowed) return [];
+      if (!decision.allowed) throw new Error(decision.reason ?? "Embedding request blocked by usage budget");
     }
-    const queryVector = await fetchEmbedding(config, query, this.#state.entries[0]?.vector.length);
-    if (!queryVector) return [];
+    let failure: string | undefined;
+    const queryVector = await fetchEmbedding(config, query, this.#state.entries[0]?.vector.length, (reason) => {
+      failure = reason;
+    });
+    if (!queryVector) throw new Error(failure ?? "Embedding service returned an invalid vector");
     const hits = this.#state.entries
       .map((entry) => ({ entry, score: cosineSimilarity(queryVector, entry.vector) }))
       .sort((a, b) => b.score - a.score)

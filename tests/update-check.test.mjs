@@ -295,3 +295,23 @@ test("turning the switch on turns Local-only mode off, and undoing it puts that 
   await page.locator("#av-control-center .av-transaction-save").evaluate((button) => button.click());
   await page.waitForFunction(() => window.saved.privacy.updateCheck === true && window.saved.privacy.localOnly === false);
 });
+
+test("undoing the switch leaves Local-only mode alone once the reader has set it", async () => {
+  const flip = (label) => row(label).evaluate((input) => input.click());
+  const localOnly = () => row("Local-only mode").isChecked();
+  await openTrust({ canCheckForUpdates: true, localOnly: false });
+  await flip("Tell me about new versions");
+  await flip("Tell me about new versions");
+  assert.equal(await localOnly(), false, "it was off before");
+  await flip("Tell me about new versions");
+  await flip("Local-only mode");
+  await flip("Tell me about new versions");
+  assert.equal(await localOnly(), true, "it was switched on by hand, so it stays on");
+
+  await openTrust({ canCheckForUpdates: true, localOnly: true });
+  await flip("Tell me about new versions");
+  await flip("Local-only mode");
+  await flip("Local-only mode");
+  await flip("Tell me about new versions");
+  assert.equal(await localOnly(), false, "it was switched off by hand, so it stays off");
+});

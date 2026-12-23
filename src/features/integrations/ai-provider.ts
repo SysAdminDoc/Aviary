@@ -67,7 +67,11 @@ function providerErrorMessage(body: string): string | undefined {
 /** Fits the older and smaller models that refuse the usual limit. */
 const SMALL_ANSWER_TOKENS = 1024;
 
+/** The answer's limit counts toward the balance and toward tokens a minute, not only the model. */
+const LIMIT_REFUSED = new Set([400, 402, 413, 429]);
+
 function namesTooLargeLimit(message: string): boolean {
+  if (/fewer max_tokens|request too large\b.*\btokens per min/i.test(message)) return true;
   return /max_(?:completion_)?tokens|context length|context window|(?:output|completion) tokens/i.test(message) &&
     /too large|at most|maximum|exceed|less than or equal/i.test(message);
 }
@@ -95,7 +99,7 @@ async function askWithRoom<T extends object>(
 ): Promise<T> {
   const limit = request.maxTokens ?? AI_ANSWER_TOKENS;
   const result = await send(limit);
-  const tooLarge = wasRefused(result) && result.status === 400 && namesTooLargeLimit(result.message ?? "");
+  const tooLarge = wasRefused(result) && LIMIT_REFUSED.has(result.status) && namesTooLargeLimit(result.message ?? "");
   return tooLarge && limit > SMALL_ANSWER_TOKENS ? send(SMALL_ANSWER_TOKENS) : result;
 }
 
