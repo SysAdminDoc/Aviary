@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F476: Run yt-dlp without the user's personal settings
-  Why: A personal yt-dlp config can switch on an external downloader that older versions run unsafely.
-  Evidence: `GHSA-vx4q-3cr2-7cg2` affects versions before 2026.6.9. `tools/yt-dlp-helper.mjs` starts yt-dlp without `--ignore-config` and accepts any version.
-  Touches: `tools/yt-dlp-helper.mjs`, its tests, `docs/INSTALL.md`.
-  Acceptance: Every run passes `--ignore-config`. The helper reports the installed version, and Aviary shows an update message below 2026.6.9.
-  Complexity: S
-
 - [ ] P2 — F477: Save new captures without rewriting all of them
   Why: Each new post rewrites the whole capture store, and a large one can pass the browser's message limit, after which nothing new is saved.
   Evidence: 4.6 MiB written per capture at 10,000 posts and 23.3 MiB at 50,000. Chrome's message limit is 64 MiB. `core/control-center.ts:1916` and `library/archive-import.ts:246` also overflow the call stack above roughly 120,000 items in Node.

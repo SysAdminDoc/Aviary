@@ -25,7 +25,8 @@ before(async () => {
       `export { extractTweet } from ${JSON.stringify(absoluteSource("src/features/media/extract.ts"))};`,
       `export { collectExportRecords } from ${JSON.stringify(absoluteSource("src/features/export/collector.ts"))};`,
       `export { mediaButtonsFeature, ingestMediaMetadata, mediaMetadataCacheSize } from ${JSON.stringify(absoluteSource("src/features/media/media-buttons.ts"))};`,
-      `export { DEFAULT_SETTINGS } from ${JSON.stringify(absoluteSource("src/platform/settings.ts"))};`
+      `export { DEFAULT_SETTINGS } from ${JSON.stringify(absoluteSource("src/platform/settings.ts"))};`,
+      `export { setLocalOnlyPolicy } from ${JSON.stringify(absoluteSource("src/features/integrations/network-policy.ts"))};`
     ].join("\n"),
     "utf8"
   );
@@ -861,6 +862,68 @@ test("adaptive observations expose yt-dlp actions while keeping direct MP4 as th
   assert.equal(result.adaptiveAction, null);
   assert.equal(result.adaptiveSend, "Send to yt-dlp");
   assert.equal(result.adaptiveCopy, "Copy yt-dlp command");
+});
+
+test("a yt-dlp with the known security hole gets an update message along with the result", async () => {
+  const body = metadataBody.replace(
+    '"bitrate":2176000',
+    '"bitrate": 2176000}, {"content_type":"application/x-mpegURL","url":"https://video.twimg.com/ext_tw_video/123/pu/pl/1920x1080/manifest.m3u8?tag=12","width":1920,"height":1080,"bitrate":4000000'
+  );
+  const messages = await page.evaluate(async (body) => {
+    AviaryMedia.setLocalOnlyPolicy(() => false);
+    const originalFetch = globalThis.fetch;
+    const settings = structuredClone(AviaryMedia.DEFAULT_SETTINGS);
+    settings.media.downloadHistory = false;
+    settings.integrations.ytDlp = { enabled: true, endpoint: "http://127.0.0.1:8787", secret: "secret-secret-secret" };
+    const ctx = {
+      settings,
+      storage: { async get(_key, fallback) { return fallback; }, async set() {} },
+      route: { surface: "home", path: "/home", href: "https://x.com/home" },
+      diagnostics: { info() {}, warn() {}, error() {} },
+      auditLog: { record() {} },
+      requestApply() {}
+    };
+    const seen = [];
+    try {
+      for (const answer of [
+        { state: "completed", ytDlpVersion: "2026.06.08" },
+        { state: "completed", ytDlpVersion: "2026.06.09" },
+        { state: "completed" },
+        { state: "failed", error: "ERROR: no formats", ytDlpVersion: "2025.01.15" }
+      ]) {
+        globalThis.fetch = async (_url, init) => new Response(
+          JSON.stringify({ jobId: "job_1234567890123456", ...(init.method === "POST" ? { state: "running" } : answer) }),
+          { status: init.method === "POST" ? 202 : 200, headers: { "content-type": "application/json" } }
+        );
+        document.body.innerHTML = `<article data-testid="tweet">
+          <div data-testid="User-Name"><a href="/direct_owner"></a></div><a href="/direct_owner/status/123456789"></a>
+          <div role="group"><button data-testid="reply"></button></div>
+          <div data-testid="videoComponent"><video poster="https://pbs.twimg.com/media/456789?format=jpg&name=small"></video></div>
+        </article>`;
+        AviaryMedia.ingestMediaMetadata({ body });
+        await AviaryMedia.mediaButtonsFeature.init(ctx);
+        document.querySelector("[data-av-media-helper-action=send]").click();
+        const text = () => document.querySelector("#av-feature-toast")?.shadowRoot.querySelector(".av-ftoast-text")?.textContent;
+        const deadline = performance.now() + 3_000;
+        while (!text() && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+        seen.push(text());
+        await AviaryMedia.mediaButtonsFeature.destroy(ctx);
+        document.querySelector("#av-feature-toast")?.remove();
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    return seen;
+  }, body);
+
+  const update = (version) => `Your yt-dlp ${version} has a known security hole. Update it to 2026.06.09 or newer.`;
+  assert.deepEqual(messages.slice(0, 3), [
+    `Adaptive video saved by yt-dlp. ${update("2026.06.08")}`,
+    "Adaptive video saved by yt-dlp.",
+    "Adaptive video saved by yt-dlp."
+  ]);
+  assert.ok(messages[3].endsWith(update("2025.01.15")), messages[3]);
+  assert.ok(messages[3].length > update("2025.01.15").length + 5, "the failure itself is still named");
 });
 
 test("media buttons reattach when X recycles a processed post's media subtree", async () => {

@@ -42,11 +42,13 @@ import {
   bestObservedAdaptive,
   buildYtDlpCommand,
   handoffToYtDlp,
+  isYtDlpOutdated,
   readYtDlpJob,
   shouldOfferAdaptiveHelper,
   YTDLP_FORMAT_POLICY,
+  YTDLP_SAFE_VERSION,
   type ObservedAdaptiveCandidate,
-  type YtDlpJobState
+  type YtDlpJobStatus
 } from "./yt-dlp-helper.ts";
 import { MediaHistory, type MediaMatchKind } from "./history.ts";
 import { rememberLastDownload } from "./last-download.ts";
@@ -938,14 +940,23 @@ async function sendYtDlp(
     }
     const terminal = await waitForYtDlp(ctx.settings.integrations.ytDlp, result.jobId, generation);
     if (generation !== lifecycleGeneration) return;
+    const { ytDlpVersion } = terminal;
+    const update = ytDlpVersion && isYtDlpOutdated(ytDlpVersion)
+      ? ft(ctx, "Your yt-dlp {version} has a known security hole. Update it to {safe} or newer.")
+          .replace("{version}", ytDlpVersion)
+          .replace("{safe}", YTDLP_SAFE_VERSION)
+      : null;
+    // One message, so the outcome isn't replaced before it's read.
+    const withUpdate = (outcome: string): string => (update ? `${outcome} ${update}` : outcome);
     if (terminal.state === "completed") {
       setHelperFeedback(button, ft(ctx, "Saved"), false, "completed");
-      showFeatureToast(ft(ctx, "Adaptive video saved by yt-dlp."), { owner: FEATURE_ID, tone: "info", ctx });
+      showFeatureToast(withUpdate(ft(ctx, "Adaptive video saved by yt-dlp.")), { owner: FEATURE_ID, tone: "info", ctx });
     } else if (terminal.state === "running") {
       // 120s poll window elapsed while yt-dlp is still actively remuxing; report Started rather
       // than a false Failed error.
       setHelperFeedback(button, ft(ctx, "Started"), false, "running");
       ctx.diagnostics.info("yt-dlp job is still running", { jobId: result.jobId });
+      if (update) showFeatureToast(update, { owner: FEATURE_ID, tone: "info", ctx });
     } else if (terminal.state === "missing") {
       setHelperFeedback(button, ft(ctx, "Missing"), false, "missing");
       showFeatureToast(ft(ctx, "The yt-dlp job is no longer available. Copy the command to retry."), { owner: FEATURE_ID, tone: "error", ctx });
@@ -957,7 +968,7 @@ async function sendYtDlp(
       if (isLoopbackNetworkError(terminal.error)) {
         ctx.diagnostics.warn("yt-dlp handoff failed", { reason: "loopback-network" });
       }
-      showFeatureToast(ytDlpFailureToast(ctx, terminal.error), { owner: FEATURE_ID, tone: "error", ctx });
+      showFeatureToast(withUpdate(ytDlpFailureToast(ctx, terminal.error)), { owner: FEATURE_ID, tone: "error", ctx });
     }
   } catch (error) {
     if (generation !== lifecycleGeneration) return;
@@ -997,7 +1008,7 @@ async function waitForYtDlp(
   settings: FeatureContext["settings"]["integrations"]["ytDlp"],
   jobId: string,
   generation: number
-): Promise<{ state: YtDlpJobState; error?: string }> {
+): Promise<YtDlpJobStatus> {
   const deadline = Date.now() + 120_000;
   let current = await readYtDlpJob(settings, jobId);
   while (current.state === "running" && Date.now() < deadline) {

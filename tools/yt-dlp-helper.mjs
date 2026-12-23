@@ -224,15 +224,35 @@ export function safeFilename(value) {
   return cleaned.join(path.sep);
 }
 
+/** What `yt-dlp --version` answers, or null when it can't be started or says something else. */
+export function readYtDlpVersion(spawnProcess = spawn) {
+  return new Promise((resolve) => {
+    const child = spawnProcess("yt-dlp", ["--ignore-config", "--version"], {
+      shell: false, windowsHide: true, stdio: ["ignore", "pipe", "ignore"], timeout: 15_000
+    });
+    let output = "";
+    child.stdout?.on("data", (chunk) => {
+      output = `${output}${String(chunk)}`.slice(0, 80);
+    });
+    child.on("error", () => resolve(null));
+    child.on("close", () => resolve(/^\d{4}(?:\.\d+){2,3}/.exec(output.trim())?.[0] ?? null));
+  });
+}
+
 async function runJob(job, input, { outputDir, spawnProcess, activeChildren, isClosing }) {
   try {
     await mkdir(outputDir, { recursive: true });
+    // Read for each job, so an update counts without restarting the helper.
+    const version = await readYtDlpVersion(spawnProcess);
+    if (version) job.ytDlpVersion = version;
     if (isClosing?.()) {
       job.state = "failed";
       job.error = "Helper is shutting down.";
       return;
     }
     const child = spawnProcess("yt-dlp", [
+      // A personal config can add an external downloader, cookies or a different output folder.
+      "--ignore-config",
       "--no-playlist",
       "--format", input.formatPolicy,
       "--merge-output-format", MERGE_POLICY,
@@ -356,4 +376,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   });
   console.log(`Aviary yt-dlp helper listening on http://${DEFAULT_HOST}:${port}`);
   console.log(`Downloads are written under ${outputDir}`);
+  console.log(`yt-dlp version: ${(await readYtDlpVersion()) ?? "not found on your PATH"}`);
 }

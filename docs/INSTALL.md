@@ -69,7 +69,10 @@ npm run yt-dlp:helper
 Enable **Local yt-dlp handoff** in **Control Center -> Integrations**, keep the endpoint on the
 loopback address, and enter the same secret. The helper needs `yt-dlp` on your PATH. Aviary sends
 only the observed manifest URL, a filename, and the fixed best-video-plus-audio policy. It does not
-send the X post URL, browser cookies, or bearer token. **Send to yt-dlp** waits for the local job
+send the X post URL, browser cookies, or bearer token. The helper runs yt-dlp with
+`--ignore-config`, so your own yt-dlp settings don't apply to these downloads. Keep yt-dlp at
+2026.06.09 or newer: older versions have a security hole in how they download some videos, and
+Aviary tells you when yours is one of them. **Send to yt-dlp** waits for the local job
 state and reports a refusal or failure instead of claiming the file was saved.
 
 Chrome 142 and later refuse or prompt when a public page like x.com reaches an address on your own

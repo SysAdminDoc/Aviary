@@ -61,7 +61,7 @@ test("the copied command keeps hostile post text inside one PowerShell argument"
   }
   assert.equal(
     mod.buildYtDlpCommand({ manifestUrl: adaptive.url, filename: "alice_123.%(ext)s", formatPolicy: mod.YTDLP_FORMAT_POLICY }),
-    `yt-dlp --no-playlist --format 'bv*+ba/b' --merge-output-format 'mp4/mkv' --output 'alice_123.%(ext)s' '${adaptive.url}'`
+    `yt-dlp --ignore-config --no-playlist --format 'bv*+ba/b' --merge-output-format 'mp4/mkv' --output 'alice_123.%(ext)s' '${adaptive.url}'`
   );
 
   const { spawnSync } = await import("node:child_process");
@@ -90,6 +90,7 @@ test("the copied command keeps hostile post text inside one PowerShell argument"
   assert.equal(parsed.commands, 1);
   assert.deepEqual(parsed.elements, [
     "yt-dlp",
+    "--ignore-config",
     "--no-playlist",
     "--format",
     "bv*+ba/b",
@@ -292,6 +293,49 @@ test("the local helper refuses a rebound Host, a foreign Origin and a near-miss 
   assert.match(source, /timingSafeEqual\(received, expected\)/, "the token must be compared in constant time");
 });
 
+/** A `yt-dlp --version` that prints `text`, or one that can't be started when `text` is an Error. */
+function answerVersion(text, args) {
+  assert.deepEqual(args, ["--ignore-config", "--version"]);
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  queueMicrotask(() => {
+    if (text instanceof Error) {
+      child.emit("error", text);
+      return;
+    }
+    child.stdout.emit("data", Buffer.from(text));
+    child.emit("close", 0);
+  });
+  return child;
+}
+
+test("the helper reads yt-dlp's version, and does without one it can't read", async () => {
+  const read = (text) => helperTool.readYtDlpVersion((_command, args) => answerVersion(text, args));
+  assert.equal(await read("2025.12.08\n"), "2025.12.08");
+  assert.equal(await read("2026.06.09.232843\r\n"), "2026.06.09.232843");
+  assert.equal(await read("Usage: yt-dlp [OPTIONS] URL"), null);
+  assert.equal(await read(""), null);
+  assert.equal(await read(new Error("spawn yt-dlp ENOENT")), null);
+});
+
+test("only a yt-dlp older than the fixed release counts as outdated", async () => {
+  const { isYtDlpOutdated } = await importSourceModule("src/features/media/yt-dlp-helper.ts");
+  for (const [version, outdated] of [
+    ["2026.06.08", true],
+    ["2025.12.31", true],
+    ["2026.5.30", true],
+    ["2026.06.08.232843", true],
+    ["2026.06.09", false],
+    ["2026.6.9", false],
+    ["2026.06.09.232843", false],
+    ["2026.12.12", false],
+    ["2027.01.01", false],
+    [undefined, false]
+  ]) {
+    assert.equal(isYtDlpOutdated(version), outdated, String(version));
+  }
+});
+
 test("the local helper requires auth, never creates jobs through GET, and reports terminal states", async () => {
   const children = [];
   const helper = helperTool.createYtDlpHelper({
@@ -300,7 +344,8 @@ test("the local helper requires auth, never creates jobs through GET, and report
     spawnProcess(command, args, options) {
       assert.equal(command, "yt-dlp");
       assert.equal(options.shell, false);
-      assert.deepEqual(args.slice(0, 5), ["--no-playlist", "--format", "bv*+ba/b", "--merge-output-format", "mp4/mkv"]);
+      if (args.includes("--version")) return answerVersion("2026.06.09\r\n", args);
+      assert.deepEqual(args.slice(0, 6), ["--ignore-config", "--no-playlist", "--format", "bv*+ba/b", "--merge-output-format", "mp4/mkv"]);
       const child = new EventEmitter();
       child.stderr = new EventEmitter();
       children.push(child);
@@ -340,7 +385,7 @@ test("the local helper requires auth, never creates jobs through GET, and report
     const completed = await fetch(`${origin}/v1/jobs/${running.jobId}`, {
       headers: { authorization: "Bearer secret-secret-secret" }
     });
-    assert.deepEqual(await completed.json(), { jobId: running.jobId, state: "completed" });
+    assert.deepEqual(await completed.json(), { jobId: running.jobId, state: "completed", ytDlpVersion: "2026.06.09" });
 
     const extra = await fetch(`${origin}/v1/jobs`, {
       method: "POST",

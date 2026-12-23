@@ -19,6 +19,17 @@ export const YTDLP_FORMAT_POLICY = "bv*+ba/b";
  */
 export const YTDLP_MERGE_POLICY = "mp4/mkv";
 
+/** The first yt-dlp without GHSA-vx4q-3cr2-7cg2, where a manifest downloaded with aria2c could run code. */
+export const YTDLP_SAFE_VERSION = "2026.06.09";
+
+/** yt-dlp versions are dates, sometimes with a build number after them. */
+export function isYtDlpOutdated(version: string | undefined): boolean {
+  const found = version?.split(".").map(Number);
+  const safe = YTDLP_SAFE_VERSION.split(".").map(Number);
+  const differs = safe.findIndex((part, index) => part !== found?.[index]);
+  return found !== undefined && differs !== -1 && (found[differs] ?? 0) < (safe[differs] ?? 0);
+}
+
 /**
  * What the optional helper produces, stated so no surface can present it as the file X served.
  *
@@ -46,6 +57,8 @@ export interface YtDlpJobStatus {
   jobId?: string;
   state: YtDlpJobState;
   error?: string;
+  /** Missing from a helper started before it reported one, or when yt-dlp didn't answer. */
+  ytDlpVersion?: string;
 }
 
 export interface YtDlpHandoffRequest {
@@ -103,6 +116,7 @@ export function shouldOfferAdaptiveHelper(
 export function buildYtDlpCommand(request: YtDlpHandoffRequest): string {
   return [
     "yt-dlp",
+    "--ignore-config",
     "--no-playlist",
     "--format",
     quotePowerShell(request.formatPolicy),
@@ -187,7 +201,10 @@ function normalizeJobStatus(value: unknown, fallback: string): YtDlpJobStatus {
   return {
     ...(typeof record.jobId === "string" ? { jobId: record.jobId } : {}),
     state: state as YtDlpJobState,
-    ...(typeof record.error === "string" ? { error: record.error } : {})
+    ...(typeof record.error === "string" ? { error: record.error } : {}),
+    ...(typeof record.ytDlpVersion === "string" && /^\d{4}(?:\.\d{1,8}){2,3}$/.test(record.ytDlpVersion)
+      ? { ytDlpVersion: record.ytDlpVersion }
+      : {})
   };
 }
 
