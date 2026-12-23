@@ -309,6 +309,9 @@ export const controlCenterFeature: FeatureModule = {
       onError(message, error) {
         ctx.diagnostics.error(message, errorDetails(error));
       },
+      onTranslated() {
+        ctx.requestApply();
+      },
       getProfileStatus(): ProfileStatus {
         return ctx.profile?.status() ?? {
           activeId: "offline-default",

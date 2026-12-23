@@ -39,6 +39,8 @@ export interface PanelState {
   bookmarkFilterUnavailable: boolean;
   libraryQuery: string;
   unifiedSemantic: boolean;
+  /** "Tell me about new versions" is what turned Local-only mode off, so undoing it puts that back. */
+  updateCheckTookLocalOnly: boolean;
   pendingFilterRuleImport: string;
   pendingFilterRulePreview: RuleSetImportPreview | null;
   pendingLibraryBackupPayload: string | null;

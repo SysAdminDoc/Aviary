@@ -303,10 +303,8 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
 
 function updateCheckRow(ctx: PanelContext, localOnlyRow: HTMLElement): HTMLElement {
   const { privacy } = ctx.options.settings;
-  // Set while this switch is what turned Local-only mode off, so undoing it can put that back.
-  let turnedItOff = false;
   localOnlyRow.addEventListener("change", () => {
-    turnedItOff = false;
+    ctx.state.updateCheckTookLocalOnly = false;
   });
   return ctx.toggleRow(
     "Tell me about new versions",
@@ -316,10 +314,10 @@ function updateCheckRow(ctx: PanelContext, localOnlyRow: HTMLElement): HTMLEleme
       const current = ctx.options.settings.privacy;
       current.updateCheck = checked;
       if (checked) {
-        turnedItOff = current.localOnly;
+        ctx.state.updateCheckTookLocalOnly = current.localOnly;
         current.localOnly = false;
-      } else if (turnedItOff) {
-        turnedItOff = false;
+      } else if (ctx.state.updateCheckTookLocalOnly) {
+        ctx.state.updateCheckTookLocalOnly = false;
         current.localOnly = true;
       }
       const input = localOnlyRow.querySelector("input");
@@ -504,6 +502,8 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   };
   const syncLocalOnlyOnToggle = (checked: boolean): void => {
     if (checked) {
+      // A connection needs it off from here on, whatever turned it off first.
+      ctx.state.updateCheckTookLocalOnly = false;
       ctx.options.settings.privacy.localOnly = false;
       return;
     }

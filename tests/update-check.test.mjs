@@ -296,6 +296,37 @@ test("turning the switch on turns Local-only mode off, and undoing it puts that 
   await page.waitForFunction(() => window.saved.privacy.updateCheck === true && window.saved.privacy.localOnly === false);
 });
 
+test("undoing the switch puts Local-only mode back after a save and a visit to another section", async () => {
+  const flip = (label) => row(label).evaluate((input) => input.click());
+  const save = () => page.locator("#av-control-center .av-transaction-save").evaluate((button) => button.click());
+  /** Pressed until it opens, since the panel changes section only once a save is over. */
+  const go = (section, label) => page.waitForFunction(([id, wanted]) => {
+    const { shadowRoot } = document.querySelector("#av-control-center");
+    if (shadowRoot.querySelector(`[data-av-label="${wanted}"]`)) return true;
+    shadowRoot.querySelector(`[data-av-section="${id}"]`).click();
+    return false;
+  }, [section, label]);
+  await openTrust({ canCheckForUpdates: true, localOnly: true });
+  await flip("Tell me about new versions");
+  await save();
+  await go("integrations", "Aria2 handoff");
+  assert.equal(await page.evaluate(() => window.saved.privacy.localOnly), false);
+  await go("trust", "Local-only mode");
+  await flip("Tell me about new versions");
+  assert.equal(await row("Local-only mode").isChecked(), true);
+
+  // A connection turned on since then needs it off.
+  await openTrust({ canCheckForUpdates: true, localOnly: true });
+  await flip("Tell me about new versions");
+  await save();
+  await go("integrations", "Aria2 handoff");
+  await flip("Aria2 handoff");
+  await save();
+  await go("trust", "Local-only mode");
+  await flip("Tell me about new versions");
+  assert.equal(await row("Local-only mode").isChecked(), false);
+});
+
 test("undoing the switch leaves Local-only mode alone once the reader has set it", async () => {
   const flip = (label) => row(label).evaluate((input) => input.click());
   const localOnly = () => row("Local-only mode").isChecked();

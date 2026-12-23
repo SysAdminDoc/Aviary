@@ -233,6 +233,8 @@ export interface ControlCenterOptions {
   getLibraryStorage?: () => DurableStorageBreakdown | null | undefined;
   onChange: () => Promise<void>;
   onError: (message: string, error: unknown) => void;
+  /** A language's translations arrived, and what's on the page may still be in English. */
+  onTranslated?: () => void;
   getProfileStatus?: () => ProfileStatus;
   createProfile?: (label: string) => Promise<{ ok: boolean; error?: string }>;
   switchProfile?: (profileId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -947,6 +949,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     bookmarkFilterUnavailable: false,
     libraryQuery: "",
     unifiedSemantic: false,
+    updateCheckTookLocalOnly: false,
     pendingFilterRuleImport: "",
     pendingFilterRulePreview: null,
     pendingLibraryBackupPayload: null,
@@ -1462,7 +1465,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     translationsRequestedFor = locale;
     loadTranslations(locale).then(
       () => {
-        if (host.isConnected) render();
+        if (!host.isConnected) return;
+        render();
+        options.onTranslated?.();
       },
       () => {
         setStatus("Couldn't load this language. Reload the page to try again.");

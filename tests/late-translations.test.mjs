@@ -35,8 +35,7 @@ before(async () => {
     logLevel: "silent", write: false, plugins: [askedFor]
   });
   app = built.outputFiles[0].text;
-  const fixture = (await readFile(path.join(root, "tests/smoke/current-x-home.html"), "utf8"))
-    .replace(/<html[^>]*>/, '<html lang="de">');
+  const fixture = (await readFile(path.join(root, "tests/smoke/current-x-home.html"), "utf8"));
   browser = await chromium.launch({ headless: true });
   context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await context.route("**/*", (route) => route.request().url() === "https://x.com/home"
@@ -50,10 +49,11 @@ after(async () => {
 });
 
 /** Starts Aviary with translations that arrive when told to, and reads the text it puts on posts. */
-async function start() {
+async function start(language = "de") {
   const page = await context.newPage();
   await page.goto("https://x.com/home");
-  await page.evaluate(() => {
+  await page.evaluate((lang) => {
+    document.documentElement.lang = lang;
     // The saved page was taken with Aviary running and still has a button of its own.
     for (const saved of document.querySelectorAll("[data-av-ui]")) saved.remove();
     window.chrome = {
@@ -70,10 +70,10 @@ async function start() {
         }
       }
     };
-  });
+  }, language);
   await page.addScriptTag({ content: app });
   await page.evaluate(() => void (window.__booted = Aviary.boot({ source: "extension" })));
-  await page.waitForFunction(() => window.__arrive);
+  if (language !== "en") await page.waitForFunction(() => window.__arrive);
   const read = () => page.evaluate(() => {
     const buttons = "[data-av-media-action], [data-av-media-button], .av-hide-button, [data-av-copy-link], .av-ai-trigger";
     return [
@@ -135,5 +135,37 @@ test("translations that arrive after Aviary stopped waiting still reach what's o
     await context.requestApply();
   });
   assert.deepEqual(await labels(false), { count, wrong: [] });
+  await page.close();
+});
+
+test("a language picked in the panel reaches what's already on the page once its translations arrive", async () => {
+  const { page, labels } = await start("en");
+  await page.evaluate(async () => {
+    const { context } = await window.__booted;
+    context.settings.hidden.enabled = context.settings.hidden.buttons = true;
+    context.settings.links.copyLinkHost = "fxtwitter.com";
+    context.settings.ai.commandMenu = true;
+    await context.saveSettings();
+    await context.requestApply();
+  });
+  const { count, wrong } = await labels(false);
+  assert.deepEqual(wrong, []);
+  assert.ok(count >= 14, `${count} labels`);
+
+  await page.evaluate(() => {
+    const { shadowRoot } = document.querySelector("#av-control-center");
+    shadowRoot.querySelector(".av-launcher").click();
+    const languages = [...shadowRoot.querySelectorAll("select")].find((select) => [...select.options].some((option) => option.value === "de"));
+    languages.value = "de";
+    languages.dispatchEvent(new Event("change", { bubbles: true }));
+    shadowRoot.querySelector(".av-transaction-save").click();
+  });
+  await page.waitForFunction(() => window.__arrive);
+  // Long enough for the save to have finished and drawn everything in English.
+  await page.waitForFunction(async () => (await window.__booted).context.settings.i18n.locale === "de" && document.querySelector("#av-control-center").dataset.avSaveState === "saved");
+  await page.waitForTimeout(300);
+  assert.deepEqual(await labels(false), { count, wrong: [] });
+  await page.evaluate(() => window.__arrive());
+  assert.deepEqual(await labels(true), { count, wrong: [] });
   await page.close();
 });
