@@ -66,7 +66,8 @@ before(async () => {
             async translate(text) {
               seen.inputs.push(text);
               // The real one runs paragraphs together (measured in Chrome 159).
-              return `<${text.replace(/\s+/g, " ").toUpperCase()}>`;
+              const known = options.says?.[text];
+              return known ?? `<${text.replace(/\s+/g, " ").toUpperCase()}>`;
             },
             destroy() { seen.destroyed += 1; }
           });
@@ -178,10 +179,10 @@ test("a post in another language is translated under its text, with nothing sent
   assert.deepEqual(seen.translator.pairs[0], { sourceLanguage: "es", targetLanguage: "en-US" });
   // Line by line, because the browser's translator drops line breaks. It also drops emoji and
   // rewrites tags, so the ones around the words never reach it.
-  assert.deepEqual(seen.translator.inputs, ["Hola", "3.000 #adiós amigos"]);
+  assert.deepEqual(seen.translator.inputs, ["Hola", "amigos"]);
   assert.equal(
     seen.text,
-    `@ana <HOLA> ${wave}\n\n<3.000 #ADIÓS AMIGOS>${String.fromCodePoint(0x1f602)} #libros https://example.com/a`
+    `@ana <HOLA> ${wave}\n\n3.000 #adiós <AMIGOS>${String.fromCodePoint(0x1f602)} #libros https://example.com/a`
   );
   assert.deepEqual([seen.after, seen.lang, seen.busy, seen.menuOpen, seen.requests], [true, "en-US", null, 0, 0]);
   assert.equal(seen.ours, "1", "the page observer has to know it as Aviary's own");
@@ -197,9 +198,9 @@ test("a post in another language is translated under its text, with nothing sent
   assert.doesNotMatch(seen.menu[0].hint, /download/i);
 });
 
-test("a handle, tag or link stuck to words doesn't keep them from being translated", async () => {
-  const asked = (words) => page.evaluate(async ({ label, words }) => {
-    const translator = fakeTranslator();
+test("handles, tags, links and emoji stay as they are, and the words around them are translated", async () => {
+  const asked = (words, says) => page.evaluate(async ({ label, words, says }) => {
+    const translator = fakeTranslator({ says });
     const post = setUp({ lang: "ja" });
     post.text.textContent = words;
     const offered = (await openMenuOn(post.article)).some((entry) => entry.label === label);
@@ -210,7 +211,8 @@ test("a handle, tag or link stuck to words doesn't keep them from being translat
     const text = block()?.querySelector(".av-translation-text").textContent;
     tearDown(post);
     return { offered, inputs: translator.inputs, text };
-  }, { label: HERE, words });
+  }, { label: HERE, words, says });
+  const link = "https://t.co/abc";
 
   for (const [words, inputs, text] of [
     ["@ana今日はいい天気", ["今日はいい天気"], "@ana<今日はいい天気>"],
@@ -221,19 +223,44 @@ test("a handle, tag or link stuck to words doesn't keep them from being translat
     ["今日はいい天気@ana", ["今日はいい天気"], "<今日はいい天気>@ana"],
     ["今日は！@ana https://t.co/abc", ["今日は！"], "<今日は！>@ana https://t.co/abc"],
     ["https://".repeat(60) + "今日は", ["今日は"], "https://".repeat(60) + "<今日は>"],
-    ["今日は" + "https://".repeat(60) + "です", ["今日は" + "https://".repeat(60) + "です"], "<今日は" + "HTTPS://".repeat(60) + "です>"],
+    ["今日は" + "https://".repeat(60) + "です", ["今日は" + "https://".repeat(60) + "です", "今日は", "です"], "<今日は>" + "https://".repeat(60) + "<です>"],
     ["＃東京、今日はいい天気", ["今日はいい天気"], "＃東京、<今日はいい天気>"],
     ["hola amigos", ["hola amigos"], "<HOLA AMIGOS>"],
     // Letters that belong to the handle's own word stay with it.
     ["@ana's perro", ["perro"], "@ana's <PERRO>"],
     ["ana@example.com perro", ["ana@example.com perro"], "<ANA@EXAMPLE.COM PERRO>"],
-    ["perro ana@home", ["perro ana@home"], "<PERRO ANA@HOME>"]
+    ["perro ana@home", ["perro ana@home"], "<PERRO ANA@HOME>"],
+    ["学习C#编程", ["学习C#编程"], "<学习C#编程>"],
+    // In the middle of a line, the whole of it is tried first. Here the tags came back changed.
+    ["hola @ana mira #libros buenos", ["hola @ana mira #libros buenos", "hola", "mira", "buenos"], "<HOLA> @ana <MIRA> #libros <BUENOS>"],
+    ["今日は@anaと話した。", ["今日は@anaと話した。", "今日は", "と話した。"], "<今日は>@ana<と話した。>"],
+    [`mira ${link} ahora`, [`mira ${link} ahora`, "mira", "ahora"], `<MIRA> ${link} <AHORA>`],
+    // Marks go with what they belong to.
+    [".@ana hola amigos", ["hola amigos"], ".@ana <HOLA AMIGOS>"],
+    ["hola amigos (@ana)", ["hola amigos"], "<HOLA AMIGOS> (@ana)"],
+    [`@ana: ¿dónde? (${link}), "allí"`, [`¿dónde? (${link}), "allí"`, "¿dónde?", '"allí"'], `@ana: <¿DÓNDE?> (${link}), <"ALLÍ">`],
+    [`#東京${link} 今日は`, ["今日は"], `#東京${link} <今日は>`],
+    [`1${String.fromCodePoint(0xfe0f, 0x20e3)} hola`, ["hola"], `1${String.fromCodePoint(0xfe0f, 0x20e3)} <HOLA>`]
   ]) {
     assert.deepEqual(await asked(words), { offered: true, inputs, text }, words);
   }
   for (const words of ["@ana #東京今日はいい天気", "https://t.co/abc", "\ud83d\ude02 #libros"]) {
     const { offered, inputs } = await asked(words);
     assert.deepEqual([offered, inputs], [false, []], `${words}: there's nothing to translate`);
+  }
+
+  const laugh = String.fromCodePoint(0x1f602);
+  for (const [words, says, text] of [
+    // A sentence reads best whole, so it stays whole when nothing in it was lost.
+    ["今日は@anaと話した", { "今日は@anaと話した": "I talked with @ana today" }, "I talked with @ana today"],
+    // The translator drops emoji.
+    [`hola ${laugh} amigos`, { [`hola ${laugh} amigos`]: "hello friends", hola: "hello", amigos: "friends" }, `hello ${laugh} friends`],
+    // One handle for another isn't the same.
+    ["ven @ana y @bob", { "ven @ana y @bob": "come @ana and @ana", ven: "come", y: "and" }, "come @ana and @bob"],
+    // Without a space the handle would seem to go on.
+    ["@ana今日は@bobと", { "今日は": "today", "と": "and" }, "@ana today @bob and"]
+  ]) {
+    assert.equal((await asked(words, says)).text, text, words);
   }
 });
 

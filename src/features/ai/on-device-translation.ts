@@ -75,7 +75,7 @@ export function planTranslation(article: Element, ctx: FeatureContext): Promise<
   const sourceLanguage = normalizePostLanguage(textElement?.getAttribute("lang"));
   if (!api || !textElement || !sourceLanguage) return undefined;
   // Only tags, links or emoji: there's nothing to translate.
-  if (!paragraphs(readInlineDisplayRaw(textElement)).some((line) => aroundWords(line)[1])) return undefined;
+  if (!paragraphs(readInlineDisplayRaw(textElement)).some((line) => cutLine(line).some((piece) => piece.words))) return undefined;
   // English is what Aviary starts in, so it says less about the reader than the browser does.
   const locale = ctx.settings.i18n.locale;
   const reader = locale === "en" ? globalThis.navigator?.language : locale;
@@ -178,8 +178,7 @@ export async function showTranslation(ctx: FeatureContext, plan: TranslationPlan
     // One paragraph at a time, because the browser's translator runs separate lines together.
     let translated = "";
     for (const line of paragraphs(original)) {
-      const [before, words, after] = aroundWords(line);
-      translated += before + (words && (await translator.translate(words, { signal: stop.signal }))) + after;
+      translated += await translateLine(line, (words) => translator!.translate(words, { signal: stop.signal }));
     }
     if (!shown.has(block)) return;
 
@@ -209,43 +208,87 @@ export async function showTranslation(ctx: FeatureContext, plan: TranslationPlan
   }
 }
 
-/** Handles and tags, then a link. A link runs to the end of its characters, so one is enough. */
-const KEPT = String.raw`(?=[@#＃h])(?:@\w{1,15}|[#＃][\p{L}\p{M}\p{N}_]+)*(?:https?:\/\/[!-~]+)?`;
-/** All of a token is one of those, or no word at all. "@ana's" counts, "@ana今日は" doesn't. */
-const KEPT_TOKEN = new RegExp(String.raw`^(?:${KEPT}(?:['’]\p{L}{1,2})?[^\p{L}\p{N}]*|[^\p{L}\p{N}]+)$`, "u");
-/** Japanese and Chinese put no space between those and the words, so they're cut off by hand. */
-const KEPT_AT_START = new RegExp(`^${KEPT}[、。，．！？…]*`, "u");
-const KEPT_AT_END = /(?:(?<!\w)@\w{1,15})+$|https?:\/\/[!-~]+$/u;
-const EMOJI_AT_END = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f]+$/u;
+const EMOJI = String.raw`\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f`;
+/**
+ * What stays as the author typed it: handles, tags, links and emoji. Chrome's translator drops the
+ * emoji and rewrites the rest (measured in Chrome 159: "#libros" came back as "#books"). As on X, a
+ * handle or tag can't start inside a word, so "ana@home" and "C#入門" are words.
+ */
+const KEPT = new RegExp(
+  String.raw`(?<![\w@＠])(?:[@＠]\w{1,15})+(?!\w)(?:['’]\p{L}{1,2}(?!\p{L}))?` +
+    String.raw`|(?<![\p{L}\p{M}\p{N}_&])[#＃](?=[\p{N}_]*\p{L})(?:(?!https?:\/\/)[\p{L}\p{M}\p{N}_])+` +
+    String.raw`|https?:\/\/[!-~]+` +
+    String.raw`|[\d#*]\ufe0f?\u20e3|[\p{Extended_Pictographic}\p{Regional_Indicator}][${EMOJI}]*`,
+  "gu"
+);
 
 /** The lines and the breaks between them, so joining them gives the text back. */
 function paragraphs(text: string): string[] {
   return text.trim().split(/(\s*\n\s*)/);
 }
 
+interface LinePiece {
+  text: string;
+  /** Something to translate. The rest is kept, along with the spaces and marks next to it. */
+  words: boolean;
+}
+
+/** The line in order, so joining the pieces gives it back. */
+function cutLine(line: string): LinePiece[] {
+  const pieces: LinePiece[] = [];
+  const add = (text: string, words = false): void => void (text && pieces.push({ text, words }));
+  const addBetween = (from: number, to: number): void => {
+    const between = line.slice(from, to);
+    if (!/\p{L}/u.test(between)) return add(between);
+    // The "." after "@ana" and the "(" before a link go with those, not with the words.
+    const before = (from > 0 ? /^[\s\p{Pe}\p{Pf}、。，．！？…:;,.!?-]*/u : /^\s*/).exec(between)![0].length;
+    const after = (to < line.length ? /[\s\p{Ps}\p{Pi}¿¡"]*$/u : /\s*$/).exec(between)!.index;
+    add(between.slice(0, before));
+    add(between.slice(before, after), true);
+    add(between.slice(after));
+  };
+  let from = 0;
+  for (const { 0: kept, index } of line.matchAll(KEPT)) {
+    addBetween(from, index);
+    add(kept);
+    from = index + kept.length;
+  }
+  addBetween(from, line.length);
+  return pieces;
+}
+
+const keptIn = (text: string): string => (text.match(KEPT) ?? []).sort().join(" ");
+
 /**
- * Splits a line into what stands before its words, the words, and what follows them. Emoji, tags,
- * handles and links at either end stay as the author typed them: Chrome's translator drops the
- * emoji and rewrites the rest (measured in Chrome 159: "#libros" came back as "#books").
+ * A sentence with a handle or a tag in the middle reads best translated in one go, so that's tried
+ * first. If any of those came back changed or missing, only the words between them are translated.
  */
-function aroundWords(line: string): [before: string, words: string, after: string] {
-  const tokens = line.split(/(\s+)/);
-  const kept = (token: string | undefined): boolean => !token || KEPT_TOKEN.test(token);
-  let start = 0;
-  let end = tokens.length;
-  while (start < end && kept(tokens[start])) start += 1;
-  while (end > start && kept(tokens[end - 1])) end -= 1;
-  let words = tokens.slice(start, end).join("");
-  const stuckBefore = KEPT_AT_START.exec(words)?.[0] ?? "";
-  words = words.slice(stuckBefore.length);
-  const stuckAfter = KEPT_AT_END.exec(words)?.[0] ?? "";
-  words = words.slice(0, words.length - stuckAfter.length);
-  const emoji = EMOJI_AT_END.exec(words)?.[0] ?? "";
-  return [
-    tokens.slice(0, start).join("") + stuckBefore,
-    words.slice(0, words.length - emoji.length),
-    emoji + stuckAfter + tokens.slice(end).join("")
-  ];
+async function translateLine(line: string, translate: (words: string) => Promise<string>): Promise<string> {
+  const pieces = cutLine(line);
+  const isWords = pieces.map((piece) => piece.words);
+  const first = isWords.indexOf(true);
+  if (first < 0) return line;
+  const last = isWords.lastIndexOf(true);
+  if (first < last) {
+    const sentence = pieces.slice(first, last + 1).map((piece) => piece.text).join("");
+    const text = await translate(sentence);
+    if (keptIn(text) === keptIn(sentence)) {
+      return joined([...pieces.slice(0, first), { text, words: true }, ...pieces.slice(last + 1)]);
+    }
+  }
+  const translated: LinePiece[] = [];
+  for (const { text, words } of pieces) translated.push({ text: words ? await translate(text) : text, words });
+  return joined(translated);
+}
+
+/** Japanese and Chinese put no space between a handle and the next word. Most languages need one. */
+function joined(pieces: LinePiece[]): string {
+  let line = "";
+  pieces.forEach(({ text, words }, index) => {
+    const meets = (words || pieces[index - 1]?.words) && /[\p{L}\p{N}_]$/u.test(line) && /^[\p{L}\p{N}@＠#＃]/u.test(text);
+    line += (meets ? " " : "") + text;
+  });
+  return line;
 }
 
 function footButton(label: string, onClick: () => void): HTMLButtonElement {
