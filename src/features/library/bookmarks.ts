@@ -208,8 +208,12 @@ export class BookmarkStore {
    */
   async mirror(inputs: readonly CapturedBookmarkInput[]): Promise<number> {
     await this.load();
-    // Newest first, so those are the ones that take what room is left.
-    const normalized = dedupeCaptured(inputs).sort((left, right) => right.capturedAt.localeCompare(left.capturedAt));
+    // Newest first, so those are the ones that take what room is left. One with no date could be
+    // any age, so it comes after them.
+    const normalized = dedupeCaptured(inputs).sort(
+      (left, right) =>
+        Number(left.dated === false) - Number(right.dated === false) || right.capturedAt.localeCompare(left.capturedAt)
+    );
     if (normalized.length === 0) return 0;
     const now = new Date().toISOString();
     await this.#mutate((entries) => {
@@ -657,7 +661,8 @@ function dedupeCaptured(inputs: readonly CapturedBookmarkInput[]): CapturedBookm
       sourceOperation: input.sourceOperation ?? null
     };
     const previous = byTweetId.get(tweetId);
-    if (!previous || previous.capturedAt <= candidate.capturedAt) {
+    const surer = Number(candidate.dated === true) - Number(previous?.dated === true);
+    if (!previous || surer > 0 || (surer === 0 && previous.capturedAt <= candidate.capturedAt)) {
       byTweetId.set(tweetId, candidate);
     }
   }

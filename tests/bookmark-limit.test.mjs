@@ -201,6 +201,37 @@ for (const [why, sortIndex, firstId] of [
   });
 }
 
+test("a post X lists twice keeps the copy that says when it was bookmarked", async () => {
+  const [page] = pagesFromX(2, { firstId: FIRST_ID, sortIndex: (index) => (index === 0 ? String(BigInt(bookmarkedAt(0)) << 20n) : null) });
+  const parsed = JSON.parse(page);
+  const { entries } = parsed.data.bookmark_timeline_v2.timeline.instructions[0];
+  // The same post, once with its date and once without.
+  entries[0].content.itemContent.tweet_results.result.rest_id = entries[1].content.itemContent.tweet_results.result.rest_id;
+  entries[0].content.itemContent.tweet_results.result.legacy.full_text = "post 0";
+  entries[0].entryId = entries[1].entryId;
+  const seen = "2026-12-01T00:00:00.000Z";
+  for (const order of [entries, [...entries].reverse()]) {
+    parsed.data.bookmark_timeline_v2.timeline.instructions[0].entries = order;
+    const found = parseCapturedBookmarks(JSON.stringify(parsed), "Bookmarks", seen);
+    assert.deepEqual(found.map((entry) => [entry.dated, entry.capturedAt]), [[true, new Date(bookmarkedAt(0)).toISOString()]]);
+
+    // The store gets answers from several pages at once, so it chooses the same way.
+    const store = new BookmarkStore(memoryStorage(), LIMIT);
+    await store.mirror([...found, { ...found[0], dated: false, capturedAt: seen }]);
+    assert.equal(store.findByTweetId(found[0].tweetId).capturedAt, found[0].capturedAt);
+  }
+});
+
+test("the last free places go to posts with a date before those without one", async () => {
+  const store = new BookmarkStore(memoryStorage(), LIMIT);
+  await store.mirror(fromX(LIMIT - 2, Date.parse("2026-06-01T00:00:00Z")));
+  const [undated, dated] = [fromX(2, Date.parse("2026-12-01T00:00:00Z"), 800), fromX(2, Date.parse("2026-11-01T00:00:00Z"), 900)];
+  await store.mirror([...undated.map((post) => ({ ...post, dated: false })), ...dated.map((post) => ({ ...post, dated: true }))]);
+  const held = heldPosts(store);
+  assert.deepEqual(held.filter((post) => post >= 800), [900, 901]);
+  assert.equal(held.length, LIMIT, "and nothing that was there had to go");
+});
+
 test("clearing the library clears what it said about the limit", async () => {
   const store = new BookmarkStore(memoryStorage(), LIMIT);
   await store.mirror(fromX(LIMIT, Date.now()));

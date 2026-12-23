@@ -336,6 +336,36 @@ test("only a yt-dlp older than the fixed release counts as outdated", async () =
   }
 });
 
+test("a helper that is closing starts nothing for a job it just took", async () => {
+  const started = [];
+  const helper = helperTool.createYtDlpHelper({
+    token: "secret-secret-secret",
+    port: 0,
+    spawnProcess: (command, args) => {
+      started.push(args[0]);
+      return answerVersion("2026.06.09", args);
+    }
+  });
+  const add = helper.jobs.set.bind(helper.jobs);
+  let closed;
+  helper.jobs.set = (...entry) => {
+    // After the job is under way and before the folder for it is ready.
+    queueMicrotask(() => { closed = helper.close(); });
+    return add(...entry);
+  };
+  const address = await helper.listen();
+  const create = await fetch(`http://127.0.0.1:${address.port}/v1/jobs`, {
+    method: "POST",
+    headers: { authorization: "Bearer secret-secret-secret", "content-type": "application/json", connection: "close" },
+    body: JSON.stringify({ manifestUrl: adaptive.url, filename: "alice_123.%(ext)s", formatPolicy: "bv*+ba/b" })
+  });
+  assert.equal(create.status, 202);
+  await closed;
+  const [job] = helper.jobs.values();
+  for (let tries = 0; job.state === "running" && tries < 100; tries += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual([job.state, job.error, started], ["failed", "Helper is shutting down.", []]);
+});
+
 test("the local helper requires auth, never creates jobs through GET, and reports terminal states", async () => {
   const children = [];
   const helper = helperTool.createYtDlpHelper({

@@ -62,11 +62,16 @@ export function parseCapturedBookmarks(
     const candidate = readTweet(record, timestamp, fallback, operationName);
     if (candidate) {
       const previous = found.get(candidate.tweetId);
+      // One with no date of its own carries the time of this answer, which says nothing.
+      const surer = Number(candidate.dated === true) - Number(previous?.dated === true);
       if (
         !previous ||
-        previous.capturedAt < candidate.capturedAt ||
-        (previous.capturedAt === candidate.capturedAt && !previous.handle && Boolean(candidate.handle)) ||
-        (previous.capturedAt === candidate.capturedAt && (candidate.text ?? "").length > (previous.text ?? "").length)
+        surer > 0 ||
+        (surer === 0 &&
+          (previous.capturedAt < candidate.capturedAt ||
+            (previous.capturedAt === candidate.capturedAt && !previous.handle && Boolean(candidate.handle)) ||
+            (previous.capturedAt === candidate.capturedAt &&
+              (candidate.text ?? "").length > (previous.text ?? "").length)))
       ) {
         found.set(candidate.tweetId, candidate);
       }

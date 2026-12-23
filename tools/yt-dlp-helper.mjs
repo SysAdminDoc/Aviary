@@ -245,16 +245,19 @@ export function readYtDlpVersion(spawnProcess = spawn, activeChildren = new Set(
 }
 
 async function runJob(job, input, { outputDir, spawnProcess, activeChildren, isClosing }) {
+  const isStopped = () => {
+    if (!isClosing()) return false;
+    job.state = "failed";
+    job.error = "Helper is shutting down.";
+    return true;
+  };
   try {
     await mkdir(outputDir, { recursive: true });
+    if (isStopped()) return;
     // Read for each job, so an update counts without restarting the helper.
     const version = await readYtDlpVersion(spawnProcess, activeChildren);
     if (version) job.ytDlpVersion = version;
-    if (isClosing?.()) {
-      job.state = "failed";
-      job.error = "Helper is shutting down.";
-      return;
-    }
+    if (isStopped()) return;
     const child = spawnProcess("yt-dlp", [
       // A personal config can add an external downloader, cookies or a different output folder.
       "--ignore-config",
@@ -264,14 +267,12 @@ async function runJob(job, input, { outputDir, spawnProcess, activeChildren, isC
       "--output", input.filename,
       input.manifestUrl
     ], { cwd: outputDir, shell: false, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
-    if (isClosing?.()) {
+    if (isStopped()) {
       try {
         child.kill?.();
       } catch {
         // Best-effort kill when close raced spawn.
       }
-      job.state = "failed";
-      job.error = "Helper is shutting down.";
       return;
     }
     activeChildren?.add(child);
