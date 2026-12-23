@@ -114,3 +114,39 @@ test("rendering visible posts does not write a marker, but leaving upward does",
   assert.equal(result.afterRender, false);
   assert.equal(result.afterScroll?.markers?.home?.lastReadId, "300");
 });
+
+test("a marker still waiting to be written is saved when the page may be closing", async () => {
+  const stored = await page.evaluate(async ({ markup }) => {
+    AviaryReading.resetReadingMarkerState();
+    window.scrollTo(0, 0);
+    const values = new Map();
+    const settings = AviaryReading.normalizeSettings({ layout: { readMarker: true } });
+    const ctx = {
+      settings,
+      storage: {
+        async get(key, fallback) { return values.has(key) ? values.get(key) : fallback; },
+        async set(key, value) { values.set(key, structuredClone(value)); }
+      },
+      route: { href: "https://x.com/home", path: "/home", surface: "home" },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    document.querySelector("main").innerHTML = markup;
+    await AviaryReading.readingMarkerFeature.init(ctx);
+    window.scrollTo(0, 280);
+    const store = AviaryReading.getReadingMarkerStore();
+    const deadline = Date.now() + 5000;
+    while (!store.snapshot().markers.home && Date.now() < deadline) {
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
+    }
+    const early = values.has("aviary.readingMarkers.v1");
+    await AviaryReading.readingMarkerFeature.leave(ctx);
+    const after = structuredClone(values.get("aviary.readingMarkers.v1"));
+    await AviaryReading.readingMarkerFeature.destroy(ctx);
+    return { early, after };
+  }, { markup: timeline(["300", "200", "100"]) });
+
+  assert.equal(stored.early, false, "the test needs a marker that hasn't been written yet");
+  assert.equal(stored.after?.markers?.home?.lastReadId, "300");
+});

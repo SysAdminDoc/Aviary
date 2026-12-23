@@ -125,6 +125,7 @@
 - **Image cards start on the right side.** One Arabic or Hebrew word in an English post used to push the whole post to the right. The first word decides now, the way X does it. If the page doesn't say who wrote a post, the card says that in your language.
 - **Local-only mode's switch tells the truth.** When you had it on screen next to a connection, turning the connection on switched the mode off while its own switch still said on.
 - **The note on a hidden or dimmed post follows your language.** After you picked another language, posts already on the page kept the old one.
+- **Aviary stays when you do.** If X asked "Leave site?" about an unsent post and you chose to stay, or a link turned out to be a download, Aviary was gone until you reloaded. The userscript also vanished from pages you returned to with Back. Now it only saves what's waiting, and shuts down once the page has really closed.
 
 ## 1.54.3 (2026-12-22)
 

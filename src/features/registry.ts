@@ -44,6 +44,8 @@ export interface FeatureContext {
    * minimal unit-test contexts, like every other optional field here.
    */
   registry?: FeatureRegistry;
+  /** Set from the moment the page may be closing until it's clear that it stays. */
+  leaving?: boolean;
   saveSettings(): Promise<void>;
   /**
    * Atomically mutates persisted settings against the latest stored envelope inside the settings
@@ -90,6 +92,11 @@ export interface FeatureModule {
   init(ctx: FeatureContext): void | Promise<void>;
   apply?(ctx: FeatureContext, root: ParentNode, addedNodes?: Element[]): void | Promise<void>;
   destroy(ctx: FeatureContext): void | Promise<void>;
+  /**
+   * The page may be closing, though the reader can still press Stay. Save what's waiting, and start
+   * nothing that would be cut off halfway while `ctx.leaving` is set. An `apply` follows if it stays.
+   */
+  leave?(ctx: FeatureContext): void | Promise<void>;
   getStatus?(): FeatureStatus;
 }
 
@@ -326,6 +333,19 @@ export class FeatureRegistry {
         }
       }
     }
+  }
+
+  /** All at once, because there may be no time to take turns. */
+  async leaveAll(ctx: FeatureContext): Promise<void> {
+    await Promise.all(
+      [...this.#active].map(async (id) => {
+        try {
+          await this.#features.get(id)?.leave?.(ctx);
+        } catch (error) {
+          ctx.diagnostics.error(`Feature failed to save before the page closes: ${id}`, errorDetails(error));
+        }
+      })
+    );
   }
 
   async destroyAll(ctx: FeatureContext): Promise<void> {

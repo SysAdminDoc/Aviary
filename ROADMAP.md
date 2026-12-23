@@ -67,11 +67,11 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F495: Keep working when the reader stays on the page
-  Why: Aviary shuts itself down on `beforeunload` and `pagehide`. `beforeunload` also fires when X asks "Leave site?" over an unsent draft and the reader stays, and `pagehide` fires for pages the browser keeps and brings back. Aviary is then gone until a reload.
-  Evidence: `src/main.ts` registers one shared handler for both events with `{ once: true }` and no way back. Found by reading, not yet reproduced.
-  Touches: `src/main.ts`, tests.
-  Acceptance: After a cancelled "Leave site?", and after a page comes back from the browser's page cache, Aviary's launcher, features and saving still work without a reload. A real leave still saves waiting captures and frees its storage locks.
+- [ ] P1 — F496: Let the browser keep its Back pages while Aviary is installed
+  Why: Chrome empties its whole Back cache each time an extension changes its request rules, even when the change removes nothing. Aviary asks for one on every page load in every tab, on any website, so Back is never instant anywhere while the extension is installed.
+  Evidence: A test extension whose only act is `updateSessionRules({ removeRuleIds: [id], addRules: [] })` on `tabs.onUpdated` gives `CacheFlushed` in Chromium 161. The same extension with `getSessionRules()` doesn't. Aviary's calls are in `src/extension/ad-rule.ts`, made from `tabs.onUpdated`, `tabs.onRemoved`, each start of the background and each start on an X page.
+  Touches: `src/extension/ad-rule.ts`, `src/entrypoints/extension-background.ts`, tests.
+  Acceptance: With the built extension, going from an X page to another site and Back brings the same page back with Aviary running, and browsing other sites changes no rules. A tab's rule still follows its own setting, and a closed tab leaves no rule behind for long.
   Complexity: S
 
 ### P2

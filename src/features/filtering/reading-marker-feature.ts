@@ -77,9 +77,10 @@ export const readingMarkerFeature: FeatureModule = {
     renderSeparator(ctx, true);
   },
 
+  leave: saveWaiting,
+
   async destroy() {
-    store?.flush();
-    await store?.settled();
+    await saveWaiting();
     teardown();
   },
 
@@ -90,6 +91,11 @@ export const readingMarkerFeature: FeatureModule = {
     };
   }
 };
+
+async function saveWaiting(): Promise<void> {
+  store?.flush();
+  await store?.settled();
+}
 
 function enabled(ctx: FeatureContext): boolean {
   const surface = ctx.route.surface;

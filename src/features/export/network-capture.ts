@@ -31,6 +31,9 @@ let graphqlHandler: ((payload: unknown) => void) | undefined;
 let activeContext: FeatureContext | undefined;
 let captureEpoch = 0;
 let captureTail: Promise<void> = Promise.resolve();
+let saving: Promise<unknown> = Promise.resolve();
+/** Set while the page may be closing. Responses wait behind it until it's clear that it stays. */
+let hold: { over: Promise<void>; end(): void } | undefined;
 let sessionPayloads = 0;
 let sessionBytes = 0;
 let pendingPayloads = 0;
@@ -87,11 +90,23 @@ export const networkCaptureFeature: FeatureModule = {
 
   apply(ctx) {
     activeContext = ctx;
+    if (!ctx.leaving) endHold();
     const enabled = ctx.settings.export.preserveRawPayloads;
     if (enabled !== lastCaptureEnabled) {
       resetCaptureSession();
       lastCaptureEnabled = enabled;
     }
+  },
+
+  async leave() {
+    if (!hold) {
+      let end = (): void => undefined;
+      const over = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      hold = { over, end };
+    }
+    await saving;
   },
 
   async destroy(ctx) {
@@ -100,6 +115,7 @@ export const networkCaptureFeature: FeatureModule = {
     const pending = captureTail;
     activeContext = undefined;
     resetCaptureSession();
+    endHold();
     if (subscribedBridge === ctx.pageBridge) {
       if (graphqlHandler) subscribedBridge?.off("graphql", graphqlHandler);
       graphqlHandler = undefined;
@@ -146,7 +162,13 @@ export function getRecentCapturedPayloads(): typeof recentPayloads {
   return [...recentPayloads];
 }
 
+function endHold(): void {
+  hold?.end();
+  hold = undefined;
+}
+
 async function onCaptured(payload: SanitizedCapturedGraphqlPayload, epoch: number): Promise<void> {
+  await hold?.over;
   const ctx = activeContext;
   if (epoch !== captureEpoch || !ctx || !payload || typeof payload.url !== "string") {
     return;
@@ -155,7 +177,9 @@ async function onCaptured(payload: SanitizedCapturedGraphqlPayload, epoch: numbe
     return;
   }
   try {
-    if (await persistPayload(ctx, payload.url, payload.operation, payload.body, epoch)) {
+    const saved = persistPayload(ctx, payload.url, payload.operation, payload.body, epoch);
+    saving = saved.catch(() => undefined);
+    if (await saved) {
       recordPayload(payload.url, payload.status, payload.bytes);
       noteCaptureSave(ctx);
     }

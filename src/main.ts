@@ -99,6 +99,8 @@ const EXTENSION_LAZY =
   typeof __AVIARY_EXTENSION_LAZY__ === "boolean" && __AVIARY_EXTENSION_LAZY__;
 const EXTENSION_PANEL_RESOURCE = "chunks/extension-panel.js";
 const TRANSLATIONS_WAIT_MS = 2000;
+/** Longer than X takes to answer a reload, so a page that is really going has gone by then. */
+const STAYS_AFTER_MS = 3000;
 
 interface ExtensionPanelModule {
   optionalFeatureModules: typeof optionalFeatureModules;
@@ -744,21 +746,40 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
       );
     }
 
-    // A top-level navigation tears down the document without giving the normal UI path a chance
-    // to stop features. Let capture queues flush and release their storage fences before the page
-    // disappears, so the next X route can save settings immediately instead of waiting for a dead
-    // tab's lease to expire.
-    let pageTeardownStarted = false;
-    const onPageExit = (): void => {
-      if (pageTeardownStarted) return;
-      pageTeardownStarted = true;
-      void activeApp?.destroy();
+    // A page that closes halfway through a save leaves its storage lock behind, and the next one
+    // waits for that to expire. So captures save what they have and hold the rest from the first
+    // sign that the page is going. It may not be. `beforeunload` also fires when the reader then
+    // presses Stay or the link was a download, and Back can bring a page out of the browser's cache.
+    let staysTimer: ReturnType<typeof setTimeout> | undefined;
+    const leave = (): void => {
+      clearTimeout(staysTimer);
+      context.leaving = true;
+      void registry.leaveAll(context);
     };
-    globalThis.addEventListener("pagehide", onPageExit, { once: true });
-    globalThis.addEventListener("beforeunload", onPageExit, { once: true });
+    const stay = (): void => {
+      clearTimeout(staysTimer);
+      context.leaving = false;
+      void context.requestApply();
+    };
+    const onBeforeUnload = (): void => {
+      leave();
+      staysTimer = setTimeout(stay, STAYS_AFTER_MS);
+    };
+    const onPageHide = (event: PageTransitionEvent): void => {
+      if (event.persisted) leave();
+      else void activeApp?.destroy();
+    };
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (event.persisted) stay();
+    };
+    globalThis.addEventListener("beforeunload", onBeforeUnload);
+    globalThis.addEventListener("pagehide", onPageHide);
+    globalThis.addEventListener("pageshow", onPageShow);
     stops.push(() => {
-      globalThis.removeEventListener("pagehide", onPageExit);
-      globalThis.removeEventListener("beforeunload", onPageExit);
+      clearTimeout(staysTimer);
+      globalThis.removeEventListener("beforeunload", onBeforeUnload);
+      globalThis.removeEventListener("pagehide", onPageHide);
+      globalThis.removeEventListener("pageshow", onPageShow);
     });
 
     const observerRoot = document.body ?? document.documentElement;

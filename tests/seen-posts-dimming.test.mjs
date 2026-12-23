@@ -512,73 +512,76 @@ test("enabling the setting after boot starts working without a reload", async ()
   assert.notEqual(result.returning, "1", "and a returning post must then fade");
 });
 
-test("destroy waits for the pending write instead of resolving ahead of it", async () => {
-  const persisted = await page.evaluate(
-    async ({ first }) => {
-      AviarySeen.resetSeenPostsState();
-      let now = 0;
-      const timers = [];
-      const observers = [];
-      AviarySeen.setSeenPostsTestSeams({
-        now: () => now,
-        setTimeout(callback, delay) {
-          const timer = { callback, due: now + delay, cancelled: false };
-          timers.push(timer);
-          return timer;
-        },
-        clearTimeout(timer) {
-          timer.cancelled = true;
-        },
-        createObserver(callback) {
-          const observer = { callback, observe() {}, disconnect() {} };
-          observers.push(observer);
-          return observer;
+for (const ends of ["destroy", "leave"]) {
+  test(`${ends} waits for the pending write instead of resolving ahead of it`, async () => {
+    const persisted = await page.evaluate(
+      async ({ first, ends }) => {
+        AviarySeen.resetSeenPostsState();
+        let now = 0;
+        const timers = [];
+        const observers = [];
+        AviarySeen.setSeenPostsTestSeams({
+          now: () => now,
+          setTimeout(callback, delay) {
+            const timer = { callback, due: now + delay, cancelled: false };
+            timers.push(timer);
+            return timer;
+          },
+          clearTimeout(timer) {
+            timer.cancelled = true;
+          },
+          createObserver(callback) {
+            const observer = { callback, observe() {}, disconnect() {} };
+            observers.push(observer);
+            return observer;
+          }
+        });
+        const values = new Map();
+        const storage = {
+          async get(key, fallback) {
+            return values.has(key) ? values.get(key) : fallback;
+          },
+          async set(key, value) {
+            // A real backend does not settle in the same tick, which is what made the missing await
+            // invisible: `flush` returns void, so `await flush()` awaited undefined.
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            values.set(key, JSON.parse(JSON.stringify(value)));
+          }
+        };
+        const settings = AviarySeen.normalizeSettings({ filter: { dimSeenPosts: true } });
+        const ctx = {
+          settings,
+          storage,
+          route: { href: "https://x.com/home", path: "/home", surface: "home" },
+          diagnostics: { info() {}, warn() {}, error() {} }
+        };
+        document.body.innerHTML = first;
+        await AviarySeen.seenPostsFeature.init(ctx);
+        observers.at(-1)?.callback([...document.querySelectorAll('article[data-testid="tweet"]')].map((target) => ({
+          target,
+          isIntersecting: true,
+          intersectionRatio: 1,
+          boundingClientRect: { height: 100 },
+          intersectionRect: { height: 100 },
+          rootBounds: { height: 800 }
+        })));
+        now = 1000;
+        for (const timer of timers) {
+          if (!timer.cancelled && timer.due <= now) {
+            timer.cancelled = true;
+            timer.callback();
+          }
         }
-      });
-      const values = new Map();
-      const storage = {
-        async get(key, fallback) {
-          return values.has(key) ? values.get(key) : fallback;
-        },
-        async set(key, value) {
-          // A real backend does not settle in the same tick, which is what made the missing await
-          // invisible: `flush` returns void, so `await flush()` awaited undefined.
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          values.set(key, JSON.parse(JSON.stringify(value)));
-        }
-      };
-      const settings = AviarySeen.normalizeSettings({ filter: { dimSeenPosts: true } });
-      const ctx = {
-        settings,
-        storage,
-        route: { href: "https://x.com/home", path: "/home", surface: "home" },
-        diagnostics: { info() {}, warn() {}, error() {} }
-      };
-      document.body.innerHTML = first;
-      await AviarySeen.seenPostsFeature.init(ctx);
-      observers.at(-1)?.callback([...document.querySelectorAll('article[data-testid="tweet"]')].map((target) => ({
-        target,
-        isIntersecting: true,
-        intersectionRatio: 1,
-        boundingClientRect: { height: 100 },
-        intersectionRect: { height: 100 },
-        rootBounds: { height: 800 }
-      })));
-      now = 1000;
-      for (const timer of timers) {
-        if (!timer.cancelled && timer.due <= now) {
-          timer.cancelled = true;
-          timer.callback();
-        }
-      }
-      await AviarySeen.seenPostsFeature.destroy(ctx);
+        await AviarySeen.seenPostsFeature[ends](ctx);
 
-      // Read the store the moment destroy resolves. Anything marked must already be on disk.
-      const stored = values.get("aviary.seenPosts.v1");
-      return Object.keys(stored?.seen ?? {}).length;
-    },
-    { first: TIMELINE(["111", "222"]) }
-  );
+        // Read the store the moment it resolves. Anything marked must already be on disk.
+        const stored = Object.keys(values.get("aviary.seenPosts.v1")?.seen ?? {}).length;
+        await AviarySeen.seenPostsFeature.destroy(ctx);
+        return stored;
+      },
+      { first: TIMELINE(["111", "222"]), ends }
+    );
 
-  assert.equal(persisted, 2, "every post marked before teardown must be persisted by the time destroy resolves");
-});
+    assert.equal(persisted, 2, `every post marked before must be persisted by the time ${ends} resolves`);
+  });
+}

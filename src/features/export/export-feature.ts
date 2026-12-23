@@ -99,6 +99,11 @@ export const exportFeature: FeatureModule = {
     await next;
   },
 
+  async leave(ctx) {
+    lifecycleQueue = lifecycleQueue.then(() => finishCaptureSession(ctx));
+    await lifecycleQueue;
+  },
+
   async destroy(ctx) {
     // A queued append must settle before the final finish, otherwise a late mutation can reopen
     // the job after teardown has marked it done.
@@ -780,6 +785,8 @@ async function reconcileExportState(
     lastExportEnabled = false;
     return;
   }
+
+  if (ctx.leaving) return;
 
   // Capture-as-you-scroll stays open for the enabled session. A missing active id is also a
   // recoverable start failure, so the next apply may retry without duplicating a healthy job.

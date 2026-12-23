@@ -123,15 +123,10 @@ export const seenPostsFeature: FeatureModule = {
     }
   },
 
+  leave: saveWaiting,
+
   async destroy(ctx) {
-    // The flush is coalesced on a 1.5s timer, so tearing down without it discarded up to that much
-    // of what the user had just scrolled past. `flush` only queues the write onto its own tail and
-    // returns void, so awaiting it awaited `undefined` and resolved before the write landed --
-    // exactly the loss this was meant to prevent. `settled()` is the part worth waiting for.
-    store?.flush(now());
-    catchUpStore?.flush(now());
-    await store?.settled();
-    await catchUpStore?.settled();
+    await saveWaiting();
     teardown();
     ctx.diagnostics.info("Seen-post dimming removed");
   },
@@ -143,6 +138,19 @@ export const seenPostsFeature: FeatureModule = {
     };
   }
 };
+
+/**
+ * The flush is coalesced on a 1.5s timer, so leaving without it discarded up to that much of what
+ * the user had just scrolled past. `flush` only queues the write onto its own tail and returns
+ * void, so awaiting it awaited `undefined` and resolved before the write landed -- exactly the loss
+ * this was meant to prevent. `settled()` is the part worth waiting for.
+ */
+async function saveWaiting(): Promise<void> {
+  store?.flush(now());
+  catchUpStore?.flush(now());
+  await store?.settled();
+  await catchUpStore?.settled();
+}
 
 function seenDimmingEnabled(ctx: FeatureContext): boolean {
   const surfaces = ctx.settings.filter.dimSeenSurfaces;

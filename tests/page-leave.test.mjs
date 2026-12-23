@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+import { importSourceEntry } from "./helpers/source-import.mjs";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const abs = (file) => path.resolve(root, file).replace(/\\/g, "/");
+
+let browser;
+let context;
+let page;
+let server;
+let origin;
+let temp;
+
+before(async () => {
+  temp = await mkdtemp(path.join(tmpdir(), "aviary-page-leave-"));
+  const entry = path.join(temp, "entry.ts");
+  await writeFile(
+    entry,
+    [
+      `export { boot } from ${JSON.stringify(abs("src/main.ts"))};`,
+      `export { getCheckpointStore } from ${JSON.stringify(abs("src/features/export/export-feature.ts"))};`
+    ].join("\n"),
+    "utf8"
+  );
+  const { outputFiles } = await build({
+    entryPoints: [entry], bundle: true, format: "iife", globalName: "Aviary",
+    platform: "browser", target: "es2022", logLevel: "silent", write: false
+  });
+  const fixture = (await readFile(path.join(root, "tests/smoke/current-x-home.html"), "utf8"))
+    .replace("</body>", '<script src="/aviary.js"></script></body>');
+  server = http.createServer((request, response) => {
+    const [type, body] = {
+      "/home": ["text/html; charset=utf-8", fixture],
+      "/other": ["text/html; charset=utf-8", "<!doctype html><title>Somewhere else</title>"],
+      "/aviary.js": ["text/javascript; charset=utf-8", outputFiles[0].text]
+    }[request.url] ?? [];
+    response.writeHead(type ? 200 : 204, type ? { "content-type": type } : {});
+    response.end(body);
+  });
+  await new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  origin = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({ headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  server?.close();
+  await rm(temp, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+  context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  page = await context.newPage();
+  await page.goto(`${origin}/home`);
+  await page.evaluate(async () => {
+    window.app = await Aviary.boot({ source: "userscript" });
+    app.context.settings.export.enabled = true;
+    await app.context.saveSettings();
+    await app.context.requestApply();
+  });
+});
+
+afterEach(() => context?.close());
+
+const look = () => page.evaluate(() => ({
+  ready: document.documentElement.dataset.avReady,
+  panels: document.querySelectorAll("#av-control-center").length,
+  features: app.registry.ids().filter((id) => app.registry.isActive(id)).length,
+  sessions: (Aviary.getCheckpointStore()?.list() ?? []).map((job) => job.status)
+}));
+
+/** Adds a post the way X does, and waits for Aviary to find it. */
+const addPost = (id) => page.evaluate(async (tweetId) => {
+  const cell = document.querySelector("article").closest('[data-testid="cellInnerDiv"]') ?? document.querySelector("article");
+  const copy = cell.cloneNode(true);
+  copy.querySelectorAll("[data-av-media-slot], [class^='av-']").forEach((node) => node.remove());
+  copy.querySelectorAll('a[href*="/status/"]').forEach((link) => {
+    link.href = link.getAttribute("href").replace(/status\/\d+/, `status/${tweetId}`);
+  });
+  cell.after(copy);
+  const found = () => Aviary.getCheckpointStore()?.list()
+    .some((job) => Aviary.getCheckpointStore().records(job.jobId).some((record) => record.tweetId === tweetId)) === true;
+  const deadline = Date.now() + 8000;
+  while (!found() && Date.now() < deadline) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  }
+  return found();
+}, id);
+
+test("choosing Stay when X asks \"Leave site?\" keeps Aviary running", async () => {
+  const before = await look();
+  assert.equal(before.ready, "true");
+  assert.equal(await addPost("1900000000000000501"), true, "the test needs a post Aviary can find");
+
+  await page.evaluate(() => {
+    addEventListener("beforeunload", (event) => event.preventDefault());
+  });
+  // The browser only asks once the reader has touched the page.
+  await page.mouse.click(640, 5);
+  const asked = page.waitForEvent("dialog");
+  await page.evaluate(() => {
+    setTimeout(() => {
+      location.href = "/other";
+    });
+  });
+  const dialog = await asked;
+  assert.equal(dialog.type(), "beforeunload");
+  await dialog.dismiss();
+
+  assert.equal(await addPost("1900000000000000502"), true, "posts must still be saved");
+  const after = await look();
+  assert.equal(new URL(page.url()).pathname, "/home");
+  assert.deepEqual([after.ready, after.panels, after.features], [before.ready, before.panels, before.features]);
+});
+
+test("a page the browser brings back still has Aviary", async () => {
+  const before = await look();
+  // Headless Chromium never keeps a page, so these are the events it would send.
+  const goAndReturn = (id) => page.evaluate(async (tweetId) => {
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200);
+    });
+    const away = {
+      ready: document.documentElement.dataset.avReady,
+      sessions: Aviary.getCheckpointStore().list().map((job) => job.status)
+    };
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    return { away, tweetId };
+  }, id);
+
+  for (const id of ["1900000000000000503", "1900000000000000504"]) {
+    const { away } = await goAndReturn(id);
+    assert.ok(!away.sessions.includes("running"), `a kept page can be dropped without another word: ${away.sessions}`);
+    assert.equal(away.ready, "true");
+    assert.equal(await addPost(id), true, "posts must still be saved");
+  }
+  const after = await look();
+  assert.deepEqual([after.ready, after.panels, after.features], [before.ready, before.panels, before.features]);
+});
+
+test("the browser's last word that a page is gone still shuts Aviary down", async () => {
+  await page.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+  });
+  await page.waitForFunction(() => document.documentElement.dataset.avReady === undefined, undefined, { timeout: 8000 });
+  assert.equal(await page.evaluate(() => document.querySelectorAll("#av-control-center").length), 0);
+});
+
+test("a page that really closes has saved its posts and left no lock behind", async () => {
+  assert.equal(await addPost("1900000000000000505"), true);
+  await page.evaluate(() => {
+    location.href = "/other";
+  });
+  await page.waitForURL("**/other");
+  await page.goto(`${origin}/home`);
+  const left = await page.evaluate(async () => {
+    const locks = Object.keys(localStorage).filter((key) => key.includes(".lock."));
+    const started = performance.now();
+    window.app = await Aviary.boot({ source: "userscript" });
+    const jobs = Aviary.getCheckpointStore();
+    return {
+      locks,
+      took: performance.now() - started,
+      sessions: jobs.list().map((job) => job.status),
+      posts: jobs.list().flatMap((job) => jobs.records(job.jobId).map((record) => record.tweetId))
+    };
+  });
+  assert.deepEqual(left.locks, []);
+  assert.ok(left.took < 10_000, `starting again took ${Math.round(left.took)} ms`);
+  assert.ok(left.posts.includes("1900000000000000505"));
+  assert.ok(left.sessions.includes("completed"), left.sessions.join());
+});
+
+/** Capture on its own, with a store that takes a moment, the way a real one does. */
+async function openCapture() {
+  const { networkCaptureFeature, exportFeature } = await importSourceEntry([
+    "src/features/export/network-capture.ts",
+    "src/features/export/export-feature.ts"
+  ]);
+  const values = new Map();
+  let hear;
+  const ctx = {
+    pageBridge: {
+      status: () => "connected",
+      reason: () => "",
+      on(_kind, handler) {
+        hear = handler;
+      },
+      off() {}
+    },
+    route: { href: "https://x.com/home", surface: "home", path: "/home" },
+    settings: { export: { preserveRawPayloads: true, enabled: false, autoDiscoverQueryIds: false, formats: ["json"] } },
+    storage: {
+      async get(key, fallback) {
+        return values.has(key) ? structuredClone(values.get(key)) : fallback;
+      },
+      async set(key, value) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+        values.set(key, structuredClone(value));
+      },
+      async remove(key) {
+        values.delete(key);
+      }
+    },
+    diagnostics: { info() {}, warn() {}, error() {} },
+    auditLog: { record: async () => {} }
+  };
+  await exportFeature.init(ctx);
+  networkCaptureFeature.init(ctx);
+  return {
+    capture: networkCaptureFeature,
+    ctx,
+    respond(operation) {
+      const body = JSON.stringify({ data: { from: operation } });
+      hear({
+        url: `https://x.com/i/api/graphql/abc/${operation}`, operation, status: 200,
+        bytes: body.length, at: new Date().toISOString(), body
+      });
+    },
+    saved: (operation) => JSON.stringify([...values.values()]).includes(`graphql:${operation}`)
+  };
+}
+
+const wait = (ms) => new Promise((resolve) => {
+  setTimeout(resolve, ms);
+});
+
+test("while the page may be closing, the response being saved is finished and later ones wait", async () => {
+  const { capture, ctx, respond, saved } = await openCapture();
+  respond("HomeTimeline");
+  await wait(5);
+  assert.equal(saved("HomeTimeline"), false, "the test needs to leave in the middle of a save");
+
+  ctx.leaving = true;
+  await capture.leave(ctx);
+  assert.equal(saved("HomeTimeline"), true, "leaving must wait for the save under way");
+  respond("UserTweets");
+  capture.apply(ctx);
+  await wait(200);
+  assert.equal(saved("UserTweets"), false, "a save started now could be cut off halfway");
+
+  ctx.leaving = false;
+  capture.apply(ctx);
+  await wait(300);
+  assert.equal(saved("UserTweets"), true, "nothing X sent in between may be lost when the page stays");
+  await capture.destroy(ctx);
+});
+
+test("a page that closes while responses wait still shuts down", async () => {
+  const { capture, ctx, respond, saved } = await openCapture();
+  ctx.leaving = true;
+  await capture.leave(ctx);
+  respond("HomeTimeline");
+  const ended = await Promise.race([capture.destroy(ctx).then(() => "stopped"), wait(2000).then(() => "stuck")]);
+  assert.equal(ended, "stopped");
+  assert.equal(saved("HomeTimeline"), false);
+});
