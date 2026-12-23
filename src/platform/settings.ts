@@ -402,6 +402,8 @@ export interface AviarySettings {
     copyMediaLinks: boolean;
     /** Add a post-level Card action that renders a local PNG card carrying alt text and media ownership. */
     postCardButton: boolean;
+    /** Right-clicking post media opens the browser's menu instead of X's. */
+    browserContextMenu: boolean;
     preferOriginalImages: boolean;
     inlineOriginalImages: boolean;
     filenameTemplate: string;
@@ -598,6 +600,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     buttons: true,
     copyMediaLinks: false,
     postCardButton: false,
+    browserContextMenu: false,
     preferOriginalImages: true,
     inlineOriginalImages: false,
     filenameTemplate: "{handle}_{tweetId}_{index}",
@@ -1068,6 +1071,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
       buttons: booleanValue(media.buttons, DEFAULT_SETTINGS.media.buttons),
       copyMediaLinks: booleanValue(media.copyMediaLinks, DEFAULT_SETTINGS.media.copyMediaLinks),
       postCardButton: booleanValue(media.postCardButton, DEFAULT_SETTINGS.media.postCardButton),
+      browserContextMenu: booleanValue(media.browserContextMenu, DEFAULT_SETTINGS.media.browserContextMenu),
       preferOriginalImages: booleanValue(media.preferOriginalImages, DEFAULT_SETTINGS.media.preferOriginalImages),
       inlineOriginalImages: booleanValue(media.inlineOriginalImages, DEFAULT_SETTINGS.media.inlineOriginalImages),
       filenameTemplate: stringValue(media.filenameTemplate, DEFAULT_SETTINGS.media.filenameTemplate, 160),

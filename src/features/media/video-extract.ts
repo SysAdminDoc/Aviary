@@ -37,6 +37,20 @@ export const VIDEO_CONTAINER_SELECTOR =
   '[data-testid="videoPlayer"], [data-testid="videoComponent"]';
 
 /**
+ * The post photo or video under a click, or null for anything else, a chat's pictures included.
+ *
+ * X often places controls over the `<video>`, so the player wins over an inner poster or wrapper.
+ */
+export function postMediaAt(target: EventTarget | null): { article: Element; host: HTMLElement } | null {
+  if (!(target instanceof Element)) return null;
+  const host =
+    target.closest<HTMLElement>(VIDEO_CONTAINER_SELECTOR) ??
+    target.closest<HTMLElement>('[data-testid="tweetPhoto"]');
+  const article = host?.closest('article[data-testid="tweet"]');
+  return host && article ? { article, host } : null;
+}
+
+/**
  * X nests `videoComponent` inside `videoPlayer` on current routes. Return the innermost matched
  * container that owns each actual <video>, otherwise callers decorate the same player twice.
  */

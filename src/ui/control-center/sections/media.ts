@@ -40,6 +40,17 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   );
   rows.push(
     ctx.toggleRow(
+      "Use the browser's right-click menu",
+      "X opens its own menu when you right-click a photo or video in a post. This brings back your browser's, with Save image and, in the extension, Aviary's download.",
+      ctx.options.settings.media.browserContextMenu,
+      async (checked) => {
+        ctx.options.settings.media.browserContextMenu = checked;
+        await ctx.save(checked ? "Right-click opens your browser's menu." : "Right-click menu left to X.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
       "Prefer original quality",
       "Saves the original upload, or the largest copy when X won't give that one.",
       ctx.options.settings.media.preferOriginalImages,

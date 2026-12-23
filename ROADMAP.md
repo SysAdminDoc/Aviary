@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F463: Bring back the browser's right-click menu on photos and videos
-  Why: X now opens its own menu on media, so "Download media with Aviary" and the browser's Save image can't be reached.
-  Evidence: `insin/control-panel-for-twitter#962` (7 reactions), fixed there in v4.99. `src/features/media/media-buttons.ts:426` records the clicked photo but doesn't stop X's menu. A tester noted that X Chat's own menu must be left alone.
-  Touches: `media-buttons.ts`, settings and its normalizer, the Media section, nine translations, tests.
-  Acceptance: With the setting on, right-clicking a post's photo or video opens the browser menu with Aviary's item. Right-clicking elsewhere, including X Chat, is unchanged. Checked on the signed-in new client.
-  Complexity: S
-
 - [ ] P1 — F464: Clean the address X's Copy link puts on the clipboard
   Why: "Clean tracking from links" says a copied link is the plain address, and X's share menu still adds a tracking token.
   Evidence: `insin/control-panel-for-twitter#963` (12 reactions), fixed there in v4.99. `src/features/library/clean-share-links.ts` changes links on the page only, and its list has no `a` parameter for X addresses.

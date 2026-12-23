@@ -30,6 +30,9 @@ Unit tests, source contracts, Playwright visual/reflow/a11y suites, and clean-wo
 
 Also owed here: open a repost on a signed-in Home timeline and note whether X keeps the engagement row inside or outside the original's `<article>`. `postOf()` handles a flat repost and both nested shapes in tests, so this only says which one X really uses.
 
+Also owed on the same session:
+- **Use the browser's right-click menu** (Downloads): on Home and on one open post, right-click a photo and a video. The browser's menu should open with Save image and "Download media with Aviary". Then right-click a picture in X Chat, where X's own menu should still open. Tests cover a page whose handlers sit on the document, as X's do.
+
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check before cutting `v1.55.0`.
 
 ## F375: Release v1.55.0 waits on the CRX signing key

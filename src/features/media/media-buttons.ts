@@ -34,6 +34,7 @@ import { DOWNLOAD_BUTTON_TIMEOUT_MS, sharedDownloadWatcher } from "./download-wa
 import {
   compareVariantQuality,
   isSaveableVariantUrl,
+  postMediaAt,
   VIDEO_CONTAINER_SELECTOR,
   type VideoVariant
 } from "./video-extract.ts";
@@ -428,7 +429,8 @@ function installContextDownload(ctx: FeatureContext): void {
       ? contextTarget(event.target)
       : undefined;
   };
-  document.addEventListener("contextmenu", contextMenuListener, true);
+  // On the window, beside browser-context-menu.ts, which stops the event before the document.
+  window.addEventListener("contextmenu", contextMenuListener, true);
 
   extensionMessageListener = (message, sender, sendResponse) => {
     if (isMediaContextPermissionDeniedMessage(message, sender)) {
@@ -462,7 +464,7 @@ function installContextDownload(ctx: FeatureContext): void {
 
 function uninstallContextDownload(): void {
   if (contextMenuListener) {
-    document.removeEventListener("contextmenu", contextMenuListener, true);
+    window.removeEventListener("contextmenu", contextMenuListener, true);
     contextMenuListener = undefined;
   }
   const onMessage = globalThis.chrome?.runtime?.onMessage;
@@ -474,20 +476,10 @@ function uninstallContextDownload(): void {
 }
 
 function contextTarget(rawTarget: EventTarget | null): PendingContextTarget | undefined {
-  if (!(rawTarget instanceof Element)) {
-    return undefined;
-  }
-  // X often places controls over the <video>, so prefer the semantic player ancestor over an
-  // inner poster/image wrapper. The native context-menu item is registered for all X contexts;
-  // this page-side target is what tells it which actual post media the user right-clicked.
-  const host =
-    rawTarget.closest<HTMLElement>(VIDEO_CONTAINER_SELECTOR) ??
-    rawTarget.closest<HTMLElement>('[data-testid="tweetPhoto"]');
-  const article = host?.closest('article[data-testid="tweet"]');
-  if (!host || !article) {
-    return undefined;
-  }
-  return { article, host, capturedAt: Date.now() };
+  // The native context-menu item is registered for all X contexts; this page-side target is what
+  // tells it which actual post media the user right-clicked.
+  const found = postMediaAt(rawTarget);
+  return found ? { ...found, capturedAt: Date.now() } : undefined;
 }
 
 async function downloadContextTarget(ctx: FeatureContext): Promise<boolean> {

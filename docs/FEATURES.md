@@ -337,6 +337,11 @@ mid-transfer. The MV3 build also adds **Download media with Aviary** to X's nati
 page-side handler maps the clicked player back to Aviary's captured direct variant, so X's
 MediaSource `blob:` playback handle is never mistaken for a file.
 
+X's rebuilt site opens its own menu when you right-click a post's photo or video, which hides that
+item along with the browser's Save image. **Downloads → Use the browser's right-click menu**
+(off by default) brings the browser's menu back on post media. Menus anywhere else, X Chat included,
+stay X's.
+
 ![Aviary post-level media download action](audit/2026-08-16/media-download-action.png)
 
 In the MV3 build `downloads` remains an optional permission. Choosing the native right-click action
