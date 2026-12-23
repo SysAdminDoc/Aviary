@@ -164,6 +164,7 @@ function refreshCompiled(ctx: FeatureContext): void {
     premium: ctx.settings.filter.premiumRule,
     media: ctx.settings.filter.mediaTypes,
     quotePosts: ctx.settings.filter.quotePosts,
+    aiMadePosts: ctx.settings.filter.aiMadePosts,
     hideGrokReplies: ctx.settings.filter.hideGrokReplies,
     engagement: {
       action: ctx.settings.filter.engagementRule,
@@ -193,6 +194,7 @@ function filterSignature(ctx: FeatureContext): string {
     filter.premiumRule,
     filter.mediaTypes,
     filter.quotePosts,
+    filter.aiMadePosts,
     filter.hideGrokReplies,
     filter.engagementRule,
     filter.engagementMetric,
@@ -310,6 +312,8 @@ function structuralCopy(ctx: FeatureContext, key: StructuralKey): string {
       return ft(ctx, "Hidden: this post is from a verified account");
     case "quote":
       return ft(ctx, "Hidden: this post quotes another");
+    case "ai":
+      return ft(ctx, "Hidden: X labels this post as made with AI");
   }
 }
 

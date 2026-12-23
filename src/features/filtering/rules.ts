@@ -30,7 +30,7 @@ import type { FilterDecision, FilterInput } from "./predicates.ts";
  * mode this repository has fixed repeatedly elsewhere.
  */
 
-export const RULE_FIELDS = ["text", "handle", "media", "verified", "link"] as const;
+export const RULE_FIELDS = ["text", "handle", "media", "verified", "link", "ai"] as const;
 export type RuleField = (typeof RULE_FIELDS)[number];
 
 export const RULE_OPERATORS = ["contains", "is", "starts", "ends", "matches"] as const;
@@ -95,7 +95,7 @@ export interface CompiledRuleSet {
 }
 
 const MEDIA_VALUES = new Set<FilterMediaKey>(["photo", "video", "gif"]);
-const BOOLEAN_FIELDS = new Set<RuleField>(["verified", "link"]);
+const BOOLEAN_FIELDS = new Set<RuleField>(["verified", "link", "ai"]);
 const MAX_RULES = 100;
 const MAX_RULE_LENGTH = 400;
 const MAX_RULE_SET_BYTES = 64 * 1024;
@@ -586,6 +586,8 @@ function compilePattern(value: string): RegExp {
 export interface RuleSignal extends FilterInput {
   /** Whether the post's own text carries an outbound link. */
   hasLink: boolean;
+  /** Whether X labels the post as made with AI. */
+  aiMade: boolean;
 }
 
 export function evaluateRules(signal: RuleSignal, rules: readonly CompiledRule[]): FilterDecision {
@@ -637,6 +639,9 @@ function evaluateCondition(signal: RuleSignal, condition: RuleCondition): boolea
   }
   if (condition.field === "link") {
     return signal.hasLink === (condition.value.toLowerCase() === "true");
+  }
+  if (condition.field === "ai") {
+    return signal.aiMade === (condition.value.toLowerCase() === "true");
   }
 
   const haystack = condition.field === "handle" ? (signal.handle ?? "") : signal.text;

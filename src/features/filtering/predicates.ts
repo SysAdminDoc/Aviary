@@ -36,6 +36,7 @@ export interface CompiledFilters {
   premium: FilterAction;
   media: Record<FilterMediaKey, boolean>;
   quotePosts: FilterAction;
+  aiMadePosts: FilterAction;
   hideGrokReplies: boolean;
   engagement: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
@@ -64,7 +65,13 @@ export type FilterDecision = "show" | "hide" | "dim";
  * subtree, add it to `STRUCTURAL_SELECTORS` and it is both read and emitted from that one table.
  * Otherwise it belongs in `decide`.
  */
-export type StructuralKey = FilterMediaKey | "premium" | "quote";
+export type StructuralKey = FilterMediaKey | "premium" | "quote" | "ai";
+
+/**
+ * Places X draws the label's sparkle for something else: the line above a post ("Bob reposted",
+ * which has a kind with this icon) and buttons.
+ */
+const NOT_A_LABEL = ':not(:is([data-testid="socialContext"], button) *)';
 
 export const STRUCTURAL_SELECTORS: Record<StructuralKey, readonly string[]> = {
   photo: ['[data-testid="tweetPhoto"] img[src*="pbs.twimg.com/media"]'],
@@ -83,6 +90,14 @@ export const STRUCTURAL_SELECTORS: Record<StructuralKey, readonly string[]> = {
     '[data-testid="quoteTweet"]',
     '[aria-labelledby="quoted"]',
     'div[role="link"][tabindex="0"] [data-testid="User-Name"]'
+  ],
+  // The labels X itself puts under a post, told apart by icon because the words come in every
+  // language: "Made with AI" (the icon, then a span), "Made with Grok Imagine" (both in one span),
+  // and the older client's "Made with AI", whose icon has no name of its own.
+  ai: [
+    `[data-icon="icon-sparkles-fill"]${NOT_A_LABEL} + span`,
+    `span > [data-icon="icon-sparkles-fill"]${NOT_A_LABEL}`,
+    `svg path[d^="M14 2c0 3.35.74 5.53 2.1 6.9"]${NOT_A_LABEL}`
   ]
 };
 
@@ -115,11 +130,16 @@ export function structuralFilterPlan(filters: CompiledFilters): {
   } else if (filters.quotePosts === "dim") {
     dim.push("quote");
   }
+  if (filters.aiMadePosts === "hide") {
+    hide.push("ai");
+  } else if (filters.aiMadePosts === "dim") {
+    dim.push("ai");
+  }
   return { hide, dim };
 }
 
 /**
- * Media and badges inside a quoted post belong to the quoted author, so every structural key but
+ * Media, badges and labels inside a quoted post belong to the quoted author, so every structural key but
  * `quote` itself is scoped out of the three quote shapes. CSS cannot ask the JS question "does
  * this role=link carry an author", so the bare focusable card counts as a boundary here; media
  * inside a link card never matches these selectors anyway.
@@ -155,6 +175,8 @@ export interface FilterInput {
   media: Record<FilterMediaKey, boolean>;
   /** Whether the post text carries an outbound link. Absent on older callers. */
   hasLink?: boolean;
+  /** Whether X labels the post as made with AI. Absent on older callers. */
+  aiMade?: boolean;
   /** Reply, repost and like counts. Absent on older callers. */
   engagement?: EngagementCounts;
 }
@@ -165,6 +187,7 @@ export interface TweetSignal {
   premium: boolean;
   media: Record<FilterMediaKey, boolean>;
   hasLink: boolean;
+  aiMade: boolean;
   engagement: EngagementCounts;
 }
 
@@ -176,6 +199,7 @@ export function compileFilters(input: {
   premium: FilterAction;
   media: Record<string, boolean>;
   quotePosts?: FilterAction;
+  aiMadePosts?: FilterAction;
   hideGrokReplies?: boolean;
   engagement?: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
@@ -219,6 +243,7 @@ export function compileFilters(input: {
       gif: Boolean(input.media.gif)
     },
     quotePosts: input.quotePosts ?? "off",
+    aiMadePosts: input.aiMadePosts ?? "off",
     hideGrokReplies: Boolean(input.hideGrokReplies),
     engagement: input.engagement ?? { action: "off", metric: "likes", min: 0 },
     generation: input.generation
@@ -250,7 +275,7 @@ export interface FilterVerdict {
 
 /**
  * The JS half of the decision: allowlist, user rules, keywords, regexes, engagement floor. The
- * media, verified and quote predicates are structural and live in the stylesheet the engine emits
+ * media, verified, quote and AI label predicates are structural and live in the stylesheet the engine emits
  * — see `structuralFilterPlan`. A "show" here means "nothing the JS half owns matched", which is
  * what lets the structural rules take it from there.
  */
@@ -362,6 +387,9 @@ function asRuleSignal(signal: FilterInput): RuleSignal {
     get hasLink() {
       return signal.hasLink === true;
     },
+    get aiMade() {
+      return signal.aiMade === true;
+    },
     get engagement() {
       return signal.engagement ?? EMPTY_ENGAGEMENT;
     }
@@ -383,6 +411,7 @@ export function extractTweetSignal(article: Element): TweetSignal {
   let premium: boolean | undefined;
   let media: Record<FilterMediaKey, boolean> | undefined;
   let hasLink: boolean | undefined;
+  let aiMade: boolean | undefined;
   let engagement: EngagementCounts | undefined;
 
   return {
@@ -403,6 +432,9 @@ export function extractTweetSignal(article: Element): TweetSignal {
     },
     get hasLink() {
       return (hasLink ??= readHasLink(article));
+    },
+    get aiMade() {
+      return (aiMade ??= hasStructural(article, "ai"));
     },
     get engagement() {
       return (engagement ??= readEngagement(article));

@@ -14,6 +14,7 @@
 - **Pinch to zoom.** X blocks two-finger zoom on touch screens. Turn on **Pinch to zoom** under Appearance and you can enlarge any page. It's off until you want it.
 - **Translate a post without a key.** In Chrome 138 or later on a computer, the AI button can translate a post right on your device, and nothing is sent. The translation appears under the post, with its emoji, tags and links left alone. The first time you use a language your browser downloads a language pack, and the menu tells you before you press. Other browsers keep the copied prompt.
 - **Searches can open on Latest, and replies can start in the order you like.** Two new choices under Layout, both off by default. A new search opens on Latest, and a post you open sorts its replies by newest or most liked. Aviary uses X's own tab and menu for it, once per search or post, so whatever you pick afterwards stays.
+- **Hide or dim posts X labels as made with AI.** A new choice under Content filters covers posts marked "Made with AI" or "Made with Grok Imagine", and filter rules can ask for the label with `ai is true`. It's off by default and only ever goes by X's label, never by the words or the picture.
 
 ### Changed
 

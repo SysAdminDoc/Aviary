@@ -47,6 +47,7 @@ const signal = (overrides = {}) => ({
   premium: false,
   media: { photo: false, video: false, gif: false },
   hasLink: false,
+  aiMade: false,
   ...overrides
 });
 
@@ -89,6 +90,10 @@ test("boolean fields read the signal, not the text", () => {
   assert.equal(judge(["verified is true"], signal({ premium: false })), "show");
   assert.equal(judge(["link is true"], signal({ hasLink: true })), "hide");
   assert.equal(judge(["link is false"], signal({ hasLink: true })), "show");
+  assert.equal(judge(["ai is true"], signal({ aiMade: true })), "hide");
+  assert.equal(judge(["ai is true"], signal({ text: "Made with AI" })), "show");
+  assert.equal(judge(["ai is false"], signal({ aiMade: true })), "show");
+  assert.equal(judge(["ai is false"], signal()), "hide");
 });
 
 test("the dim prefix fades instead of hiding, and hide wins when both match", () => {

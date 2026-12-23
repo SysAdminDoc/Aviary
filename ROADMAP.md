@@ -71,13 +71,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F484: Hide or dim posts X marks "Made with AI"
-  Why: Aviary filters paid partnerships but has no rule for AI-made media.
-  Evidence: `insin/control-panel-for-twitter#875` (4 reactions). The label's look on the new client needs live validation.
-  Touches: `src/features/filtering/predicates.ts`, the rules reference, the Content filters section, nine translations, tests.
-  Acceptance: A rule matches posts X has marked and never guesses from the text or image. It works in hide and dim modes.
-  Complexity: S
-
 - [ ] P3 — F485: Show the original text instead of Grok's translation
   Why: X translates posts automatically, and its own off switch is hard to find.
   Evidence: `insin/control-panel-for-twitter#869`, where the maintainer notes that the original is already loaded behind "Show original". The control's markup needs live validation.

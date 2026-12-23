@@ -122,7 +122,7 @@ test("a saved rule that can't run is named under its own box, even while filters
   }));
 
   assert.deepEqual(shown.rules, [
-    "Line 2 A rule can't check \"colour\". Use one of these: text, handle, media, verified, link"
+    "Line 2 A rule can't check \"colour\". Use one of these: text, handle, media, verified, link, ai"
   ]);
   assert.equal(shown.regex.length, 1);
   assert.match(shown.regex[0], /^Line 2 .*freeze the page/);

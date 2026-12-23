@@ -187,6 +187,7 @@ The Control Center **Content filters** page exposes:
 - Keyword and regex rule lists (one per line; `/pattern/flags` or bare patterns, case-insensitive by default), plus a per-post **Mute word** quick action with Undo toast to mute selected text straight into your filter list.
 - Whitelist of handles that are never filtered.
 - Premium/verified action selector (off / hide / dim).
+- The same choice for posts X labels "Made with AI" or "Made with Grok Imagine". Rules can ask for the label too (`ai is true`).
 - Photo, video, and GIF media-type filters.
 - Per-route activation chips (Home, Status, Profile, Search, Notifications, Messages).
 

@@ -373,6 +373,8 @@ export interface AviarySettings {
     selfRepost: FilterAction;
     /** Posts that quote another post. Structural — see features/filtering/predicates.ts. */
     quotePosts: FilterAction;
+    /** Posts X itself labels as made with AI. Never judged from the text or the picture. */
+    aiMadePosts: FilterAction;
     /**
      * Drop replies whose contribution is a picture, on a conversation route only.
      *
@@ -589,6 +591,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     // can tell one apart from an ordinary repost. "off" until then, so nothing is claimed.
     selfRepost: "off",
     quotePosts: "off",
+    aiMadePosts: "off",
     hideMediaReplies: false,
     hideGrokReplies: false,
     showReason: "dimmed",
@@ -1052,6 +1055,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
       ),
       selfRepost: enumValue(filter.selfRepost, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.selfRepost),
       quotePosts: enumValue(filter.quotePosts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.quotePosts),
+      aiMadePosts: enumValue(filter.aiMadePosts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.aiMadePosts),
       hideMediaReplies: booleanValue(
         filter.hideMediaReplies,
         DEFAULT_SETTINGS.filter.hideMediaReplies

@@ -956,6 +956,19 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
   );
 
   rows.push(
+    ctx.selectRow(
+      "Posts made with AI",
+      ctx.options.settings.filter.aiMadePosts,
+      FILTER_ACTION_OPTIONS,
+      async (value) => {
+        ctx.options.settings.filter.aiMadePosts = ctx.coerceFilterAction(value);
+        await ctx.save("AI post filter saved.");
+      },
+      "Posts X labels \"Made with AI\" or \"Made with Grok Imagine\". Aviary goes by that label alone, so an AI post without it stays."
+    )
+  );
+
+  rows.push(
     ctx.toggleRow(
       "Hide replies with images, GIFs or video",
       "Under a post you open, hides every reply with a photo, a GIF or a video, captioned or not. The post itself stays. This works on its own, even with filters off.",
@@ -1085,7 +1098,7 @@ function ruleSyntaxGuide(ctx: PanelContext): HTMLElement {
   details.append(ctx.el("summary", "av-disclosure-summary", ctx.t("Rule syntax")));
   const list = ctx.el("dl", "av-syntax-list");
   const entries: Array<[string, string]> = [
-    [ctx.t("Fields"), "text, handle, media, verified, link"],
+    [ctx.t("Fields"), "text, handle, media, verified, link, ai"],
     [ctx.t("Ways to match"), "contains, is, starts, ends, matches"],
     [ctx.t("Combine"), "and, or, not"],
     [ctx.t("Fade instead of hide"), "dim: text contains giveaway"],
