@@ -375,15 +375,19 @@ function nudgeReflow(): void {
 }
 
 function ensureButton(article: Element, key: string, ctx: FeatureContext): void {
-  if (article.querySelector(`[${BUTTON_ATTR}]`)) {
+  const label = ft(ctx, "Hide");
+  const existing = article.querySelector(`[${BUTTON_ATTR}]`);
+  if (existing?.textContent === label) {
     return;
   }
+  // In another language than the rest of Aviary now is.
+  existing?.remove();
 
   const button = document.createElement("button");
   button.type = "button";
   button.className = `av-hide-button ${POST_CONTROL_CLASS}`;
   button.setAttribute(BUTTON_ATTR, "1");
-  button.textContent = ft(ctx, "Hide");
+  button.textContent = label;
   button.setAttribute("aria-label", ft(ctx, "Hide this post"));
   button.addEventListener("click", (event) => {
     event.preventDefault();

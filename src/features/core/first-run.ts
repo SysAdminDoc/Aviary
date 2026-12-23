@@ -12,6 +12,7 @@ interface FirstRunState {
 }
 
 let shown = false;
+let offerRestore = false;
 
 /**
  * A one-time explanation of what a fresh install already changed.
@@ -46,7 +47,16 @@ export const firstRunFeature: FeatureModule = {
       return;
     }
     shown = true;
-    mountNotice(ctx, await libraryIsEmpty(ctx));
+    offerRestore = await libraryIsEmpty(ctx);
+    mountNotice(ctx);
+  },
+
+  apply(ctx) {
+    const host = document.getElementById(HOST_ID);
+    if (!host || host.shadowRoot?.querySelector(".title")?.textContent === ft(ctx, "Aviary is on")) return;
+    // Its translations arrived, or the reader picked another language.
+    host.remove();
+    mountNotice(ctx);
   },
 
   destroy() {
@@ -68,7 +78,7 @@ async function libraryIsEmpty(ctx: FeatureContext): Promise<boolean> {
   }
 }
 
-function mountNotice(ctx: FeatureContext, offerRestore: boolean): void {
+function mountNotice(ctx: FeatureContext): void {
   if (document.getElementById(HOST_ID)) {
     return;
   }

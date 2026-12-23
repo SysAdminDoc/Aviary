@@ -173,6 +173,31 @@ test("the copied link is the post's own address on the chosen host", async () =>
   assert.deepEqual(observed.audit, [{ action: "link.copy", detail: { host: "fxtwitter.com" } }]);
 });
 
+test("\"Copied\" stays for its moment, and the control then names the address it copies now", async () => {
+  const observed = await page.evaluate(async () => {
+    const ctx = await window.mount("fxtwitter.com");
+    const button = window.buttons()[0];
+    const read = () => [button.textContent, button.getAttribute("aria-label")];
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    ctx.settings.links.copyLinkHost = "vxtwitter.com";
+    AviaryCopyLink.copyPostLinkFeature.apply(ctx, document);
+    const during = read();
+    for (let tries = 0; button.textContent === "Copied" && tries < 100; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const after = read();
+    ctx.settings.links.copyLinkHost = "fxtwitter.com";
+    AviaryCopyLink.copyPostLinkFeature.apply(ctx, document);
+    const changed = read();
+    await AviaryCopyLink.copyPostLinkFeature.destroy(ctx);
+    return { during, after, changed };
+  });
+  assert.deepEqual(observed.during, ["Copied", "Copied"]);
+  assert.deepEqual(observed.after, ["Copy link", "Copy this post's link (vxtwitter.com)"]);
+  assert.deepEqual(observed.changed, ["Copy link", "Copy this post's link (fxtwitter.com)"]);
+});
+
 test("the quoted post's permalink is not mistaken for this post's", async () => {
   const observed = await page.evaluate(async () => {
     const ctx = await window.mount("xcancel.com");

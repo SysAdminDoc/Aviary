@@ -695,17 +695,25 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
 
   // Before the first button is drawn, so it's already in the reader's language. English and the
   // userscript have nothing to wait for, and a slow or missing catalog only costs the translation.
-  await Promise.race([
-    loadTranslations(settings.i18n.locale).catch((error: unknown) => {
+  let translated = false;
+  const translations = loadTranslations(settings.i18n.locale).then(
+    () => {
+      translated = true;
+    },
+    (error: unknown) => {
       diagnostics.warn("Translations did not load", {
         locale: settings.i18n.locale,
         error: error instanceof Error ? error.message : String(error)
       });
-    }),
+    }
+  );
+  await Promise.race([
+    translations,
     new Promise<void>((resolve) => {
       setTimeout(resolve, TRANSLATIONS_WAIT_MS);
     })
   ]);
+  const drawnInEnglish = !translated;
 
   // An explicitly enabled export or integration feature must begin observing the page before its
   // first response arrives. The default path leaves the panel, archive, WACZ worker, and catalog
@@ -767,6 +775,12 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
         void registry.applyAll(context, document);
       })
     );
+
+    if (drawnInEnglish) {
+      void translations.then(() => {
+        if (translated && !appDestroyed) void context.requestApply();
+      });
+    }
 
     document.documentElement.dataset.avReady = "true";
     diagnostics.info("Aviary booted", { source: options.source, surface: context.route.surface });

@@ -101,6 +101,17 @@ after(() => {
   delete globalThis.chrome;
 });
 
+test("a chunk goes into the asking tab at once, without waiting for the page to be idle", async () => {
+  const injected = [];
+  const { send } = await loadBackground({
+    chrome: { scripting: { async executeScript(details) { injected.push(details); return []; } } }
+  });
+  const resource = "chunks/extension-panel-i18n.js";
+  const answer = await send({ type: "AVIARY_LOAD_PANEL", resource }, { id: "test", tab: { id: 7 } });
+  assert.deepEqual(answer, { ok: true });
+  assert.deepEqual(injected, [{ target: { tabId: 7 }, files: [resource], injectImmediately: true }]);
+});
+
 test("the version check asks for GitHub access first and sends nothing without it", async (t) => {
   const requests = t.mock.method(globalThis, "fetch", async () => new Response("// @version 99.0.0\n"));
   const refused = await loadBackground({ granted: false });

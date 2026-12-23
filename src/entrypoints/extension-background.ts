@@ -60,6 +60,7 @@ const scripting = (globalThis.chrome as typeof globalThis.chrome & {
     executeScript?(details: {
       target: { tabId: number };
       files: string[];
+      injectImmediately?: boolean;
     }): Promise<unknown>;
   };
 })?.scripting;
@@ -332,7 +333,9 @@ runtime?.onMessage?.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false, error: "Aviary panel injection is unavailable" });
       return false;
     }
-    Promise.resolve(scripting.executeScript({ target: { tabId }, files: [resource] })).then(
+    // Otherwise it waits for the last of the page's HTML, and nothing is drawn before the language.
+    const injection = { target: { tabId }, files: [resource], injectImmediately: true };
+    Promise.resolve(scripting.executeScript(injection)).then(
       () => sendResponse({ ok: true }),
       (error: unknown) => {
         console.error("[aviary] panel injection failed", errorMessage(error));

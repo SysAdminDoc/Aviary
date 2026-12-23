@@ -44,7 +44,7 @@
 
 ### Fixed
 
-- **The extension speaks your language from the first page.** With another language chosen, its buttons and messages on X stayed in English until you opened the settings once.
+- **The extension speaks your language from the first page.** With another language chosen, its buttons and messages on X stayed in English until you opened the settings once. Picking another language now also changes the buttons that are already on the page, in the userscript too.
 - The button that fetches a photo again in original quality was labeled as if it meant original posts in seven languages.
 - **"Clean tracking from links" cleans what X's Copy link copies.** It only cleaned the links on the page, so X's share menu still put its tracking tag on your clipboard. A copied post link is now the plain address. Anything else you copy is left exactly as it was.
 - **Scrolling the offline viewer no longer jumps or leaves gaps.** Long and short posts used to throw off the list, and printing only caught the posts on screen. Now it prints them all.

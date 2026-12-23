@@ -112,8 +112,19 @@ export const copyPostLinkFeature: FeatureModule = {
   }
 };
 
+function showIdle(button: HTMLButtonElement, ctx: FeatureContext): void {
+  const host = ctx.settings.links.copyLinkHost;
+  const name = `${ft(ctx, "Copy this post's link")} (${host === "" ? "x.com" : host})`;
+  if (button.getAttribute("aria-label") === name) return;
+  button.textContent = ft(ctx, "Copy link");
+  button.setAttribute("aria-label", name);
+}
+
 function decorate(article: Element, ctx: FeatureContext): void {
-  if (article.getAttribute(PROCESSED_ATTR) === "1" && article.querySelector(`[${BUTTON_ATTR}]`)) {
+  const existing = article.querySelector<HTMLButtonElement>(`[${BUTTON_ATTR}]`);
+  if (existing) {
+    // The address or the language may have changed. While it says "Copied" it's left alone.
+    if (!copyButtonResetTimers.has(existing)) showIdle(existing, ctx);
     return;
   }
   const identity = readPostIdentity(article);
@@ -123,19 +134,12 @@ function decorate(article: Element, ctx: FeatureContext): void {
     return;
   }
   article.setAttribute(PROCESSED_ATTR, "1");
-  if (article.querySelector(`[${BUTTON_ATTR}]`)) {
-    return;
-  }
 
   const button = document.createElement("button");
   button.type = "button";
   button.className = `av-copy-link-button ${POST_CONTROL_CLASS}`;
   button.setAttribute(BUTTON_ATTR, "1");
-  const label = ft(ctx, "Copy link");
-  button.textContent = label;
-  const host = ctx.settings.links.copyLinkHost;
-  const accessible = `${ft(ctx, "Copy this post's link")} (${host === "" ? "x.com" : host})`;
-  button.setAttribute("aria-label", accessible);
+  showIdle(button, ctx);
   button.setAttribute("aria-live", "polite");
   button.addEventListener("click", (event) => {
     event.preventDefault();
@@ -166,10 +170,6 @@ async function copy(article: Element, button: HTMLButtonElement, ctx: FeatureCon
     showFeatureToast(ft(ctx, "This post has no link Aviary can copy."), { owner: FEATURE_ID, ctx, tone: "error" });
     return;
   }
-  const idleLabel = button.dataset.avCopyIdleLabel ?? button.textContent ?? ft(ctx, "Copy link");
-  button.dataset.avCopyIdleLabel = idleLabel;
-  const idleName = button.dataset.avCopyIdleName ?? button.getAttribute("aria-label") ?? idleLabel;
-  button.dataset.avCopyIdleName = idleName;
   // The name is what a screen reader reads, so an outcome shown only as text went unheard.
   const show = (label: string, name: string): void => {
     button.textContent = label;
@@ -196,7 +196,7 @@ async function copy(article: Element, button: HTMLButtonElement, ctx: FeatureCon
   const timer = globalThis.setTimeout(() => {
     copyButtonResetTimers.delete(button);
     if (button.isConnected) {
-      show(idleLabel, idleName);
+      showIdle(button, ctx);
     }
   }, 1200);
   copyButtonResetTimers.set(button, timer);

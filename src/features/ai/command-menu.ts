@@ -97,6 +97,9 @@ export const aiCommandMenuFeature: FeatureModule = {
     ensureStyle();
     dropStaleTranslations();
     if (!addedNodes || addedNodes.length === 0) {
+      for (const trigger of document.querySelectorAll(`[${TRIGGER_ATTR}]`)) {
+        trigger.setAttribute("aria-label", ft(ctx, "Open Aviary AI command menu"));
+      }
       decorate(ctx, root);
       return;
     }

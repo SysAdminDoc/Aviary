@@ -126,6 +126,8 @@ let aria2History: Aria2History | undefined;
 let queue: DownloadQueue | undefined;
 let appliedPreferOriginalImages: boolean | undefined;
 let appliedCopyMediaLinks: boolean | undefined;
+/** The word on the buttons, which changes with the language and when its translations arrive. */
+let appliedLabel: string | undefined;
 let appliedMetadataVersion: number | undefined;
 let appliedIntegrations: FeatureContext["settings"]["integrations"] | undefined;
 const mediaMetadataCache = new MediaMetadataCache();
@@ -192,6 +194,7 @@ export const mediaButtonsFeature: FeatureModule = {
     applyToggleClass(ctx);
     appliedPreferOriginalImages = ctx.settings.media.preferOriginalImages;
     appliedCopyMediaLinks = ctx.settings.media.copyMediaLinks;
+    appliedLabel = ft(ctx, "Download");
     appliedMetadataVersion = mediaMetadataCache.version;
     scanArticles(document, ctx);
     ctx.diagnostics.info("Media buttons initialized", { history: history.size() });
@@ -219,6 +222,7 @@ export const mediaButtonsFeature: FeatureModule = {
       pendingContextTarget = undefined;
       appliedPreferOriginalImages = undefined;
       appliedCopyMediaLinks = undefined;
+      appliedLabel = undefined;
       appliedMetadataVersion = undefined;
       return;
     }
@@ -242,6 +246,10 @@ export const mediaButtonsFeature: FeatureModule = {
       clearDecorations();
       needsFullScan = true;
     }
+    if (appliedLabel !== undefined && appliedLabel !== ft(ctx, "Download")) {
+      clearDecorations();
+      needsFullScan = true;
+    }
     if (
       appliedMetadataVersion !== undefined &&
       appliedMetadataVersion !== mediaMetadataCache.version
@@ -256,6 +264,7 @@ export const mediaButtonsFeature: FeatureModule = {
     }
     appliedPreferOriginalImages = ctx.settings.media.preferOriginalImages;
     appliedCopyMediaLinks = ctx.settings.media.copyMediaLinks;
+    appliedLabel = ft(ctx, "Download");
     appliedMetadataVersion = mediaMetadataCache.version;
     ensureMediaStyle();
     if (needsFullScan || !addedNodes || addedNodes.length === 0) {
@@ -293,6 +302,7 @@ export const mediaButtonsFeature: FeatureModule = {
     queue = undefined;
     appliedPreferOriginalImages = undefined;
     appliedCopyMediaLinks = undefined;
+    appliedLabel = undefined;
     appliedMetadataVersion = undefined;
     appliedIntegrations = undefined;
     mediaMetadataCache.clear();
