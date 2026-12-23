@@ -119,10 +119,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Touches: the ZIP writers, tests that read the result back with an outside reader.
   Acceptance: A 70,000 entry archive opens with a standard ZIP reader and lists every entry. Smaller archives stay byte for byte the same.
   Complexity: S
-
-- [ ] P3 — F494: Stop counting old bookmarks as removed each time a full library is synced
-  Why: At the size limit, syncing X's older bookmarks adds and drops the same ones on every visit, and the removed count grows each time.
-  Evidence: `mirror` in `src/features/library/bookmarks.ts` adds first and trims after.
-  Touches: `bookmarks.ts`, bookmark tests.
-  Acceptance: Syncing the same old bookmarks twice into a full library changes neither the library nor the removed count.
-  Complexity: S

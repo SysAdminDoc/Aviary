@@ -496,7 +496,8 @@ export class BookmarkStore {
 
   /**
    * Changes what is stored under the lock, then brings it back within the limit and counts what
-   * that cost. Memory follows only once the write has landed.
+   * that cost. Memory follows only once the write has landed. A post that never got in isn't a cost:
+   * X lists the same old bookmarks on every visit, and each visit would count them again.
    *
    * `justAdded` is read after `change` has run, so it can name an entry that call created.
    */
@@ -510,9 +511,11 @@ export class BookmarkStore {
       emptyState(),
       (stored) => {
         const before = readState(stored);
+        const held = new Set(before.entries.map((entry) => entry.id));
         const changed = change(before.entries);
         const entries = trimToLimit(changed, this.#limit, justAdded());
-        const dropped = changed.length - entries.length;
+        const kept = new Set(entries.map((entry) => entry.id));
+        const dropped = changed.filter((entry) => held.has(entry.id) && !kept.has(entry.id)).length;
         if (dropped === 0) return { ...before, entries };
         return {
           entries,

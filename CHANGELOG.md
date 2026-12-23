@@ -88,6 +88,7 @@
 - **Photos nobody described aren't captioned "Image".** X fills in that word itself, and exports and the media gallery took it for the author's description.
 - **Polls, Community Notes and link cards are saved on X's new site again.** X's rebuilt site dropped the labels Aviary found them by, so exports and snapshots left them out and said nothing. Poll choices, their shares and the vote count, the note's text, and a link card's title and address are now read from both sites. A Community Note also keeps its line breaks, where the heading used to run straight into the note.
 - **An outage no longer wipes the aria2 history or the list of X's query names.** When Aviary couldn't read either one, it took that for an empty list and could save the empty list back over the real one. It now waits for a read that works. Files you send to aria2 in the meantime are added once it does.
+- **The count of removed bookmarks stops climbing on its own.** Once the library was full, scrolling past the same old bookmarks on X counted them as removed on every visit, though they had never been saved. Only a post that was in your library and had to go counts now.
 
 ## 1.54.3 (2026-12-22)
 
