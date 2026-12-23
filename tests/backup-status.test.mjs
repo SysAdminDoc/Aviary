@@ -19,7 +19,10 @@ const daysAgo = (days) => new Date(NOW.getTime() - days * DAY).toISOString();
 
 const {
   backupSummary,
+  countItemsSavedAfter,
   countLibraryItems,
+  dateAfterRestore,
+  readCountedItems,
   readBackupStatus,
   recordBackup,
   checkBackupReminder,
@@ -83,6 +86,12 @@ const library = (posts, extra = []) => ({
   }
 });
 
+/** The first `count` posts were captured before any backup in these tests was made. */
+const alreadySaved = (seeded, count) => {
+  for (const entry of seeded[CHECKPOINTS].records["capture-1"].slice(0, count)) entry.capturedAt = daysAgo(80);
+  return seeded;
+};
+
 function context(store, { reminder = true, profile } = {}) {
   const settings = normalizeSettings({});
   settings.export.backupReminder = reminder;
@@ -125,13 +134,40 @@ test("the summary gives the last date and what came in since, per profile", asyn
   });
 });
 
+test("new items count even when old ones made room for them", async () => {
+  const seeded = library(3);
+  for (const [index, entry] of seeded[CHECKPOINTS].records["capture-1"].entries()) {
+    entry.capturedAt = index === 0 ? daysAgo(9) : daysAgo(1);
+  }
+  // Seen before the backup by one job and after it by another, so it isn't new.
+  seeded[CHECKPOINTS].records["capture-2"] = [{ ...post(1), capturedAt: daysAgo(8) }];
+  // Opening X's own list moves every bookmark's capturedAt, so only the id says when it came in.
+  const bookmark = (days) => ({ id: `bm-${Date.parse(daysAgo(days))}-1-abc`, tweetId: String(days), capturedAt: daysAgo(1) });
+  seeded[BOOKMARKS] = { entries: [bookmark(9), bookmark(2), { id: "from-elsewhere", capturedAt: daysAgo(1) }] };
+  const store = disk(seeded);
+  assert.equal(countItemsSavedAfter(await readCountedItems(store.storage), daysAgo(4)), 2);
+  await recordBackup(store.storage, { a: 5 }, daysAgo(4));
+  assert.deepEqual(backupSummary(await readBackupStatus(store.storage), { a: 5 }, { a: 2 }), {
+    lastAt: daysAgo(4), added: 2, total: 5
+  });
+});
+
+test("a restore keeps the later of the file's date and this browser's own last backup", () => {
+  const now = new Date();
+  assert.equal(dateAfterRestore(undefined, daysAgo(5), now), daysAgo(5));
+  assert.equal(dateAfterRestore(daysAgo(9), daysAgo(5), now), daysAgo(5));
+  assert.equal(dateAfterRestore(daysAgo(2), daysAgo(5), now), daysAgo(2));
+  assert.equal(dateAfterRestore(undefined, daysAgo(-400), now), now.toISOString(), "a wrong clock must not end the reminders");
+  assert.equal(dateAfterRestore(daysAgo(2), "not a date", now), daysAgo(2));
+});
+
 test("with no backup, everything counts as not backed up", async () => {
   const status = await readBackupStatus(disk().storage);
   assert.deepEqual(backupSummary(status, { a: 12 }), { lastAt: null, added: 12, total: 12 });
 });
 
 test("the reminder comes after 30 days with 50 new items, and only once", async () => {
-  const store = disk({ ...library(60), [STATUS]: { version: 1, since: daysAgo(90), last: { at: daysAgo(31), items: { "": 5 } } } });
+  const store = disk({ ...alreadySaved(library(60), 5), [STATUS]: { version: 1, since: daysAgo(90), last: { at: daysAgo(31), items: { "": 5 } } } });
   const ctx = context(store);
   assert.deepEqual(await checkBackupReminder(ctx, NOW), { days: 31, added: 55, never: false });
   assert.equal(await checkBackupReminder(ctx, new Date(NOW.getTime() + 2 * DAY)), null);
@@ -148,7 +184,7 @@ test("a new backup makes the next reminder possible again", async () => {
 
 test("there's no reminder at 29 days, at 49 items, or when it's switched off", async () => {
   const at = (days, items) => ({
-    ...library(60),
+    ...alreadySaved(library(60), items),
     [STATUS]: { version: 1, since: daysAgo(90), last: { at: daysAgo(days), items: { "": items } } }
   });
   assert.equal(await checkBackupReminder(context(disk(at(29, 0))), NOW), null);

@@ -172,7 +172,10 @@ before(async () => {
   await writeFile(
     entry,
     `export * from ${JSON.stringify(abs("src/platform/x-dom-adapter.ts"))};\n` +
-      `export { xDomAdapterFeature } from ${JSON.stringify(abs("src/features/core/x-dom-adapter.ts"))};\n`,
+      `export { xDomAdapterFeature } from ${JSON.stringify(abs("src/features/core/x-dom-adapter.ts"))};\n` +
+      `export { extractPostCardFromArticle } from ${JSON.stringify(abs("src/features/media/post-card.ts"))};\n` +
+      `export { bookmarksFeature } from ${JSON.stringify(abs("src/features/library/bookmarks-feature.ts"))};\n` +
+      `export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};\n`,
     "utf8"
   );
   const bundle = path.join(temp, "bundle.js");
@@ -454,6 +457,32 @@ for (const [shape, body] of Object.entries(REPOSTS)) {
     await load(repostRow(body));
     await page.evaluate(() => AviaryXDom.adaptXDom(document));
     assert.deepEqual(await page.evaluate(readRepost), REPOST_READ);
+  });
+}
+
+for (const [shape, body] of Object.entries(REPOSTS)) {
+  test(`a repost gives one Save locally button and a card with the original in it (${shape})`, async () => {
+    await load(repostRow(body));
+    const seen = await page.evaluate(async () => {
+      AviaryXDom.adaptXDom(document);
+      const post = document.querySelector('#row article[data-testid="tweet"]');
+      const card = AviaryXDom.extractPostCardFromArticle(post);
+      const ctx = {
+        settings: AviaryXDom.cloneSettings(AviaryXDom.DEFAULT_SETTINGS),
+        route: { surface: "home", path: "/home", href: "https://x.com/home" },
+        storage: { get: async (_key, fallback) => fallback, set: async () => {}, remove: async () => {} },
+        auditLog: { record: async () => {} },
+        diagnostics: { info() {}, warn() {}, error() {} }
+      };
+      await AviaryXDom.bookmarksFeature.init(ctx);
+      AviaryXDom.bookmarksFeature.apply(ctx, document);
+      const buttons = document.querySelectorAll("[data-av-local-bookmark]").length;
+      await AviaryXDom.bookmarksFeature.destroy(ctx);
+      return { name: card.displayName, handle: card.handle, text: card.text, media: card.media.map((item) => item.ownership), buttons };
+    });
+    assert.deepEqual(seen, {
+      name: "Name alice", handle: "alice", text: "Original body", media: ["own", "quote"], buttons: 1
+    });
   });
 }
 

@@ -147,12 +147,15 @@ test("a promoted trend is hidden by X's own wording and a trend about promotion 
     trend("#Schuhe", "Gesponsert von Marke"),
     trend("#обувь", "Реклама от Бренд"),
     trend("#zapatos", "Promocionado por Marca"),
+    trend("#鞋子", "由 品牌 推廣"),
     // These languages put the name first, which is also how an ordinary topic can end.
     `<div data-testid="placementTracking">${trend("#신발", "브랜드 프로모션")}</div>`,
     trend("대한민국에서 트렌드 중", "신인 그룹 프로모션"),
-    trend("Trending", "Promoted to captain")
+    trend("Trending", "Promoted to captain"),
+    trend("日本のトレンド", "由伸"),
+    trend("台灣趨勢", "由你決定")
   ];
-  assert.deepEqual(await page.evaluate((given) => window.shown(given), samples), [4, 5]);
+  assert.deepEqual(await page.evaluate((given) => window.shown(given), samples), [5, 6, 7, 8]);
 });
 
 test("an ad before a video is recognized in other languages, and a caption about ads isn't", async () => {

@@ -48,13 +48,21 @@ function parseHandleFromStatusPath(pathValue: string | null): { handle: string |
   return { handle: m?.[1] ?? null, tweetId: m?.[2] ?? null };
 }
 
+/** False for a repost X nests in a row of its own, where the inner article is the post itself. */
+function hasOwnAuthor(article: Element): boolean {
+  return Array.from(article.querySelectorAll('[data-testid="User-Name"]')).some(
+    (name) => name.closest("article") === article
+  );
+}
+
 function findQuoteContainer(node: Element, article: Element): Element | null {
   let cursor = node.parentElement;
   while (cursor && cursor !== article) {
     if (
       cursor.matches(
-        '[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"], [aria-labelledby="quoted"], article'
-      )
+        '[data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"], [aria-labelledby="quoted"]'
+      ) ||
+      (cursor.matches("article") && hasOwnAuthor(article))
     ) {
       return cursor;
     }

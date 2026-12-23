@@ -1,7 +1,7 @@
 import { mutateStored } from "../../platform/storage-lock.ts";
 import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { CHECKPOINT_KEY } from "../export/jobs.ts";
-import { BOOKMARKS_KEY } from "../library/bookmarks.ts";
+import { BOOKMARKS_KEY, bookmarkSavedAt } from "../library/bookmarks.ts";
 import { USER_NOTES_KEY } from "../library/user-notes.ts";
 
 /**
@@ -61,12 +61,20 @@ export async function recordBackup(
   }));
 }
 
-export function backupSummary(status: BackupStatus, counts: LibraryItemCounts): BackupSummary {
+/**
+ * `newer` is how many items came in after the last backup. A full library drops its oldest items as
+ * it takes new ones, so its size alone can stand still while everything in it changes.
+ */
+export function backupSummary(
+  status: BackupStatus,
+  counts: LibraryItemCounts,
+  newer: LibraryItemCounts = {}
+): BackupSummary {
   let added = 0;
   let total = 0;
   for (const [profileId, count] of Object.entries(counts)) {
     total += count;
-    added += Math.max(0, count - (status.last?.items[profileId] ?? 0));
+    added += Math.max(0, count - (status.last?.items[profileId] ?? 0), newer[profileId] ?? 0);
   }
   return { lastAt: status.last?.at ?? null, added, total };
 }
@@ -78,11 +86,15 @@ export function backupSummary(status: BackupStatus, counts: LibraryItemCounts): 
  * the panel does. A raw response isn't an item of its own; the posts in it already are.
  */
 export async function countLibraryItems(storage: StorageGateway): Promise<number> {
-  return countStoredItems({
+  return countStoredItems(await readCountedItems(storage));
+}
+
+export async function readCountedItems(storage: StorageGateway): Promise<Record<string, unknown>> {
+  return {
     [CHECKPOINT_KEY]: await readStored<unknown>(storage, CHECKPOINT_KEY, undefined),
     [BOOKMARKS_KEY]: await readStored<unknown>(storage, BOOKMARKS_KEY, undefined),
     [USER_NOTES_KEY]: await readStored<unknown>(storage, USER_NOTES_KEY, undefined)
-  });
+  };
 }
 
 export function countStoredItems(values: Readonly<Record<string, unknown>>): number {
@@ -98,6 +110,29 @@ export function countStoredItems(values: Readonly<Record<string, unknown>>): num
   const saved = Array.isArray(bookmarks) ? bookmarks.length : 0;
   const notes = Object.keys(asObject(asObject(values[USER_NOTES_KEY]).notes)).length;
   return posts.size + saved + notes;
+}
+
+/**
+ * How many posts and bookmarks were first saved after `since`. Account notes carry no date of
+ * their own.
+ */
+export function countItemsSavedAfter(values: Readonly<Record<string, unknown>>, since: string): number {
+  const after = Date.parse(since);
+  const posts = new Map<string, boolean>();
+  for (const records of Object.values(asObject(asObject(values[CHECKPOINT_KEY]).records))) {
+    if (!Array.isArray(records)) continue;
+    for (const raw of records) {
+      const { tweetId, capturedAt } = asObject(raw);
+      if (typeof tweetId !== "string") continue;
+      // Two jobs can hold the same post, and one older copy means the backup already has it.
+      posts.set(tweetId, posts.get(tweetId) !== false && Date.parse(String(capturedAt)) > after);
+    }
+  }
+  const bookmarks = asObject(values[BOOKMARKS_KEY]).entries;
+  const saved = Array.isArray(bookmarks)
+    ? bookmarks.filter((entry) => bookmarkSavedAt(asObject(entry).id) > after).length
+    : 0;
+  return [...posts.values()].filter(Boolean).length + saved;
 }
 
 const EMPTY: BackupStatus = { version: 1, since: null };

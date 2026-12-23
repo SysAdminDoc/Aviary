@@ -874,3 +874,8 @@ function newBookmarkId(sequence: number): string {
   const random = Math.floor(Math.random() * 0xffffff).toString(36);
   return `bm-${Date.now()}-${sequence}-${random}`;
 }
+
+/** When a bookmark first came in. Its `capturedAt` moves each time X's own list is read again. */
+export function bookmarkSavedAt(id: unknown): number {
+  return Number(typeof id === "string" ? /^bm-(\d+)-/.exec(id)?.[1] : NaN);
+}

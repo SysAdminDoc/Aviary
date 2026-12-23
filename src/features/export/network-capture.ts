@@ -7,6 +7,7 @@ import {
   type SanitizedCapturedGraphqlPayload
 } from "../../page/page-agent.ts";
 import type { PageBridge } from "../../platform/page-bridge.ts";
+import { mutateStored } from "../../platform/storage-lock.ts";
 import { completeBookmarks, mirrorBookmarks } from "../library/bookmarks-feature.ts";
 import { parseCapturedBookmarks } from "../library/bookmark-capture.ts";
 import { parseCapturedThreadRecords } from "./thread-capture.ts";
@@ -20,7 +21,8 @@ const MAX_PAYLOADS = 50;
 const MAX_SESSION_PAYLOADS = 500;
 const MAX_SESSION_BYTES = 50_000_000;
 const MAX_PENDING_PAYLOADS = 32;
-/** Every page load on X starts over, so the notice also looks back this far before repeating. */
+/** When the notice about missing text was last shown. Every page load on X starts over. */
+const TEXT_NOTICE_KEY = "aviary.capture.textNoticeAt";
 const TEXT_NOTICE_QUIET_MS = 7 * 86_400_000;
 
 let subscribedBridge: PageBridge | undefined;
@@ -294,24 +296,41 @@ async function persistPayload(
   ]);
   void ctx.auditLog.record("capture.payload", { jobId, operation: operationName });
   await completeBookmarks(threadRecords.filter((record) => !record.textState));
-  noteMissingText(ctx, threadRecords);
+  await noteMissingText(ctx, threadRecords);
   return true;
 }
 
 /** Says once that posts are arriving without text, which is how a change in X's data shows up. */
-function noteMissingText(ctx: FeatureContext, records: readonly ExportRecord[]): void {
+async function noteMissingText(ctx: FeatureContext, records: readonly ExportRecord[]): Promise<void> {
   if (!missingText.add(records) || missingTextNoted) return;
   missingTextNoted = true;
-  const since = Date.now() - TEXT_NOTICE_QUIET_MS;
-  if (ctx.auditLog.snapshot().entries.some((entry) => entry.action === "capture.textMissing" && Date.parse(entry.at) >= since)) {
-    return;
-  }
+  if (!(await claimTextNotice(ctx)) || activeContext !== ctx) return;
   void ctx.auditLog.record("capture.textMissing", {});
   ctx.diagnostics.warn("Most captured posts have no readable text");
   showFeatureToast(
     ft(ctx, "Most posts X just sent have no text Aviary can read. X may have changed its data. Export visible posts still reads them from the page."),
     { owner: TOAST_OWNER, tone: "error", timeoutMs: 12_000, ctx }
   );
+}
+
+/** Written down before the notice shows, so a second tab or the next page doesn't show it again. */
+async function claimTextNotice(ctx: FeatureContext): Promise<boolean> {
+  const now = Date.now();
+  let due = false;
+  try {
+    await mutateStored<unknown>(ctx.storage, TEXT_NOTICE_KEY, null, (stored) => {
+      const last = typeof stored === "string" ? Date.parse(stored) : NaN;
+      // A date in the future comes from a clock that was wrong, and would silence this for good.
+      due = !(now - last >= 0 && now - last < TEXT_NOTICE_QUIET_MS);
+      return due ? new Date(now).toISOString() : stored;
+    });
+  } catch (error) {
+    due = false;
+    ctx.diagnostics.warn("Could not note that captured posts have no text", {
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  return due;
 }
 
 function truncateUtf8(value: string, maxBytes: number): string {

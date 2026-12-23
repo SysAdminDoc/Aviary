@@ -963,8 +963,8 @@ function emitCapturedGraphql(
 
 const SSR_PENDING_NAME_LIMIT = 512;
 const SSR_EARLY_BUFFER_LIMIT = 16;
-/** Past the limits above, only the fact that a response arrived is kept, and only this many times. */
-const SSR_EARLY_RECORD_LIMIT = 64;
+/** Past the limits above only the fact that a response arrived is kept, for as many as can be named. */
+const SSR_EARLY_RECORD_LIMIT = SSR_PENDING_NAME_LIMIT;
 const SSR_INDEX_PATTERN = /^(?:0|[1-9]\d*)$/;
 const SSR_OPERATION_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 const SSR_QUERY_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;

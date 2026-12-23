@@ -4,7 +4,9 @@ import { createProfileStorageGateway } from "../../platform/profile.ts";
 import {
   backupSummary,
   changeBackupStatus,
-  countLibraryItems,
+  countItemsSavedAfter,
+  countStoredItems,
+  readCountedItems,
   readBackupStatus,
   type BackupStatus,
   type LibraryItemCounts
@@ -117,11 +119,11 @@ export async function checkBackupReminder(ctx: FeatureContext, now = new Date())
     }
     if (!canRemind(status, now) || daysBetween(status.checkedAt, now) < 1) return null;
 
-    const counts = await countEveryProfile(ctx);
+    const { items, newer } = await countEveryProfile(ctx, status.last?.at);
     let reminder: BackupReminder | null = null;
     await changeBackupStatus(storage, (stored) => {
       const checked = { ...stored, checkedAt: now.toISOString() };
-      const { added } = backupSummary(stored, counts);
+      const { added } = backupSummary(stored, items, newer);
       if (!canRemind(stored, now) || added < REMIND_AFTER_ITEMS) return checked;
       reminder = { days: waited(stored, now), added, never: !stored.last };
       return { ...checked, remindedAt: now.toISOString() };
@@ -140,13 +142,34 @@ export function backupStorage(ctx: FeatureContext): StorageGateway {
   return ctx.profile ? ctx.profile.baseStorage : ctx.storage;
 }
 
-export async function countEveryProfile(ctx: FeatureContext): Promise<LibraryItemCounts> {
-  if (!ctx.profile) return { "": await countLibraryItems(ctx.storage) };
-  const counts: LibraryItemCounts = {};
-  for (const { id } of ctx.profile.status().profiles) {
-    counts[id] = await countLibraryItems(createProfileStorageGateway(ctx.profile.baseStorage, id));
+/** What each profile holds, and how much of it was saved after `since`. */
+export async function countEveryProfile(
+  ctx: FeatureContext,
+  since?: string
+): Promise<{ items: LibraryItemCounts; newer: LibraryItemCounts }> {
+  const items: LibraryItemCounts = {};
+  const newer: LibraryItemCounts = {};
+  const count = async (id: string, storage: StorageGateway): Promise<void> => {
+    const values = await readCountedItems(storage);
+    items[id] = countStoredItems(values);
+    if (since) newer[id] = countItemsSavedAfter(values, since);
+  };
+  if (!ctx.profile) await count("", ctx.storage);
+  for (const { id } of ctx.profile?.status().profiles ?? []) {
+    await count(id, createProfileStorageGateway(ctx.profile!.baseStorage, id));
   }
-  return counts;
+  return { items, newer };
+}
+
+/**
+ * The date to keep after a restore. What's saved here is now what that file holds, so nothing in it
+ * is new since a backup, even when the file was made later than this browser's own last one.
+ */
+export function dateAfterRestore(lastAt: string | undefined, fileCreatedAt: string, now = new Date()): string {
+  const made = Math.min(Date.parse(fileCreatedAt), now.getTime());
+  const last = lastAt ? Date.parse(lastAt) : NaN;
+  if (Number.isNaN(made)) return lastAt ?? now.toISOString();
+  return new Date(Number.isNaN(last) ? made : Math.max(made, last)).toISOString();
 }
 
 function canRemind(status: BackupStatus, now: Date): boolean {

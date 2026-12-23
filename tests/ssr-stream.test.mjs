@@ -34,7 +34,8 @@ function pageWindow() {
     },
     removeEventListener(type) {
       listeners.delete(type);
-    }
+    },
+    say: (event) => listeners.get("message")(event)
   };
   target.self = target;
   target.window = target;
@@ -204,6 +205,32 @@ test("held responses are dropped as soon as the saved settings say capture is of
     bridge.on("graphql", (payload) => seen.push(payload.operation));
     assert.deepEqual(seen, []);
   });
+});
+
+test("an extension that connects late still hears about every early response", async () => {
+  const { installPageAgent, uninstallPageAgent, PAGE_CHANNEL } = await importSourceModule("src/page/page-agent.ts");
+  const target = pageWindow();
+  const heard = [];
+  target.$R = {
+    tsr: Array.from({ length: 200 }, (_, index) => [
+      { kind: 0, requestId: index, key: `Q${index}`, name: "HomeTimeline" },
+      { kind: 1, requestId: index, key: `Q${index}`, result: { kind: 0, value: `{"n":${index}}` } }
+    ]).flat()
+  };
+  installPageAgent(target);
+  try {
+    target.say({
+      source: target,
+      origin: "https://x.com",
+      ports: [{ onmessage: null, start() {}, close() {}, postMessage: (message) => heard.push(message) }],
+      data: { channel: PAGE_CHANNEL, kind: "hello", nonce: "nonce-1234567890abcdef" }
+    });
+    const responses = heard.filter(({ kind }) => kind === "graphql");
+    assert.equal(responses.length, 200);
+    assert.equal(responses.filter(({ payload }) => payload.body).length, 16, "the rest arrive as a count only");
+  } finally {
+    uninstallPageAgent();
+  }
 });
 
 test("only so many early responses are held, and the rest are counted", async () => {

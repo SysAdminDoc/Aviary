@@ -307,16 +307,19 @@ export const VIDEO_AD_LINES: ReadonlySet<string> = new Set(wordings.flatMap(({ v
 
 const trendParts = wordings.flatMap(({ trend }) => (trend ? [trend.split("{name}") as [string, string]] : []));
 
-/** Languages that name the advertiser last, so the line starts with words no topic starts with. */
-const TREND_PREFIXES: readonly string[] = [
-  ...trendParts.filter(([before]) => before.trim()).map(([before]) => before.trim()),
-  ...OLDER_TREND_PREFIXES
+/**
+ * Wordings that start before the advertiser's name. Chinese in Taiwan puts words on both sides, and
+ * its first one alone ("由") also starts ordinary topics, so both ends have to match.
+ */
+const TREND_OPENINGS: readonly (readonly [string, string])[] = [
+  ...trendParts.filter(([before]) => before.trim()).map(([before, end]) => [before.trim(), end.trim()] as const),
+  ...OLDER_TREND_PREFIXES.map((before) => [before, ""] as const)
 ];
 /** Languages that name the advertiser first. "신인 그룹 프로모션" could also be the topic itself. */
 const TREND_SUFFIXES: readonly string[] = trendParts.filter(([before]) => !before.trim()).map(([, end]) => end.trim());
 
 export function isPromotedTrendLine(line: string): boolean {
-  return TREND_PREFIXES.some((prefix) => line.startsWith(prefix));
+  return TREND_OPENINGS.some(([before, end]) => line.startsWith(before) && line.endsWith(end));
 }
 
 /** Only good enough beside other evidence that the trend is an ad. */

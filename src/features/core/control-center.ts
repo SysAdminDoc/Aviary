@@ -181,7 +181,7 @@ import {
   type LibraryBackupPreview,
   type LibraryBackupRestoreResult
 } from "./library-backup.ts";
-import { backupStorage, countEveryProfile } from "./backup-reminder.ts";
+import { backupStorage, countEveryProfile, dateAfterRestore } from "./backup-reminder.ts";
 import {
   backupSummary,
   countStoredItems,
@@ -267,7 +267,8 @@ export const controlCenterFeature: FeatureModule = {
         const before = JSON.stringify(backupState);
         try {
           const status = await readBackupStatus(backupStorage(ctx));
-          backupState = backupSummary(status, await countEveryProfile(ctx));
+          const { items, newer } = await countEveryProfile(ctx, status.last?.at);
+          backupState = backupSummary(status, items, newer);
         } catch {
           backupState = null;
         }
@@ -669,8 +670,8 @@ export const controlCenterFeature: FeatureModule = {
             const status = await readBackupStatus(backupStorage(ctx));
             await recordBackup(
               backupStorage(ctx),
-              await countEveryProfile(ctx),
-              status.last?.at ?? result.preview.createdAt
+              (await countEveryProfile(ctx)).items,
+              dateAfterRestore(status.last?.at, result.preview.createdAt)
             );
           } catch (error) {
             ctx.diagnostics.warn("Could not save the date of the last backup", errorDetails(error));

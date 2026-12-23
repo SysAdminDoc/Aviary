@@ -358,9 +358,12 @@ test("saving a cut-off post says so and finishes the save when the rest appears"
 test("one notice says X's data may have changed, and a later visit doesn't repeat it", async () => {
   const blank = timeline(Array.from({ length: 21 }, (_, n) => post(n, { noText: n % 10 !== 0 })));
   const healthy = timeline(Array.from({ length: 40 }, (_, n) => post(100 + n, { noText: n % 4 === 0 })));
-  const run = (bodies, audit) => page.evaluate(async ({ bodies, audit }) => {
+  const run = (bodies, notedAt) => page.evaluate(async ({ bodies, notedAt }) => {
     document.getElementById("av-feature-toast")?.remove();
-    const ctx = window.makeCtx(audit);
+    const ctx = window.makeCtx([]);
+    // The action log keeps only its newest entries, and it can be switched off.
+    ctx.auditLog.snapshot = () => ({ entries: [] });
+    if (notedAt) await ctx.storage.set("aviary.capture.textNoticeAt", notedAt);
     ctx.settings.export.preserveRawPayloads = true;
     await Aviary.exportFeature.init(ctx);
     await Aviary.networkCaptureFeature.init(ctx);
@@ -374,18 +377,18 @@ test("one notice says X's data may have changed, and a later visit doesn't repea
     await Aviary.networkCaptureFeature.destroy(ctx);
     await Aviary.exportFeature.destroy(ctx);
     return { seen, audit: ctx.audit.filter((entry) => entry.action === "capture.textMissing").length };
-  }, { bodies, audit });
+  }, { bodies, notedAt });
 
-  const first = await run([blank, blank], []);
+  const first = await run([blank, blank]);
   assert.match(first.seen[0], /X may have changed its data/);
   assert.equal(first.seen[1], "", "the same news twice is nagging");
   assert.equal(first.audit, 1);
-  const again = await run([blank], [{ at: new Date().toISOString(), action: "capture.textMissing" }]);
+  const again = await run([blank], new Date().toISOString());
   assert.equal(again.seen[0], "", "every page load on X starts a new session");
-  assert.equal(again.audit, 1);
-  const lastMonth = await run([blank], [{ at: new Date(Date.now() - 30 * 86_400_000).toISOString(), action: "capture.textMissing" }]);
+  assert.equal(again.audit, 0);
+  const lastMonth = await run([blank], new Date(Date.now() - 30 * 86_400_000).toISOString());
   assert.match(lastMonth.seen[0], /X may have changed its data/);
-  const fine = await run([healthy], []);
+  const fine = await run([healthy]);
   assert.equal(fine.seen[0], "", "a quarter without text is ordinary");
 });
 
