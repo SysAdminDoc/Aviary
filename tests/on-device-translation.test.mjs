@@ -197,6 +197,46 @@ test("a post in another language is translated under its text, with nothing sent
   assert.doesNotMatch(seen.menu[0].hint, /download/i);
 });
 
+test("a handle, tag or link stuck to words doesn't keep them from being translated", async () => {
+  const asked = (words) => page.evaluate(async ({ label, words }) => {
+    const translator = fakeTranslator();
+    const post = setUp({ lang: "ja" });
+    post.text.textContent = words;
+    const offered = (await openMenuOn(post.article)).some((entry) => entry.label === label);
+    if (offered) {
+      choose(label);
+      await until(() => block()?.querySelector(".av-translation-source"));
+    }
+    const text = block()?.querySelector(".av-translation-text").textContent;
+    tearDown(post);
+    return { offered, inputs: translator.inputs, text };
+  }, { label: HERE, words });
+
+  for (const [words, inputs, text] of [
+    ["@ana今日はいい天気", ["今日はいい天気"], "@ana<今日はいい天気>"],
+    ["@ana@bob今日は", ["今日は"], "@ana@bob<今日は>"],
+    ["#東京。今日はいい天気", ["今日はいい天気"], "#東京。<今日はいい天気>"],
+    ["https://t.co/abc今日はいい天気", ["今日はいい天気"], "https://t.co/abc<今日はいい天気>"],
+    ["今日はいい天気https://t.co/abc", ["今日はいい天気"], "<今日はいい天気>https://t.co/abc"],
+    ["今日はいい天気@ana", ["今日はいい天気"], "<今日はいい天気>@ana"],
+    ["今日は！@ana https://t.co/abc", ["今日は！"], "<今日は！>@ana https://t.co/abc"],
+    ["https://".repeat(60) + "今日は", ["今日は"], "https://".repeat(60) + "<今日は>"],
+    ["今日は" + "https://".repeat(60) + "です", ["今日は" + "https://".repeat(60) + "です"], "<今日は" + "HTTPS://".repeat(60) + "です>"],
+    ["＃東京、今日はいい天気", ["今日はいい天気"], "＃東京、<今日はいい天気>"],
+    ["hola amigos", ["hola amigos"], "<HOLA AMIGOS>"],
+    // Letters that belong to the handle's own word stay with it.
+    ["@ana's perro", ["perro"], "@ana's <PERRO>"],
+    ["ana@example.com perro", ["ana@example.com perro"], "<ANA@EXAMPLE.COM PERRO>"],
+    ["perro ana@home", ["perro ana@home"], "<PERRO ANA@HOME>"]
+  ]) {
+    assert.deepEqual(await asked(words), { offered: true, inputs, text }, words);
+  }
+  for (const words of ["@ana #東京今日はいい天気", "https://t.co/abc", "\ud83d\ude02 #libros"]) {
+    const { offered, inputs } = await asked(words);
+    assert.deepEqual([offered, inputs], [false, []], `${words}: there's nothing to translate`);
+  }
+});
+
 test("the first use says a language pack will be downloaded, and shows how far it is", async () => {
   const seen = await page.evaluate(async (label) => {
     const translator = fakeTranslator({ availability: "downloadable", progress: 0.4 });

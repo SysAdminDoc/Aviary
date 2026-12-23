@@ -74,6 +74,8 @@ export function planTranslation(article: Element, ctx: FeatureContext): Promise<
   const textElement = article.querySelector<HTMLElement>('[data-testid="tweetText"]');
   const sourceLanguage = normalizePostLanguage(textElement?.getAttribute("lang"));
   if (!api || !textElement || !sourceLanguage) return undefined;
+  // Only tags, links or emoji: there's nothing to translate.
+  if (!paragraphs(readInlineDisplayRaw(textElement)).some((line) => aroundWords(line)[1])) return undefined;
   // English is what Aviary starts in, so it says less about the reader than the browser does.
   const locale = ctx.settings.i18n.locale;
   const reader = locale === "en" ? globalThis.navigator?.language : locale;
@@ -175,7 +177,7 @@ export async function showTranslation(ctx: FeatureContext, plan: TranslationPlan
     say(ft(ctx, "Translating…"));
     // One paragraph at a time, because the browser's translator runs separate lines together.
     let translated = "";
-    for (const line of original.trim().split(/(\s*\n\s*)/)) {
+    for (const line of paragraphs(original)) {
       const [before, words, after] = aroundWords(line);
       translated += before + (words && (await translator.translate(words, { signal: stop.signal }))) + after;
     }
@@ -207,8 +209,19 @@ export async function showTranslation(ctx: FeatureContext, plan: TranslationPlan
   }
 }
 
-const KEPT_TOKEN = /^(?:[@#][^@#]+|https?:\/\/.+|[^\p{L}\p{N}]+)$/u;
+/** Handles and tags, then a link. A link runs to the end of its characters, so one is enough. */
+const KEPT = String.raw`(?=[@#＃h])(?:@\w{1,15}|[#＃][\p{L}\p{M}\p{N}_]+)*(?:https?:\/\/[!-~]+)?`;
+/** All of a token is one of those, or no word at all. "@ana's" counts, "@ana今日は" doesn't. */
+const KEPT_TOKEN = new RegExp(String.raw`^(?:${KEPT}(?:['’]\p{L}{1,2})?[^\p{L}\p{N}]*|[^\p{L}\p{N}]+)$`, "u");
+/** Japanese and Chinese put no space between those and the words, so they're cut off by hand. */
+const KEPT_AT_START = new RegExp(`^${KEPT}[、。，．！？…]*`, "u");
+const KEPT_AT_END = /(?:(?<!\w)@\w{1,15})+$|https?:\/\/[!-~]+$/u;
 const EMOJI_AT_END = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f]+$/u;
+
+/** The lines and the breaks between them, so joining them gives the text back. */
+function paragraphs(text: string): string[] {
+  return text.trim().split(/(\s*\n\s*)/);
+}
 
 /**
  * Splits a line into what stands before its words, the words, and what follows them. Emoji, tags,
@@ -222,12 +235,16 @@ function aroundWords(line: string): [before: string, words: string, after: strin
   let end = tokens.length;
   while (start < end && kept(tokens[start])) start += 1;
   while (end > start && kept(tokens[end - 1])) end -= 1;
-  const words = tokens.slice(start, end).join("");
+  let words = tokens.slice(start, end).join("");
+  const stuckBefore = KEPT_AT_START.exec(words)?.[0] ?? "";
+  words = words.slice(stuckBefore.length);
+  const stuckAfter = KEPT_AT_END.exec(words)?.[0] ?? "";
+  words = words.slice(0, words.length - stuckAfter.length);
   const emoji = EMOJI_AT_END.exec(words)?.[0] ?? "";
   return [
-    tokens.slice(0, start).join(""),
-    emoji ? words.slice(0, -emoji.length) : words,
-    emoji + tokens.slice(end).join("")
+    tokens.slice(0, start).join("") + stuckBefore,
+    words.slice(0, words.length - emoji.length),
+    emoji + stuckAfter + tokens.slice(end).join("")
   ];
 }
 
