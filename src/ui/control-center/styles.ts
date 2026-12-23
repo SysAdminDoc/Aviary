@@ -1250,6 +1250,10 @@ label.av-row:hover {
   font-size: 12.5px;
 }
 
+.av-rule-set-input::placeholder {
+  font-family: system-ui, "Segoe UI", sans-serif;
+}
+
 .av-text-input:is([type="number"], [type="time"]) {
   justify-self: end;
   width: 112px;
@@ -1271,8 +1275,8 @@ label.av-row:hover {
 }
 
 /* A template, a rule or an address reads left to right even in an Arabic panel. Each line takes its
-   direction from its own text. */
-:host([dir="rtl"]) :is(.av-textarea, .av-text-input) {
+   direction from its own text. A lone number has none, and would leave the edge it belongs to. */
+:host([dir="rtl"]) :is(.av-textarea, .av-text-input:not([type="number"])) {
   unicode-bidi: plaintext;
 }
 
