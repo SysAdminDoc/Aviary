@@ -88,12 +88,9 @@ signal; its private-mode persistence follows the manager and is reported as unkn
 
 ## Firefox data collection consent
 
-Firefox 140 and later ask before an add-on sends data in one of Mozilla's categories. Aviary's
-Firefox manifest says it collects nothing by itself (`required: none`). Each integration below is
-optional and off by default, and Firefox asks for its categories before it sends anything. You
-can allow them on Aviary's Options page or in Firefox's own add-on permissions. Until you do, the
-integration stops with a message saying so. Chrome has no equivalent system and neither does a
-userscript manager, so those builds don't ask.
+Firefox can ask before an add-on sends data in one of Mozilla's categories. Aviary's Firefox build
+doesn't use that prompt yet. Aviary collects nothing by itself, and each integration below stays off
+until you turn it on in Aviary. These are the categories its data falls under once you do.
 
 <!-- data-consent:start -->
 | Integration | Firefox categories |

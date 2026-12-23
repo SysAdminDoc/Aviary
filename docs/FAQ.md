@@ -64,8 +64,8 @@ hosts. Review the generated userscript metadata before installing it.
 ## A button stopped working after an X update, what should I do?
 
 1. Open the Control Center and check **Selector health**.
-2. If the launcher is marked degraded, Trust opens the missing required surfaces and the feature
-   each one affects. This includes a renamed post action bar, not just the app shell.
+2. If something's missing, the row names the part of the page Aviary can't find and the feature
+   that needs it.
 3. Use **Copy diagnostics** from the selector row and attach the report to a bug report. It contains
    the build, route surface, missing anchors and feature ids, not post content, handles or URLs.
    The general report still contains stable event ids,
@@ -263,11 +263,6 @@ the full feed. **Library → Export local bookmarks** downloads the stored set a
 It is a capped local ring buffer of actions such as downloads, exports, settings round-trips, and
 diagnostic copies. It never leaves the browser unless you explicitly choose **Copy diagnostics**.
 Use **Clear action log** whenever you want to remove it.
-
-## What about blocked accounts and self-reposts?
-
-Those filter predicates remain reserved until an authenticated fixture capture provides reliable
-markup for them. The current build does not pretend that those surfaces are supported.
 
 ## How does Delete X activity work?
 

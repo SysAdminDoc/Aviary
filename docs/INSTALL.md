@@ -161,7 +161,7 @@ if either manifest disagrees with it.
 | Build | Floor | Why |
 | --- | --- | --- |
 | Chromium | **111** | The manifest's `"world": "MAIN"` content-script key. Chrome 102 to 110 would load Aviary's page script in the wrong world and quietly lose request-level features. `optional_host_permissions`, `deflate-raw` decompression, Declarative Net Request session rules and tab IDs are all available by then. |
-| Firefox | **153** | The oldest maintained ESR line after Firefox 140 ESR reached end of life on 2026-10-13. Firefox 155+ is the current stable smoke target. |
+| Firefox | **153** | The oldest maintained ESR line after Firefox 140 ESR reached end of life on 2026-10-13. Firefox 155 and later stable releases are the smoke target. |
 
 The floor is what decides whether a platform feature can be used directly. A feature is used
 directly only when it is available at **both** floors; anything newer carries a runtime detection
@@ -217,12 +217,11 @@ Download the `extension-firefox` ZIP from the [latest release](https://github.co
 The Firefox build has the same base, optional, and options-page permission flow as the Chromium
 build. Its background runs as a Firefox MV3 event page and keeps an empty enabled ruleset as a
 compatibility anchor for the older Firefox dynamic-rule restart path covered by the extension tests.
-Its manifest declares Firefox's data collection consent: Aviary collects nothing by itself, and
-each integration asks for its own category before it sends anything. The Options page has a
-**Sharing with services you connect** list for those, and [PRIVACY.md](PRIVACY.md#firefox-data-collection-consent)
-maps each integration to its categories.
-Temporary add-ons disappear when Firefox restarts. The package is unsigned and the manifest still
-contains a placeholder add-on id. It isn't a permanent AMO installation.
+
+Firefox unloads a temporary add-on every time it restarts, so you'll need to load it again. Your
+library, notes and settings stay in the browser and come back when you do. **Remove** is different:
+it deletes them, so save a library backup before you use it. The package is unsigned and its add-on
+id is still a placeholder, which is why Firefox won't keep it installed.
 
 ## Updating
 
@@ -235,7 +234,9 @@ contains a placeholder add-on id. It isn't a permanent AMO installation.
   Reopening the newer `dist/aviary.user.js` still upgrades in place if you would rather not wait
   for the poll.
 - Extension: back up the library, close X tabs, then extract the new matching ZIP into the same
-  extension folder and use the extension manager's reload button. Source users can rebuild with
+  extension folder and use the extension manager's reload button. Chrome ties your library to that
+  folder, so a copy loaded from a new one opens empty. If that happens, load the old folder again,
+  back up, and restore the backup in the new copy. Source users can rebuild with
   `npm run verify:release`. Reload the temporary add-on in Firefox. Refresh X after updating.
   Don't remove and reinstall the extension just to update it; ordinary removal deletes its storage.
 
