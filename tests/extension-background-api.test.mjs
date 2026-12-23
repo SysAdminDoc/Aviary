@@ -231,6 +231,17 @@ test("fallback candidates are walked in order, deduplicated, and filtered by sch
   );
 });
 
+test("a file the page made is saved like any other, and other kinds of address aren't", async () => {
+  const background = await loadBackground();
+  const ask = (url) => background.send({ type: "AVIARY_DOWNLOAD", url, filename: "Aviary/a.gif" });
+  const made = "blob:https://x.com/0b0f6d1e-7f6a-4a43-9d3c-0d6a4a1c2b11";
+  assert.deepEqual(await ask(made), { ok: true, id: 1, pending: true });
+  for (const url of ["blob:null/0b0f6d1e", "blob:http://x.com/0b0f6d1e", "data:text/html,hi", "file:///C:/a.gif"]) {
+    assert.equal((await ask(url)).ok, false, url);
+  }
+  assert.deepEqual(background.calls.downloads.map(({ url, filename }) => [url, filename]), [[made, "Aviary/a.gif"]]);
+});
+
 test("a photo that turns out to be a PNG is saved under a PNG name", async () => {
   const saved = [];
   const background = await loadBackground({

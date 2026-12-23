@@ -70,10 +70,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 ### P2
 
 ### P3
-
-- [ ] P3 — F488: Save GIFs as GIF files
-  Why: X stores GIFs as MP4, which many chat apps and forums won't show as an image.
-  Evidence: `nyaadesu/x-giffer` exists only for this. Demand beyond that is an assumption.
-  Touches: `src/features/media/downloader.ts`, the Media section, nine translations, tests.
-  Acceptance: An option saves an animated GIF post as a looping `.gif`, converted on the device without freezing the page. MP4 stays the default. A clip too large to convert says so and saves the MP4.
-  Complexity: M

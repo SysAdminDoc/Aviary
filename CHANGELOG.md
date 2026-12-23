@@ -18,6 +18,7 @@
 - **Read posts in their author's own words.** "Show the original of translated posts" switches a post back whenever X shows you a translation of it. If you choose "Show translation" on a post, that one stays translated. It's under Layout and off by default.
 - **Open a profile's media on photos.** X shows videos first when you press Media on a profile, with photos behind a menu. Turn on "Open profile media on Photos" under Layout and Aviary picks Photos in that menu for you. If you switch to Videos, that profile stays on videos. X's new site already starts with photos, so nothing changes there. Thanks to HassakuTb and App-Grove, whose public notes describe that menu.
 - **Traditional Chinese.** Every setting, button and message is available in Traditional Chinese, with the words people use in Taiwan. Aviary picks it when X or your browser is set to Taiwan, Hong Kong or Macau, and it's under Language in Quick setup too.
+- **Save GIFs as real GIF files.** X turns every GIF into a video, so that's what you got when you saved one. Turn on "Save GIFs as GIF files" under Downloads and Aviary turns it back into a looping GIF on your device, up to 640 pixels wide or tall. MP4 stays the default, since GIFs are much bigger files. If one would be too large, Aviary tells you and saves the MP4. Thanks to nyaadesu, whose x-giffer gave us the idea.
 
 ### Changed
 

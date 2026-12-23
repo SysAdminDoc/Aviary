@@ -377,6 +377,21 @@ test("the background reports the terminal state to the tab that asked, after a r
   assert.deepEqual(stored["aviary.downloadTracking.v2"], {});
 });
 
+test("a file the page made is still reported after a restart", async () => {
+  const stored = {};
+  const first = await loadBackground({ stored });
+  await first.send(
+    { type: "AVIARY_DOWNLOAD", url: "blob:https://x.com/0b0f6d1e-7f6a-4a43-9d3c-0d6a4a1c2b11", filename: "a.gif" },
+    { tab: { id: 77 } }
+  );
+  const second = await loadBackground({ stored });
+  second.onDownloadChanged({ id: 1, state: { current: "complete" } });
+  await second.settled();
+  assert.deepEqual(second.tabMessages, [
+    { tabId: 77, message: { type: "AVIARY_DOWNLOAD_STATE", id: 1, state: "complete" } }
+  ]);
+});
+
 test("a retained terminal result is reconciled before the handoff response returns", async () => {
   const stored = {};
   const background = await loadBackground({

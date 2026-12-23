@@ -67,7 +67,8 @@ to enable them.
 
 - **Save media from a post.** Download photos, or the best direct video URL Aviary has observed.
   Media history helps prevent duplicate downloads. Adaptive video can use an optional local
-  yt-dlp helper; it isn't required for direct MP4 downloads.
+  yt-dlp helper; it isn't required for direct MP4 downloads. X stores GIFs as video, and Aviary can
+  save them as real GIF files if you turn that on.
 - Aviary removes recognized ad containers and closes their gaps. The extension also blocks X's
   separate promoted-content logging endpoint. It does **not** remove sponsored bytes from a
   timeline response that also contains ordinary posts.

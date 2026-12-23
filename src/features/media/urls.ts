@@ -92,9 +92,10 @@ export function smallerImageUrls(url: string): string[] {
   });
 }
 
-/** Names an image after what was really fetched, for a PNG that turned up on the second try. */
+/** Names a file after the image it holds: a PNG that turned up on the second try, a GIF made from an MP4. */
 export function imageFilename(filename: string, fetched: string | null | undefined): string {
   const format = /(?:[?&]format=|^image\/)(jpe?g|png|webp)(?:&|$)/i.exec(fetched ?? "")?.[1]?.toLowerCase();
+  if (/^image\/gif$/i.test(fetched ?? "")) return filename.replace(/\.mp4$/i, ".gif");
   if (!format) return filename;
   return filename.replace(/\.(?:jpe?g|png|webp)$/i, `.${format.replace("jpeg", "jpg")}`);
 }

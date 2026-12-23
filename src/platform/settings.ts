@@ -420,6 +420,8 @@ export interface AviarySettings {
     /** Right-clicking post media opens the browser's menu instead of X's. */
     browserContextMenu: boolean;
     preferOriginalImages: boolean;
+    /** Saves a GIF post as a GIF, made on this device from the MP4 X keeps. */
+    convertGifs: boolean;
     inlineOriginalImages: boolean;
     filenameTemplate: string;
     downloadHistory: boolean;
@@ -626,6 +628,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     postCardButton: false,
     browserContextMenu: false,
     preferOriginalImages: true,
+    convertGifs: false,
     inlineOriginalImages: false,
     filenameTemplate: "{handle}_{tweetId}_{index}",
     downloadHistory: true,
@@ -1104,6 +1107,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
       postCardButton: booleanValue(media.postCardButton, DEFAULT_SETTINGS.media.postCardButton),
       browserContextMenu: booleanValue(media.browserContextMenu, DEFAULT_SETTINGS.media.browserContextMenu),
       preferOriginalImages: booleanValue(media.preferOriginalImages, DEFAULT_SETTINGS.media.preferOriginalImages),
+      convertGifs: booleanValue(media.convertGifs, DEFAULT_SETTINGS.media.convertGifs),
       inlineOriginalImages: booleanValue(media.inlineOriginalImages, DEFAULT_SETTINGS.media.inlineOriginalImages),
       filenameTemplate: stringValue(media.filenameTemplate, DEFAULT_SETTINGS.media.filenameTemplate, 160),
       downloadHistory: booleanValue(media.downloadHistory, DEFAULT_SETTINGS.media.downloadHistory),

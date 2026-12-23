@@ -62,6 +62,17 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   );
   rows.push(
     ctx.toggleRow(
+      "Save GIFs as GIF files",
+      "X keeps GIFs as MP4 video. This turns them back into looping GIFs on this device, up to 640 pixels wide or tall. GIF files are much bigger.",
+      ctx.options.settings.media.convertGifs,
+      async (checked) => {
+        ctx.options.settings.media.convertGifs = checked;
+        await ctx.save(checked ? "GIFs are saved as GIF files." : "GIFs are saved as MP4 video.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
       "Show images at original quality",
       "Loads full-size photos in the timeline. They're sharper, and use several times the data.",
       ctx.options.settings.media.inlineOriginalImages,

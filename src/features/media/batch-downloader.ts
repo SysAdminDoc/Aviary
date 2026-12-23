@@ -17,6 +17,7 @@ import {
   type DownloaderResult
 } from "./downloader.ts";
 import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
+import { expectedFilename, gifInstead, historyMediaId } from "./gif-save.ts";
 import { getAria2History, getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
 import { isSaveableVariantUrl } from "./video-extract.ts";
 import type { DownloadJob } from "./queue.ts";
@@ -158,6 +159,7 @@ export async function runMediaBatch(
   const history = getMediaHistory();
   const aria2History = getAria2History();
   const downloader: Downloader = createDownloader({
+    convert: (request) => gifInstead(ctx, request),
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -318,7 +320,7 @@ export function previewCapturedMediaBatch(
         kind: media.kind,
         handle,
         tweetId: record.tweetId,
-        filename: uniqueFilename(base, usedFilenames),
+        filename: uniqueFilename(expectedFilename(ctx, target.url, base), usedFilenames),
         qualityLabel: target.quality.label,
         width: target.quality.width,
         height: target.quality.height,
@@ -369,6 +371,7 @@ export async function runCapturedMediaBatch(
   const history = getMediaHistory();
   const aria2History = getAria2History();
   const downloader = createDownloader({
+    convert: (request) => gifInstead(ctx, request),
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -472,7 +475,7 @@ async function runTasks(
           identityHash: mediaIdentityHash(
             task.kind,
             task.target.url,
-            task.target.mediaId
+            historyMediaId(ctx, task.target.url, task.target.mediaId)
           )
         };
         let historyMatch = ctx.settings.media.downloadHistory
@@ -513,7 +516,7 @@ async function runTasks(
             ...(task.target.fallbackUrls
               ? { fallbackUrls: task.target.fallbackUrls }
               : {}),
-            mediaId: task.target.mediaId,
+            mediaId: historyMediaId(ctx, task.target.url, task.target.mediaId),
             includePerceptual: ctx.settings.media.perceptualDedup
           });
           if (control.cancelled || needsDownloadPermission) {
@@ -548,7 +551,7 @@ async function runTasks(
           if (reservationToken && history) {
             await history.release(reservationToken);
           }
-          fingerprint = { identityHash: mediaIdentityHash(task.kind, task.target.url, task.target.mediaId) };
+          fingerprint = { identityHash: mediaIdentityHash(task.kind, task.target.url, historyMediaId(ctx, task.target.url, task.target.mediaId)) };
           historyMatch = null;
           reservationToken = null;
           if (control.cancelled || needsDownloadPermission) {
@@ -561,7 +564,7 @@ async function runTasks(
               ...(task.target.fallbackUrls
                 ? { fallbackUrls: task.target.fallbackUrls }
                 : {}),
-              mediaId: task.target.mediaId,
+              mediaId: historyMediaId(ctx, task.target.url, task.target.mediaId),
               includePerceptual: ctx.settings.media.perceptualDedup
             });
             if (control.cancelled || needsDownloadPermission) {
@@ -819,6 +822,7 @@ async function runPersistedJobs(
   const control = beginBatch(jobs.length, progress);
   const aria2History = getAria2History();
   const downloader = createDownloader({
+    convert: (request) => gifInstead(ctx, request),
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -858,7 +862,7 @@ async function runPersistedJobs(
           queue.mark(job.id, "completed");
           const quality = retained.quality ?? job.quality ?? unknownQualityReceipt();
           queue.setQuality(job.id, quality);
-          const fingerprint = retainedFingerprint(job);
+          const fingerprint = retainedFingerprint(ctx, job);
           if (ctx.settings.media.downloadHistory && history && fingerprint) {
             await history.record(fingerprint, quality);
           }
@@ -887,7 +891,7 @@ async function runPersistedJobs(
 
         if (ctx.settings.media.downloadHistory && history && job.kind) {
           fingerprint = {
-            identityHash: mediaIdentityHash(job.kind, job.url, job.mediaId ?? null)
+            identityHash: mediaIdentityHash(job.kind, job.url, historyMediaId(ctx, job.url, job.mediaId ?? null))
           };
           let historyMatch = history.findMatch(fingerprint, false);
           if (!historyMatch) {
@@ -895,7 +899,7 @@ async function runPersistedJobs(
               kind: job.kind,
               url: job.url,
               ...(job.fallbackUrls ? { fallbackUrls: job.fallbackUrls } : {}),
-              mediaId: job.mediaId ?? null,
+              mediaId: historyMediaId(ctx, job.url, job.mediaId ?? null),
               includePerceptual: ctx.settings.media.perceptualDedup
             });
           }
@@ -1065,9 +1069,9 @@ async function runPersistedJobs(
   }
 }
 
-function retainedFingerprint(job: DownloadJob): MediaFingerprint | undefined {
+function retainedFingerprint(ctx: FeatureContext, job: DownloadJob): MediaFingerprint | undefined {
   return job.kind
-    ? { identityHash: mediaIdentityHash(job.kind, job.url, job.mediaId ?? null) }
+    ? { identityHash: mediaIdentityHash(job.kind, job.url, historyMediaId(ctx, job.url, job.mediaId ?? null)) }
     : undefined;
 }
 
@@ -1078,7 +1082,7 @@ function watchRetainedDownload(
   job: DownloadJob,
   downloadId: number
 ): void {
-  const fingerprint = retainedFingerprint(job);
+  const fingerprint = retainedFingerprint(ctx, job);
   void sharedDownloadWatcher()
     .terminal(downloadId)
     .then(async (terminal) => {

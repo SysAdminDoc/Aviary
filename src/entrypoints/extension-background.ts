@@ -506,6 +506,9 @@ function isDownload(message: unknown): message is {
   );
 }
 
+/** A web address, or a file the page made. Chrome saves those from here, and other browsers refuse. */
+const DOWNLOADABLE = /^(?:https?:\/\/|blob:https:\/\/)/i;
+
 async function hasDownloadPermission(): Promise<boolean> {
   if (!globalThis.chrome?.downloads) {
     return false;
@@ -558,7 +561,7 @@ async function handleDownload(
     }))
   ]
     .filter((candidate, index, all) =>
-      /^https?:\/\//i.test(candidate.url) &&
+      DOWNLOADABLE.test(candidate.url) &&
       all.findIndex((entry) => entry.url === candidate.url) === index
     )
     .slice(0, 4);
@@ -1180,7 +1183,7 @@ async function readStoredDownloadTracking(): Promise<Record<string, TrackedDownl
       typeof candidate.filename === "string" &&
       typeof candidate.reportId === "number" &&
       (candidate.tabId === null || typeof candidate.tabId === "number") &&
-      (candidate.url === undefined || (typeof candidate.url === "string" && /^https?:\/\//i.test(candidate.url))) &&
+      (candidate.url === undefined || (typeof candidate.url === "string" && DOWNLOADABLE.test(candidate.url))) &&
       Array.isArray(candidate.fallbackUrls) &&
       candidate.fallbackUrls.length <= 3 &&
       candidate.fallbackUrls.every(

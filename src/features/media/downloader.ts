@@ -430,6 +430,8 @@ type ExtensionAttempt =
   | { status: "failed"; error: string };
 
 export interface DownloaderOptions {
+  /** Makes another file to save from what a request names, or returns null to save it as it is. */
+  convert?: (request: DownloadRequest) => Promise<DownloadRequest | null>;
   integrations?: IntegrationSettings;
   aria2History?: Aria2History;
   /**
@@ -505,6 +507,8 @@ interface GmDownloadOptions {
 
 export function createDownloader(options: DownloaderOptions = {}): Downloader {
   return async (request: DownloadRequest) => {
+    const converted = await options.convert?.(request);
+    if (converted) return saveMadeFile(converted, options.handoffTimeoutMs);
     if (options.integrations) {
       const aria = options.integrations.aria2;
       const originals = [request.url, ...(request.fallbackUrls ?? []).filter(isOriginalImageUrl)];
@@ -556,13 +560,7 @@ export function createDownloader(options: DownloaderOptions = {}): Downloader {
 
     const extResult = await tryExtensionDownload(request, options.handoffTimeoutMs);
     if (extResult.status === "ok") {
-      return {
-        ok: true,
-        via: "extension",
-        ...(extResult.pending && extResult.id !== undefined
-          ? { pending: true, downloadId: extResult.id }
-          : {})
-      };
+      return acceptedByExtension(extResult);
     }
     if (extResult.status === "needs-permission") {
       throw new DownloadPermissionError();
@@ -576,6 +574,26 @@ export function createDownloader(options: DownloaderOptions = {}): Downloader {
       ? { ok: true, via: "anchor", degraded: true }
       : { ok: true, via: "anchor" };
   };
+}
+
+function acceptedByExtension(attempt: Extract<ExtensionAttempt, { status: "ok" }>): DownloaderResult {
+  return {
+    ok: true,
+    via: "extension",
+    ...(attempt.pending && attempt.id !== undefined ? { pending: true, downloadId: attempt.id } : {})
+  };
+}
+
+/**
+ * Saves a file made on this page. The browser's download API can put it in a folder and say when
+ * it's done, but Firefox won't take a page's file there, and a link needs no permission.
+ */
+async function saveMadeFile(request: DownloadRequest, timeoutMs?: number): Promise<DownloaderResult> {
+  const attempt = await tryExtensionDownload(request, timeoutMs);
+  const quality = request.quality ? { quality: request.quality } : {};
+  if (attempt.status === "ok") return { ...acceptedByExtension(attempt), ...quality };
+  triggerAnchor(request);
+  return { ok: true, via: "anchor", ...quality };
 }
 
 /**

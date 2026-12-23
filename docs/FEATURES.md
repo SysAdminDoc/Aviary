@@ -307,6 +307,11 @@ The Control Center "Media" section exposes:
 - Original-quality preference (`name=orig` first, then `4096x4096` only if the original transfer fails).
   Transient network, timeout, and server errors retry `orig` first. A cancellation never starts a
   fallback, and PNG, JPEG, and WebP source formats stay intact when the URL has no `format=` query.
+- **Save GIFs as GIF files** (off by default). X stores every GIF post as a silent MP4. With this on,
+  Save, the post action and batches turn that video back into a looping `.gif` in a background worker,
+  so the page keeps scrolling. Frame times are kept, and the picture is scaled down to 640 pixels on
+  its longer side. If the GIF would pass 15 MB, or the browser can't decode the video, Aviary says so
+  and saves the MP4. The download history treats a post's GIF and its MP4 as two different files.
 - Filename template with `{handle}`, `{account}`, `{authorId}`, `{tweetId}`, `{mediaId}`, `{index}`, `{total}`, `{date}`, `{postDate}`, `{text}`, `{ext}` fields.
   `{date}` is the UTC download date (`YYYY-MM-DD`); `{postDate}` is the owning post's UTC creation
   date (`YYYY-MM-DD`, falling back to `unknown-date` when neither a post timestamp nor a captured

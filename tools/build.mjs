@@ -196,24 +196,31 @@ const panelCatalog = await loadPanelCatalog();
 // WACZ assembly hashes and copies every captured byte. Inline a dedicated worker into both
 // delivery targets so the export never needs a hosted script and never runs that work on X's UI
 // thread. The source is minified only to avoid duplicating a large readable bundle inside another.
-const waczWorkerBuild = await esbuild.build({
-  entryPoints: [path.join(root, "src/entrypoints/wacz-worker.ts")],
-  bundle: true,
-  write: false,
-  format: "iife",
-  target: "es2022",
-  platform: "browser",
-  charset: "utf8",
-  minify: true,
-  legalComments: "none"
-});
-const waczWorkerSource = waczWorkerBuild.outputFiles[0]?.text;
-if (!waczWorkerSource) {
-  throw new Error("WACZ worker build produced no JavaScript");
+// Turning a GIF post's MP4 back into a GIF decodes and encodes every frame, so it works the same way.
+const waczWorkerSource = await workerSource("wacz-worker.ts");
+const gifWorkerSource = await workerSource("gif-worker.ts");
+
+async function workerSource(entry) {
+  const { outputFiles } = await esbuild.build({
+    entryPoints: [path.join(root, "src/entrypoints", entry)],
+    bundle: true,
+    write: false,
+    format: "iife",
+    target: "es2022",
+    platform: "browser",
+    charset: "utf8",
+    minify: true,
+    legalComments: "none"
+  });
+  const source = outputFiles[0]?.text;
+  if (!source) throw new Error(`${entry} built to no JavaScript`);
+  return source;
 }
+
 const contentDefines = {
   __AVIARY_VERSION__: JSON.stringify(pkg.version),
   __AVIARY_WACZ_WORKER_SOURCE__: JSON.stringify(waczWorkerSource),
+  __AVIARY_GIF_WORKER_SOURCE__: JSON.stringify(gifWorkerSource),
   __AVIARY_EXTENSION_LAZY__: "false"
 };
 

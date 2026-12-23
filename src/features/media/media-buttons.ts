@@ -52,6 +52,7 @@ import {
 } from "./yt-dlp-helper.ts";
 import { MediaHistory, type MediaMatchKind } from "./history.ts";
 import { rememberLastDownload } from "./last-download.ts";
+import { gifInstead, historyMediaId, removeGifNotice } from "./gif-save.ts";
 import { DownloadQueue } from "./queue.ts";
 import { renderFilename } from "./template.ts";
 import { imageFilename, isOriginalImageUrl } from "./urls.ts";
@@ -126,6 +127,7 @@ let aria2History: Aria2History | undefined;
 let queue: DownloadQueue | undefined;
 let appliedPreferOriginalImages: boolean | undefined;
 let appliedCopyMediaLinks: boolean | undefined;
+let appliedConvertGifs: boolean | undefined;
 /** The word on the buttons, which changes with the language and when its translations arrive. */
 let appliedLabel: string | undefined;
 let appliedMetadataVersion: number | undefined;
@@ -173,6 +175,7 @@ export const mediaButtonsFeature: FeatureModule = {
       }
     }
     downloader = createDownloader({
+      convert: (request) => gifInstead(ctx, request),
       integrations: ctx.settings.integrations,
       aria2History,
       onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -194,6 +197,7 @@ export const mediaButtonsFeature: FeatureModule = {
     applyToggleClass(ctx);
     appliedPreferOriginalImages = ctx.settings.media.preferOriginalImages;
     appliedCopyMediaLinks = ctx.settings.media.copyMediaLinks;
+    appliedConvertGifs = ctx.settings.media.convertGifs;
     appliedLabel = ft(ctx, "Download");
     appliedMetadataVersion = mediaMetadataCache.version;
     scanArticles(document, ctx);
@@ -206,6 +210,7 @@ export const mediaButtonsFeature: FeatureModule = {
     // immediately without leaking URLs or secrets to the previous endpoint.
     if (appliedIntegrations !== ctx.settings.integrations) {
       downloader = createDownloader({
+        convert: (request) => gifInstead(ctx, request),
         integrations: ctx.settings.integrations,
         ...(aria2History ? { aria2History } : {}),
         onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -222,6 +227,7 @@ export const mediaButtonsFeature: FeatureModule = {
       pendingContextTarget = undefined;
       appliedPreferOriginalImages = undefined;
       appliedCopyMediaLinks = undefined;
+      appliedConvertGifs = undefined;
       appliedLabel = undefined;
       appliedMetadataVersion = undefined;
       return;
@@ -246,6 +252,11 @@ export const mediaButtonsFeature: FeatureModule = {
       clearDecorations();
       needsFullScan = true;
     }
+    if (appliedConvertGifs !== undefined && appliedConvertGifs !== ctx.settings.media.convertGifs) {
+      // A GIF saved as MP4 isn't saved as a GIF, so its Downloaded mark changes with the setting.
+      clearDecorations();
+      needsFullScan = true;
+    }
     if (appliedLabel !== undefined && appliedLabel !== ft(ctx, "Download")) {
       clearDecorations();
       needsFullScan = true;
@@ -264,6 +275,7 @@ export const mediaButtonsFeature: FeatureModule = {
     }
     appliedPreferOriginalImages = ctx.settings.media.preferOriginalImages;
     appliedCopyMediaLinks = ctx.settings.media.copyMediaLinks;
+    appliedConvertGifs = ctx.settings.media.convertGifs;
     appliedLabel = ft(ctx, "Download");
     appliedMetadataVersion = mediaMetadataCache.version;
     ensureMediaStyle();
@@ -302,12 +314,14 @@ export const mediaButtonsFeature: FeatureModule = {
     queue = undefined;
     appliedPreferOriginalImages = undefined;
     appliedCopyMediaLinks = undefined;
+    appliedConvertGifs = undefined;
     appliedLabel = undefined;
     appliedMetadataVersion = undefined;
     appliedIntegrations = undefined;
     mediaMetadataCache.clear();
     // Same reason as copy-post-link: the toast host is on <html> with a live timer.
     removeFeatureToast(FEATURE_ID);
+    removeGifNotice();
     unsubscribeFromMediaMetadata();
     subscribedBridge = undefined;
     ctx.diagnostics.info("Media buttons destroyed");
@@ -760,7 +774,7 @@ function buildPostAction(
   if (assets.length > 0) {
     setDownloadedMarker(
       button,
-      assets.every((asset) => wasDownloaded(asset.media.kind, asset.target)),
+      assets.every((asset) => wasDownloaded(asset.media.kind, asset.target, ctx)),
       ctx
     );
   }
@@ -1210,7 +1224,7 @@ function buildButton(
 
   const target = resolveTarget(media);
   if (target) {
-    const receipt = downloadReceipt(media.kind, target);
+    const receipt = downloadReceipt(media.kind, target, ctx);
     setDownloadedMarker(button, receipt !== null, ctx, receipt);
     updateOriginalRetryState(button, media, target, receipt, ctx);
   }
@@ -1327,7 +1341,7 @@ async function handleDownload(
       button.setAttribute("aria-label", duplicateMatchTitle(outcome.matchKind, ctx));
     }
     if (outcome.status === "completed" || outcome.status === "history-duplicate") {
-      const receipt = downloadReceipt(media.kind, target);
+      const receipt = downloadReceipt(media.kind, target, ctx);
       setDownloadedMarker(button, true, ctx, receipt);
       updateOriginalRetryState(button, media, target, receipt, ctx);
     }
@@ -1489,8 +1503,9 @@ async function performMediaDownload(
       : null,
     queuedAt: new Date().toISOString()
   });
+  const knownAs = historyMediaId(ctx, target.url, target.mediaId);
   let fingerprint: MediaFingerprint = {
-    identityHash: mediaIdentityHash(media.kind, target.url, target.mediaId)
+    identityHash: mediaIdentityHash(media.kind, target.url, knownAs)
   };
   let historyMatch: MediaMatchKind | null = null;
   let reservationToken: string | null = null;
@@ -1507,7 +1522,7 @@ async function performMediaDownload(
           kind: media.kind,
           url: target.url,
           ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
-          mediaId: target.mediaId,
+          mediaId: knownAs,
           includePerceptual: ctx.settings.media.perceptualDedup
         });
         const reservation = await activeHistory.reserve(
@@ -1555,9 +1570,10 @@ async function performMediaDownload(
     ): Promise<void> => {
       activeQueue.mark(activeJob.id, "completed");
       activeQueue.setQuality(activeJob.id, quality);
+      const url = savedUrl(target, quality);
       await rememberLastDownload(ctx.storage, {
-        url: savedUrl(target, quality),
-        filename: imageFilename(filename, quality.mime),
+        url,
+        filename: imageFilename(filename, url),
         kind: media.kind,
         ...(media.altText ? { altText: media.altText } : {})
       });
@@ -1794,8 +1810,8 @@ function restoreIdleButton(button: HTMLButtonElement): void {
   button.removeAttribute("title");
 }
 
-function wasDownloaded(kind: ExtractedMedia["kind"], target: ResolvedTarget): boolean {
-  return downloadReceipt(kind, target) !== null;
+function wasDownloaded(kind: ExtractedMedia["kind"], target: ResolvedTarget, ctx: FeatureContext): boolean {
+  return downloadReceipt(kind, target, ctx) !== null;
 }
 
 function updateOriginalRetryState(
@@ -1823,10 +1839,11 @@ function updateOriginalRetryState(
 
 function downloadReceipt(
   kind: ExtractedMedia["kind"],
-  target: ResolvedTarget
+  target: ResolvedTarget,
+  ctx: FeatureContext
 ): DownloadQualityReceipt | null {
   return history?.findQuality({
-    identityHash: mediaIdentityHash(kind, target.url, target.mediaId)
+    identityHash: mediaIdentityHash(kind, target.url, historyMediaId(ctx, target.url, target.mediaId))
   }) ?? null;
 }
 
