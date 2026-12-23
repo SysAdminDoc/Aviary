@@ -11,6 +11,7 @@ import { importSourceModule } from "./helpers/source-import.mjs";
 const { UPDATE_CHECK_KEY, UPDATE_ORIGINS, checkForUpdate } = await importSourceModule("src/extension/update-check.ts");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOUR = 3_600_000;
+const realFetch = globalThis.fetch;
 
 /** A browser with one store, one clock and a GitHub that answers with whatever `page` holds. */
 function browserWith({ current = "1.54.0", page = header("1.55.0"), access = true } = {}) {
@@ -26,17 +27,17 @@ function browserWith({ current = "1.54.0", page = header("1.55.0"), access = tru
       async put(key, value) { store.set(key, structuredClone(value)); }
     }
   };
+  globalThis.fetch = async (url, init) => {
+    host.requests.push({ url, init, claimed: store.get(UPDATE_CHECK_KEY)?.checkedAt });
+    if (host.page instanceof Error) throw host.page;
+    return new Response(host.page, { status: host.status ?? 200 });
+  };
   host.check = () =>
     checkForUpdate({
       backend: host.backend,
       currentVersion: current,
       hasAccess: async () => host.access,
-      now: () => new Date(host.clock),
-      fetch: async (url, init) => {
-        host.requests.push({ url, init, claimed: store.get(UPDATE_CHECK_KEY)?.checkedAt });
-        if (host.page instanceof Error) throw host.page;
-        return new Response(host.page, { status: host.status ?? 200 });
-      }
+      now: () => new Date(host.clock)
     });
   return host;
 }
@@ -169,6 +170,7 @@ before(async () => {
 });
 
 after(async () => {
+  globalThis.fetch = realFetch;
   await browser?.close();
   await rm(temp, { recursive: true, force: true });
 });

@@ -13,7 +13,7 @@ import {
   accountCleanupNeedsResume
 } from "./features/account-cleanup/state.ts";
 import { ft } from "./features/core/feature-i18n.ts";
-import { showFeatureToast } from "./features/core/feature-toast.ts";
+import { removeFeatureToast, showFeatureToast } from "./features/core/feature-toast.ts";
 import { firstRunFeature } from "./features/core/first-run.ts";
 import {
   clearAdObservations as clearSelectorAdObservations,
@@ -748,6 +748,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
           panelStarted = false;
         }
         await registry.destroyAll(context);
+        removeFeatureToast("core.profile");
         // After the features, so their `destroy` can still turn their hooks off through it.
         pageBridge.destroy();
         delete document.documentElement.dataset.avReady;

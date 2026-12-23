@@ -5,7 +5,7 @@
  * Copy new ones from there too. A guessed translation either never matches or matches what people
  * write. The keys are X's own language codes.
  */
-export interface AdWording {
+interface AdWording {
   /** "Ad" and "Promoted", as shown on a post. */
   post: readonly string[];
   /** "Paid partnership", in each spelling X uses. */
@@ -16,7 +16,7 @@ export interface AdWording {
   video: readonly string[];
 }
 
-export const X_AD_WORDING: Readonly<Record<string, AdWording>> = {
+export const X_AD_WORDING: { readonly [language: string]: AdWording } = {
   ar: {
     post: ["الإعلان", "مُروَّج"],
     partnership: ["شراكة مدفوعة"],

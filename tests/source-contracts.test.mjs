@@ -992,6 +992,11 @@ test("every outbound request is guarded by local-only mode, or listed as deliber
     [
       "src/features/media/downloader.ts",
       "fetches the media the reader asked to save, from the same X host the page loaded it from"
+    ],
+    [
+      "src/extension/update-check.ts",
+      "runs in the background, which has no settings; the page never asks for it in Local-only mode, " +
+        "and tests/update-check.test.mjs holds it to that"
     ]
   ]);
 

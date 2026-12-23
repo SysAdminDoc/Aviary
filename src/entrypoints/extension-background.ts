@@ -308,7 +308,6 @@ runtime?.onMessage?.addListener((message, sender, sendResponse) => {
       backend: durableStorageBackend,
       currentVersion: runtime?.getManifest?.()?.version,
       hasAccess: async () => (await globalThis.chrome?.permissions?.contains({ origins: UPDATE_ORIGINS })) === true,
-      fetch: (...request) => fetch(...request),
       now: () => new Date()
     }).then(
       (answer) => sendResponse(answer),

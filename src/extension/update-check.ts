@@ -25,7 +25,6 @@ export interface UpdateCheckHost {
   backend: DurableStorageBackend | null | undefined;
   currentVersion: string | undefined;
   hasAccess(): Promise<boolean>;
-  fetch: typeof fetch;
   now(): Date;
 }
 
@@ -49,7 +48,7 @@ export function checkForUpdate(host: UpdateCheckHost): Promise<UpdateAnswer> {
   return answer;
 }
 
-async function check({ backend, currentVersion, hasAccess, fetch, now }: UpdateCheckHost): Promise<UpdateAnswer> {
+async function check({ backend, currentVersion, hasAccess, now }: UpdateCheckHost): Promise<UpdateAnswer> {
   if (!(await hasAccess())) return { ok: true, access: false, newVersion: null };
   if (!backend || !currentVersion) return { ok: true, access: true, newVersion: null };
 
@@ -58,7 +57,7 @@ async function check({ backend, currentVersion, hasAccess, fetch, now }: UpdateC
     // Written before asking. A failed request, or a worker stopped halfway, still used today's.
     record = { ...record, checkedAt: now().toISOString() };
     await backend.put(UPDATE_CHECK_KEY, record);
-    const latest = await readLatestVersion(fetch);
+    const latest = await readLatestVersion();
     if (latest) {
       record = { ...record, latest };
       await backend.put(UPDATE_CHECK_KEY, record);
@@ -71,9 +70,9 @@ async function check({ backend, currentVersion, hasAccess, fetch, now }: UpdateC
   return { ok: true, access: true, newVersion: latest };
 }
 
-async function readLatestVersion(request: typeof fetch): Promise<string | null> {
+async function readLatestVersion(): Promise<string | null> {
   try {
-    const response = await request(VERSION_URL, {
+    const response = await fetch(VERSION_URL, {
       credentials: "omit",
       referrerPolicy: "no-referrer",
       cache: "no-store",

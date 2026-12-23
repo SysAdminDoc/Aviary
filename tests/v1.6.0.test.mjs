@@ -94,7 +94,7 @@ test("HiddenPostStore persists hides, evicts at the cap, and restores through un
   assert.equal(store.has("id:111"), false, "oldest entry is evicted at the cap");
   assert.equal(store.has("id:444"), true);
 
-  const persisted = storage.read(HIDDEN_POSTS_KEY);
+  const persisted = storage.peek(HIDDEN_POSTS_KEY);
   assert.equal(persisted.entries.length, 3);
   assert.ok(typeof persisted.updatedAt === "string");
 
@@ -110,7 +110,7 @@ test("HiddenPostStore persists hides, evicts at the cap, and restores through un
   const removed = await store.clear();
   assert.equal(removed, 1);
   assert.equal(store.size(), 0);
-  assert.equal(storage.read(HIDDEN_POSTS_KEY).entries.length, 0);
+  assert.equal(storage.peek(HIDDEN_POSTS_KEY).entries.length, 0);
 });
 
 test("HiddenPostStore reloads what it wrote and bumps its version on every mutation", async () => {
@@ -216,7 +216,7 @@ function createMemoryStorage() {
     async remove(key) {
       values.delete(key);
     },
-    read(key) {
+    peek(key) {
       return values.get(key);
     }
   };
