@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F474: Tell people using a ZIP that a new version is out
-  Why: Unpacked extensions never update, so people stay on a build that no longer works with X.
-  Evidence: Neither manifest has an update address. `dist/aviary.meta.js` is 924 bytes and is served from GitHub. Twitter UI Customizer compares its version with GitHub's latest release.
-  Touches: `src/entrypoints/extension-background.ts`, network policy, `docs/PRIVACY.md`, the About section, settings, nine translations, tests.
-  Acceptance: At most one check a day, with no identifier sent. It's described in the privacy page, can be switched off, and is off in Local-only mode. A newer version shows one notice with a link. The userscript doesn't check.
-  Complexity: M
-
 - [ ] P2 — F475: Wait before adopting new npm packages
   Why: The project takes packages the day they're published, which is when poisoned ones do their damage.
   Evidence: GitHub's 2026-08-04 malware advisories covered `flat-cache` 6.1.24, `file-entry-cache` 11.1.6 and `cacheable` 2.5.1. Aviary's lockfile holds the version just before each. There's no `.npmrc`.

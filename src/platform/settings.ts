@@ -501,6 +501,8 @@ export interface AviarySettings {
     networkShield: boolean;
     blockAnalyticsBeacons: boolean;
     auditLog: boolean;
+    /** The extension reads its latest version number from GitHub once a day. */
+    updateCheck: boolean;
   };
   accessibility: {
     reduceMotion: ReduceMotionMode;
@@ -663,7 +665,8 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     // Off by default. Aviary sends no telemetry of its own either way; this refuses X's, which
     // is a change to how the site behaves and is the user's call to make, not a default.
     blockAnalyticsBeacons: false,
-    auditLog: true
+    auditLog: true,
+    updateCheck: false
   },
   accessibility: {
     reduceMotion: "system",
@@ -1169,7 +1172,8 @@ export function normalizeSettings(input: unknown): AviarySettings {
         privacy.blockAnalyticsBeacons,
         DEFAULT_SETTINGS.privacy.blockAnalyticsBeacons
       ),
-      auditLog: booleanValue(privacy.auditLog, DEFAULT_SETTINGS.privacy.auditLog)
+      auditLog: booleanValue(privacy.auditLog, DEFAULT_SETTINGS.privacy.auditLog),
+      updateCheck: booleanValue(privacy.updateCheck, DEFAULT_SETTINGS.privacy.updateCheck)
     },
     accessibility: {
       reduceMotion: enumValue(

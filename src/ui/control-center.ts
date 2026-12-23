@@ -246,6 +246,8 @@ export interface ControlCenterOptions {
   copyDiagnostics?: () => Promise<void>;
   copySelectorBreakReport?: () => Promise<void>;
   copyStructuralObservation?: () => Promise<void>;
+  /** Only the extension: a userscript manager updates by itself. */
+  canCheckForUpdates?: boolean;
   exportSettings?: () => Promise<void>;
   /** `undefined` while it's being counted, `null` when the library couldn't be read. */
   getBackupStatus?: () => { lastAt: string | null; added: number; total: number } | null | undefined;

@@ -546,6 +546,7 @@ export const controlCenterFeature: FeatureModule = {
         await writeClipboard(buildSelectorBreakReport(ctx, health));
         void ctx.auditLog.record("diagnostics.selectorBreak.copy");
       },
+      canCheckForUpdates: Boolean(globalThis.chrome?.runtime?.id),
       async copyStructuralObservation() {
         const observation = observeStructure(document, window, {
           now: new Date(),

@@ -4,6 +4,7 @@ import { absoluteTimeFeature } from "./features/appearance/absolute-time.ts";
 import { faviconFeature } from "./features/appearance/favicon.ts";
 import { customCssFeature } from "./features/appearance/custom-css.ts";
 import { backupReminderFeature } from "./features/core/backup-reminder.ts";
+import { updateNoticeFeature } from "./features/core/update-notice.ts";
 import { controlCenterFeature } from "./features/core/control-center.ts";
 import { controlCenterLauncherFeature } from "./extension/control-center-launcher.ts";
 import { optionalFeatureModules } from "./features/core/optional-features.ts";
@@ -546,6 +547,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   // Last: the notice points at the navigation row the Control Center feature mounts.
   registry.register(firstRunFeature);
   registry.register(backupReminderFeature);
+  if (options.source === "extension") registry.register(updateNoticeFeature);
   // Custom CSS is last so a user's scoped declarations win over Aviary's authored styles.
   registry.register(customCssFeature);
 

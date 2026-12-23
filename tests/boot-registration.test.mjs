@@ -37,6 +37,9 @@ const PROMISED_FEATURE_IDS = [
   "core.controlCenter"
 ];
 
+/** A userscript manager updates by itself, so only the extension looks for new versions. */
+const EXTENSION_ONLY = ["core.updateNotice"];
+
 let browser;
 let context;
 let page;
@@ -127,12 +130,24 @@ test("every feature module in the source tree is registered in the running app",
   const ids = await page.evaluate(() => window.__boot.app.registry.ids());
 
   assert.ok(declared.length > 20, `only found ${declared.length} feature modules; the scan broke`);
-  const missing = declared.filter((entry) => !ids.includes(entry.id));
+  const missing = declared.filter((entry) => !ids.includes(entry.id) && !EXTENSION_ONLY.includes(entry.id));
   assert.deepEqual(
     missing.map((entry) => `${entry.id} (${entry.file})`),
     [],
     "these export a FeatureModule that main.ts never registers"
   );
+});
+
+test("the version check is registered in the extension and never in the userscript", async () => {
+  const userscript = await page.evaluate(() => window.__boot.app.registry.ids());
+  assert.deepEqual(EXTENSION_ONLY.filter((id) => userscript.includes(id)), []);
+
+  const other = await context.newPage();
+  await other.goto("https://x.com/home");
+  await other.addScriptTag({ path: path.join(temp, "bundle.js") });
+  const extension = await other.evaluate(async () => (await AviaryBoot.boot({ source: "extension" })).registry.ids());
+  await other.close();
+  assert.deepEqual(EXTENSION_ONLY.filter((id) => !extension.includes(id)), []);
 });
 
 /** Every `id` on an exported FeatureModule under src/features, with the file that declares it. */

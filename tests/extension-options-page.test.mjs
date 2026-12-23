@@ -233,6 +233,14 @@ test("the helper card asks for loopback host access and nothing else", async () 
   assert.equal(await cardState("downloads-state").then((entry) => entry.granted), "false", "one card never grants another");
 });
 
+test("the version card asks for GitHub's file host and nothing else", async () => {
+  await mountOptions();
+  await page.click("#update-grant");
+  await page.waitForFunction(() => document.getElementById("update-state").dataset.granted === "true");
+  assert.deepEqual(await page.evaluate(() => window.__calls.request), [{ origins: ["https://raw.githubusercontent.com/*"] }]);
+  assert.equal((await cardState("helper-state")).granted, "false", "one card never grants another");
+});
+
 test("the health summary counts what is actually held", async () => {
   await mountOptions();
   const empty = await page.evaluate(() => document.getElementById("granted-count").textContent);
@@ -474,7 +482,7 @@ test("support diagnostics copy a merged redacted report after a worker restart",
   }
 });
 
-test("options page privacy copy discloses X media fetches and optional integrations accurately", async () => {
+test("options page privacy copy discloses X media fetches and everything else that can be turned on", async () => {
   await mountOptions({ granted: [] });
   const copy = await page.evaluate(() => ({
     lede: document.querySelector(".intro .lede")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
@@ -485,5 +493,7 @@ test("options page privacy copy discloses X media fetches and optional integrati
   assert.equal(copy.privacyNote.includes("Nothing leaves your browser."), false);
   // The disclosure used to be said twice, word for word. It lives in the note now.
   assert.match(copy.privacyNote, /Media downloads come straight from X's servers/i);
-  assert.match(copy.privacyNote, /unless you turn on an integration/i);
+  // The version check isn't an integration, and it contacts GitHub once it's on.
+  assert.match(copy.privacyNote, /Nothing is sent anywhere else unless you turn on a feature that needs it/i);
+  assert.match(copy.lede, /one lets Aviary look for new versions/i);
 });

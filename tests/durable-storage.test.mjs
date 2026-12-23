@@ -210,6 +210,10 @@ test("every durable store key declared in src is registered everywhere it must b
       profile: "extension worker ring, not profile data",
       backup: "worker diagnostics, not user data"
     },
+    "aviary.updateCheck.v1": {
+      profile: "when this browser last looked for a new version, not profile data",
+      backup: "when this browser last looked for a new version, not user data"
+    },
     // The private WACZ signing key has its own explicit export. Sweeping it into a routine library
     // backup would turn a data backup into an unmarked identity credential.
     "aviary.waczSigning.v1": { backup: "private signing identity, explicitly exported only" }

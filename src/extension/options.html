@@ -19,9 +19,9 @@
     <main class="shell">
       <section class="intro" aria-labelledby="permissions-title">
         <h2 id="permissions-title" data-i18n="Download access">Download access</h2>
-        <p class="lede" data-i18n="Three browser permissions make downloads work better. Each one is optional, and you can take it back here.">
-          Three browser permissions make downloads work better. Each one is optional, and you can
-          take it back here.
+        <p class="lede" data-i18n="Three browser permissions make downloads work better, and one lets Aviary look for new versions. Each is optional, and you can take it back here.">
+          Three browser permissions make downloads work better, and one lets Aviary look for new
+          versions. Each is optional, and you can take it back here.
         </p>
       </section>
 
@@ -36,7 +36,7 @@
               <strong id="permission-health-title" data-i18n="Download readiness">Download readiness</strong>
             </div>
             <div class="health-metric"><strong id="granted-count">0</strong><span data-i18n="granted">granted</span></div>
-            <div class="health-metric"><strong>3</strong><span data-i18n="optional">optional</span></div>
+            <div class="health-metric"><strong>4</strong><span data-i18n="optional">optional</span></div>
             <p id="health-message" aria-live="polite" aria-atomic="true" data-i18n="All optional. You're in control.">All optional. You're in control.</p>
           </section>
 
@@ -108,6 +108,29 @@
                 <button type="button" class="ghost" id="helper-revoke" aria-describedby="helper-description" data-i18n="Revoke">Revoke</button>
               </div>
             </article>
+
+            <article class="card permission-row" id="update-card" aria-labelledby="update-title">
+              <div class="permission-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 3v4h-4" /></svg>
+              </div>
+              <div class="card-copy">
+                <div class="card-head">
+                  <h3 id="update-title" data-i18n="Look for new versions">Look for new versions</h3>
+                  <span class="state" id="update-state" aria-live="polite" aria-atomic="true" data-i18n="Checking…">Checking…</span>
+                </div>
+                <p id="update-description" data-i18n="Lets Aviary read its latest version number from GitHub once a day. No ID, account or settings are sent. Turn the check on in Aviary's settings.">
+                  Lets Aviary read its latest version number from GitHub once a day. No ID,
+                  account or settings are sent. Turn the check on in Aviary's settings.
+                </p>
+                <div class="host-chips" aria-label="Update host" data-i18n-aria-label="Update host">
+                  <code>raw.githubusercontent.com</code>
+                </div>
+              </div>
+              <div class="actions">
+                <button type="button" class="secondary" id="update-grant" aria-describedby="update-description" data-i18n="Allow GitHub access">Allow GitHub access</button>
+                <button type="button" class="ghost" id="update-revoke" aria-describedby="update-description" data-i18n="Revoke">Revoke</button>
+              </div>
+            </article>
           </section>
 
           <p class="status" id="status" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -121,7 +144,7 @@
             <li><strong data-i18n="Choose Download">Choose Download</strong><span data-i18n="Aviary selects the best available quality.">Aviary selects the best available quality.</span></li>
           </ol>
           <button type="button" class="secondary open-x" id="open-x" data-i18n="Open X to download">Open X to download</button>
-          <p class="privacy-note"><strong data-i18n="Private by default">Private by default</strong><span data-i18n="Media downloads come straight from X's servers. Nothing is sent anywhere else unless you turn on an integration.">Media downloads come straight from X's servers. Nothing is sent anywhere else unless you turn on an integration.</span></p>
+          <p class="privacy-note"><strong data-i18n="Private by default">Private by default</strong><span data-i18n="Media downloads come straight from X's servers. Nothing is sent anywhere else unless you turn on a feature that needs it.">Media downloads come straight from X's servers. Nothing is sent anywhere else unless you turn on a feature that needs it.</span></p>
         </aside>
       </div>
 

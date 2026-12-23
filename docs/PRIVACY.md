@@ -41,6 +41,7 @@ These are the only Aviary-triggered network paths:
 | Semantic search | When you rebuild the index, explicitly add semantic ranking to a query, or enable auto-embedding | Your configured embeddings endpoint; the model and record text sent for each embedding request. The Control Center shows the destination, fields, retention notice, and byte budget before auto-indexing. |
 | Bookmark mirror | Never; it reads only GraphQL responses already delivered to the page when **Keep X's raw responses** is enabled | No new destination. Matching bookmark timeline payloads are parsed locally and the tweet text, handle, permalink, operation name, and timestamp are stored in `aviary.library.bookmarks.v1`. |
 | Captured thread reader | Never; it reads only records already stored in the local export checkpoints | No destination. Root, parent, author, and creation metadata are parsed from captured GraphQL bodies, and missing parents remain local gaps. |
+| New version check | Extension only. Once a day at most, when **Tell me about new versions** is on, GitHub access is allowed in Options, and Local-only mode is off | `raw.githubusercontent.com`; a plain request for the small public file that holds Aviary's latest version number. No cookies, referrer, ID, account or settings go with it. GitHub sees what any site you visit does: your IP address and your browser's usual headers. |
 | Analytics refusal | When **Refuse X's analytics beacons** is on | No new destination. X's usage and speed reports are answered inside the page, so they never leave it. That covers both the old site's addresses and the ones its rebuilt site uses. |
 
 Every integration is disabled by default and requires an explicit setting, endpoint/credential,
@@ -61,7 +62,7 @@ The permissions the extension declares, read from the manifests themselves:
 
 Required permissions: `contextMenus`, `declarativeNetRequestWithHostAccess`, `scripting`, `storage`, `unlimitedStorage`.
 
-Optional permissions: `downloads`, plus optional host access to `http://127.0.0.1/*`, `http://localhost/*`, `https://pbs.twimg.com/*`, `https://video.twimg.com/*`.
+Optional permissions: `downloads`, plus optional host access to `http://127.0.0.1/*`, `http://localhost/*`, `https://pbs.twimg.com/*`, `https://raw.githubusercontent.com/*`, `https://video.twimg.com/*`.
 
 Host access: `https://pro.x.com/*`, `https://twitter.com/*`, `https://x.com/*`.
 
@@ -80,7 +81,9 @@ The optional grants are requested only from the options page and can be revoked 
 userscript declares the equivalent `GM_download`/`@connect` surfaces in its metadata. The
 `127.0.0.1` and `localhost` grant is for the optional yt-dlp helper only. It lets Aviary's
 background worker reach a helper you run on this machine, and nothing is sent there until you
-enable the handoff and press **Send to yt-dlp**.
+enable the handoff and press **Send to yt-dlp**. The `raw.githubusercontent.com` grant is for the
+daily version check only. Browsers add an extension's own ID to a request it isn't allowed to make
+directly, so Aviary waits for that grant and sends nothing without it.
 
 Aviary handles what it clips locally: the post text, media bytes and observed responses you ask it
 to keep. That is different from transmitting anything, which happens only through an integration you
@@ -157,6 +160,7 @@ bounded roster under one manager key.
 | `aviary.adObservations.v1` | Which ad markers were present on a route, as counts, no post content | Notice when X changes its ad markup; bounded to 64 entries and 30 days. |
 | `aviary.diagnostics.v1` | Stable authored message id, severity, ISO time, and detail-key names only | Let a failure from an earlier page load still be reportable; bounded to 50 entries and 7 days; clearable from Trust. Legacy message and reason values are removed on migration. |
 | `aviary.background.diagnostics.v1` | Bounded background operation code, severity, and ISO time only | Keep worker failures reportable after suspension or restart; bounded to 64 entries and never includes URLs, filenames, provider text, or exception strings. |
+| `aviary.updateCheck.v1` | When this browser last looked for a new version, the version number it found, and the one you were last told about | Keep the check to once a day and the message to once per version. Written only while the check is on. |
 | `aviary.firstRun.v1` | A single flag recording that the first-run notice was dismissed | Stop showing the notice again on this profile. |
 | `aviary.media.history.v1` | Bounded media dedup records, non-identifying quality receipts, and short-lived hashed in-flight claims | Avoid duplicate downloads across tabs; failed claims expire or are removed, and **Clear download history** removes all of them. A receipt keeps only its quality label, known dimensions, bitrate, MIME, and timestamp. The date-range JSON and CSV export contains hashes and receipts, never source media URLs. |
 | `aviary.media.queue.v1` | Queued, paused, failed, opened, and completed media jobs. A job can include X media URLs, fallback URLs, a filename, media kind/id, a browser download id, a bounded quality receipt, and an opted-in sidecar request with bounded post text, account, post id, permalink, and queue time. | Resume/retry media work and create the sidecar only after a confirmed save; completed history is separately clearable. |
@@ -251,8 +255,8 @@ Ordinary extension removal deletes its extension-owned storage and IndexedDB lib
 delete files you downloaded. Userscript retention follows the manager, so use its storage controls
 to remove saved values. An interrupted migration from an older install may leave legacy X-origin
 data; review that separately without clearing unrelated X data. The Control Center clear actions
-remain available while installed. Optional `downloads` and media-host permissions can be revoked
-from the extension's dedicated Options page.
+remain available while installed. Optional `downloads`, media-host, helper
+and GitHub permissions can be revoked from the extension's dedicated Options page.
 
 Display and capture features are reversible: disabling them removes the DOM nodes, styles,
 observers, timers and listeners they created. Aviary never auto-likes, auto-follows or posts.

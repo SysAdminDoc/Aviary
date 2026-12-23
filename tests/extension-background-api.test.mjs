@@ -101,6 +101,14 @@ after(() => {
   delete globalThis.chrome;
 });
 
+test("the version check asks for GitHub access first and sends nothing without it", async (t) => {
+  const requests = t.mock.method(globalThis, "fetch", async () => new Response("// @version 99.0.0\n"));
+  const refused = await loadBackground({ granted: false });
+  assert.deepEqual(await refused.send({ type: "AVIARY_UPDATE_CHECK" }), { ok: true, access: false, newVersion: null });
+  assert.deepEqual(refused.calls.permissionQueries.at(-1), { origins: ["https://raw.githubusercontent.com/*"] });
+  assert.equal(requests.mock.callCount(), 0);
+});
+
 test("the capability probe answers with what the browser actually granted", async () => {
   const granted = await loadBackground({ granted: true });
   assert.deepEqual(await granted.send({ type: "AVIARY_DOWNLOAD_CAPABILITY" }), { ok: true, granted: true });

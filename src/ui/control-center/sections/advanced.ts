@@ -8,18 +8,20 @@ function errorText(error: unknown): string {
 }
 
 export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
-  const rows = [
-      ctx.storageStatusRow(),
-      ctx.storageHealthRow(),
-      ctx.toggleRow(
+  const localOnlyRow = ctx.toggleRow(
         "Local-only mode",
-        "Blocks Aria2, crossposting, AI and embedding requests. Photos and videos still come from X. Turning on a connection turns this off.",
+        "Blocks Aria2, crossposting, AI, embedding and version check requests. Photos and videos still come from X. Turning on a connection turns this off.",
         ctx.options.settings.privacy.localOnly,
         async (checked) => {
           ctx.options.settings.privacy.localOnly = checked;
           await ctx.save(checked ? "Local-only mode on." : "Local-only mode off.");
         }
-      ),
+      );
+  const rows = [
+      ctx.storageStatusRow(),
+      ctx.storageHealthRow(),
+      localOnlyRow,
+      ...(ctx.options.canCheckForUpdates ? [updateCheckRow(ctx, localOnlyRow)] : []),
       ctx.toggleRow(
         "Refuse X's analytics beacons",
         "Stops the usage and speed reports X sends as you scroll, click and pause, on its old site and its new one. Nothing else is refused, so posts, media and signing in work as usual.",
@@ -290,6 +292,25 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   }
   rows.push(ctx.coverageRow());
   return rows;
+}
+
+function updateCheckRow(ctx: PanelContext, localOnlyRow: HTMLElement): HTMLElement {
+  const { privacy } = ctx.options.settings;
+  const before = { localOnly: privacy.localOnly, updateCheck: privacy.updateCheck };
+  return ctx.toggleRow(
+    "Tell me about new versions",
+    "Reads Aviary's latest version number from GitHub once a day and shows one message when there's a newer one. No ID, account or settings are sent. Turning this on turns Local-only mode off.",
+    privacy.updateCheck,
+    async (checked) => {
+      ctx.options.settings.privacy.updateCheck = checked;
+      // Undoing the switch before saving undoes what it did to Local-only mode as well.
+      if (checked) ctx.options.settings.privacy.localOnly = false;
+      else if (!before.updateCheck) ctx.options.settings.privacy.localOnly = before.localOnly;
+      const input = localOnlyRow.querySelector("input");
+      if (input) input.checked = ctx.options.settings.privacy.localOnly;
+      await ctx.save(checked ? "New version messages on." : "New version messages off.");
+    }
+  );
 }
 
 /**

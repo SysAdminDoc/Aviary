@@ -106,7 +106,7 @@ What the extension asks for, read from the manifests themselves:
 
 Required permissions: `contextMenus`, `declarativeNetRequestWithHostAccess`, `scripting`, `storage`, `unlimitedStorage`.
 
-Optional permissions: `downloads`, plus optional host access to `http://127.0.0.1/*`, `http://localhost/*`, `https://pbs.twimg.com/*`, `https://video.twimg.com/*`.
+Optional permissions: `downloads`, plus optional host access to `http://127.0.0.1/*`, `http://localhost/*`, `https://pbs.twimg.com/*`, `https://raw.githubusercontent.com/*`, `https://video.twimg.com/*`.
 
 Host access: `https://pro.x.com/*`, `https://twitter.com/*`, `https://x.com/*`.
 
@@ -241,6 +241,10 @@ id is still a placeholder, which is why Firefox won't keep it installed.
   message. Source users can rebuild with
   `npm run verify:release`. Reload the temporary add-on in Firefox. Refresh X after updating.
   Don't remove and reinstall the extension just to update it; ordinary removal deletes its storage.
+- A browser won't tell you when an extension loaded from a ZIP is out of date. Aviary can: turn on
+  **Tell me about new versions** under Privacy & diagnostics and allow GitHub access in the
+  extension's Options. It looks once a day at most and shows one message for each new version, with
+  a link to it. The check is off until you turn it on, and stays off in Local-only mode.
 
 The version is visible in the userscript metadata, extension manifests, build artifacts, and the
 Control Center status/about surface.

@@ -271,6 +271,8 @@ const handle = mountControlCenter({
   ] as any,
   onChange: async () => {},
   onError: () => {},
+  // The extension's own rows too, so their copy is translated like the rest.
+  canCheckForUpdates: true,
   ...${stubs(variant)}
 });
 

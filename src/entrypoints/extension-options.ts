@@ -11,6 +11,7 @@ import {
   BACKGROUND_DIAGNOSTICS_MESSAGE,
   parseBackgroundDiagnostics
 } from "../extension/background-diagnostics.ts";
+import { UPDATE_ORIGINS } from "../extension/update-check.ts";
 import { DIAGNOSTICS_KEY, parseStoredDiagnostics } from "../platform/diagnostics-store.ts";
 import { createStorageGateway } from "../platform/storage.ts";
 import { createDurableStorageGateway } from "../platform/durable-storage.ts";
@@ -182,6 +183,15 @@ const CARDS: CardWiring[] = [
     grantedLabel: "Granted",
     missingLabel: "Not granted",
     grantedMessage: "Granted. Aviary reaches the local helper without a browser prompt."
+  },
+  {
+    request: { origins: UPDATE_ORIGINS },
+    stateId: "update-state",
+    grantId: "update-grant",
+    revokeId: "update-revoke",
+    grantedLabel: "Granted",
+    missingLabel: "Not granted",
+    grantedMessage: "Granted. Aviary can look for a new version once a day now."
   }
 ];
 

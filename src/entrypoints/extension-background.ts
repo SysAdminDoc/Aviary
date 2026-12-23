@@ -1,3 +1,4 @@
+import { UPDATE_ORIGINS, checkForUpdate, isUpdateCheckRequest } from "../extension/update-check.ts";
 import {
   clearSessionAdRule,
   isAdRuleSyncMessage,
@@ -298,6 +299,19 @@ runtime?.onMessage?.addListener((message, sender, sendResponse) => {
     }
     performYtDlpCall(call).then(
       (result) => sendResponse({ ok: true, status: result.status, payload: result.payload }),
+      (error: unknown) => sendResponse({ ok: false, error: errorMessage(error) })
+    );
+    return true;
+  }
+  if (isUpdateCheckRequest(message)) {
+    checkForUpdate({
+      backend: durableStorageBackend,
+      currentVersion: runtime?.getManifest?.()?.version,
+      hasAccess: async () => (await globalThis.chrome?.permissions?.contains({ origins: UPDATE_ORIGINS })) === true,
+      fetch: (...request) => fetch(...request),
+      now: () => new Date()
+    }).then(
+      (answer) => sendResponse(answer),
       (error: unknown) => sendResponse({ ok: false, error: errorMessage(error) })
     );
     return true;
