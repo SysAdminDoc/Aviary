@@ -97,7 +97,9 @@ const DELIVERY_BUDGETS = [
   // x-web declutter, loopback/stall diagnostics, quick-mute popover, vanished-post indicator,
   // Bluesky video upload, For You lock + long-post collapse, Account Cleanup hardening):
   // measured 3,103,940 bytes including working-tree consent; 3,280,000 keeps ~5.7% headroom.
-  { file: "aviary.user.js", maxBytes: 3_280_000 },
+  // F450-F494 (failure messages, storage recovery and exports, about 300 new strings in 10 languages):
+  // measured 3,643,016 bytes; 3,720,000 keeps ~2% headroom.
+  { file: "aviary.user.js", maxBytes: 3_720_000 },
   { file: "aviary.meta.js", maxBytes: 4_000 },
   // F298 keeps the document-start bootstrap below half of the previous 2.42 MB ceiling. The
   // panel, archive, WACZ worker, viewer, and translated catalog live in the separately budgeted
@@ -117,9 +119,10 @@ const DELIVERY_BUDGETS = [
   { file: "extension-firefox/chunks/extension-panel-data.js", maxBytes: 140_000 },
   { file: "extension-chrome/chunks/extension-panel-more.js", maxBytes: 130_000 },
   { file: "extension-firefox/chunks/extension-panel-more.js", maxBytes: 130_000 },
-  // F438 TanStack Router SSR passive observer adds ~1.6 kB (measured 29,573 bytes; 32,000 ceiling).
-  { file: "extension-chrome/page.js", maxBytes: 32_000 },
-  { file: "extension-firefox/page.js", maxBytes: 32_000 },
+  // F438 TanStack Router SSR passive observer adds ~1.6 kB (measured 29,573 bytes).
+  // Reading the rebuilt client's own responses and refusing its new report addresses: 35,843 bytes.
+  { file: "extension-chrome/page.js", maxBytes: 38_000 },
+  { file: "extension-firefox/page.js", maxBytes: 38_000 },
   { file: "extension-chrome/background.js", maxBytes: 120_000 },
   { file: "extension-firefox/background.js", maxBytes: 120_000 },
   { file: "extension-chrome/options.js", maxBytes: 165_000 },
