@@ -5,4 +5,4 @@ import { installPageAgent, type PageAgentTarget } from "../page/page-agent.ts";
  * `fetch` is visible. The exact promoted-content logging guard starts immediately; every other
  * hook waits for the isolated world to post its persisted config.
  */
-installPageAgent(globalThis as unknown as PageAgentTarget);
+installPageAgent(globalThis as unknown as PageAgentTarget, undefined, { build: "extension" });

@@ -39,7 +39,12 @@ function showNotice({ title: heading, copy: message, reason }: {
   /** What went wrong. Without it, nothing did. */
   reason?: string;
 }): void {
-  if (typeof document === "undefined" || document.getElementById(NOTICE_ID)) {
+  if (typeof document === "undefined") {
+    return;
+  }
+  const shown = document.getElementById(NOTICE_ID);
+  // A failure takes the place of the other copy's "already running", which it just made untrue.
+  if (shown && reason === undefined) {
     return;
   }
   const parent = document.body ?? document.documentElement;
@@ -47,6 +52,7 @@ function showNotice({ title: heading, copy: message, reason }: {
     return;
   }
 
+  shown?.remove();
   const host = document.createElement("div");
   host.id = NOTICE_ID;
   host.style.position = "fixed";

@@ -169,6 +169,76 @@ for (const [name, left, says] of [
   });
 }
 
+/** Puts a copy on the page that can be run with globals of its own. */
+const addRunnableCopy = () => page.addScriptTag({
+  content: `window.__runCopy = (globalThis, unsafeWindow) => {${app}\nreturn Aviary;\n};`
+});
+
+/**
+ * The userscript the way a manager runs it: a sandbox with its own globals and `unsafeWindow` for
+ * the page's. The extension's page script sees everything it says to the page.
+ */
+const startUserscriptInSandbox = (settings) => page.evaluate(async (saved) => {
+  const kept = new Map([["aviary.profile.offline-default.settings.v1", saved]]);
+  const own = {
+    GM_getValue: async (key, fallback) => kept.has(key) ? kept.get(key) : fallback,
+    GM_setValue: async (key, value) => void kept.set(key, value),
+    GM_deleteValue: async (key) => void kept.delete(key),
+    GM_listValues: async () => [...kept.keys()]
+  };
+  const sandbox = new Proxy(own, {
+    get(target, key) {
+      if (key in target) return target[key];
+      const value = window[key];
+      return typeof value === "function" && !value.prototype ? value.bind(window) : value;
+    }
+  });
+  window.__userscript = await window.__runCopy(sandbox, window).boot({ source: "userscript" });
+  return Boolean(window.__userscript);
+}, settings);
+
+test("a userscript that's running isn't answered by the extension's page script", async () => {
+  await page.addScriptTag({ content: agent });
+  await addRunnableCopy();
+  assert.equal(await startUserscriptInSandbox({ schemaVersion: 3, privacy: { blockAds: false } }), true);
+  assert.equal(await (await openCopy("extension")).start(), false);
+  await page.waitForTimeout(300);
+
+  // With the ad guard off in the userscript, X's own report has to get through to the network.
+  const seen = [];
+  page.on("request", (request) => seen.push(new URL(request.url()).pathname));
+  const answers = await page.evaluate(async () => {
+    const replies = [];
+    window.addEventListener("message", (event) => replies.push(event.data?.kind));
+    window.postMessage({ channel: "aviary.page.v1", kind: "hello", nonce: "0123456789abcdef-late", build: "extension" }, "*");
+    await fetch("https://x.com/i/api/1.1/promoted_content/log.json", { method: "POST" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return replies;
+  });
+  assert.deepEqual(seen, ["/i/api/1.1/promoted_content/log.json"], "the userscript's own setting decides");
+  assert.deepEqual(answers, ["hello"], "nothing of the extension is left to answer");
+  await page.evaluate(() => window.__userscript.destroy());
+});
+
+test("a first copy that fails to start says so, even after the second one's notice", async () => {
+  await addRunnableCopy();
+  const notices = await page.evaluate(async () => {
+    // A manager that grants too little stops the first copy after the second has asked for the page.
+    const own = { GM_getValue: async (_key, fallback) => fallback };
+    const partly = new Proxy(own, { get: (target, key) => key in target ? target[key] : window[key] });
+    const first = window.__runCopy(partly).boot({ source: "userscript" }).then(() => "started", () => "failed");
+    const second = window.__runCopy(window).boot({ source: "extension" });
+    const read = () => [...document.querySelectorAll("#av-boot-notice")].map((host) => host.shadowRoot.querySelector(".title").textContent);
+    const before = read();
+    return { before, outcome: [await first, Boolean(await second)], after: read() };
+  });
+  assert.deepEqual(notices, {
+    before: ["Aviary is already running here"],
+    outcome: ["failed", false],
+    after: ["Aviary didn't start"]
+  });
+});
+
 test("an extension that stops takes its page script with it", async () => {
   await page.evaluate(() => {
     window.__fetch = window.fetch;

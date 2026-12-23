@@ -507,7 +507,7 @@ export function createPageBridge(options: {
       status = "unavailable";
       reason = "no-page-scope";
     } else {
-      uninstallAgent = installPageAgent(target, dispatch, { initialNonce: sessionNonce });
+      uninstallAgent = installPageAgent(target, dispatch, { initialNonce: sessionNonce, build: options.source });
       let activeChannel = openControlChannel(dispatch);
       send = (envelope) => {
         if (activeChannel) {
@@ -699,7 +699,7 @@ export function createPageBridge(options: {
     targetOrigin: string,
     channel: ControlChannel | undefined
   ): boolean {
-    const envelope = makeEnvelope("hello");
+    const envelope = { ...makeEnvelope("hello"), build: options.source };
     if (channel) {
       try {
         target.postMessage(envelope, targetOrigin, [channel.transfer]);

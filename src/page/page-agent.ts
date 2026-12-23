@@ -51,6 +51,8 @@ export interface PageAgentEnvelope {
   kind: PageAgentKind;
   /** Per-install capability negotiated by the isolated world. */
   nonce?: string;
+  /** Which build a `hello` comes from. */
+  build?: string;
   payload?: unknown;
 }
 
@@ -535,6 +537,12 @@ let state: AgentState | undefined;
 export interface InstallPageAgentOptions {
   /** Pre-shared bridge session nonce for synchronous userscript sinks. */
   initialNonce?: string;
+  /**
+   * The build this agent belongs to. With the userscript and the extension both installed there are
+   * two agents on the page, and the other one's `hello` isn't for this one: taking it would leave
+   * this agent running for a build that has stopped.
+   */
+  build?: string;
 }
 
 export function installPageAgent(
@@ -571,7 +579,7 @@ export function installPageAgent(
     const data = message.data;
     if (data.kind === "hello") {
       const nonce = typeof data.nonce === "string" ? data.nonce : "";
-      if (nonce.length < 16) {
+      if (nonce.length < 16 || (options?.build && data.build !== options.build)) {
         return;
       }
       // A control port already stands, so this hello is either a duplicate or a squatter. Either
