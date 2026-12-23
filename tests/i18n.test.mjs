@@ -97,7 +97,7 @@ test("translations are not just the English string echoed back", async () => {
   // each one leaves no slack: a new match has to be translated or listed here on purpose.
   const sameWord = {
     es: ["Chat", "error", "Audio"],
-    pt: ["Downloads", "Chat", "Reposts"],
+    pt: ["Downloads", "Chat", "Reposts", "1 item"],
     fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "@{handle} · {id} · score {score}", "source"],
     de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Thread"]
   };
@@ -124,6 +124,35 @@ test("translations are not just the English string echoed back", async () => {
       (sameWord[locale] ?? []).toSorted(),
       `${locale} must translate every string, or list the words it spells the way English does`
     );
+  }
+});
+
+/**
+ * Three features once shipped with every accent missing: "Nao foi possivel", "Woerter", "publicacion".
+ * Coverage and the echo check both pass on text like that, so it's looked for by its spelling.
+ */
+test("no Latin-script translation has lost its accents", async () => {
+  const { panelCatalog } = await importSourceModule("src/platform/i18n-catalog.ts");
+  const catalog = panelCatalog();
+  const stripped = {
+    es: /\b\w+cion\b|\b(?:boton|dias|esta activo|anade|pestana|intentalo|rapida)\b/i,
+    pt: /\b\w+(?:cao|coes)\b|\b(?:nao|possivel|botao|voce(?!\.bsky)|temporario|ja esta|silencio)\b/i,
+    fr: /\b(?:regles?|reessayez|reinitialis\w+|desactivee?|verrouille sur|creer|deja|etre|plus tot|repliees|affichees)\b/i,
+    de: /\b(?:fuer|ueber|fuegt|woerter|beitraeg\w*|schaltflaeche|gueltig\w*|vollstaendig|zurueck\w*|rueckgaengig)\b/i
+  };
+  for (const [locale, pattern] of Object.entries(stripped)) {
+    const found = Object.values(catalog[locale]).filter((value) => pattern.test(value));
+    assert.deepEqual(found, [], `${locale} text was written without its accents`);
+  }
+});
+
+/** French once labelled both Hide and Mute "Masquer", side by side on every post. */
+test("the buttons on one post carry different words in every language", async () => {
+  const { translateText } = await importSourceModule("src/platform/i18n.ts");
+  const buttons = ["Hide", "Mute", "Download", "Copy link", "Copy media links", "Card", "Save locally"];
+  for (const locale of LOCALES) {
+    const words = buttons.map((label) => translateText(locale, label));
+    assert.equal(new Set(words).size, buttons.length, `${locale}: ${words.join(" / ")}`);
   }
 });
 

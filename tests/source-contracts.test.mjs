@@ -519,6 +519,13 @@ test("every popover surface states its closed appearance", async () => {
       const stylePath = path.resolve(path.dirname(file), styleImport[1]);
       cssSearchText += "\n" + (await readFile(stylePath, "utf8"));
     }
+    // Post menus take their surface, and its closed state, from the one shared stylesheet.
+    const shared = /\bfrom\s+["'](\.[^"']*post-control\.ts)["']/.exec(text);
+    const resolveShared = (value) => value.replaceAll("${MENU_CLASS}", "av-floating");
+    if (shared) {
+      const sharedPath = path.resolve(path.dirname(file), shared[1]);
+      cssSearchText += "\n" + resolveShared(await readFile(sharedPath, "utf8"));
+    }
 
     // Per popover surface, not per file: a module can create two and guard only one, which a
     // file-level check waves through. The class is tied to the element by variable name, because
@@ -529,14 +536,17 @@ test("every popover surface states its closed appearance", async () => {
     );
     for (const variable of popoverVars) {
       const assigned =
-        new RegExp(`${variable}\\.className = "([\\w -]+)"`).exec(text) ??
+        new RegExp(`${variable}\\.className = ["\`]([\\w -]+)["\`]`).exec(resolveShared(text)) ??
         new RegExp(`(?:const|let) ${variable} = el\\(\\s*"[\\w-]+"\\s*,\\s*"([\\w -]+)"`).exec(text);
       assert.ok(
         assigned,
         `${relative}: could not find the class given to the popover element "${variable}"; ` +
           `this contract has to be able to see it to check it`
       );
-      for (const className of assigned[1].split(/\s+/).filter(Boolean)) {
+      const classNames = assigned[1].split(/\s+/).filter(Boolean);
+      // A closed-state rule on any of the element's classes outranks a plain one-class display.
+      if (classNames.some((name) => cssSearchText.includes(`.${name}:not(:popover-open)`))) continue;
+      for (const className of classNames) {
         // A class only needs a closed-state rule when the author sheet gives it a `display`: that
         // is what outranks the UA's `[popover]:not(:popover-open) { display: none }`.
         const declaresDisplay = new RegExp(

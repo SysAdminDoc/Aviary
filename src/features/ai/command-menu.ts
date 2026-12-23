@@ -3,12 +3,24 @@ import { runAiPrompt, type AiProviderResponse } from "../integrations/ai-provide
 import { aiEndpoint, buildAiDisclosure } from "../integrations/usage.ts";
 import { isLocalOnly } from "../integrations/network-policy.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
+import {
+  addPostControl,
+  MENU_CLASS,
+  MENU_ITEM_CLASS,
+  placeMenu,
+  POST_CONTROL_CLASS,
+  POST_CONTROL_ORDER,
+  releasePostControlStyle,
+  removePostControl,
+  usePostControlStyle
+} from "../core/post-control.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { formatSize } from "../../platform/size.ts";
 import { postActionBar } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-ai-command-menu";
+const FEATURE_ID = "ai.commandMenu";
 const TRIGGER_ATTR = "data-av-ai-trigger";
 const PROCESSED_ATTR = "data-av-ai-processed";
 
@@ -52,7 +64,7 @@ export const AI_COMMANDS: AiCommand[] = [
 ];
 
 export const aiCommandMenuFeature: FeatureModule = {
-  id: "ai.commandMenu",
+  id: FEATURE_ID,
   title: "AI command menu (local prompt builder)",
   category: "core",
 
@@ -97,13 +109,14 @@ function clearDecorations(): void {
   closeAiReview?.(false);
   closeAiReview = undefined;
   closeOpenMenu();
-  removeFeatureToast();
+  removeFeatureToast(FEATURE_ID);
+  releasePostControlStyle(FEATURE_ID);
   document.getElementById(STYLE_ID)?.remove();
   for (const article of Array.from(document.querySelectorAll(`[${PROCESSED_ATTR}]`))) {
     article.removeAttribute(PROCESSED_ATTR);
   }
   for (const trigger of Array.from(document.querySelectorAll(`[${TRIGGER_ATTR}]`))) {
-    trigger.remove();
+    removePostControl(trigger);
   }
 }
 
@@ -135,7 +148,7 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
     }
     const trigger = document.createElement("button");
     trigger.type = "button";
-    trigger.className = "av-ai-trigger";
+    trigger.className = `av-ai-trigger ${POST_CONTROL_CLASS}`;
     trigger.setAttribute(TRIGGER_ATTR, "1");
     const triggerId = `av-ai-trigger-${++menuSequence}`;
     const menuId = `av-ai-menu-${menuSequence}`;
@@ -150,7 +163,7 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
       event.preventDefault();
       openMenu(article, trigger, ctx);
     });
-    toolbar.append(trigger);
+    addPostControl(toolbar, trigger, POST_CONTROL_ORDER.ai);
     article.setAttribute(PROCESSED_ATTR, "1");
   }
 }
@@ -192,7 +205,7 @@ function closeOpenMenu(restoreFocus = true): void {
 function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): void {
   closeOpenMenu();
   const menu = document.createElement("div");
-  menu.className = "av-ai-menu";
+  menu.className = `av-ai-menu ${MENU_CLASS}`;
   menu.setAttribute("data-av-ui", "1");
   const menuLocale = ctx.settings?.i18n?.locale;
   menu.dir =
@@ -222,7 +235,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
   for (const command of AI_COMMANDS) {
     const item = document.createElement("button");
     item.type = "button";
-    item.className = "av-ai-option";
+    item.className = `av-ai-option ${MENU_ITEM_CLASS}`;
     item.setAttribute("role", "menuitem");
     item.tabIndex = -1;
     const description = document.createElement("span");
@@ -239,7 +252,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
       const prompt = command.promptTemplate(text);
       if (aiEnabled) {
         if (aiRequestInFlight) {
-          showFeatureToast(ft(ctx, "An AI request is already running. Wait for it to finish."), { ctx });
+          showFeatureToast(ft(ctx, "An AI request is already running. Wait for it to finish."), { owner: FEATURE_ID, ctx });
           closeOpenMenu();
           return;
         }
@@ -266,7 +279,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
         setOptionLabel(item, `${ft(ctx, command.label)} · ${ft(ctx, "running…")}`);
         showFeatureToast(
           ft(ctx, "Running {command}…").replace("{command}", () => ft(ctx, command.label)),
-          { ctx }
+          { owner: FEATURE_ID, ctx }
         );
         try {
           const result = await runAiPrompt(
@@ -286,22 +299,23 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
                 command: command.id,
                 provider: ctx.settings.integrations.ai.provider
               });
-              showFeatureToast(`${ft(ctx, command.label)}: ${ft(ctx, "result copied to the clipboard.")}`, { ctx });
+              showFeatureToast(`${ft(ctx, command.label)}: ${ft(ctx, "result copied to the clipboard.")}`, { owner: FEATURE_ID, ctx });
             } catch {
               ctx.diagnostics.warn("AI result clipboard failed");
               showFeatureToast(ft(ctx, "The result couldn't be copied. Your browser blocked clipboard access."), {
+                owner: FEATURE_ID,
                 tone: "error",
                 ctx
               });
             }
           } else {
             ctx.diagnostics.warn("AI provider call failed");
-            showFeatureToast(`${ft(ctx, command.label)}: ${aiFailure(ctx, result)}`, { tone: "error", ctx });
+            showFeatureToast(`${ft(ctx, command.label)}: ${aiFailure(ctx, result)}`, { owner: FEATURE_ID, tone: "error", ctx });
           }
         } catch (error) {
           const message = String((error as Error)?.message ?? error);
           ctx.diagnostics.warn("AI provider call failed");
-          showFeatureToast(`${ft(ctx, command.label)}: ${message}`, { tone: "error", ctx });
+          showFeatureToast(`${ft(ctx, command.label)}: ${message}`, { owner: FEATURE_ID, tone: "error", ctx });
         } finally {
           aiRequestInFlight = false;
           if (triggerButton) {
@@ -317,10 +331,11 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
           await copyToClipboard(prompt);
           ctx.diagnostics.info("AI prompt copied", { command: command.id, length: prompt.length });
           void ctx.auditLog.record("diagnostics.copy", { kind: "ai", command: command.id });
-          showFeatureToast(ft(ctx, "Prompt copied to the clipboard. Paste it into your assistant."), { ctx });
+          showFeatureToast(ft(ctx, "Prompt copied to the clipboard. Paste it into your assistant."), { owner: FEATURE_ID, ctx });
         } catch {
           ctx.diagnostics.warn("AI prompt clipboard failed");
           showFeatureToast(ft(ctx, "The prompt couldn't be copied. Your browser blocked clipboard access."), {
+            owner: FEATURE_ID,
             tone: "error",
             ctx
           });
@@ -394,7 +409,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
   }
   // Measured after showing, not merely after insertion: a closed popover is display:none, so a
   // height read before showPopover is zero and the flip-above decision never fires.
-  positionMenu(menu, trigger);
+  placeMenu(menu, trigger);
   focusMenuItem(0);
 }
 
@@ -561,28 +576,6 @@ function showAiRequestReview(
   });
 }
 
-function positionMenu(menu: HTMLElement, trigger: HTMLElement): void {
-  const rect = trigger.getBoundingClientRect();
-  menu.style.position = "fixed";
-  menu.style.maxWidth = "300px";
-
-  const viewportWidth = globalThis.innerWidth || 0;
-  const menuWidth = menu.getBoundingClientRect().width || 300;
-  const isRtl = menu.dir === "rtl" || document.documentElement.dir === "rtl";
-  const rawLeft = isRtl ? rect.right - menuWidth : rect.left;
-  const maxLeft = viewportWidth > 0 ? Math.max(12, viewportWidth - menuWidth - 12) : rawLeft;
-  menu.style.left = `${Math.max(12, Math.min(rawLeft, maxLeft))}px`;
-
-  // Flip above the trigger when the menu would run past the fold. Clamping the top alone left
-  // the lower half of the list unreachable on a post near the bottom of the viewport.
-  const viewportHeight = globalThis.innerHeight || 0;
-  const height = menu.getBoundingClientRect().height;
-  const below = rect.bottom + 6;
-  menu.style.top = viewportHeight > 0 && below + height > viewportHeight - 12
-    ? `${Math.max(12, rect.top - height - 6)}px`
-    : `${Math.max(12, below)}px`;
-}
-
 function setOptionLabel(item: HTMLButtonElement, text: string): void {
   let label = item.querySelector<HTMLElement>(".av-ai-option-label");
   if (!label) {
@@ -621,6 +614,7 @@ async function copyToClipboard(text: string): Promise<void> {
 }
 
 function ensureStyle(): void {
+  usePostControlStyle(FEATURE_ID);
   if (document.getElementById(STYLE_ID)) {
     return;
   }
@@ -631,112 +625,10 @@ function ensureStyle(): void {
 }
 
 const AI_CSS = `
-.av-ai-trigger {
-  margin-inline-start: auto;
-  min-height: 30px;
-  padding: 4px 9px;
-  border: 1px solid color-mix(in srgb, var(--av-muted, rgb(132, 139, 145)) 60%, transparent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-muted, rgb(132, 139, 145));
-  font-weight: 700;
-  font-size: 12px;
-  line-height: 1.2;
-  font-family: inherit;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
-  opacity: 0.75;
-  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease, background-color 150ms ease;
-}
-
-article[data-testid="tweet"]:hover .av-ai-trigger,
-article[data-testid="tweet"]:focus-within .av-ai-trigger,
-.av-ai-trigger:hover:not(:disabled),
-.av-ai-trigger:focus-visible,
-.av-ai-trigger[aria-expanded="true"],
-.av-ai-trigger[aria-busy="true"] {
-  opacity: 1;
-  color: var(--av-text, rgb(239, 243, 244));
-  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 64%, transparent);
-}
-
-.av-ai-trigger[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
-}
-
-.av-ai-trigger:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
-}
-
-.av-ai-trigger:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.av-ai-trigger[aria-busy="true"] {
-  cursor: progress;
-}
-
-.av-ai-trigger:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 2px;
-}
-
-@media (hover: none), (pointer: coarse) {
-  .av-ai-trigger {
-    opacity: 1;
-    min-width: 44px;
-    min-height: 44px;
-    color: var(--av-text, rgb(239, 243, 244));
-  }
-  .av-ai-option,
-  .av-ai-review-button {
-    min-height: 44px;
-  }
-}
-
 .av-ai-menu {
-  margin: 0;
   display: grid;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
-  border-radius: 10px;
-  background: var(--av-surface, rgb(15, 20, 25));
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
-}
-
-html[data-av-page-tone="light"] .av-ai-menu {
-  box-shadow: 0 12px 28px rgba(15, 20, 25, 0.16);
-}
-
-/* Author display: grid outranks the UA's [popover]:not(:popover-open) { display: none }, so a
-   menu that never reached showPopover would paint anyway. */
-.av-ai-menu:not(:popover-open) {
-  display: none;
-}
-
-/* See the panel's copy of this: the class is repeated so the rule outweighs the one above rather
-   than tying with it and being settled by source order. */
-.av-ai-menu.av-popover-unavailable.av-popover-unavailable {
-  display: grid;
-  z-index: 2147483001;
-}
-
-.av-ai-option {
-  padding: 7px 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-text, rgb(239, 243, 244));
-  font-weight: 600;
-  font-size: 14px;
-  line-height: 1.3;
-  font-family: inherit;
-  text-align: start;
-  cursor: pointer;
-  transition: border-color 150ms ease, background-color 150ms ease;
+  gap: 2px;
+  width: min(320px, calc(100vw - 24px));
 }
 
 .av-ai-option-label {
@@ -748,36 +640,20 @@ html[data-av-page-tone="light"] .av-ai-menu {
   margin-top: 2px;
   color: var(--av-muted, rgb(132, 139, 145));
   font-weight: 400;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.35;
 }
 
 .av-ai-menu-note {
-  margin: 0;
-  padding: 4px 10px 8px;
+  margin: 0 0 4px;
+  padding: 6px 10px 10px;
   border-bottom: 1px solid var(--av-border, rgb(47, 51, 54));
   color: var(--av-muted, rgb(132, 139, 145));
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.av-ai-option:hover:not(:disabled),
-.av-ai-option:focus-visible {
-  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 60%, transparent);
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
-}
-
-.av-ai-option:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
-}
-
-.av-ai-option:disabled {
-  opacity: 0.55;
-  cursor: progress;
-}
-
-.av-ai-option:focus-visible,
 .av-ai-review-button:focus-visible {
   outline: 2px solid var(--av-accent, rgb(77, 211, 208));
   outline-offset: 2px;
@@ -827,8 +703,10 @@ html[data-av-page-tone="light"] .av-ai-review::backdrop {
 
 .av-ai-review .av-ai-review-notice {
   margin: 16px 0 0;
-  padding-inline-start: 10px;
-  border-inline-start: 3px solid var(--av-danger, rgb(255, 130, 140));
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 50%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 10%, transparent);
   color: var(--av-text, rgb(239, 243, 244));
 }
 
@@ -905,29 +783,27 @@ html[data-av-page-tone="light"] .av-ai-review::backdrop {
   opacity: 0.5;
 }
 
-html.av-reduce-motion .av-ai-trigger,
-html.av-reduce-motion .av-ai-option,
 html.av-reduce-motion .av-ai-review-button {
   transition: none;
 }
 
+@media (pointer: coarse) {
+  .av-ai-review-button {
+    min-height: 44px;
+  }
+}
+
 @media (forced-colors: active) {
-  .av-ai-trigger,
-  .av-ai-menu,
   .av-ai-review {
     background: Canvas;
     color: CanvasText;
     border: 1px solid CanvasText;
   }
-  .av-ai-trigger,
-  .av-ai-option,
   .av-ai-review-button {
     background: ButtonFace;
     color: ButtonText;
     border: 1px solid ButtonBorder;
   }
-  .av-ai-trigger:disabled,
-  .av-ai-option:disabled,
   .av-ai-review-button:disabled {
     opacity: 1;
     color: GrayText;
@@ -938,8 +814,6 @@ html.av-reduce-motion .av-ai-review-button {
     color: HighlightText;
     border-color: Highlight;
   }
-  .av-ai-trigger:focus-visible,
-  .av-ai-option:focus-visible,
   .av-ai-review-button:focus-visible {
     outline: 2px solid Highlight;
   }

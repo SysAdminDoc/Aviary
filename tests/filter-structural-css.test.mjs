@@ -101,7 +101,7 @@ before(async () => {
         out[article.id.replace(/^post-/, "")] = {
           hidden: getComputedStyle(article).display === "none",
           cellHidden: getComputedStyle(cell).display === "none",
-          opacity: Number(getComputedStyle(article).opacity)
+          opacity: Number(getComputedStyle(article.firstElementChild).opacity)
         };
       }
       return out;

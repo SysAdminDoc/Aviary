@@ -40,7 +40,21 @@ async function mediaCss() {
     .replace(/\$\{BUTTON_ATTR\}/g, "data-av-media-button")
     .replace(/\$\{ACTION_ATTR\}/g, "data-av-media-action")
     .replace(/\$\{ACTION_SLOT_ATTR\}/g, "data-av-media-action-slot")
+    .replace(/\$\{COPY_ACTION_ATTR\}/g, "data-av-media-copy")
+    .replace(/\$\{HELPER_SLOT_ATTR\}/g, "data-av-media-helper-slot")
     .replace(/\$\{DOWNLOADED_ATTR\}/g, "data-av-downloaded");
+}
+
+/** The group every Aviary control on a post sits in. */
+async function postControlCss() {
+  const src = await readFile(path.join(root, "src/features/core/post-control.ts"), "utf8");
+  const open = "const POST_CONTROL_CSS = `";
+  return src
+    .slice(src.indexOf(open) + open.length, src.lastIndexOf("`;"))
+    .replace(/\$\{SLOT_ATTR\}/g, "data-av-post-controls")
+    .replace(/\$\{POST_CONTROL_CLASS\}/g, "av-post-control")
+    .replace(/\$\{MENU_CLASS\}/g, "av-floating")
+    .replace(/\$\{MENU_ITEM_CLASS\}/g, "av-floating-item");
 }
 
 /**
@@ -142,14 +156,16 @@ test("mobile gives the post download action a labeled full-width row", async () 
       <article data-testid="tweet" style="width:366px;margin:12px">
         <div role="group" style="display:flex;align-items:center;justify-content:space-between">
           <button type="button">Reply</button><button type="button">Repost</button>
-          <div data-av-media-action-slot="1">
-            <button data-av-media-action="1" type="button">
-              <span class="av-media-action-icon">↓</span><span class="av-media-action-label">Download</span>
-            </button>
+          <div data-av-post-controls="1">
+            <div data-av-media-action-slot="1">
+              <button data-av-media-action="1" type="button">
+                <span class="av-media-action-icon">↓</span><span class="av-media-action-label">Download</span>
+              </button>
+            </div>
           </div>
         </div>
       </article>`);
-    await page.addStyleTag({ content: css });
+    await page.addStyleTag({ content: `${await postControlCss()}\n${css}` });
     await page.evaluate(() => document.documentElement.classList.add("av-media-buttons-enabled"));
 
     const measured = await page.evaluate(() => {

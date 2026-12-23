@@ -256,8 +256,8 @@ Every post carries a **Hide** control next to its More menu. Clicking it records
 ## Catch-up digest
 
 Filtering can keep a bounded local copy of posts Aviary has already rendered. The Control Center
-opens a digest for the last 1, 2, 4, 6, 8, or 12 hours, plus an older-than-12-hours view. It can
-sort by time, density, or author, group rows by author, show top links, and open the original post.
+opens a digest for the last 1, 2, 4, 6, 8, or 12 hours, plus everything older than that. It can sort
+newest, oldest, or shortest first, group posts by author, show top links, and open the original post.
 The default view leaves filtered rows out of the main count; the Filtered view keeps each rule's
 reason visible.
 
@@ -268,7 +268,7 @@ seen** enables the companion store. A timeline post must keep at least half its 
 pixels visible for one second before it is recorded. Hidden tabs, fast scroll-through, detached
 nodes, and interrupted dwell do not count; a direct Status route records its focal post immediately.
 **Forget seen posts** clears both the id-only seen ledger and
-the catch-up copies. Media references stay inert until you click a preview.
+the catch-up copies. Photos and videos load only when you press **Show photo** or **Show video**.
 
 ## Audience-aware export
 
@@ -284,7 +284,7 @@ rows and include the audience field so a later sharing decision can be made from
 The Control Center "Media" section exposes:
 
 - Default-on master toggle for one persistent post-level Download action plus per-asset Save / Thumb / eligible Video and GIF buttons.
-- Optional **Copy links** action that places the best direct URL for each owned media asset on the
+- Optional **Copy media links** action that places the best direct URL for each owned media asset on the
   clipboard, one per line. It uses the same quality and ownership rules as Download, so quoted-post
   and card media are excluded.
 - Original-quality preference (`name=orig` first, then `4096x4096` only if the original transfer fails).
@@ -471,9 +471,9 @@ The Control Center "Library" section exposes:
   redirected, and nothing is requested. Off by default; the host list is closed, so a typo cannot
   produce a link somewhere you did not mean.
 - **Unshorten t.co links**, replaces visible `t.co` redirects in tweet body / quoted card text with the destination URL pulled from `aria-label` / `data-expanded-url` / `title` / textContent (no network calls). Reversed on destroy.
-- **Account notes**, one `handle: note` per line. Aviary stores notes per-handle and decorates the
-  matching tweet's User-Name area with a small Note badge. It does not open a hover tooltip. The
-  badge's accessible name includes the note, and the full text remains editable in Library.
+- **Account notes**, one `handle: note` per line. Posts from an account with a note carry a small
+  **Note** badge beside the name. Press it to read the note on the page, and press Escape or
+  anywhere else to close it. You edit notes in the Library.
 - **Clear all account notes**, drops every persisted note.
 - **Local bookmarks**, use the Save locally control on a rendered post, then search the Library
   and edit tags, folders, reminders, or notes. When **Keep X's raw responses** is enabled, bookmark

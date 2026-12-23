@@ -28,7 +28,7 @@ import type {
   PanelState,
   RowCommitMode
 } from "./control-center/panel-context.ts";
-import { hasTranslation, localeDirection, translateText } from "../platform/i18n.ts";
+import { hasTranslation, isolateHandles, localeDirection, translateText } from "../platform/i18n.ts";
 import { loadTranslations, translationsReady } from "../platform/i18n-load.ts";
 import {
   CONTROL_CENTER_SECTION_MANIFEST,
@@ -680,13 +680,13 @@ const SECTION_NESTING: Record<string, Record<string, string>> = {
     "AI model": "Use an AI provider",
     "AI endpoint (optional)": "Use an AI provider",
     "AI API key": "Use an AI provider",
-    "Largest AI request (bytes)": "Use an AI provider",
-    "AI daily limit (bytes)": "Use an AI provider",
+    "Largest AI request (KB)": "Use an AI provider",
+    "AI daily limit (KB)": "Use an AI provider",
     "Embedding endpoint": "Semantic search",
     "Embedding model": "Semantic search",
     "Embedding API key": "Semantic search",
-    "Largest record to embed (bytes)": "Semantic search",
-    "Embedding daily limit (bytes)": "Semantic search"
+    "Largest record to embed (KB)": "Semantic search",
+    "Embedding daily limit (KB)": "Semantic search"
   }
 };
 
@@ -2486,11 +2486,12 @@ function t(text: string): string {
 }
 
 function formatCopy(template: string, values: Record<string, string | number>): string {
-  return Object.entries(values).reduce(
+  const filled = Object.entries(values).reduce(
     (result, [key, value]) =>
       (value === 1 && panelLocale === "en" ? singularAfter(result, key) : result).replaceAll(`{${key}}`, String(value)),
     template
   );
+  return isolateHandles(filled, localeDirection(panelLocale));
 }
 
 const COUNTED_NOUN =
@@ -3403,7 +3404,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   const node = document.createElement(tag);
   node.className = className;
   if (text !== undefined) {
-    node.textContent = text;
+    node.textContent = isolateHandles(text, localeDirection(panelLocale));
   }
   return node;
 }

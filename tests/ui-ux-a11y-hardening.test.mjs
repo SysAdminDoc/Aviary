@@ -16,12 +16,12 @@ test("i18n-runtime bridges through globalThis.__aviaryTranslateText when panel c
   const prev = globalThis.__aviaryTranslateText;
   try {
     delete globalThis.__aviaryTranslateText;
-    assert.equal(runtimeTranslate("es", "New since you last looked"), "New since you last looked");
+    assert.equal(runtimeTranslate("es", "New posts above"), "New posts above");
     globalThis.__aviaryTranslateText = (locale, english) =>
-      locale === "es" && english === "New since you last looked"
-        ? "Nuevo desde la última vez que miraste"
+      locale === "es" && english === "New posts above"
+        ? "Publicaciones nuevas arriba"
         : english;
-    assert.equal(runtimeTranslate("es", "New since you last looked"), "Nuevo desde la última vez que miraste");
+    assert.equal(runtimeTranslate("es", "New posts above"), "Publicaciones nuevas arriba");
   } finally {
     if (prev === undefined) delete globalThis.__aviaryTranslateText;
     else globalThis.__aviaryTranslateText = prev;

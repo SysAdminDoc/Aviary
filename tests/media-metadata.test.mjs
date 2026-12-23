@@ -573,11 +573,11 @@ test("media buttons reconcile a blob-only player when its direct variant arrives
   }, metadataBody);
 
   assert.deepEqual(result.before, [
-    { kind: "thumbnail", text: "↓ Thumb", top: "8px", opacity: "1" }
+    { kind: "thumbnail", text: "↓ Thumbnail", top: "8px", opacity: "1" }
   ]);
   assert.deepEqual(result.during, [
     { kind: "video", text: "↓ Video", top: "8px", opacity: "1" },
-    { kind: "thumbnail", text: "↓ Thumb", top: "48px", opacity: "1" }
+    { kind: "thumbnail", text: "↓ Thumbnail", top: "48px", opacity: "1" }
   ]);
   assert.equal(result.off, 0);
   assert.deepEqual(result.actionBefore, { text: "↓ Download", disabled: false });

@@ -260,7 +260,7 @@ test("browser checks: Catch-Up metrics/video/focus, readingMarker idempotence, a
       };
       AviaryFilterHard.filterEngineFeature.apply(filterCtx, document);
       const structuralStyle = document.getElementById("av-filter-engine")?.textContent ?? "";
-      const hasDimOpacity = /:has\([^\n]*icon-verified[^\n]*\)\s*\{\s*opacity:\s*0\.36/i.test(structuralStyle);
+      const hasDimOpacity = /:has\([^\n]*icon-verified[^\n]*\)\s*>\s*\*\s*\{\s*opacity:\s*0\.36/i.test(structuralStyle);
       AviaryFilterHard.filterEngineFeature.destroy(filterCtx);
 
       // 2. F387: seenPostsFeature reads English/Spanish/German/unlike/unretweet metrics accurately
@@ -388,7 +388,7 @@ test("browser checks: Catch-Up metrics/video/focus, readingMarker idempotence, a
     assert.equal(result.hasDimOpacity, true, "structural dim CSS must still emit under showReason=all");
     assert.deepEqual(result.capturedMetrics, { replies: 4, likes: 12, reposts: 12 });
     assert.equal(result.observerCallbacks, 0, "reading separator must not trigger observer loop");
-    assert.equal(result.focusKept, true, "focus on Mark above as read must survive");
+    assert.equal(result.focusKept, true, "focus on Mark as read must survive");
     assert.equal(result.allNewIdempotent, true, "all-new timeline separator must stay idempotent without throwing");
     assert.equal(result.hasVideo, true, "clicking Video preview must render <video controls>");
     assert.equal(result.videoPoster, "https://pbs.twimg.com/p.jpg");

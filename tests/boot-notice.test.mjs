@@ -61,7 +61,7 @@ test("a boot failure becomes visible and states the reason", async () => {
       visible,
       role: card?.getAttribute("role") ?? null,
       mentionsReason: text.includes("storage backend unavailable"),
-      saysXIsFine: /X is unaffected/.test(text),
+      saysXIsFine: /X still works/.test(text),
       removed: document.getElementById("av-boot-notice") === null
     };
   });

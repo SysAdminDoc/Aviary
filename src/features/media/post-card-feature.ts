@@ -5,13 +5,24 @@ import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import {
+  addPostControl,
+  MENU_CLASS,
+  MENU_ITEM_CLASS,
+  placeMenu,
+  POST_CONTROL_CLASS,
+  POST_CONTROL_ORDER,
+  releasePostControlStyle,
+  removePostControl,
+  usePostControlStyle
+} from "../core/post-control.ts";
+import {
   canCopyPngToClipboard,
   copyPostCardInGesture,
   downloadPostCardPng,
   extractPostCardFromArticle
 } from "./post-card.ts";
 
-const STYLE_ID = "av-post-card-style";
+const FEATURE_ID = "media.postCard";
 const PROCESSED_ATTR = "data-av-card-processed";
 const BUTTON_ATTR = "data-av-card-trigger";
 
@@ -22,31 +33,31 @@ let suppressNextClickTrigger: HTMLButtonElement | undefined;
 let lifecycleGeneration = 0;
 
 export const postCardFeature: FeatureModule = {
-  id: "media.postCard",
+  id: FEATURE_ID,
   title: "Post image card",
   category: "media",
 
   init(ctx) {
     if (!ctx.settings.media.postCardButton) {
-      clearDecorations(false);
+      clearDecorations();
       return;
     }
-    ensureStyle();
+    usePostControlStyle(FEATURE_ID);
     decorate(ctx, document);
   },
 
   apply(ctx, root) {
     if (!ctx.settings.media.postCardButton) {
-      clearDecorations(false);
+      clearDecorations();
       return;
     }
-    ensureStyle();
+    usePostControlStyle(FEATURE_ID);
     decorate(ctx, root);
   },
 
   destroy(ctx) {
     lifecycleGeneration += 1;
-    clearDecorations(true);
+    clearDecorations();
     ctx.diagnostics.info("Post image card destroyed");
   },
 
@@ -81,18 +92,16 @@ function closeOpenMenu(restoreFocus = false): void {
   }
 }
 
-function clearDecorations(clearToast: boolean): void {
+function clearDecorations(): void {
   suppressNextClickTrigger = undefined;
   closeOpenMenu(false);
-  if (clearToast) {
-    removeFeatureToast();
-  }
-  document.getElementById(STYLE_ID)?.remove();
+  removeFeatureToast(FEATURE_ID);
+  releasePostControlStyle(FEATURE_ID);
   for (const article of Array.from(document.querySelectorAll(`[${PROCESSED_ATTR}]`))) {
     article.removeAttribute(PROCESSED_ATTR);
   }
   for (const trigger of Array.from(document.querySelectorAll(`[${BUTTON_ATTR}]`))) {
-    trigger.remove();
+    removePostControl(trigger);
   }
 }
 
@@ -117,7 +126,7 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
 
     const trigger = document.createElement("button");
     trigger.type = "button";
-    trigger.className = "av-card-trigger";
+    trigger.className = `av-card-trigger ${POST_CONTROL_CLASS}`;
     trigger.setAttribute("data-av-ui", "1");
     trigger.setAttribute(BUTTON_ATTR, "1");
     trigger.textContent = ft(ctx, "Card");
@@ -152,7 +161,7 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
       }
       openCardMenu(ctx, article, trigger);
     });
-    bar.append(trigger);
+    addPostControl(bar, trigger, POST_CONTROL_ORDER.card);
   }
 }
 
@@ -160,7 +169,7 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   closeOpenMenu(false);
   const generation = lifecycleGeneration;
   const menu = document.createElement("div");
-  menu.className = "av-card-menu";
+  menu.className = `av-card-menu ${MENU_CLASS}`;
   menu.setAttribute("data-av-ui", "1");
   menu.setAttribute("popover", "auto");
   menu.setAttribute("role", "menu");
@@ -176,7 +185,7 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   const theme = detectPageColorMode(ctx.settings);
   const copyBtn = document.createElement("button");
   copyBtn.type = "button";
-  copyBtn.className = "av-card-menu-item";
+  copyBtn.className = MENU_ITEM_CLASS;
   copyBtn.setAttribute("role", "menuitem");
   copyBtn.textContent = ft(ctx, "Copy image card");
   copyBtn.disabled = !canCopyPngToClipboard();
@@ -202,10 +211,11 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
             res.withPermalink
               ? ft(ctx, "Copied the card and its link.")
               : ft(ctx, "Copied the card."),
-            { tone: "info", ctx }
+            { owner: FEATURE_ID, ctx }
           );
         } else {
           showFeatureToast(ft(ctx, "Couldn't copy the card. Download the PNG instead."), {
+            owner: FEATURE_ID,
             tone: "error",
             ctx
           });
@@ -218,7 +228,7 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
 
   const downloadBtn = document.createElement("button");
   downloadBtn.type = "button";
-  downloadBtn.className = "av-card-menu-item";
+  downloadBtn.className = MENU_ITEM_CLASS;
   downloadBtn.setAttribute("role", "menuitem");
   downloadBtn.textContent = ft(ctx, "Download PNG card");
   downloadBtn.addEventListener("click", (event) => {
@@ -231,11 +241,11 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
       .then(
         () => {
           if (generation !== lifecycleGeneration) return;
-          showFeatureToast(ft(ctx, "Card downloaded."), { tone: "info", ctx });
+          showFeatureToast(ft(ctx, "Card downloaded."), { owner: FEATURE_ID, ctx });
         },
         () => {
           if (generation !== lifecycleGeneration) return;
-          showFeatureToast(ft(ctx, "Couldn't make the card."), { tone: "error", ctx });
+          showFeatureToast(ft(ctx, "Couldn't make the card."), { owner: FEATURE_ID, tone: "error", ctx });
         }
       )
       .finally(() => {
@@ -279,142 +289,6 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
       document.removeEventListener("pointerdown", onOutsidePointerDown, true);
     };
   }
-  const rect = trigger.getBoundingClientRect();
-  const menuRect = menu.getBoundingClientRect();
-  const viewportWidth = globalThis.innerWidth || 800;
-  const viewportHeight = globalThis.innerHeight || 600;
-  const menuWidth = menuRect.width || 200;
-  const menuHeight = menuRect.height || 88;
-  const rawLeft = menu.dir === "rtl" ? rect.right - menuWidth : rect.left;
-  menu.style.left = `${Math.max(12, Math.min(rawLeft, viewportWidth - menuWidth - 12))}px`;
-  const fitsBelow = rect.bottom + 6 + menuHeight <= viewportHeight - 12;
-  const top = fitsBelow
-    ? rect.bottom + 6
-    : Math.max(12, rect.top - menuHeight - 6);
-  menu.style.top = `${top}px`;
+  placeMenu(menu, trigger);
   (copyBtn.disabled ? downloadBtn : copyBtn).focus({ preventScroll: true });
-}
-
-function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = `
-    .av-card-trigger {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 28px;
-      padding: 0 10px;
-      margin-inline-start: 6px;
-      border: 1px solid var(--av-border, #2f3336);
-      border-radius: 6px;
-      background: transparent;
-      color: var(--av-muted, #8b949e);
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
-    }
-    .av-card-trigger:hover:not(:disabled),
-    .av-card-trigger[aria-expanded="true"] {
-      color: var(--av-text, #eff3f4);
-      border-color: var(--av-accent, #4dd3d0);
-      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 10%, transparent);
-    }
-    .av-card-trigger:active:not(:disabled) {
-      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 18%, transparent);
-    }
-    .av-card-trigger[aria-busy="true"] {
-      cursor: progress;
-      opacity: 0.72;
-    }
-    .av-card-trigger:focus-visible, .av-card-menu-item:focus-visible {
-      outline: 2px solid var(--av-accent, #4dd3d0);
-      outline-offset: 2px;
-    }
-    .av-card-menu {
-      position: fixed;
-      inset: auto;
-      margin: 0;
-      padding: 6px;
-      min-width: 190px;
-      border: 1px solid var(--av-border, #2f3336);
-      border-radius: 10px;
-      background: var(--av-surface, #16181c);
-      color: var(--av-text, #eff3f4);
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    html[data-av-page-tone="light"] .av-card-menu {
-      box-shadow: 0 10px 24px rgba(15, 20, 25, 0.16);
-    }
-    .av-card-menu.av-popover-unavailable {
-      z-index: 2147483001;
-    }
-    .av-card-menu:not(:popover-open):not(.av-popover-unavailable) {
-      display: none;
-    }
-    .av-card-menu-item {
-      min-height: 34px;
-      padding: 6px 10px;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: inherit;
-      text-align: start;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      font-size: 13px;
-      cursor: pointer;
-      transition: background-color 150ms ease;
-    }
-    .av-card-menu-item:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 16%, transparent);
-    }
-    .av-card-menu-item:active:not(:disabled) {
-      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 24%, transparent);
-    }
-    .av-card-menu-item:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    html.av-reduce-motion .av-card-trigger,
-    html.av-reduce-motion .av-card-menu-item {
-      transition: none;
-    }
-    @media (pointer: coarse) {
-      .av-card-trigger, .av-card-menu-item {
-        min-height: 44px;
-      }
-    }
-    @media (forced-colors: active) {
-      .av-card-trigger, .av-card-menu {
-        background: Canvas;
-        color: CanvasText;
-        border: 1px solid ButtonBorder;
-      }
-      .av-card-menu-item {
-        background: ButtonFace;
-        color: ButtonText;
-        border: 1px solid ButtonBorder;
-      }
-      .av-card-menu-item:hover:not(:disabled) {
-        background: Highlight;
-        color: HighlightText;
-        forced-color-adjust: none;
-      }
-      .av-card-menu-item:disabled {
-        color: GrayText;
-        border-color: GrayText;
-        opacity: 1;
-      }
-      .av-card-trigger:focus-visible, .av-card-menu-item:focus-visible {
-        outline: 2px solid Highlight;
-      }
-    }
-  `;
-  (document.head ?? document.documentElement).append(style);
 }

@@ -3,6 +3,14 @@ import { collectArticles } from "../../platform/article-dom.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
+import {
+  addPostControl,
+  POST_CONTROL_CLASS,
+  POST_CONTROL_ORDER,
+  releasePostControlStyle,
+  removePostControl,
+  usePostControlStyle
+} from "../core/post-control.ts";
 import { Aria2History } from "../integrations/aria2.ts";
 import {
   isMediaContextDownloadMessage,
@@ -49,6 +57,7 @@ import {
   type DownloadQualityReceipt
 } from "../../extension/download-state.ts";
 
+const FEATURE_ID = "media.buttons";
 const STYLE_ID = "av-media-buttons";
 const BUTTON_ATTR = "data-av-media-button";
 const ACTION_ATTR = "data-av-media-action";
@@ -125,7 +134,7 @@ let lifecycleGeneration = 0;
 const buttonResetTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
 export const mediaButtonsFeature: FeatureModule = {
-  id: "media.buttons",
+  id: FEATURE_ID,
   title: "One-click media",
   category: "media",
 
@@ -283,7 +292,7 @@ export const mediaButtonsFeature: FeatureModule = {
     appliedIntegrations = undefined;
     mediaMetadataCache.clear();
     // Same reason as copy-post-link: the toast host is on <html> with a live timer.
-    removeFeatureToast();
+    removeFeatureToast(FEATURE_ID);
     unsubscribeFromMediaMetadata();
     subscribedBridge = undefined;
     ctx.diagnostics.info("Media buttons destroyed");
@@ -392,6 +401,7 @@ function applyToggleClass(ctx: FeatureContext): void {
 
 function clearDecorations(): void {
   document.getElementById(STYLE_ID)?.remove();
+  releasePostControlStyle(FEATURE_ID);
   document.documentElement.classList.remove("av-media-buttons-enabled");
   for (const article of Array.from(document.querySelectorAll(`[${PROCESSED_ATTR}]`))) {
     article.removeAttribute(PROCESSED_ATTR);
@@ -399,11 +409,10 @@ function clearDecorations(): void {
   for (const button of Array.from(document.querySelectorAll(`[${BUTTON_ATTR}]`))) {
     button.remove();
   }
-  for (const slot of Array.from(document.querySelectorAll(`[${ACTION_SLOT_ATTR}]`))) {
-    slot.remove();
-  }
-  for (const slot of Array.from(document.querySelectorAll(`[${HELPER_SLOT_ATTR}]`))) {
-    slot.remove();
+  for (const slot of Array.from(
+    document.querySelectorAll(`[${ACTION_SLOT_ATTR}], [${HELPER_SLOT_ATTR}]`)
+  )) {
+    removePostControl(slot);
   }
 }
 
@@ -424,7 +433,7 @@ function installContextDownload(ctx: FeatureContext): void {
     if (isMediaContextPermissionDeniedMessage(message, sender)) {
       showFeatureToast(
         ft(ctx, "Download access wasn't granted. Open Aviary Options to enable browser downloads."),
-        { tone: "error", ctx }
+        { owner: FEATURE_ID, tone: "error", ctx }
       );
       sendResponse({ ok: false, reason: "permission-denied" });
       return false;
@@ -438,6 +447,7 @@ function installContextDownload(ctx: FeatureContext): void {
       (error: unknown) => {
         ctx.diagnostics.error("Context media download failed", errorDetails(error));
         showFeatureToast(ft(ctx, "Media download failed. Try the on-post button again."), {
+          owner: FEATURE_ID,
           tone: "error",
           ctx
         });
@@ -490,6 +500,7 @@ async function downloadContextTarget(ctx: FeatureContext): Promise<boolean> {
     Date.now() - pending.capturedAt > CONTEXT_TARGET_MAX_AGE_MS
   ) {
     showFeatureToast(ft(ctx, "Right-click an image or video first, then choose Aviary download."), {
+      owner: FEATURE_ID,
       tone: "error",
       ctx
     });
@@ -524,7 +535,7 @@ async function downloadContextTarget(ctx: FeatureContext): Promise<boolean> {
           ? "The direct video is still loading. Try again in a moment."
           : "This image isn't available to download."
       ),
-      { tone: "error", ctx }
+      { owner: FEATURE_ID, tone: "error", ctx }
     );
     return false;
   }
@@ -609,7 +620,7 @@ function decorateArticle(tweet: ExtractedTweet, ctx: FeatureContext): void {
     }
     // No button at all when nothing can be saved. X streams timeline video through MediaSource,
     // so the only variant is a `blob:` handle -- offering a control that can never work (and
-    // used to report "Saved") is worse than offering none. The poster still gets its Thumb
+    // used to report "Saved") is worse than offering none. The poster still gets its Thumbnail
     // button, so a video post is not left bare.
     const target = resolveTarget(media);
     if (!target || target.helperOnly) {
@@ -649,10 +660,10 @@ function decoratePostAction(tweet: ExtractedTweet, ctx: FeatureContext): void {
     if (ctx.settings.media.copyMediaLinks && !hasPendingVideo && assets.length > 0) {
       slot.append(buildCopyMediaAction(assets, ctx));
     }
-    group.append(slot);
+    addPostControl(group, slot, POST_CONTROL_ORDER.download);
   }
   for (const asset of adaptiveAssets) {
-    group.append(buildYtDlpSlot(tweet, asset, ctx));
+    addPostControl(group, buildYtDlpSlot(tweet, asset, ctx), POST_CONTROL_ORDER.helper);
   }
 }
 
@@ -777,27 +788,22 @@ function buildCopyMediaAction(
 ): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "av-media-action av-media-copy-action";
+  button.className = `${POST_CONTROL_CLASS} av-media-copy-action`;
   button.setAttribute(ACTION_ATTR, "copy");
   button.setAttribute(COPY_ACTION_ATTR, "1");
-  const idleLabel = ft(ctx, "Copy links");
+  const idleLabel = ft(ctx, "Copy media links");
   const accessibleLabel = ft(ctx, "Copy this post's best direct media links");
   button.dataset.idleLabel = idleLabel;
-  button.dataset.idleIcon = "⧉";
   button.dataset.baseIdleAriaLabel = accessibleLabel;
   button.dataset.idleAriaLabel = accessibleLabel;
   button.setAttribute("aria-label", accessibleLabel);
   button.setAttribute("aria-live", "polite");
   button.setAttribute("aria-busy", "false");
 
-  const icon = document.createElement("span");
-  icon.className = "av-media-action-icon";
-  icon.setAttribute("aria-hidden", "true");
-  icon.textContent = "⧉ ";
   const label = document.createElement("span");
   label.className = "av-media-action-label";
   label.textContent = idleLabel;
-  button.append(icon, label);
+  button.append(label);
 
   const urls = [...new Set(assets.map((asset) => asset.target.url))];
   button.addEventListener("click", (event) => {
@@ -830,7 +836,7 @@ async function copyMediaLinks(
       className: "is-error"
     });
     ctx.diagnostics.warn("Media links could not be copied", errorDetails(error));
-    showFeatureToast(ft(ctx, "The clipboard refused this copy."), { tone: "error", ctx });
+    showFeatureToast(ft(ctx, "The clipboard refused this copy."), { owner: FEATURE_ID, tone: "error", ctx });
   }
   scheduleButtonRestore(button);
 }
@@ -848,7 +854,8 @@ function buildYtDlpSlot(
   const request = helperRequest(tweet, asset, ctx);
   const send = document.createElement("button");
   send.type = "button";
-  send.className = "av-media-helper-button av-media-helper-send";
+  send.className = POST_CONTROL_CLASS;
+  send.dataset.tone = "accent";
   send.setAttribute(HELPER_ACTION_ATTR, "send");
   send.textContent = ft(ctx, "Send to yt-dlp");
   send.setAttribute("aria-label", ft(ctx, "Save this video with yt-dlp on your computer"));
@@ -861,7 +868,7 @@ function buildYtDlpSlot(
 
   const copy = document.createElement("button");
   copy.type = "button";
-  copy.className = "av-media-helper-button av-media-helper-copy";
+  copy.className = POST_CONTROL_CLASS;
   copy.setAttribute(HELPER_ACTION_ATTR, "copy");
   copy.textContent = ft(ctx, "Copy yt-dlp command");
   copy.setAttribute("aria-label", ft(ctx, "Copy the yt-dlp command for this video"));
@@ -924,7 +931,7 @@ async function sendYtDlp(
     if (generation !== lifecycleGeneration) return;
     if (result.state === "refused") {
       setHelperFeedback(button, ft(ctx, "Refused"), false, "refused");
-      showFeatureToast(result.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { tone: "error", ctx });
+      showFeatureToast(result.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { owner: FEATURE_ID, tone: "error", ctx });
       return;
     }
     if (result.state === "failed" || !result.jobId) {
@@ -932,14 +939,14 @@ async function sendYtDlp(
       if (isLoopbackNetworkError(result.error)) {
         ctx.diagnostics.warn("yt-dlp handoff failed", { reason: "loopback-network" });
       }
-      showFeatureToast(ytDlpFailureToast(ctx, result.error), { tone: "error", ctx });
+      showFeatureToast(ytDlpFailureToast(ctx, result.error), { owner: FEATURE_ID, tone: "error", ctx });
       return;
     }
     const terminal = await waitForYtDlp(ctx.settings.integrations.ytDlp, result.jobId, generation);
     if (generation !== lifecycleGeneration) return;
     if (terminal.state === "completed") {
       setHelperFeedback(button, ft(ctx, "Saved"), false, "completed");
-      showFeatureToast(ft(ctx, "Adaptive video saved by yt-dlp."), { tone: "info", ctx });
+      showFeatureToast(ft(ctx, "Adaptive video saved by yt-dlp."), { owner: FEATURE_ID, tone: "info", ctx });
     } else if (terminal.state === "running") {
       // 120s poll window elapsed while yt-dlp is still actively remuxing; report Started rather
       // than a false Failed error.
@@ -947,16 +954,16 @@ async function sendYtDlp(
       ctx.diagnostics.info("yt-dlp job is still running", { jobId: result.jobId });
     } else if (terminal.state === "missing") {
       setHelperFeedback(button, ft(ctx, "Missing"), false, "missing");
-      showFeatureToast(ft(ctx, "The yt-dlp job is no longer available. Copy the command to retry."), { tone: "error", ctx });
+      showFeatureToast(ft(ctx, "The yt-dlp job is no longer available. Copy the command to retry."), { owner: FEATURE_ID, tone: "error", ctx });
     } else if (terminal.state === "refused") {
       setHelperFeedback(button, ft(ctx, "Refused"), false, "refused");
-      showFeatureToast(terminal.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { tone: "error", ctx });
+      showFeatureToast(terminal.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { owner: FEATURE_ID, tone: "error", ctx });
     } else {
       setHelperFeedback(button, ft(ctx, "Failed"), false, "failed");
       if (isLoopbackNetworkError(terminal.error)) {
         ctx.diagnostics.warn("yt-dlp handoff failed", { reason: "loopback-network" });
       }
-      showFeatureToast(ytDlpFailureToast(ctx, terminal.error), { tone: "error", ctx });
+      showFeatureToast(ytDlpFailureToast(ctx, terminal.error), { owner: FEATURE_ID, tone: "error", ctx });
     }
   } catch (error) {
     if (generation !== lifecycleGeneration) return;
@@ -968,7 +975,7 @@ async function sendYtDlp(
         error instanceof Error ? error.message : undefined,
         ft(ctx, "The local yt-dlp helper couldn't be reached.")
       ),
-      { tone: "error", ctx }
+      { owner: FEATURE_ID, tone: "error", ctx }
     );
   }
 }
@@ -1019,13 +1026,13 @@ async function copyYtDlpCommand(
     if (!clipboard?.writeText) throw new Error("Clipboard unavailable");
     await clipboard.writeText(buildYtDlpCommand(request));
     setHelperFeedback(button, ft(ctx, "Copied"), false, "copied");
-    showFeatureToast(ft(ctx, "yt-dlp command copied."), { tone: "info", ctx });
+    showFeatureToast(ft(ctx, "yt-dlp command copied."), { owner: FEATURE_ID, tone: "info", ctx });
     setTimeout(() => {
       if (button.isConnected) setHelperFeedback(button, ft(ctx, "Copy yt-dlp command"), false, "idle");
     }, 2200);
   } catch (error) {
     ctx.diagnostics.warn("yt-dlp command copy failed", errorDetails(error));
-    showFeatureToast(ft(ctx, "The yt-dlp command couldn't be copied."), { tone: "error", ctx });
+    showFeatureToast(ft(ctx, "The yt-dlp command couldn't be copied."), { owner: FEATURE_ID, tone: "error", ctx });
   }
 }
 
@@ -1038,6 +1045,8 @@ function setHelperFeedback(
   button.textContent = label;
   button.disabled = disabled;
   button.dataset.state = state;
+  button.classList.toggle("is-success", state === "completed" || state === "copied");
+  button.classList.toggle("is-error", state === "failed" || state === "refused" || state === "missing");
   button.setAttribute("aria-busy", String(disabled));
 }
 
@@ -1201,7 +1210,7 @@ function buildButton(
 
 function buttonLabel(media: ExtractedMedia): string {
   if (media.kind === "thumbnail") {
-    return "Thumb";
+    return "Thumbnail";
   }
   if (media.kind === "video") {
     return media.video?.isGif ? "GIF" : "Video";
@@ -1982,6 +1991,7 @@ function successLabel(media: ExtractedMedia): string {
 }
 
 function ensureMediaStyle(): void {
+  usePostControlStyle(FEATURE_ID);
   if (document.getElementById(STYLE_ID)) {
     return;
   }
@@ -1997,87 +2007,41 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
   display: none !important;
 }
 
-[${ACTION_SLOT_ATTR}] {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-  min-width: 112px;
-  margin-inline-start: 4px;
-}
-
+[${ACTION_SLOT_ATTR}],
 [${HELPER_SLOT_ATTR}] {
-  display: inline-flex;
-  flex: 0 0 auto;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  margin-inline-start: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 
-[${HELPER_ACTION_ATTR}] {
+/* The one control in the row that saves something. It carries a tint and an outline so it is found
+   without hovering, and stops short of a solid block so the post stays the loudest thing here. */
+[${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]) {
   appearance: none;
-  min-height: 40px;
-  padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 48%, transparent);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--av-accent, rgb(77, 211, 208));
-  cursor: pointer;
-  font: 700 12px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
-  white-space: nowrap;
-  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
-}
-
-[${HELPER_ACTION_ATTR}]:hover:not(:disabled) {
-  border-color: var(--av-accent, rgb(77, 211, 208));
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
-}
-
-[${HELPER_ACTION_ATTR}]:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
-}
-
-[${HELPER_ACTION_ATTR}]:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 2px;
-}
-
-[${HELPER_ACTION_ATTR}][data-state="completed"],
-[${HELPER_ACTION_ATTR}][data-state="copied"] {
-  border-color: var(--av-media-success, rgb(120, 200, 130));
-  color: var(--av-media-success-text, rgb(206, 240, 210));
-}
-
-[${HELPER_ACTION_ATTR}][data-state="failed"],
-[${HELPER_ACTION_ATTR}][data-state="refused"],
-[${HELPER_ACTION_ATTR}][data-state="missing"] {
-  border-color: var(--av-media-error, rgb(220, 110, 110));
-  color: var(--av-media-error-text, rgb(248, 200, 200));
-}
-
-[${HELPER_ACTION_ATTR}]:disabled {
-  cursor: progress;
-  opacity: 0.72;
-}
-
-[${ACTION_ATTR}] {
-  appearance: none;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 108px;
-  min-height: 40px;
-  padding: 7px 12px;
-  border: 0;
+  min-width: 96px;
+  min-height: 36px;
+  margin: 0;
+  margin-inline-end: 4px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 42%, transparent);
   border-radius: 8px;
-  background: var(--av-accent, rgb(77, 211, 208));
-  color: var(--av-on-accent, rgb(4, 16, 22));
-  cursor: pointer;
-  font: 700 13px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 14%, transparent);
+  color: var(--av-accent, rgb(77, 211, 208));
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.2;
+  font-family: TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
   white-space: nowrap;
-  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
 [${ACTION_ATTR}][${DOWNLOADED_ATTR}],
@@ -2099,23 +2063,19 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
 [${ACTION_ATTR}] .av-media-action-icon {
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  font-size: 17px;
+  width: 14px;
+  height: 14px;
+  font-size: 15px;
   line-height: 1;
 }
 
 [${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 86%, white);
-  transform: translateY(-1px);
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 22%, transparent);
 }
 
 [${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):active:not(:disabled) {
-  transform: translateY(0);
-}
-
-html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([${COPY_ACTION_ATTR}]):hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(0, 108, 114)) 84%, black);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 30%, transparent);
 }
 
 [${ACTION_ATTR}]:focus-visible {
@@ -2123,76 +2083,63 @@ html[data-av-page-tone="light"] [${ACTION_ATTR}]:not(.is-success):not(.is-error)
   outline-offset: 2px;
 }
 
-[${COPY_ACTION_ATTR}] {
-  min-width: 88px;
-  border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 48%, transparent);
-  background: transparent;
-  color: var(--av-accent, rgb(77, 211, 208));
+[${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]).is-success {
+  border-color: color-mix(in srgb, var(--av-media-success, rgb(120, 200, 130)) 55%, transparent);
+  background: color-mix(in srgb, var(--av-media-success, rgb(120, 200, 130)) 18%, transparent);
+  color: var(--av-media-success-text, rgb(206, 240, 210));
 }
 
-[${COPY_ACTION_ATTR}]:hover:not(:disabled) {
-  border-color: var(--av-accent, rgb(77, 211, 208));
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
-  color: var(--av-accent, rgb(77, 211, 208));
-}
-
-[${COPY_ACTION_ATTR}]:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
-}
-
-[${ACTION_ATTR}].is-success {
-  color: rgb(3, 20, 24);
-  background: var(--av-media-success, rgb(120, 200, 130));
-}
-
-[${ACTION_ATTR}].is-opened,
-[${ACTION_ATTR}].is-duplicate {
+[${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]).is-opened,
+[${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]).is-duplicate {
+  border-color: color-mix(in srgb, var(--av-muted, rgb(132, 139, 145)) 50%, transparent);
+  background: color-mix(in srgb, var(--av-muted, rgb(132, 139, 145)) 16%, transparent);
   color: var(--av-text, rgb(239, 243, 244));
-  background: color-mix(in srgb, var(--av-muted, rgb(132, 139, 145)) 46%, transparent);
 }
 
-[${ACTION_ATTR}].is-error {
-  color: rgb(28, 8, 8);
-  background: var(--av-media-error, rgb(220, 110, 110));
-}
-
-[${ACTION_ATTR}].is-active {
-  cursor: progress;
+[${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]).is-error {
+  border-color: color-mix(in srgb, var(--av-media-error, rgb(220, 110, 110)) 60%, transparent);
+  background: color-mix(in srgb, var(--av-media-error, rgb(220, 110, 110)) 18%, transparent);
+  color: var(--av-media-error-text, rgb(248, 200, 200));
 }
 
 [${ACTION_ATTR}].is-active .av-media-action-icon {
   animation: av-media-spin 700ms linear infinite;
 }
 
+/* Disabled only while the work it started is running, so it stays readable. */
 [${ACTION_ATTR}]:disabled {
-  cursor: wait;
   opacity: 0.84;
-  transform: none;
+  cursor: progress;
 }
 
 [${BUTTON_ATTR}] {
   position: absolute;
   z-index: 12;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-width: 72px;
-  min-height: 38px;
-  padding: 6px 11px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
   border: 1px solid color-mix(in srgb, var(--av-border, rgb(47, 51, 54)) 80%, transparent);
   border-radius: 8px;
   background: var(--av-surface-raised, rgb(15, 20, 25));
   color: var(--av-text, rgb(239, 243, 244));
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.34);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   cursor: pointer;
-  font: 700 12px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.2;
+  font-family: TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
+  white-space: nowrap;
   opacity: 1;
-  transition: transform 150ms ease, border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
 html[data-av-page-tone="light"] [${BUTTON_ATTR}] {
-  box-shadow: 0 2px 10px rgba(15, 20, 25, 0.16);
+  box-shadow: 0 2px 8px rgba(15, 20, 25, 0.16);
 }
 
 [${BUTTON_ATTR}] .av-media-button-icon {
@@ -2220,11 +2167,10 @@ html[data-av-page-tone="light"] [${BUTTON_ATTR}] {
 [${BUTTON_ATTR}]:hover:not(:disabled) {
   border-color: var(--av-accent, rgb(77, 211, 208));
   background: color-mix(in srgb, var(--av-surface-raised, rgb(15, 20, 25)) 86%, var(--av-accent, rgb(77, 211, 208)));
-  transform: translateY(-1px);
 }
 
 [${BUTTON_ATTR}]:active:not(:disabled) {
-  transform: translateY(0);
+  background: color-mix(in srgb, var(--av-surface-raised, rgb(15, 20, 25)) 76%, var(--av-accent, rgb(77, 211, 208)));
 }
 
 [${BUTTON_ATTR}]:focus-visible {
@@ -2253,10 +2199,6 @@ html[data-av-page-tone="light"] [${BUTTON_ATTR}] {
   animation: av-media-spin 700ms linear infinite;
 }
 
-[${BUTTON_ATTR}]:disabled {
-  transform: none;
-}
-
 [${BUTTON_ATTR}]:disabled:not(.is-active) {
   cursor: not-allowed;
   opacity: 0.68;
@@ -2267,47 +2209,26 @@ html[data-av-page-tone="light"] [${BUTTON_ATTR}] {
 }
 
 @media (pointer: coarse) {
-  [${ACTION_ATTR}],
-  [${HELPER_ACTION_ATTR}],
+  [${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]),
   [${BUTTON_ATTR}] {
     min-height: 44px;
   }
 }
 
+/* On a phone Aviary's controls sit on their own line, and Download takes whatever the others leave. */
 @media (max-width: 520px) {
-  article[data-testid="tweet"] [role="group"]:has(> [${ACTION_SLOT_ATTR}]) {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-
   [${ACTION_SLOT_ATTR}] {
-    flex: 1 0 100%;
-    width: 100%;
-    min-width: 0;
-    margin: 4px 0 0;
+    flex: 1 1 auto;
   }
 
-  [${HELPER_SLOT_ATTR}] {
-    flex: 1 0 100%;
-    width: 100%;
-    margin: 4px 0 0;
-  }
-
-  [${HELPER_ACTION_ATTR}] {
-    flex: 1 1 0;
-    min-height: 46px;
-  }
-
-  [${ACTION_ATTR}] {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-    min-height: 46px;
+  [${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]) {
+    flex: 1 1 auto;
+    min-height: 44px;
     padding-inline: 14px;
   }
 
-  [${ACTION_ATTR}] .av-media-action-label {
-    display: inline;
+  [${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]):last-child {
+    margin-inline-end: 0;
   }
 
   [${BUTTON_ATTR}] {
@@ -2324,10 +2245,8 @@ html[data-av-page-tone="light"] [${BUTTON_ATTR}] {
 }
 
 html.av-reduce-motion [${BUTTON_ATTR}],
-html.av-reduce-motion [${ACTION_ATTR}],
-html.av-reduce-motion [${HELPER_ACTION_ATTR}] {
+html.av-reduce-motion [${ACTION_ATTR}] {
   transition: none;
-  transform: none;
 }
 
 html.av-reduce-motion [${BUTTON_ATTR}].is-active .av-media-button-icon,
@@ -2337,10 +2256,8 @@ html.av-reduce-motion [${ACTION_ATTR}].is-active .av-media-action-icon {
 
 @media (prefers-reduced-motion: reduce) {
   html:not(.av-motion-allow) [${BUTTON_ATTR}],
-  html:not(.av-motion-allow) [${ACTION_ATTR}],
-  html:not(.av-motion-allow) [${HELPER_ACTION_ATTR}] {
+  html:not(.av-motion-allow) [${ACTION_ATTR}] {
     transition: none;
-    transform: none;
   }
 
   html:not(.av-motion-allow) [${BUTTON_ATTR}].is-active .av-media-button-icon,
@@ -2350,9 +2267,7 @@ html.av-reduce-motion [${ACTION_ATTR}].is-active .av-media-action-icon {
 }
 
 @media (forced-colors: active) {
-  [${ACTION_ATTR}],
-  [${COPY_ACTION_ATTR}],
-  [${HELPER_ACTION_ATTR}],
+  [${ACTION_ATTR}]:not([${COPY_ACTION_ATTR}]),
   [${BUTTON_ATTR}] {
     background: ButtonFace;
     color: ButtonText;
@@ -2361,7 +2276,6 @@ html.av-reduce-motion [${ACTION_ATTR}].is-active .av-media-action-icon {
   }
 
   [${ACTION_ATTR}]:disabled,
-  [${HELPER_ACTION_ATTR}]:disabled,
   [${BUTTON_ATTR}]:disabled {
     opacity: 1;
     color: GrayText;
@@ -2369,7 +2283,6 @@ html.av-reduce-motion [${ACTION_ATTR}].is-active .av-media-action-icon {
   }
 
   [${ACTION_ATTR}]:focus-visible,
-  [${HELPER_ACTION_ATTR}]:focus-visible,
   [${BUTTON_ATTR}]:focus-visible {
     outline: 2px solid Highlight;
   }

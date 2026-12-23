@@ -76,7 +76,7 @@ async function openCapture(name, surface) {
       const articles = [...document.querySelectorAll('article[data-testid="tweet"]')];
       const state = articles.map((article) => ({
         hidden: getComputedStyle(article).display === "none",
-        opacity: Number(getComputedStyle(article).opacity)
+        opacity: Number(getComputedStyle(article.firstElementChild).opacity)
       }));
       AviaryShape.filterEngineFeature.destroy(ctx);
       return state;

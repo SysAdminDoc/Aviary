@@ -455,7 +455,8 @@ test("the hide control is legible at rest, not only on hover", async () => {
                 [...document.styleSheets].some((sheet) => {
                   try {
                     return [...sheet.cssRules].some((rule) =>
-                      rule.selectorText?.includes(".av-hide-button:focus-visible")
+                      rule.selectorText?.endsWith(":focus-visible") &&
+                      button.matches(rule.selectorText.replaceAll(":focus-visible", ""))
                     );
                   } catch {
                     return false;

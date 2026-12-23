@@ -1,5 +1,14 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
+import {
+  addPostControl,
+  POST_CONTROL_CLASS,
+  POST_CONTROL_ORDER,
+  releasePostControlStyle,
+  removePostControl,
+  usePostControlStyle
+} from "../core/post-control.ts";
 import {
   buildBookmarkExportArtifacts,
   buildBookmarkManagerArtifacts,
@@ -12,7 +21,7 @@ import { extractTweet } from "../media/extract.ts";
 import { postActionBar, postPermalink } from "../../platform/x-dom-adapter.ts";
 import { subscribeVanishedPostUpdates } from "./vanished-post-feature.ts";
 
-const STYLE_ID = "av-local-bookmarks";
+const FEATURE_ID = "library.bookmarks";
 const BUTTON_ATTR = "data-av-local-bookmark";
 const ARTICLE_ATTR = "data-av-local-bookmark-processed";
 
@@ -20,7 +29,7 @@ let store: BookmarkStore | undefined;
 let unsubscribeVanished: (() => void) | undefined;
 
 export const bookmarksFeature: FeatureModule = {
-  id: "library.bookmarks",
+  id: FEATURE_ID,
   title: "Local bookmarks",
   category: "core",
 
@@ -31,13 +40,13 @@ export const bookmarksFeature: FeatureModule = {
     unsubscribeVanished = subscribeVanishedPostUpdates((tweetId, observedAt) => {
       store?.syncUnavailable(tweetId, observedAt);
     });
-    ensureStyle();
+    usePostControlStyle(FEATURE_ID);
     scan(ctx, document);
     ctx.diagnostics.info("Local bookmarks initialized", { count: store.size() });
   },
 
   apply(ctx, root, addedNodes) {
-    ensureStyle();
+    usePostControlStyle(FEATURE_ID);
     if (!addedNodes || addedNodes.length === 0) {
       scan(ctx, root);
       return;
@@ -48,12 +57,13 @@ export const bookmarksFeature: FeatureModule = {
   },
 
   destroy(ctx) {
-    document.getElementById(STYLE_ID)?.remove();
+    removeFeatureToast(FEATURE_ID);
+    releasePostControlStyle(FEATURE_ID);
     for (const article of Array.from(document.querySelectorAll(`[${ARTICLE_ATTR}]`))) {
       article.removeAttribute(ARTICLE_ATTR);
     }
     for (const button of Array.from(document.querySelectorAll(`[${BUTTON_ATTR}]`))) {
-      button.remove();
+      removePostControl(button);
     }
     unsubscribeVanished?.();
     unsubscribeVanished = undefined;
@@ -171,18 +181,18 @@ function reconcileArticle(ctx: FeatureContext, article: Element): void {
   const buttons = Array.from(article.querySelectorAll<HTMLButtonElement>(`[${BUTTON_ATTR}]`));
   const existing = buttons[0];
   for (const duplicate of buttons.slice(1)) {
-    duplicate.remove();
+    removePostControl(duplicate);
   }
 
   if (!tweet.tweetId) {
-    existing?.remove();
+    if (existing) removePostControl(existing);
     article.removeAttribute(ARTICLE_ATTR);
     return;
   }
 
   const anchor = findActionAnchor(article);
   if (!anchor) {
-    existing?.remove();
+    if (existing) removePostControl(existing);
     article.removeAttribute(ARTICLE_ATTR);
     return;
   }
@@ -190,7 +200,7 @@ function reconcileArticle(ctx: FeatureContext, article: Element): void {
   const saved = store.findByTweetId(tweet.tweetId);
   const button = existing ?? buildButton(ctx, article);
   if (!existing) {
-    anchor.append(button);
+    addPostControl(anchor, button, POST_CONTROL_ORDER.save);
   }
   updateButton(button, Boolean(saved), ctx);
   article.setAttribute(ARTICLE_ATTR, "1");
@@ -208,7 +218,7 @@ function findActionAnchor(article: Element): Element | null {
 function buildButton(ctx: FeatureContext, article: Element): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "av-bookmark-button";
+  button.className = `av-bookmark-button ${POST_CONTROL_CLASS}`;
   button.setAttribute(BUTTON_ATTR, "1");
   button.addEventListener("click", (event) => {
     event.preventDefault();
@@ -250,8 +260,8 @@ async function toggleBookmark(
     ctx.diagnostics.error("Local bookmark action failed", {
       message: error instanceof Error ? error.message : String(error)
     });
-    button.classList.add("is-error");
-    button.textContent = ft(ctx, "Bookmark failed");
+    // The button keeps saying what it does, so pressing it again is the obvious next step.
+    showFeatureToast(ft(ctx, "That didn't save. Try again."), { owner: FEATURE_ID, tone: "error", ctx });
   } finally {
     button.disabled = false;
     button.removeAttribute("aria-busy");
@@ -261,11 +271,7 @@ async function toggleBookmark(
 function updateButton(button: HTMLButtonElement, saved: boolean, ctx: FeatureContext): void {
   button.dataset.state = saved ? "saved" : "empty";
   button.textContent = ft(ctx, saved ? "Saved locally" : "Save locally");
-  button.setAttribute("aria-label", ft(ctx, saved ? "Remove local bookmark" : "Save locally"));
   button.setAttribute("aria-pressed", String(saved));
-  button.removeAttribute("title");
-  button.classList.toggle("is-saved", saved);
-  button.classList.remove("is-error");
 }
 
 function permalink(article: Element, tweetId: string): string | null {
@@ -289,97 +295,3 @@ function permalink(article: Element, tweetId: string): string | null {
   }
   return `https://x.com/i/status/${tweetId}`;
 }
-
-function ensureStyle(): void {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = BOOKMARK_CSS;
-  (document.head ?? document.documentElement).append(style);
-}
-
-const BOOKMARK_CSS = `
-[${BUTTON_ATTR}] {
-  min-width: 0;
-  min-height: 24px;
-  margin-inline-start: 4px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-muted, rgb(132, 139, 145));
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 24px;
-  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
-}
-
-[${BUTTON_ATTR}]:hover:not(:disabled),
-[${BUTTON_ATTR}]:focus-visible {
-  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 65%, transparent);
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 10%, transparent);
-  color: var(--av-accent, rgb(77, 211, 208));
-}
-
-[${BUTTON_ATTR}]:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 18%, transparent);
-}
-
-[${BUTTON_ATTR}]:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 2px;
-}
-
-[${BUTTON_ATTR}].is-saved {
-  color: var(--av-accent, rgb(77, 211, 208));
-}
-
-[${BUTTON_ATTR}].is-error {
-  color: var(--av-danger, rgb(255, 130, 140));
-}
-
-[${BUTTON_ATTR}]:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-[${BUTTON_ATTR}][aria-busy="true"] {
-  cursor: progress;
-}
-
-html.av-reduce-motion [${BUTTON_ATTR}] {
-  transition: none;
-}
-
-@media (pointer: coarse) {
-  [${BUTTON_ATTR}] {
-    min-height: 44px;
-    padding: 0 12px;
-    line-height: 42px;
-  }
-}
-
-@media (forced-colors: active) {
-  [${BUTTON_ATTR}] {
-    background: ButtonFace;
-    color: ButtonText;
-    border: 1px solid ButtonBorder;
-  }
-  [${BUTTON_ATTR}].is-saved {
-    background: Highlight;
-    color: HighlightText;
-    border-color: Highlight;
-    forced-color-adjust: none;
-  }
-  [${BUTTON_ATTR}]:disabled {
-    opacity: 1;
-    color: GrayText;
-    border-color: GrayText;
-  }
-  [${BUTTON_ATTR}]:focus-visible {
-    outline: 2px solid Highlight;
-  }
-}
-`;

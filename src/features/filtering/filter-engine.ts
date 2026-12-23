@@ -400,6 +400,10 @@ function syncFilterStyle(ctx: FeatureContext): void {
 }
 
 const HIDDEN = "display: none !important;";
+/**
+ * Dimming goes on what the post holds, never on the post itself: the reason is drawn by the post's
+ * own `::before`, and opacity on the article would fade the one line that is there to be read.
+ */
 const DIMMED = "opacity: 0.36; filter: grayscale(0.5); transition: opacity 120ms ease, filter 120ms ease;";
 const REVEALED = "opacity: 1; filter: none;";
 const ROOT = "html.av-filter-enabled";
@@ -414,8 +418,8 @@ function filterCss(filters: CompiledFilters | undefined, ctx?: FeatureContext): 
   const blocks = [
     `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="hide"] { ${HIDDEN} }`,
     `${ROOT} [${CELL_RESULT_ATTR}="1"] { ${HIDDEN} }`,
-    `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"] { ${DIMMED} }`,
-    `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"]:hover,\n${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"]:focus-within { ${REVEALED} }`,
+    `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"] > * { ${DIMMED} }`,
+    `${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"]:hover > *,\n${ROOT} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"]:focus-within > * { ${REVEALED} }`,
     REASON_CSS
   ];
   if (filters) {
@@ -435,14 +439,14 @@ function filterCss(filters: CompiledFilters | undefined, ctx?: FeatureContext): 
  * it and the post comes back.
  */
 const REASON_CHIP =
-  "display: block; font-size: 12px; line-height: 1.6; opacity: 0.72; padding: 2px 0;";
+  "display: block; overflow: hidden; font-size: 12px; line-height: 20px; opacity: 0.72; padding: 2px 0; text-overflow: ellipsis; white-space: nowrap;";
 /**
  * A suppressed post is clipped to the height of its own reason rather than having its children
  * removed. `display: none` on the children would take them out of the tab order, and then
  * `:focus-within` -- the only way to open the strip without a pointer -- could never fire. Clipping
  * leaves every child focusable, so tabbing into one opens the post and the browser scrolls to it.
  */
-const COLLAPSED = "display: block !important; max-height: 2.1em; overflow: hidden;";
+const COLLAPSED = "display: block !important; max-height: 24px; overflow: hidden;";
 const EXPANDED = "max-height: none; overflow: visible;";
 const REASON_CSS = `
 html.${EXPLAIN_CLASS} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="dim"][${REASON_ATTR}]::before {
@@ -454,7 +458,7 @@ html.${EXPLAIN_ALL_CLASS} ${ARTICLE_SELECTOR}[${RESULT_ATTR}="hide"][${REASON_AT
   ${COLLAPSED}
 }
 
-html.${EXPLAIN_ALL_CLASS} [${CELL_RESULT_ATTR}="1"]:has(${ARTICLE_SELECTOR}[${RESULT_ATTR}="hide"][${REASON_ATTR}]) {
+html.${EXPLAIN_ALL_CLASS} [${CELL_RESULT_ATTR}="1"]:not([data-av-past-limit]):has(${ARTICLE_SELECTOR}[${RESULT_ATTR}="hide"][${REASON_ATTR}]) {
   display: revert !important;
 }
 
@@ -527,8 +531,8 @@ function structuralCss(filters: CompiledFilters, ctx?: FeatureContext): string[]
   const dimmed = structuralSelectorsFor(plan.dim);
   if (dimmed.length > 0) {
     const target = `${ROOT} ${UNDECIDED}:has(${dimmed.join(", ")})`;
-    blocks.push(`${target} { ${DIMMED} }`);
-    blocks.push(`${target}:hover,\n${target}:focus-within { ${REVEALED} }`);
+    blocks.push(`${target} > * { ${DIMMED} }`);
+    blocks.push(`${target}:hover > *,\n${target}:focus-within > * { ${REVEALED} }`);
   }
 
   return blocks;

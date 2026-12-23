@@ -10,13 +10,23 @@
 - **The settings panel opens lighter in the extension.** About a megabyte of translations used to load with every panel. Now they only load when you pick a language other than English, which cuts the panel's main file from 2.35 MB to 1.38 MB.
 - **Exported pages you'd want to keep.** The HTML copy, snapshot, archive and offline viewer share one design now. Saved pictures show in place, posts carry the author's name and the date they were written, and missing files say so in a sentence. The pages come out in your language, print cleanly and fit a phone.
 - **The AI menu says what each command does.** It tells you up front whether it'll copy a prompt or send the post to your provider. The review before sending is shorter: where it goes, what's in it, how big it is and what's left of today's limit.
+- **One set of buttons on every post.** Download, Copy media links, Mute, Card, Save and AI share one size, one shape and a fixed order, in place of a row each feature drew its own way. The menus they open match too, and stay clear of the screen edges and the scrollbar.
+- **Read an account note where you see it.** The Note badge is a button now, and pressing it opens the note right beside the name. It used to be a label you couldn't open.
+- **Catch up and the media gallery were redrawn.** They look like the same app now. Every filter has a label, pictures come up larger, and captions are plain words instead of rows of badges. An empty one tells you whether nothing's been captured yet or your filters are hiding it. On a phone they fill the screen.
+- **Hidden and dimmed posts say why in one line.** The reason on a dimmed post used to fade along with it, and a folded post took up as much room as its message plus the gap around it. The marker for where you left off reads "New posts above" with a "Mark as read" button.
+- **The post limit tells you what it's doing.** It says how many posts you've reached and offers to show that many more. Posts your filters already hid don't count toward it anymore.
+- **"Copy links" is now "Copy media links".** In Japanese, Korean and Chinese it had the same name as the separate "Copy link" button beside it.
 - **A shorter extension options page.** Each permission says what it's for in a sentence, and the troubleshooting tools sit apart from the permissions.
 
 ### Fixed
 
 - **Scrolling the offline viewer no longer jumps or leaves gaps.** Long and short posts used to throw off the list, and printing only caught the posts on screen. Now it prints them all.
-- **Right-to-left pages keep names and dates straight.** In Arabic and Hebrew exports, "@handle" printed as "handle@" and dates got mixed up with the author's name.
-- **Counts and sizes read properly.** One item is "1 entry", not "1 entries", dates show in your language, and a large storage limit shows in GB instead of a six-digit MB figure.
+- **Messages stay up long enough to read.** Switching one feature off could wipe a message another one had just shown, Undo included.
+- **Accents are back in Spanish, Portuguese, French and German.** About 28 labels had lost theirs, and French used the same word for hiding a post and muting a word.
+- **Right-to-left text keeps names and dates straight.** In Arabic and Hebrew, "@handle" came out as "handle@" in the settings, dialogs, messages and exports, and exported dates got mixed up with the author's name.
+- **Catch up's time choices are translated.** They stayed in English in every language.
+- **The "Aviary didn't start" notice follows light mode.** It was always a dark box, even on a white page.
+- **Counts and sizes read properly.** One item is "1 entry", not "1 entries", dates show in your language, and a large storage limit shows in GB instead of a six-digit MB figure. AI limits are set in KB now, not raw bytes.
 - **"Reset all preferences" says what it clears.** It has always removed saved API keys and passwords, but the text didn't mention that.
 - **Delete X activity won't delete a post it couldn't save first.** When "Keep a copy before deleting" was on and the copy failed to save, the post was deleted anyway. The run now skips that post and tells you. If Saved posts is full, the run pauses so you can export or clear some room, and trimming the library never drops a copy of a post you've already deleted from X.
 - **Like and repost limits work in every language X uses.** Counts such as "1,2 Mio.", "1.2万" or "3,4 mil" were read as tiny numbers, so a keep rule could miss a popular post and the low-engagement filter could hide one. If a count can't be read at all, the post is kept.

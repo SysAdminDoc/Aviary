@@ -90,7 +90,7 @@ before(async () => {
       return {
         hidden: articles.filter((article) => style(article).display === "none").length,
         dimmed: articles.filter(
-          (article) => style(article).display !== "none" && Number(style(article).opacity) < 1
+          (article) => style(article).display !== "none" && Number(style(article.firstElementChild).opacity) < 1
         ).length
       };
     };
@@ -285,7 +285,7 @@ test("a filter action nothing reads cannot default to anything but off", async (
       [...document.querySelectorAll('article[data-testid="tweet"]')]
         .map((article) => {
           const style = getComputedStyle(article);
-          return `${style.display}/${style.opacity}`;
+          return `${style.display}/${getComputedStyle(article.firstElementChild).opacity}`;
         })
         .join(",");
 

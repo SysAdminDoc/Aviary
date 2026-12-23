@@ -1,7 +1,12 @@
 import type { FilterSurface } from "../../platform/settings.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
-import { localeDirection } from "../../platform/i18n-runtime.ts";
+import { removeFeatureToast, showFeatureToast, type ToastHandle } from "../core/feature-toast.ts";
+import {
+  POST_CONTROL_CLASS,
+  releasePostControlStyle,
+  usePostControlStyle
+} from "../core/post-control.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import {
@@ -12,14 +17,13 @@ import {
 } from "./hidden-posts.ts";
 
 const STYLE_ID = "av-hidden-posts";
-const TOAST_HOST_ID = "av-hidden-toast";
+const FEATURE_ID = "filtering.hiddenPosts";
 const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
 const CELL_SELECTOR = '[data-testid="cellInnerDiv"]';
 const BUTTON_ATTR = "data-av-hide-button";
 const HIDDEN_ATTR = "data-av-hidden";
 const KEY_ATTR = "data-av-post-key";
 const STATE_ATTR = "data-av-hide-state";
-const TOAST_TIMEOUT_MS = 8000;
 
 /**
  * Slack around the Hide control that belongs to the control rather than to the post.
@@ -57,7 +61,6 @@ const CONTENT_SELECTOR =
 
 let store: HiddenPostStore | undefined;
 let lastAppliedVersion = -1;
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let reflowHandle: number | undefined;
 let deadZoneListener: ((event: Event) => void) | undefined;
 /**
@@ -76,13 +79,8 @@ interface DeadZone {
   bottom: number;
 }
 
-type NativePopover = HTMLElement & {
-  showPopover?: () => void;
-  hidePopover?: () => void;
-};
-
 export const hiddenPostsFeature: FeatureModule = {
-  id: "filtering.hiddenPosts",
+  id: FEATURE_ID,
   title: "Hide posts",
   category: "filtering",
 
@@ -187,14 +185,8 @@ function applyRootClass(ctx: FeatureContext): void {
 function clearDecorations(): void {
   const hadHiddenRows = document.querySelector(`[${HIDDEN_ATTR}]`) !== null;
   document.getElementById(STYLE_ID)?.remove();
-  const toastHost = document.getElementById(TOAST_HOST_ID);
-  const toastCard = toastHost?.shadowRoot?.querySelector<HTMLElement>(".av-toast");
-  try {
-    (toastCard as NativePopover | null)?.hidePopover?.();
-  } catch {
-    // The host is removed immediately below, so no further cleanup is required.
-  }
-  toastHost?.remove();
+  releasePostControlStyle(FEATURE_ID);
+  removeFeatureToast(FEATURE_ID);
   document.documentElement.classList.remove("av-hide-posts-enabled");
   for (const button of Array.from(document.querySelectorAll(`[${BUTTON_ATTR}]`))) {
     button.remove();
@@ -205,10 +197,6 @@ function clearDecorations(): void {
     node.removeAttribute(HIDDEN_ATTR);
     node.removeAttribute(KEY_ATTR);
     node.removeAttribute(STATE_ATTR);
-  }
-  if (toastTimer !== undefined) {
-    clearTimeout(toastTimer);
-    toastTimer = undefined;
   }
   if (reflowHandle !== undefined && typeof cancelAnimationFrame === "function") {
     cancelAnimationFrame(reflowHandle);
@@ -393,7 +381,7 @@ function ensureButton(article: Element, key: string, ctx: FeatureContext): void 
 
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "av-hide-button";
+  button.className = `av-hide-button ${POST_CONTROL_CLASS}`;
   button.setAttribute(BUTTON_ATTR, "1");
   button.textContent = ft(ctx, "Hide");
   button.setAttribute("aria-label", ft(ctx, "Hide this post"));
@@ -598,127 +586,36 @@ async function hidePost(
     if (entry) {
       ctx.diagnostics.info("Post hidden", { key, handle: entry.handle });
       void ctx.auditLog.record("post.hide", { key });
-      showToast(`${ft(ctx, "Post hidden")} · ${store.size()}`, ctx, true);
+      showFeatureToast(ft(ctx, "Post hidden."), {
+        owner: FEATURE_ID,
+        ctx,
+        action: { label: ft(ctx, "Undo"), onClick: (toast) => void undoFromToast(ctx, toast) }
+      });
     }
   } catch (error) {
     button.disabled = false;
     button.removeAttribute("aria-busy");
     ctx.diagnostics.error("Could not hide post", errorDetails(error));
-    showToast(ft(ctx, "Couldn't save the hidden post. Storage rejected the write."), ctx, false);
+    showFeatureToast(ft(ctx, "That post couldn't be hidden. Your browser wouldn't save the change."), {
+      owner: FEATURE_ID,
+      tone: "error",
+      ctx
+    });
   }
 }
 
-function resolveToastDirection(ctx: FeatureContext): "ltr" | "rtl" {
-  const locale = ctx.settings?.i18n?.locale;
-  if (locale && locale !== "auto") return localeDirection(locale);
-  return document.documentElement.dir === "rtl" ? "rtl" : "ltr";
-}
-
-function showToast(message: string, ctx: FeatureContext, showUndo = true): void {
-  const shadow = ensureToastHost(ctx);
-  const toastHost = document.getElementById(TOAST_HOST_ID);
-  if (toastHost) {
-    // The page-level motion class cannot cross into this shadow tree.
-    toastHost.dataset.avMotion = reduceMotion(ctx) ? "reduce" : "full";
-    toastHost.dir = resolveToastDirection(ctx);
-  }
-  const card = shadow.querySelector(".av-toast");
-  const text = shadow.querySelector(".av-toast-text");
-  const undo = shadow.querySelector(".av-toast-undo");
-  if (!(card instanceof HTMLElement) || !(text instanceof HTMLElement) || !(undo instanceof HTMLButtonElement)) {
-    return;
-  }
-
-  text.textContent = message;
-  undo.hidden = !showUndo;
-  undo.textContent = ft(ctx, "Undo");
-  undo.disabled = !showUndo;
-  undo.onclick = showUndo
-    ? () => {
-        undo.disabled = true;
-        void undoLastHide(ctx)
-          .then((entry) => {
-            text.textContent = ft(ctx, entry ? "Post restored." : "Nothing left to restore.");
-            scheduleToastDismiss(card, 2500);
-          })
-          .catch((error: unknown) => {
-            ctx.diagnostics.error("Could not restore post", errorDetails(error));
-            text.textContent = ft(ctx, "Couldn't restore that post.");
-            scheduleToastDismiss(card, 4000);
-          });
-      }
-    : null;
-
-  card.classList.add("is-open");
+async function undoFromToast(ctx: FeatureContext, toast: ToastHandle): Promise<void> {
   try {
-    if (!card.matches(":popover-open")) {
-      (card as NativePopover).showPopover?.();
-    }
-  } catch {
-    // The manifest floors include Popover API support. Keep the authored state as a safe fallback
-    // for embedded test hosts that expose the attribute but not the methods.
+    const entry = await undoLastHide(ctx);
+    toast.update(ft(ctx, entry ? "Post restored." : "Nothing left to restore."), { timeoutMs: 2500 });
+  } catch (error) {
+    ctx.diagnostics.error("Could not restore post", errorDetails(error));
+    toast.update(ft(ctx, "Couldn't restore that post."), { tone: "error", keepAction: true });
   }
-  scheduleToastDismiss(card, TOAST_TIMEOUT_MS);
-}
-
-function reduceMotion(ctx: FeatureContext): boolean {
-  if (ctx.settings.accessibility.reduceMotion === "always") return true;
-  if (ctx.settings.accessibility.reduceMotion === "never") return false;
-  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
-
-function scheduleToastDismiss(card: HTMLElement, delay: number): void {
-  if (toastTimer !== undefined) {
-    clearTimeout(toastTimer);
-  }
-  toastTimer = setTimeout(() => {
-    card.classList.remove("is-open");
-    try {
-      (card as NativePopover).hidePopover?.();
-    } catch {
-      // Keep teardown best-effort if a host removes the popover implementation mid-toast.
-    }
-    toastTimer = undefined;
-  }, delay);
-}
-
-function ensureToastHost(ctx: FeatureContext): ShadowRoot {
-  const existing = document.getElementById(TOAST_HOST_ID);
-  if (existing?.shadowRoot) {
-    existing.dir = resolveToastDirection(ctx);
-    return existing.shadowRoot;
-  }
-
-  const host = document.createElement("div");
-  host.id = TOAST_HOST_ID;
-  host.dataset.avOwned = "true";
-  host.dir = resolveToastDirection(ctx);
-  document.documentElement.append(host);
-
-  const shadow = host.attachShadow({ mode: "open" });
-  const style = document.createElement("style");
-  style.textContent = TOAST_CSS;
-
-  const card = document.createElement("div");
-  card.className = "av-toast";
-  card.setAttribute("popover", "manual");
-  card.setAttribute("role", "status");
-  card.setAttribute("aria-live", "polite");
-
-  const text = document.createElement("span");
-  text.className = "av-toast-text";
-
-  const undo = document.createElement("button");
-  undo.type = "button";
-  undo.className = "av-toast-undo";
-  // Label set per-show in showToast, where the context (and therefore the locale) is in hand.
-
-  card.append(text, undo);
-  shadow.append(style, card);
-  return shadow;
 }
 
 function ensureStyle(): void {
+  usePostControlStyle(FEATURE_ID);
   if (document.getElementById(STYLE_ID)) {
     return;
   }
@@ -733,201 +630,9 @@ html.av-hide-posts-enabled [${HIDDEN_ATTR}="1"] {
   display: none !important;
 }
 
+/* Taller than the line it sits on, without making that line any taller. */
 .av-hide-button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
+  margin-block: -4px;
   margin-inline-end: 4px;
-  padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--av-muted, rgb(132, 139, 145)) 55%, transparent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-muted, rgb(132, 139, 145));
-  cursor: pointer;
-  font: 700 11px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  /* Resting state stays legible on its own: at 0.4 the label measured 1.56:1, which is
-     invisible in practice and unreachable on touch, where there is no hover to reveal it. */
-  opacity: 0.75;
-  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease, background-color 150ms ease;
-}
-
-article[data-testid="tweet"]:hover .av-hide-button,
-article[data-testid="tweet"]:focus-within .av-hide-button,
-.av-hide-button:focus-visible {
-  opacity: 1;
-}
-
-/* No hover to reveal on touch, so the control is always at full strength. */
-@media (hover: none), (pointer: coarse) {
-  .av-hide-button {
-    opacity: 1;
-    min-height: 44px;
-    padding: 8px 12px;
-  }
-}
-
-.av-hide-button:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 2px;
-}
-
-.av-hide-button:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 70%, transparent);
-  background: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 10%, transparent);
-  color: var(--av-danger, rgb(255, 130, 140));
-}
-
-.av-hide-button:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 18%, transparent);
-}
-
-.av-hide-button[disabled] {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.av-hide-button[aria-busy="true"] {
-  cursor: progress;
-}
-
-html.av-reduce-motion .av-hide-button {
-  transition: none;
-}
-
-@media (forced-colors: active) {
-  .av-hide-button {
-    opacity: 1;
-    background: ButtonFace;
-    color: ButtonText;
-    border: 1px solid ButtonBorder;
-  }
-  .av-hide-button[disabled] {
-    opacity: 1;
-    color: GrayText;
-    border-color: GrayText;
-  }
-  .av-hide-button:focus-visible {
-    outline: 2px solid Highlight;
-  }
-}
-`;
-
-/* Custom properties inherit through the shadow boundary, so the toast tracks the active
-   theme instead of pinning the dim palette into every theme. */
-const TOAST_CSS = `
-:host {
-  direction: ltr;
-}
-
-:host([dir="rtl"]) {
-  direction: rtl;
-}
-
-.av-toast {
-  position: fixed;
-  inset: auto;
-  inset-inline-end: 16px;
-  bottom: 76px;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: min(320px, calc(100vw - 32px));
-  padding: 10px 12px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
-  border-radius: 10px;
-  background: var(--av-surface-raised, rgb(22, 24, 28));
-  color: var(--av-text, rgb(239, 243, 244));
-  font: 500 13px/1.35 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(8px);
-  transition: opacity 150ms ease, transform 150ms ease;
-}
-
-.av-toast:not(.is-open):not(:popover-open) {
-  display: none;
-}
-
-.av-toast.is-open,
-.av-toast:popover-open {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-.av-toast-text {
-  flex: 1 1 auto;
-}
-
-.av-toast-undo {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 4px 12px;
-  border: 1px solid var(--av-accent, rgb(77, 211, 208));
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-accent, rgb(77, 211, 208));
-  cursor: pointer;
-  font-weight: 700;
-  font-size: 12px;
-  line-height: 1.1;
-  font-family: inherit;
-  transition: background-color 150ms ease;
-}
-
-.av-toast-undo:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 14%, transparent);
-}
-
-.av-toast-undo:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 24%, transparent);
-}
-
-.av-toast-undo:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 2px;
-}
-
-.av-toast-undo[disabled] {
-  border-color: var(--av-border, rgb(47, 51, 54));
-  color: var(--av-muted, rgb(132, 139, 145));
-  cursor: not-allowed;
-}
-
-@media (pointer: coarse) {
-  .av-toast-undo {
-    min-height: 44px;
-    padding: 8px 16px;
-  }
-}
-
-:host([data-av-motion="reduce"]) .av-toast,
-:host([data-av-motion="reduce"]) .av-toast-undo {
-  transition: none;
-  transform: none;
-}
-
-@media (forced-colors: active) {
-  .av-toast {
-    background: Canvas;
-    color: CanvasText;
-    border: 1px solid CanvasText;
-  }
-  .av-toast-undo {
-    background: ButtonFace;
-    color: ButtonText;
-    border: 1px solid ButtonBorder;
-  }
-  .av-toast-undo[disabled] {
-    color: GrayText;
-    border-color: GrayText;
-  }
-  .av-toast-undo:focus-visible {
-    outline: 2px solid Highlight;
-  }
 }
 `;

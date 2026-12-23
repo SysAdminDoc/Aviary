@@ -36,6 +36,8 @@ const COMFORTABLE_RAIL_WIDTH_PX = 352;
  * `data-press-control`), and the action row's sizing rules would squeeze and space out the video.
  */
 const POST_ACTION_GROUP = '[role="group"]:not([data-press-control])';
+/** Aviary's own controls in that row. post-control.ts and media-buttons.ts own how they look. */
+const OWN_POST_CONTROL = ":is([data-av-media-action], .av-post-control)";
 export const PRIMARY_MEDIA_MAX_WIDTH_PX = 1040;
 export const POST_ACTION_MAX_WIDTH_PX = 760;
 
@@ -813,7 +815,7 @@ html[data-av-theme] [data-testid="SearchBox_Search_Input"] {
   color: var(--av-text, rgb(239, 243, 244));
 }
 
-html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} button:not([data-av-media-action]),
+html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} button:not(${OWN_POST_CONTROL}),
 html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} a {
   color: var(--av-muted, rgb(132, 139, 145));
 }
@@ -874,7 +876,7 @@ html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} {
   column-gap: clamp(12px, 2.2vw, 32px);
 }
 
-html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} > :not([data-av-media-action-slot]) {
+html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} > :not([data-av-post-controls]) {
   min-height: 36px;
 }
 
@@ -923,28 +925,6 @@ html[data-av-theme] [data-testid="tweetPhoto"],
 html[data-av-theme] [data-testid="videoPlayer"],
 html[data-av-theme] [data-testid="videoComponent"] {
   border-radius: 10px;
-}
-
-/* The resting button only. This rule and the feature's own state rules were both (0,2,1), so which
-   one painted a finished or failed download came down to which stylesheet was appended last -- and
-   under every Aviary theme the answer was this one, which made success, failure, opened and
-   duplicate all render as an untouched button. Excluding the states here is what leaves the
-   feature that raises them in charge of what they look like. */
-html[data-av-theme] [data-av-media-action]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([data-av-media-copy]) {
-  min-width: 108px;
-  min-height: 40px;
-  padding: 7px 12px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: var(--av-accent);
-  color: var(--av-on-accent, rgb(3, 20, 24));
-  box-shadow: none;
-}
-
-html[data-av-theme] [data-av-media-action]:not(.is-success):not(.is-error):not(.is-opened):not(.is-duplicate):not([data-av-media-copy]):hover:not(:disabled) {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--av-accent) 86%, white);
-  color: var(--av-on-accent, rgb(3, 20, 24));
 }
 
 /* X's own reply connector, hidden by the stamp syncConversationStructure puts on it after checking
@@ -1144,7 +1124,7 @@ html.av-theme-noir article[data-testid="tweet"] [data-testid="tweetText"] {
 }
 
 html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
-  :is(button, a):not([data-av-media-action]) {
+  :is(button, a):not(${OWN_POST_CONTROL}) {
   color: var(--av-muted);
   min-inline-size: 36px;
   min-block-size: 36px;
@@ -1153,25 +1133,25 @@ html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
 }
 
 html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
-  :is(button, a):not([data-av-media-action]) * {
+  :is(button, a):not(${OWN_POST_CONTROL}) * {
   color: inherit !important;
 }
 
 html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
-  :is(button, a):not([data-av-media-action]) svg,
+  :is(button, a):not(${OWN_POST_CONTROL}) svg,
 html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
-  :is(button, a):not([data-av-media-action]) svg path {
+  :is(button, a):not(${OWN_POST_CONTROL}) svg path {
   fill: currentColor !important;
 }
 
 html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
-  :is(button, a):not([data-av-media-action]):hover {
+  :is(button, a):not(${OWN_POST_CONTROL}):hover {
   background-color: color-mix(in srgb, var(--av-accent) 10%, transparent);
   color: var(--av-accent);
 }
 
 html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
-  :is(button, a):not([data-av-media-action]):focus-visible {
+  :is(button, a):not(${OWN_POST_CONTROL}):focus-visible {
   outline: 2px solid color-mix(in srgb, var(--av-accent) 82%, white);
   outline-offset: 1px;
 }

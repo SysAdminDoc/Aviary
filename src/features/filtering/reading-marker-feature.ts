@@ -275,13 +275,13 @@ function buildSeparator(
   separator.className = "av-reading-separator";
   separator.setAttribute(SEPARATOR_ATTR, "1");
   separator.setAttribute("role", "region");
-  separator.setAttribute("aria-label", ft(ctx, "New since you last looked"));
+  separator.setAttribute("aria-label", ft(ctx, "New posts above"));
   const label = document.createElement("span");
-  label.textContent = ft(ctx, "New since you last looked");
+  label.textContent = ft(ctx, "New posts above");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "av-reading-mark-button";
-  button.textContent = ft(ctx, "Mark above as read");
+  button.textContent = ft(ctx, "Mark as read");
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -405,7 +405,6 @@ html.av-reduce-motion .av-reading-mark-button {
     outline: 2px solid Highlight;
   }
 }
-html.av-reduce-motion .av-reading-mark-button { transition: none; }
 `;
   (document.head ?? document.documentElement).append(style);
 }

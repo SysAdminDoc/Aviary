@@ -108,7 +108,7 @@ export const exportFeature: FeatureModule = {
     lifecycleQueue = Promise.resolve();
     // The storage-cap notice is the only toast this feature raises, and it must not outlive the
     // feature that raised it.
-    removeFeatureToast();
+    removeFeatureToast("export.core");
     ctx.diagnostics.info("Export core destroyed");
   },
 
@@ -449,7 +449,7 @@ async function warnIfCaptureCrossesCap(
     report.state === "over"
       ? ft(ctx, "Your local library is already past the storage cap you set. Nothing was deleted.")
       : ft(ctx, "This capture takes your local library past the storage cap you set. Nothing was deleted."),
-    { tone: "error", ctx }
+    { owner: "export.core", tone: "error", ctx }
   );
 }
 

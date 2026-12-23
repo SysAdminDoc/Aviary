@@ -897,24 +897,24 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   if (usage) {
     rows.push(
       ctx.integerInputRow(
-        "Largest AI request (bytes)",
+        "Largest AI request (KB)",
         "Bigger requests are stopped before they're sent. 0 blocks them all.",
-        integrations.ai.maxRequestBytes,
+        toKilobytes(integrations.ai.maxRequestBytes),
         async (value) => {
-          integrations.ai.maxRequestBytes = value;
+          integrations.ai.maxRequestBytes = value * 1000;
           await ctx.save("AI request budget saved.");
         },
-        { max: INTEGRATION_BUDGET_CEILINGS.ai.maxRequestBytes }
+        { max: INTEGRATION_BUDGET_CEILINGS.ai.maxRequestBytes / 1000 }
       ),
       ctx.integerInputRow(
-        "AI daily limit (bytes)",
+        "AI daily limit (KB)",
         "Once a day's requests reach this, Aviary stops until tomorrow. 0 blocks them all.",
-        integrations.ai.dailyRequestBytes,
+        toKilobytes(integrations.ai.dailyRequestBytes),
         async (value) => {
-          integrations.ai.dailyRequestBytes = value;
+          integrations.ai.dailyRequestBytes = value * 1000;
           await ctx.save("AI daily budget saved.");
         },
-        { max: INTEGRATION_BUDGET_CEILINGS.ai.dailyRequestBytes }
+        { max: INTEGRATION_BUDGET_CEILINGS.ai.dailyRequestBytes / 1000 }
       ),
       ctx.dataRow(
         "Network status",
@@ -989,24 +989,24 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   if (usage) {
     rows.push(
       ctx.integerInputRow(
-        "Largest record to embed (bytes)",
+        "Largest record to embed (KB)",
         "Longer records are skipped. 0 blocks every embedding request.",
-        integrations.semanticSearch.maxRecordBytes,
+        toKilobytes(integrations.semanticSearch.maxRecordBytes),
         async (value) => {
-          integrations.semanticSearch.maxRecordBytes = value;
+          integrations.semanticSearch.maxRecordBytes = value * 1000;
           await ctx.save("Embedding request budget saved.");
         },
-        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.maxRecordBytes }
+        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.maxRecordBytes / 1000 }
       ),
       ctx.integerInputRow(
-        "Embedding daily limit (bytes)",
+        "Embedding daily limit (KB)",
         "Once a day's records reach this, Aviary stops until tomorrow. 0 blocks every embedding request.",
-        integrations.semanticSearch.dailyRecordBytes,
+        toKilobytes(integrations.semanticSearch.dailyRecordBytes),
         async (value) => {
-          integrations.semanticSearch.dailyRecordBytes = value;
+          integrations.semanticSearch.dailyRecordBytes = value * 1000;
           await ctx.save("Embedding daily budget saved.");
         },
-        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.dailyRecordBytes }
+        { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.dailyRecordBytes / 1000 }
       ),
       ctx.dataRow(
         "Embedding destination",
@@ -1589,4 +1589,9 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
   }
 
   return rows;
+}
+
+/** Rounded up, because these limits treat 0 as "block everything" and a small one must not read as it. */
+function toKilobytes(bytes: number): number {
+  return Math.ceil(bytes / 1000);
 }

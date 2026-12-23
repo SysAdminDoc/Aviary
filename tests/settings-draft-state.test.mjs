@@ -180,7 +180,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
     const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
     write(input("Aria2 endpoint"), "http://retry.invalid:6800");
-    write(input("Largest AI request (bytes)"), "5000001");
+    write(input("Largest AI request (KB)"), "5001");
     shadow.querySelector(".av-transaction-save").click();
     await settle();
     const invalid = {
@@ -191,7 +191,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
       endpoint: input("Aria2 endpoint").value
     };
 
-    write(input("Largest AI request (bytes)"), "4096");
+    write(input("Largest AI request (KB)"), "4000");
     shadow.querySelector(".av-transaction-save").click();
     await settle();
     const failed = {
@@ -200,7 +200,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
       status: shadow.querySelector(".av-status").textContent,
       state: shadow.querySelector(".av-status").dataset.state,
       endpoint: input("Aria2 endpoint").value,
-      maxBytes: input("Largest AI request (bytes)").value,
+      maxBytes: input("Largest AI request (KB)").value,
       focused: shadow.activeElement?.getAttribute("aria-label"),
       saveDisabled: shadow.querySelector(".av-transaction-save").disabled
     };
@@ -240,7 +240,7 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
     attempts: 0,
     liveUnchanged: true,
     status: "Fix invalid values before saving.",
-    focused: "Largest AI request (bytes)",
+    focused: "Largest AI request (KB)",
     endpoint: "http://retry.invalid:6800"
   });
   assert.deepEqual(result.failed, {
@@ -249,17 +249,17 @@ test("validation blocks all writes, failed persistence keeps the draft, and retr
     status: "Couldn't save settings. Try again.",
     state: "error",
     endpoint: "http://retry.invalid:6800",
-    maxBytes: "4096",
-    focused: "Largest AI request (bytes)",
+    maxBytes: "4000",
+    focused: "Largest AI request (KB)",
     saveDisabled: false
   });
   assert.equal(result.failureGuardSection, "integrations");
   assert.deepEqual(result.retried, {
     attempts: 2,
     endpoint: "http://retry.invalid:6800",
-    maxBytes: 4096,
+    maxBytes: 4_000_000,
     state: "saved",
-    focused: "Largest AI request (bytes)"
+    focused: "Largest AI request (KB)"
   });
   assert.deepEqual(result.reverted, {
     liveUnchanged: true,

@@ -2,6 +2,11 @@ import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
+import {
+  POST_CONTROL_CLASS,
+  releasePostControlStyle,
+  usePostControlStyle
+} from "../core/post-control.ts";
 import { tweetIdFromHref } from "../media/urls.ts";
 import { handleFromHref } from "../filtering/hidden-posts.ts";
 import { postStatusPath } from "../../platform/x-dom-adapter.ts";
@@ -61,8 +66,10 @@ export function readPostIdentity(article: Element): { handle: string | null; twe
   return { handle: null, tweetId: null };
 }
 
+const FEATURE_ID = "library.copyPostLink";
+
 export const copyPostLinkFeature: FeatureModule = {
-  id: "library.copyPostLink",
+  id: FEATURE_ID,
   title: "Copy post link",
   category: "layout",
 
@@ -122,13 +129,14 @@ function decorate(article: Element, ctx: FeatureContext): void {
 
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "av-copy-link-button";
+  button.className = `av-copy-link-button ${POST_CONTROL_CLASS}`;
   button.setAttribute(BUTTON_ATTR, "1");
   const label = ft(ctx, "Copy link");
   button.textContent = label;
   const host = ctx.settings.links.copyLinkHost;
   const accessible = `${ft(ctx, "Copy this post's link")} (${host === "" ? "x.com" : host})`;
   button.setAttribute("aria-label", accessible);
+  button.setAttribute("aria-live", "polite");
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -155,11 +163,18 @@ async function copy(article: Element, button: HTMLButtonElement, ctx: FeatureCon
   const identity = readPostIdentity(article);
   const link = buildPostLink(identity.handle, identity.tweetId, ctx.settings.links.copyLinkHost);
   if (!link) {
-    showFeatureToast(ft(ctx, "This post has no link Aviary can copy."), { ctx, tone: "error" });
+    showFeatureToast(ft(ctx, "This post has no link Aviary can copy."), { owner: FEATURE_ID, ctx, tone: "error" });
     return;
   }
   const idleLabel = button.dataset.avCopyIdleLabel ?? button.textContent ?? ft(ctx, "Copy link");
   button.dataset.avCopyIdleLabel = idleLabel;
+  const idleName = button.dataset.avCopyIdleName ?? button.getAttribute("aria-label") ?? idleLabel;
+  button.dataset.avCopyIdleName = idleName;
+  // The name is what a screen reader reads, so an outcome shown only as text went unheard.
+  const show = (label: string, name: string): void => {
+    button.textContent = label;
+    button.setAttribute("aria-label", name);
+  };
   const priorTimer = copyButtonResetTimers.get(button);
   if (priorTimer !== undefined) {
     globalThis.clearTimeout(priorTimer);
@@ -167,17 +182,21 @@ async function copy(article: Element, button: HTMLButtonElement, ctx: FeatureCon
   }
   try {
     await writeClipboard(link);
-    button.textContent = ft(ctx, "Copied");
+    show(ft(ctx, "Copied"), ft(ctx, "Copied"));
     void ctx.auditLog.record("link.copy", { host: ctx.settings.links.copyLinkHost || "x.com" });
   } catch (error) {
-    button.textContent = ft(ctx, "Failed");
+    show(ft(ctx, "Failed"), ft(ctx, "Failed"));
     ctx.diagnostics.error("Post link could not be copied", errorDetails(error));
-    showFeatureToast(ft(ctx, "The clipboard refused this copy."), { ctx, tone: "error" });
+    showFeatureToast(ft(ctx, "The link couldn't be copied. Your browser blocked clipboard access."), {
+      owner: FEATURE_ID,
+      ctx,
+      tone: "error"
+    });
   }
   const timer = globalThis.setTimeout(() => {
     copyButtonResetTimers.delete(button);
     if (button.isConnected) {
-      button.textContent = idleLabel;
+      show(idleLabel, idleName);
     }
   }, 1200);
   copyButtonResetTimers.set(button, timer);
@@ -192,11 +211,9 @@ async function writeClipboard(text: string): Promise<void> {
 }
 
 function clearDecorations(): void {
-  // The toast host lives on <html> with a pending dismissal timer, outside anything the
-  // selectors below sweep. Until now it only came off because another feature's teardown
-  // happened to run later in reverse registration order, which is an accident of ordering
-  // rather than a guarantee.
-  removeFeatureToast();
+  // The toast lives on <html> with a pending timer, outside anything the selectors below sweep.
+  removeFeatureToast(FEATURE_ID);
+  releasePostControlStyle(FEATURE_ID);
   document.getElementById(STYLE_ID)?.remove();
   for (const button of Array.from(document.querySelectorAll(`[${BUTTON_ATTR}]`))) {
     button.remove();
@@ -207,6 +224,7 @@ function clearDecorations(): void {
 }
 
 function ensureStyle(): void {
+  usePostControlStyle(FEATURE_ID);
   if (document.getElementById(STYLE_ID)) {
     return;
   }
@@ -216,63 +234,10 @@ function ensureStyle(): void {
   (document.head ?? document.documentElement).append(style);
 }
 
-/** Matches the hide control's resting weight so two per-post affordances do not compete. */
+/** Sits beside Hide, and like Hide must not make the author line any taller. */
 const COPY_LINK_CSS = `
 .av-copy-link-button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
+  margin-block: -4px;
   margin-inline-end: 4px;
-  padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--av-muted, rgb(132, 139, 145)) 55%, transparent);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-muted, rgb(132, 139, 145));
-  cursor: pointer;
-  font: 700 11px/1.1 TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  opacity: 0.75;
-}
-
-.av-copy-link-button:hover,
-.av-copy-link-button:focus-visible {
-  opacity: 1;
-  border-color: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 64%, transparent);
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 10%, transparent);
-  color: var(--av-text, rgb(231, 233, 234));
-}
-
-.av-copy-link-button:active {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 18%, transparent);
-}
-
-.av-copy-link-button:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 2px;
-}
-
-html:not(.av-reduce-motion) .av-copy-link-button {
-  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease, background-color 150ms ease;
-}
-
-@media (hover: none), (pointer: coarse) {
-  .av-copy-link-button {
-    opacity: 1;
-    min-height: 44px;
-    padding: 8px 12px;
-  }
-}
-
-@media (forced-colors: active) {
-  .av-copy-link-button {
-    opacity: 1;
-    background: ButtonFace;
-    color: ButtonText;
-    border: 1px solid ButtonBorder;
-  }
-  .av-copy-link-button:focus-visible {
-    outline: 2px solid Highlight;
-  }
 }
 `;

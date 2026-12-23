@@ -107,9 +107,9 @@ posts**. It never changes the post on X.
 ## What is the Catch-up digest?
 
 Turn on **Content filters → Dim posts you have already seen** to keep a local copy of each rendered post.
-Open **Catch-up** from the Reading section to review the last 1, 2, 4, 6, 8, or 12 hours, or the
-older-than-12-hours window. You can filter by original posts, replies, quotes, reposts, or filtered
-rows, group by author, sort by time or density, inspect top links, and open an original post.
+Open it from **Catch up** to review the last 1, 2, 4, 6, 8, or 12 hours, or anything older than that.
+You can narrow it to posts, replies, quotes, reposts, or filtered posts, group it by author, sort it
+newest, oldest, or shortest first, see the links that came up most, and open any post on X.
 
 Catch-up does not mark posts read and does not fetch a timeline or GraphQL response. It only knows
 what Aviary has already rendered in this browser profile. Filtered rows stay available in their own
@@ -134,7 +134,7 @@ privileged path. Aria2 handoff is optional and falls back to the browser when it
 When a save completes through a privileged downloader, **Aviary downloaded an image** (or other
 media) through that user-initiated path; an opened cross-origin tab is not reported as a download.
 
-Enable **Show Copy media links** for a separate **Copy links** action. It copies the same best direct
+Enable **Show Copy media links** for a separate **Copy media links** action. It copies the same best direct
 URLs Download would use, one per line, but does not start a transfer. Only the outer post's own
 media is included. Quoted-post and link-card assets keep their own controls and attribution.
 
@@ -511,14 +511,14 @@ Every control Aviary offers, by Control Center page. 165 controls across 15 page
 | AI endpoint (optional) | Leave this empty to use the provider's own address. |
 | AI model | The model's ID, such as claude-sonnet-5-6 or llama3.1:8b. |
 | AI API key | Stays in this browser. Aviary only sends it to your provider. |
-| Largest AI request (bytes) | Bigger requests are stopped before they're sent. 0 blocks them all. |
-| AI daily limit (bytes) | Once a day's requests reach this, Aviary stops until tomorrow. 0 blocks them all. |
+| Largest AI request (KB) | Bigger requests are stopped before they're sent. 0 blocks them all. |
+| AI daily limit (KB) | Once a day's requests reach this, Aviary stops until tomorrow. 0 blocks them all. |
 | Semantic search | Finds captured posts by what they mean. Their text goes to the embedding service below. |
 | Embedding endpoint | The address of an embeddings API in OpenAI's format. |
 | Embedding model | The model's ID, such as text-embedding-3-small. |
 | Embedding API key | Stays in this browser. Aviary only sends it to your provider. |
-| Largest record to embed (bytes) | Longer records are skipped. 0 blocks every embedding request. |
-| Embedding daily limit (bytes) | Once a day's records reach this, Aviary stops until tomorrow. 0 blocks every embedding request. |
+| Largest record to embed (KB) | Longer records are skipped. 0 blocks every embedding request. |
+| Embedding daily limit (KB) | Once a day's records reach this, Aviary stops until tomorrow. 0 blocks every embedding request. |
 | Auto-embed every export | After each export, sends new records to the embedding service in the background. Check the address and limits above first. |
 | Search by meaning | Describe a post in your own words. Each search sends your phrase to the embedding service. |
 | Recent integration errors | The latest failed requests, from your action log. |

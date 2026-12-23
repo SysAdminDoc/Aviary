@@ -68,7 +68,7 @@ export const selectorHealthFeature: FeatureModule = {
     if (!ctx.settings.diagnostics.selectorHealth) {
       if (currentSnapshot.enabled || lastNoticeSignature) {
         resetState();
-        removeFeatureToast();
+        removeFeatureToast("core.selectorHealth");
         ctx.refreshControlCenter?.();
       }
       return;
@@ -85,10 +85,10 @@ export const selectorHealthFeature: FeatureModule = {
       if (noticeSignature) {
         showFeatureToast(
           `${ft(ctx, "Selector health")}: ${ft(ctx, "Required parts missing")}`,
-          { tone: "error", ctx }
+          { owner: "core.selectorHealth", tone: "error", ctx }
         );
       } else {
-        removeFeatureToast();
+        removeFeatureToast("core.selectorHealth");
       }
     }
     const missingCritical = currentSnapshot.surfaces.filter(
@@ -123,7 +123,7 @@ export const selectorHealthFeature: FeatureModule = {
 
   destroy(ctx) {
     resetState();
-    removeFeatureToast();
+    removeFeatureToast("core.selectorHealth");
     ctx.diagnostics.info("Selector health destroyed");
   },
 

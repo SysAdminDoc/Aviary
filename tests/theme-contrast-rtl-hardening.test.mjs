@@ -371,7 +371,10 @@ test("Reduced motion & theme selector contracts (F423, F428, F434)", async () =>
   assert.ok(!copyPostLink.includes("@media (prefers-reduced-motion: no-preference)"), "copy-post-link must respect reduceMotion setting");
 
   assert.ok(THEME_CSS.includes('html[data-av-page-tone="light"]'));
-  assert.ok(THEME_CSS.includes(":not([data-av-media-copy]):hover:not(:disabled)"));
+  assert.ok(
+    !THEME_CSS.includes("[data-av-media-action]:not(.is-success)"),
+    "the media feature alone decides how its buttons look, so no second sheet can outrank a state"
+  );
   assert.ok(THEME_CSS.includes("border-inline-end: 1px solid"));
   assert.ok(THEME_CSS.includes('html[dir="rtl"].av-theme-noir'));
 });

@@ -5,6 +5,17 @@ import { errorDetails } from "../../platform/errors.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { postActionBar } from "../../platform/x-dom-adapter.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { removeFeatureToast, showFeatureToast, type ToastHandle } from "../core/feature-toast.ts";
+import {
+  addPostControl,
+  MENU_CLASS,
+  placeMenu,
+  POST_CONTROL_CLASS,
+  POST_CONTROL_ORDER,
+  releasePostControlStyle,
+  removePostControl,
+  usePostControlStyle
+} from "../core/post-control.ts";
 import {
   applyQuickMuteAddAtomic,
   applyQuickMuteUndoAtomic,
@@ -14,14 +25,13 @@ import {
 } from "./quick-mute.ts";
 
 const STYLE_ID = "av-quick-mute-style";
-const TOAST_HOST_ID = "av-quick-mute-toast";
+const FEATURE_ID = "filtering.quickMute";
 const PROCESSED_ATTR = "data-av-mute-processed";
 const TRIGGER_ATTR = "data-av-mute-trigger";
 const POPOVER_ATTR = "data-av-mute-popover";
 const TWEET_TEXT_SELECTOR = '[data-testid="tweetText"]';
 const NESTED_QUOTE_SELECTOR =
   '[data-testid="card.wrapper"], [data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"], [role="link"][tabindex="0"]';
-const TOAST_TIMEOUT_MS = 8000;
 
 interface UndoRecord {
   rule: string;
@@ -38,9 +48,7 @@ let openPopover: HTMLElement | undefined;
 let openTrigger: HTMLButtonElement | undefined;
 let openDismissCleanup: (() => void) | undefined;
 let suppressNextClickTrigger: HTMLButtonElement | undefined;
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-let toastToken = 0;
-let lastUndo: UndoRecord | undefined;
+let openToast: ToastHandle | undefined;
 let mutationTail: Promise<void> = Promise.resolve();
 let lifecycleGeneration = 0;
 
@@ -51,7 +59,7 @@ function enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
 }
 
 export const quickMuteFeature: FeatureModule = {
-  id: "filtering.quickMute",
+  id: FEATURE_ID,
   title: "Mute word from post",
   category: "filtering",
 
@@ -107,12 +115,6 @@ function resolveDirection(ctx: FeatureContext): "ltr" | "rtl" {
   return document.documentElement.dir === "rtl" ? "rtl" : "ltr";
 }
 
-function prefersReducedMotion(ctx: FeatureContext): boolean {
-  if (ctx.settings.accessibility.reduceMotion === "always") return true;
-  if (ctx.settings.accessibility.reduceMotion === "never") return false;
-  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
-
 function closePopover(restoreFocus = false): void {
   openDismissCleanup?.();
   openDismissCleanup = undefined;
@@ -136,35 +138,18 @@ function closePopover(restoreFocus = false): void {
   }
 }
 
-function removeToast(): void {
-  if (toastTimer !== undefined) {
-    clearTimeout(toastTimer);
-    toastTimer = undefined;
-  }
-  lastUndo = undefined;
-  const host = document.getElementById(TOAST_HOST_ID);
-  const card = host?.shadowRoot?.querySelector<HTMLElement>(".av-mute-toast");
-  if (card) {
-    card.classList.remove("is-open");
-    try {
-      (card as NativePopover).hidePopover?.();
-    } catch {
-      // Host is removed immediately below.
-    }
-  }
-  host?.remove();
-}
-
 function clearDecorations(): void {
   suppressNextClickTrigger = undefined;
   closePopover(false);
-  removeToast();
+  openToast = undefined;
+  removeFeatureToast(FEATURE_ID);
+  releasePostControlStyle(FEATURE_ID);
   document.getElementById(STYLE_ID)?.remove();
   for (const node of Array.from(document.querySelectorAll<Element>(`[${PROCESSED_ATTR}]`))) {
     node.removeAttribute(PROCESSED_ATTR);
   }
   for (const trigger of Array.from(document.querySelectorAll<Element>(`[${TRIGGER_ATTR}]`))) {
-    trigger.remove();
+    removePostControl(trigger);
   }
 }
 
@@ -190,7 +175,7 @@ function readSelectionInside(article: Element): string {
 
 function decorate(ctx: FeatureContext, scope: ParentNode | Element): void {
   const label = ft(ctx, "Mute");
-  const ariaLabel = ft(ctx, "Mute word from post");
+  const ariaLabel = ft(ctx, "Mute a word from this post");
 
   for (const article of collectArticles(scope, { includeClosest: true })) {
     const bar = postActionBar(article);
@@ -206,7 +191,7 @@ function decorate(ctx: FeatureContext, scope: ParentNode | Element): void {
     bar.setAttribute(PROCESSED_ATTR, "1");
     const trigger = document.createElement("button");
     trigger.type = "button";
-    trigger.className = "av-mute-trigger";
+    trigger.className = `av-mute-trigger ${POST_CONTROL_CLASS}`;
     trigger.setAttribute("data-av-ui", "1");
     trigger.setAttribute(TRIGGER_ATTR, "1");
     trigger.textContent = label;
@@ -255,7 +240,7 @@ function decorate(ctx: FeatureContext, scope: ParentNode | Element): void {
       openMutePopover(ctx, article, trigger);
     });
 
-    bar.append(trigger);
+    addPostControl(bar, trigger, POST_CONTROL_ORDER.mute);
   }
 }
 
@@ -267,19 +252,20 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
   const suggestions = extractQuickMuteSuggestions(postText, 6);
 
   const popover = document.createElement("div");
-  popover.className = "av-mute-popover";
+  popover.className = `av-mute-popover ${MENU_CLASS}`;
   popover.setAttribute("data-av-ui", "1");
   popover.setAttribute(POPOVER_ATTR, "1");
   popover.setAttribute("popover", "auto");
   popover.setAttribute("role", "dialog");
-  popover.setAttribute("aria-label", ft(ctx, "Mute word from post"));
+  popover.setAttribute("aria-labelledby", `av-mute-title-${generation}`);
   popover.dir = resolveDirection(ctx);
 
   const header = document.createElement("div");
   header.className = "av-mute-header";
   const heading = document.createElement("span");
   heading.className = "av-mute-title";
-  heading.textContent = ft(ctx, "Mute word from post");
+  heading.id = `av-mute-title-${generation}`;
+  heading.textContent = ft(ctx, "Mute a word from this post");
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "av-mute-close";
@@ -320,13 +306,13 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
   errorLine.setAttribute("role", "alert");
   errorLine.hidden = true;
 
-  const actions = document.createElement("div");
-  actions.className = "av-mute-actions";
+  const entry = document.createElement("div");
+  entry.className = "av-mute-entry";
   const submitBtn = document.createElement("button");
   submitBtn.type = "submit";
   submitBtn.className = "av-mute-submit";
-  submitBtn.textContent = ft(ctx, "Mute phrase");
-  actions.append(submitBtn);
+  submitBtn.textContent = ft(ctx, "Mute");
+  entry.append(input, submitBtn);
 
   const setError = (message: string | null): void => {
     if (!message) {
@@ -363,9 +349,9 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
       if (built.reason === "empty") {
         setError(ft(ctx, "Enter a word or phrase to mute."));
       } else if (built.reason === "too-long") {
-        setError(ft(ctx, "Phrase is too long to add as a quick mute rule."));
+        setError(ft(ctx, "That phrase is too long to mute. Try a shorter one."));
       } else {
-        setError(ft(ctx, "Couldn't build a valid mute rule from that phrase."));
+        setError(ft(ctx, "That phrase can't be muted. Try a plain word."));
       }
       input.focus({ preventScroll: true });
       return;
@@ -374,15 +360,9 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
     submitting = true;
     setControlsDisabled(true);
     setError(null);
-    // Invalidate any previous Undo toast immediately so an earlier Undo cannot race with this mute.
-    toastToken += 1;
-    lastUndo = undefined;
-    const existingCard = document
-      .getElementById(TOAST_HOST_ID)
-      ?.shadowRoot?.querySelector<HTMLElement>(".av-mute-toast");
-    if (existingCard) {
-      hideToastCard(existingCard);
-    }
+    // An earlier Undo must not race with this mute, so its offer goes away first.
+    openToast?.dismiss();
+    openToast = undefined;
 
     try {
       const outcome = await enqueueMutation(() => applyQuickMuteAddAtomic(ctx, built.rule));
@@ -390,8 +370,8 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
       if (!outcome.ok) {
         setError(
           outcome.reason === "duplicate"
-            ? ft(ctx, "That phrase is already in your filter rules.")
-            : ft(ctx, "Filter rule limit reached. Remove an existing rule first.")
+            ? ft(ctx, "You've already muted that.")
+            : ft(ctx, "You've reached the limit for filter rules. Remove one first.")
         );
         setControlsDisabled(false);
         input.focus({ preventScroll: true });
@@ -408,7 +388,7 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
     } catch (error) {
       ctx.diagnostics.error("Could not save quick mute rule", errorDetails(error));
       if (generation === lifecycleGeneration && popover.isConnected) {
-        setError(ft(ctx, "Couldn't save the mute rule. Try again."));
+        setError(ft(ctx, "That didn't save. Try again."));
         setControlsDisabled(false);
       }
     } finally {
@@ -422,7 +402,7 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
     void commitPhrase(input.value);
   });
 
-  form.append(fieldLabel, input, errorLine, actions);
+  form.append(fieldLabel, entry, errorLine);
   popover.append(form);
 
   if (suggestions.length > 0) {
@@ -488,131 +468,35 @@ function openMutePopover(ctx: FeatureContext, article: Element, trigger: HTMLBut
     };
   }
 
-  const rect = trigger.getBoundingClientRect();
-  const popRect = popover.getBoundingClientRect();
-  const viewportWidth = globalThis.innerWidth || 800;
-  const viewportHeight = globalThis.innerHeight || 600;
-  const popWidth = popRect.width || 280;
-  const popHeight = popRect.height || 180;
-  const preferredLeft = popover.dir === "rtl" ? rect.right - popWidth : rect.left;
-  popover.style.left = `${Math.max(12, Math.min(preferredLeft, viewportWidth - popWidth - 12))}px`;
-  const fitsBelow = rect.bottom + 6 + popHeight <= viewportHeight - 12;
-  popover.style.top = `${fitsBelow ? rect.bottom + 6 : Math.max(12, rect.top - popHeight - 6)}px`;
+  placeMenu(popover, trigger);
   input.focus({ preventScroll: true });
-}
-
-function ensureToastShadow(ctx: FeatureContext): ShadowRoot {
-  const existing = document.getElementById(TOAST_HOST_ID);
-  if (existing?.shadowRoot) {
-    existing.dir = resolveDirection(ctx);
-    existing.dataset.avMotion = prefersReducedMotion(ctx) ? "reduce" : "full";
-    return existing.shadowRoot;
-  }
-
-  const host = document.createElement("div");
-  host.id = TOAST_HOST_ID;
-  host.dataset.avOwned = "true";
-  host.dataset.avMotion = prefersReducedMotion(ctx) ? "reduce" : "full";
-  host.dir = resolveDirection(ctx);
-  const shadow = host.attachShadow({ mode: "open" });
-
-  const style = document.createElement("style");
-  style.textContent = TOAST_CSS;
-
-  const card = document.createElement("div");
-  card.className = "av-mute-toast";
-  card.setAttribute("popover", "manual");
-  card.setAttribute("role", "status");
-  card.setAttribute("aria-live", "polite");
-
-  const text = document.createElement("span");
-  text.className = "av-mute-toast-text";
-
-  const undoBtn = document.createElement("button");
-  undoBtn.type = "button";
-  undoBtn.className = "av-mute-toast-undo";
-
-  card.append(text, undoBtn);
-  shadow.append(style, card);
-  (document.body ?? document.documentElement).append(host);
-  return shadow;
 }
 
 function showMuteToast(ctx: FeatureContext, record: UndoRecord): void {
   const generation = lifecycleGeneration;
-  toastToken += 1;
-  const myToken = toastToken;
-  lastUndo = record;
-  const shadow = ensureToastShadow(ctx);
-  const card = shadow.querySelector<HTMLElement>(".av-mute-toast");
-  const text = shadow.querySelector<HTMLElement>(".av-mute-toast-text");
-  const undoBtn = shadow.querySelector<HTMLButtonElement>(".av-mute-toast-undo");
-  if (!card || !text || !undoBtn) return;
-
-  const preview = record.phrase.length > 36 ? `${record.phrase.slice(0, 35)}...` : record.phrase;
-  text.textContent = ft(ctx, "Muted {phrase}.").replace("{phrase}", () => `"${preview}"`);
-  undoBtn.textContent = ft(ctx, "Undo");
-  undoBtn.hidden = false;
-  undoBtn.disabled = false;
-
-  undoBtn.onclick = () => {
-    const pending = lastUndo;
-    if (!pending || pending !== record || myToken !== toastToken || generation !== lifecycleGeneration) return;
-    lastUndo = undefined;
-    undoBtn.disabled = true;
-    if (toastTimer !== undefined) {
-      clearTimeout(toastTimer);
-      toastTimer = undefined;
+  const preview = record.phrase.length > 36 ? `${record.phrase.slice(0, 35)}…` : record.phrase;
+  const undo = async (toast: ToastHandle): Promise<void> => {
+    if (generation !== lifecycleGeneration) return;
+    try {
+      await enqueueMutation(() => applyQuickMuteUndoAtomic(ctx, record.rule, record.enabledFilter));
+    } catch (error) {
+      ctx.diagnostics.error("Could not undo quick mute rule", errorDetails(error));
+      toast.update(ft(ctx, "Couldn't undo that. Try again."), { tone: "error", keepAction: true });
+      return;
     }
-
-    void enqueueMutation(() => applyQuickMuteUndoAtomic(ctx, pending.rule, pending.enabledFilter)).then(
-      () => {
-        if (generation !== lifecycleGeneration) return;
-        ctx.requestApply();
-        void ctx.auditLog?.record?.("filter.quickMute.undo");
-        if (myToken !== toastToken) return;
-        text.textContent = ft(ctx, "Mute rule undone.");
-        undoBtn.hidden = true;
-        toastTimer = setTimeout(() => hideToastCard(card), 2400);
-      },
-      (error) => {
-        ctx.diagnostics.error("Could not undo quick mute rule", errorDetails(error));
-        if (generation !== lifecycleGeneration || myToken !== toastToken) return;
-        lastUndo = pending;
-        text.textContent = ft(ctx, "Couldn't undo the mute rule.");
-        undoBtn.disabled = false;
-        toastTimer = setTimeout(() => hideToastCard(card), TOAST_TIMEOUT_MS);
-      }
-    );
+    if (generation !== lifecycleGeneration) return;
+    ctx.requestApply();
+    void ctx.auditLog?.record?.("filter.quickMute.undo");
+    toast.update(ft(ctx, "Mute undone."), { timeoutMs: 2500 });
   };
-
-  card.classList.add("is-open");
-  try {
-    if (!card.matches(":popover-open")) {
-      (card as NativePopover).showPopover?.();
-    }
-  } catch {
-    // Class fallback handles hosts without Popover API methods.
-  }
-
-  if (toastTimer !== undefined) {
-    clearTimeout(toastTimer);
-  }
-  toastTimer = setTimeout(() => hideToastCard(card), TOAST_TIMEOUT_MS);
-}
-
-function hideToastCard(card: HTMLElement): void {
-  card.classList.remove("is-open");
-  try {
-    (card as NativePopover).hidePopover?.();
-  } catch {
-    // Best-effort teardown.
-  }
-  toastTimer = undefined;
-  lastUndo = undefined;
+  openToast = showFeatureToast(
+    ft(ctx, "Muted {phrase}.").replace("{phrase}", () => `"${preview}"`),
+    { owner: FEATURE_ID, ctx, action: { label: ft(ctx, "Undo"), onClick: (toast) => void undo(toast) } }
+  );
 }
 
 function ensureStyle(): void {
+  usePostControlStyle(FEATURE_ID);
   if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement("style");
   style.id = STYLE_ID;
@@ -621,72 +505,12 @@ function ensureStyle(): void {
 }
 
 const QUICK_MUTE_CSS = `
-.av-mute-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 28px;
-  padding: 0 10px;
-  margin-inline-start: 6px;
-  border: 1px solid var(--av-border, #2f3336);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-muted, #8b949e);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
-}
-
-.av-mute-trigger:hover:not(:disabled),
-.av-mute-trigger[aria-expanded="true"] {
-  color: var(--av-text, #eff3f4);
-  border-color: var(--av-accent, #4dd3d0);
-  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 10%, transparent);
-}
-
-.av-mute-trigger:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 18%, transparent);
-}
-
-.av-mute-trigger:focus-visible,
-.av-mute-close:focus-visible,
-.av-mute-input:focus-visible,
-.av-mute-submit:focus-visible,
-.av-mute-chip:focus-visible {
-  outline: 2px solid var(--av-accent, #4dd3d0);
-  outline-offset: 2px;
-}
-
 .av-mute-popover {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 12px;
-  width: min(300px, calc(100vw - 24px));
-  border: 1px solid var(--av-border, #2f3336);
-  border-radius: 12px;
-  background: var(--av-surface, #16181c);
-  color: var(--av-text, #eff3f4);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 13px;
-}
-
-html[data-av-page-tone="light"] .av-mute-popover {
-  box-shadow: 0 12px 28px rgba(15, 20, 25, 0.16);
-}
-
-.av-mute-popover.av-popover-unavailable {
-  z-index: 2147483001;
-}
-
-.av-mute-popover:not(:popover-open):not(.av-popover-unavailable) {
-  display: none;
+  gap: 12px;
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px;
 }
 
 .av-mute-header {
@@ -694,101 +518,145 @@ html[data-av-page-tone="light"] .av-mute-popover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-block-start: -4px;
 }
 
 .av-mute-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
 }
 
 .av-mute-close {
-  min-width: 28px;
-  min-height: 28px;
+  min-width: 32px;
+  min-height: 32px;
+  margin-inline-end: -8px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: var(--av-muted, #8b949e);
+  color: var(--av-muted, rgb(132, 139, 145));
   font-family: inherit;
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+  transition: color 150ms ease, background-color 150ms ease;
 }
 
 .av-mute-close:hover {
-  color: var(--av-text, #eff3f4);
-  border-color: var(--av-border, #2f3336);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+  color: var(--av-text, rgb(239, 243, 244));
 }
 
 .av-mute-close:active {
-  background: color-mix(in srgb, var(--av-border, #2f3336) 35%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
 }
 
 .av-mute-form {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+
+.av-mute-label,
+.av-mute-chips-label {
+  margin: 0;
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.av-mute-entry {
+  display: flex;
   gap: 8px;
 }
 
-.av-mute-label {
-  font-size: 12px;
-  color: var(--av-muted, #8b949e);
-}
-
 .av-mute-input {
-  width: 100%;
   box-sizing: border-box;
-  min-height: 34px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
   padding: 6px 10px;
-  border: 1px solid var(--av-border, #2f3336);
-  border-radius: 8px;
-  background: var(--av-bg, #0f1115);
-  color: var(--av-text, #eff3f4);
+  border: 1px solid var(--av-border, rgb(47, 51, 54));
+  border-radius: 6px;
+  background: var(--av-bg, rgb(15, 17, 21));
+  color: var(--av-text, rgb(239, 243, 244));
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   transition: border-color 150ms ease;
 }
 
+.av-mute-input::placeholder {
+  color: var(--av-muted, rgb(132, 139, 145));
+  opacity: 1;
+}
+
 .av-mute-input[aria-invalid="true"] {
-  border-color: var(--av-danger, #f87171);
+  border-color: var(--av-danger, rgb(255, 130, 140));
 }
 
 .av-mute-error {
   margin: 0;
-  font-size: 12px;
-  color: var(--av-danger, #f87171);
-}
-
-.av-mute-actions {
-  display: flex;
-  justify-content: flex-end;
+  color: var(--av-danger, rgb(255, 130, 140));
+  font-size: 13px;
 }
 
 .av-mute-submit {
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 1px solid var(--av-accent, #4dd3d0);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 18%, transparent);
-  color: var(--av-text, #eff3f4);
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--av-accent, rgb(77, 211, 208));
+  color: var(--av-on-accent, rgb(4, 16, 22));
   font-family: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 150ms ease;
 }
 
 .av-mute-submit:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 28%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 88%, var(--av-text, white));
 }
 
 .av-mute-submit:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 36%, transparent);
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 80%, var(--av-text, white));
 }
 
-.av-mute-submit:disabled {
-  opacity: 0.5;
+.av-mute-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: -6px;
+}
+
+.av-mute-chip {
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--av-border, rgb(47, 51, 54));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--av-text, rgb(239, 243, 244));
+  font-family: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.av-mute-chip:hover:not(:disabled) {
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+}
+
+.av-mute-chip:active:not(:disabled) {
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
+}
+
+.av-mute-submit:disabled,
+.av-mute-chip:disabled {
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -796,47 +664,14 @@ html[data-av-page-tone="light"] .av-mute-popover {
   cursor: progress;
 }
 
-.av-mute-chips-label {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--av-muted, #8b949e);
+.av-mute-close:focus-visible,
+.av-mute-input:focus-visible,
+.av-mute-submit:focus-visible,
+.av-mute-chip:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
+  outline-offset: 1px;
 }
 
-.av-mute-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.av-mute-chip {
-  min-height: 28px;
-  padding: 4px 9px;
-  border: 1px solid var(--av-border, #2f3336);
-  border-radius: 6px;
-  background: var(--av-surface-raised, rgba(255, 255, 255, 0.06));
-  color: var(--av-text, #eff3f4);
-  font-family: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color 150ms ease, background-color 150ms ease;
-}
-
-.av-mute-chip:hover:not(:disabled) {
-  border-color: var(--av-accent, #4dd3d0);
-  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 12%, var(--av-surface-raised, rgba(255, 255, 255, 0.06)));
-}
-
-.av-mute-chip:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, #4dd3d0) 20%, var(--av-surface-raised, rgba(255, 255, 255, 0.06)));
-}
-
-.av-mute-chip:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-html.av-reduce-motion .av-mute-trigger,
 html.av-reduce-motion .av-mute-close,
 html.av-reduce-motion .av-mute-input,
 html.av-reduce-motion .av-mute-submit,
@@ -845,8 +680,8 @@ html.av-reduce-motion .av-mute-chip {
 }
 
 @media (pointer: coarse) {
-  .av-mute-trigger,
   .av-mute-close,
+  .av-mute-input,
   .av-mute-submit,
   .av-mute-chip {
     min-height: 44px;
@@ -854,15 +689,17 @@ html.av-reduce-motion .av-mute-chip {
   .av-mute-close {
     min-width: 44px;
   }
+  /* iOS zooms the whole page into any field set smaller than this. */
+  .av-mute-input {
+    font-size: 16px;
+  }
 }
 
 @media (forced-colors: active) {
-  .av-mute-trigger,
-  .av-mute-popover,
   .av-mute-input {
+    border: 1px solid ButtonBorder;
     background: Canvas;
     color: CanvasText;
-    border: 1px solid ButtonBorder;
   }
   .av-mute-input[aria-invalid="true"] {
     border: 2px dashed Highlight;
@@ -870,140 +707,20 @@ html.av-reduce-motion .av-mute-chip {
   .av-mute-submit,
   .av-mute-chip,
   .av-mute-close {
+    border: 1px solid ButtonBorder;
     background: ButtonFace;
     color: ButtonText;
-    border: 1px solid ButtonBorder;
   }
   .av-mute-submit:disabled,
   .av-mute-chip:disabled {
     opacity: 1;
-    color: GrayText;
     border-color: GrayText;
+    color: GrayText;
   }
-  .av-mute-trigger:focus-visible,
   .av-mute-close:focus-visible,
   .av-mute-input:focus-visible,
   .av-mute-submit:focus-visible,
   .av-mute-chip:focus-visible {
-    outline: 2px solid Highlight;
-  }
-}
-`;
-
-const TOAST_CSS = `
-:host {
-  direction: ltr;
-}
-
-:host([dir="rtl"]) {
-  direction: rtl;
-}
-
-.av-mute-toast {
-  position: fixed;
-  inset: auto;
-  inset-inline-end: 16px;
-  bottom: 192px;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: min(340px, calc(100vw - 32px));
-  padding: 10px 12px;
-  border: 1px solid var(--av-border, rgb(47, 51, 54));
-  border-radius: 10px;
-  background: var(--av-surface-raised, rgb(22, 24, 28));
-  color: var(--av-text, rgb(239, 243, 244));
-  font-family: TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(8px);
-  transition: opacity 150ms ease, transform 150ms ease;
-}
-
-.av-mute-toast:not(.is-open):not(:popover-open) {
-  display: none;
-}
-
-.av-mute-toast.is-open,
-.av-mute-toast:popover-open {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-.av-mute-toast-text {
-  flex: 1 1 auto;
-}
-
-.av-mute-toast-undo {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 4px 12px;
-  border: 1px solid var(--av-accent, rgb(77, 211, 208));
-  border-radius: 6px;
-  background: transparent;
-  color: var(--av-accent, rgb(77, 211, 208));
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.1;
-  transition: background-color 150ms ease;
-}
-
-.av-mute-toast-undo:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 14%, transparent);
-}
-
-.av-mute-toast-undo:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 24%, transparent);
-}
-
-.av-mute-toast-undo:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 2px;
-}
-
-.av-mute-toast-undo:disabled {
-  border-color: var(--av-border, rgb(47, 51, 54));
-  color: var(--av-muted, rgb(132, 139, 145));
-  cursor: not-allowed;
-}
-
-@media (pointer: coarse) {
-  .av-mute-toast-undo {
-    min-height: 44px;
-    padding: 8px 16px;
-  }
-}
-
-:host([data-av-motion="reduce"]) .av-mute-toast,
-:host([data-av-motion="reduce"]) .av-mute-toast-undo {
-  transition: none;
-  transform: none;
-}
-
-@media (forced-colors: active) {
-  .av-mute-toast {
-    background: Canvas;
-    color: CanvasText;
-    border: 1px solid CanvasText;
-  }
-  .av-mute-toast-undo {
-    background: ButtonFace;
-    color: ButtonText;
-    border: 1px solid ButtonBorder;
-  }
-  .av-mute-toast-undo:disabled {
-    color: GrayText;
-    border-color: GrayText;
-  }
-  .av-mute-toast-undo:focus-visible {
     outline: 2px solid Highlight;
   }
 }

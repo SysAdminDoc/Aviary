@@ -3,8 +3,15 @@ import { handleFromProfileHref, normalizeHandle } from "../../platform/handles.t
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
+import {
+  MENU_CLASS,
+  placeMenu,
+  releasePostControlStyle,
+  usePostControlStyle
+} from "../core/post-control.ts";
 
 export const USER_NOTES_KEY = "aviary.userNotes.v1";
+const FEATURE_ID = "library.userNotes";
 const STYLE_ID = "av-user-notes";
 const BADGE_ATTR = "data-av-note-badge";
 const ARTICLE_ATTR = "data-av-note-processed";
@@ -25,9 +32,13 @@ interface UserNotesStore {
 
 let cache: UserNotesStore | undefined;
 let activeStorage: StorageGateway | undefined;
+/** One card for every badge on the page, filled in by whichever one is pressed. */
+let noteCard: HTMLElement | undefined;
+let noteCardTrigger: HTMLElement | undefined;
+const badgeNotes = new WeakMap<HTMLElement, { handle: string; note: string }>();
 
 export const userNotesFeature: FeatureModule = {
-  id: "library.userNotes",
+  id: FEATURE_ID,
   title: "Account notes",
   category: "core",
 
@@ -55,6 +66,10 @@ export const userNotesFeature: FeatureModule = {
 
   destroy(ctx) {
     document.getElementById(STYLE_ID)?.remove();
+    releasePostControlStyle(FEATURE_ID);
+    noteCard?.remove();
+    noteCard = undefined;
+    noteCardTrigger = undefined;
     for (const article of Array.from(document.querySelectorAll(`[${ARTICLE_ATTR}]`))) {
       article.removeAttribute(ARTICLE_ATTR);
     }
@@ -228,19 +243,70 @@ function reconcileArticle(article: Element, ctx: FeatureContext): void {
     }
   }
 
-  if (badge instanceof HTMLElement) {
+  // Only a badge with a note has something to open. A colour tag on its own stays plain text.
+  if (badge instanceof HTMLElement && badge instanceof HTMLButtonElement === Boolean(note)) {
     updateBadge(badge, handle, note, color, ctx);
     article.setAttribute(ARTICLE_ATTR, "1");
     return;
   }
 
-  const nextBadge = document.createElement("span");
+  const nextBadge = note ? createNoteButton() : document.createElement("span");
   nextBadge.setAttribute(BADGE_ATTR, "1");
   nextBadge.className = "av-note-badge";
-  nextBadge.setAttribute("role", "note");
+  if (!note) nextBadge.setAttribute("role", "note");
   updateBadge(nextBadge, handle, note, color, ctx);
-  userName.append(nextBadge);
+  if (badge) badge.replaceWith(nextBadge);
+  else userName.append(nextBadge);
   article.setAttribute(ARTICLE_ATTR, "1");
+}
+
+/**
+ * The note itself is the reason the badge exists, and until it could be pressed only a screen
+ * reader or the Control Center could get at it.
+ */
+function createNoteButton(): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.popoverTargetElement = ensureNoteCard();
+  button.addEventListener("click", (event) => {
+    // X opens the post on any click that reaches it. Naming the card as this button's target is what
+    // tells the browser to announce it as open or closed, and to leave it alone when the press that
+    // closes it lands here. Opening it by hand is what lets it be placed before it is first painted.
+    event.stopPropagation();
+    event.preventDefault();
+    const entry = badgeNotes.get(button);
+    const card = ensureNoteCard();
+    if (button.popoverTargetElement !== card) button.popoverTargetElement = card;
+    const wasOpen = card.matches(":popover-open");
+    if (wasOpen) card.hidePopover();
+    if (!entry || (wasOpen && noteCardTrigger === button)) return;
+    noteCardTrigger = button;
+    const heading = document.createElement("p");
+    heading.className = "av-note-card-handle";
+    heading.dir = "ltr";
+    heading.textContent = `@${entry.handle}`;
+    const text = document.createElement("p");
+    text.className = "av-note-card-text";
+    text.dir = "auto";
+    text.textContent = entry.note;
+    card.replaceChildren(heading, text);
+    card.showPopover();
+    placeMenu(card, button);
+  });
+  return button;
+}
+
+function ensureNoteCard(): HTMLElement {
+  if (noteCard?.isConnected) return noteCard;
+  const card = document.createElement("div");
+  card.className = `av-note-card ${MENU_CLASS}`;
+  card.setAttribute("data-av-ui", "1");
+  card.setAttribute("popover", "auto");
+  card.setAttribute("role", "note");
+  card.addEventListener("click", (event) => event.stopPropagation());
+  (document.body ?? document.documentElement).append(card);
+  noteCard = card;
+  return card;
 }
 
 function updateBadge(
@@ -257,6 +323,8 @@ function updateBadge(
   // colour, so the tag survives a screen reader and a monochrome display.
   const description = note ? `${label} @${handle}: ${note}` : `${label} @${handle}: ${color}`;
   badge.setAttribute("aria-label", description);
+  if (note) badgeNotes.set(badge, { handle, note });
+  else badgeNotes.delete(badge);
   if (color) {
     badge.setAttribute("data-av-note-color", color);
   } else {
@@ -279,6 +347,7 @@ function readHandle(article: Element): string | null {
 }
 
 function ensureStyle(): void {
+  usePostControlStyle(FEATURE_ID);
   if (document.getElementById(STYLE_ID)) {
     return;
   }
@@ -307,10 +376,16 @@ const COLOR_CSS = USER_COLORS.map((color) => {
 
 const NOTE_CSS = `
 .av-note-badge {
+  appearance: none;
+  box-sizing: border-box;
+  position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
+  min-height: 20px;
+  margin: 0;
   margin-inline-start: 6px;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 6px;
   /* Opaque, and deliberately so. This was an 18% accent wash straight over whatever X had behind
      it, which on X's light mode composited to near-white under near-white text: 1.08:1, an
@@ -318,12 +393,61 @@ const NOTE_CSS = `
   background: var(--av-surface-raised, rgb(22, 24, 28));
   border: 1px solid color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 52%, transparent);
   color: var(--av-text, rgb(239, 243, 244));
-  font-weight: 700;
-  font-size: 10px;
+  font-weight: 600;
+  font-size: 12px;
   line-height: 1.2;
   font-family: inherit;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: normal;
+}
+
+button.av-note-badge {
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+/* A bigger place to press than the badge looks, so the name line keeps its height. */
+button.av-note-badge::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+button.av-note-badge:hover {
+  border-color: var(--av-accent, rgb(77, 211, 208));
+}
+
+button.av-note-badge:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
+  outline-offset: 1px;
+}
+
+.av-note-card {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 12px 14px;
+}
+
+.av-note-card-handle {
+  margin: 0 0 4px;
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.av-note-card-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (hover: none), (pointer: coarse) {
+  button.av-note-badge::after {
+    inset: -12px -8px;
+  }
+}
+
+html.av-reduce-motion button.av-note-badge {
+  transition: none;
 }
 
 @media (forced-colors: active) {

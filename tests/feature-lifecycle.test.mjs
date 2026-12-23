@@ -561,7 +561,7 @@ test("an account note shows on that account's posts only, and destroy takes it b
       label: badge?.textContent ?? "",
       title: badge?.getAttribute("title") ?? "",
       accessibleName: badge?.getAttribute("aria-label") ?? "",
-      role: badge?.getAttribute("role") ?? ""
+      pressable: badge instanceof HTMLButtonElement
     };
 
     AviaryLifecycle.userNotesFeature.destroy(ctx);
@@ -581,7 +581,7 @@ test("an account note shows on that account's posts only, and destroy takes it b
     ["noted"],
     "the note must land on the account it was written for, and only that one"
   );
-  assert.equal(result.shown.role, "note");
+  assert.equal(result.shown.pressable, true, "a note has to be readable without a screen reader");
   assert.ok(result.shown.label.trim().length > 0, "the badge must be visible as more than colour");
   assert.equal(result.shown.title, "", "the note badge must not open a native hover tooltip");
   assert.match(

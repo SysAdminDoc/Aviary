@@ -69,7 +69,7 @@ export const postOpenGuardFeature: FeatureModule = {
     restoreReplyControls();
     // The toast outlives its own feature otherwise: turning the guard off would leave a card on
     // screen saying row presses are off, which is exactly what stopped being true.
-    removeFeatureToast();
+    removeFeatureToast("layout.postOpenGuard");
     announced = false;
     ctx.diagnostics.info("Post open guard destroyed");
   },
@@ -155,7 +155,7 @@ function announceOnce(ctx: FeatureContext): void {
     return;
   }
   announced = true;
-  showFeatureToast(ft(ctx, "Clicking a post is off. Use the reply icon to open it."), { ctx });
+  showFeatureToast(ft(ctx, "Clicking a post is off. Use the reply icon to open it."), { owner: "layout.postOpenGuard", ctx });
 }
 
 /**

@@ -123,7 +123,7 @@ Save local bookmarks with notes and tags, then search them alongside captured po
 records you've collected as JSON, CSV, Markdown, HTML or XLSX. The ZIP includes an offline viewer.
 WARC and WACZ are available for preservation workflows.
 
-The Media page can add **Copy links** beside Download. It places the best direct URL for each of the
+The Media page can add **Copy media links** beside Download. It places the best direct URL for each of the
 post's own media files on the clipboard, one per line. Quoted-post and link-card media stay with
 their actual owner.
 

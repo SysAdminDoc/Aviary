@@ -267,7 +267,11 @@ export function judge(signal: FilterInput, filters: CompiledFilters): FilterVerd
     if (ruled.action !== "show" && ruled.rule) {
       return {
         action: ruled.action,
-        cause: { kind: "rule", label: ruled.rule.title ?? ruled.rule.source }
+        // The sentence around the label already says hidden or dimmed, so the rule's own verb goes.
+        cause: {
+          kind: "rule",
+          label: ruled.rule.title ?? ruled.rule.source.replace(/^(?:dim|hide)\s*:\s*/i, "")
+        }
       };
     }
   }

@@ -113,6 +113,45 @@ test("the feed stops at the number the reader chose", async () => {
   assert.equal(counts.all, 40, "turning it off restores every post");
 });
 
+test("the stop says how many posts went by and what the button will do", async () => {
+  await load();
+  const text = await page.evaluate(() => {
+    const ctx = window.start((s) => {
+      s.layout.timelineStopAfter = 10;
+    });
+    const read = () => {
+      const control = document.getElementById("av-timeline-more");
+      return [control.querySelector("p").textContent, control.querySelector("button").textContent];
+    };
+    const first = read();
+    document.querySelector("#av-timeline-more button").click();
+    const second = read();
+    AviaryPage.timelinePaginationFeature.destroy(ctx);
+    return { first, second };
+  });
+
+  assert.deepEqual(text.first, ["You've reached 10 posts.", "Show 10 more"]);
+  assert.deepEqual(text.second, ["You've reached 20 posts.", "Show 10 more"]);
+});
+
+test("a post the reader can't see doesn't use up their number", async () => {
+  await load();
+  const passed = await page.evaluate(() => {
+    const ctx = window.start((s) => {
+      s.layout.timelineStopAfter = 10;
+    });
+    // One row folded by a filter, one by Hide.
+    document.getElementById("cell-2").setAttribute("data-av-filter-cell-hidden", "1");
+    document.querySelector("#cell-5 article").setAttribute("data-av-hidden", "1");
+    AviaryPage.timelinePaginationFeature.apply(ctx, document);
+    const count = document.querySelectorAll('[data-testid="cellInnerDiv"]:not([data-av-past-limit])').length;
+    AviaryPage.timelinePaginationFeature.destroy(ctx);
+    return count;
+  });
+
+  assert.equal(passed, 12, "ten readable posts plus the two folded ones");
+});
+
 test("zero leaves X's endless scroll exactly as it was", async () => {
   await load();
   const result = await page.evaluate(() => {

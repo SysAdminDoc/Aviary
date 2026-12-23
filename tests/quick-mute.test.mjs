@@ -206,6 +206,11 @@ test("F444: opt-in quick mute popover appends validated rule, supports Undo via 
     document.body.style.background = "#ffffff";
     document.body.style.color = "#0f1419";
   });
+  // The colors fade into the new theme. Read halfway, a legible button measures as a failing one.
+  await page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.all(document.getAnimations().map((animation) => animation.finished));
+  });
   const axeLight = await new AxeBuilder({ page }).include("[data-av-mute-popover]").analyze();
   assert.deepEqual(axeLight.violations, [], `light axe-core violations: ${JSON.stringify(axeLight.violations)}`);
 
@@ -243,13 +248,13 @@ test("F444: opt-in quick mute popover appends validated rule, supports Undo via 
       popoverClosed: !document.querySelector("[data-av-mute-popover]"),
       post1Hidden: document.getElementById("post-1").getAttribute("data-av-filter-result") === "hide",
       post2Result: document.getElementById("post-2").getAttribute("data-av-filter-result"),
-      toastText: document.getElementById("av-quick-mute-toast")?.shadowRoot?.querySelector(".av-mute-toast-text")?.textContent ?? ""
+      toastText: document.getElementById("av-feature-toast")?.shadowRoot?.querySelector(".av-ftoast-text")?.textContent ?? ""
     };
 
     // Click Undo in toast shadow root
     const undoBtn = document
-      .getElementById("av-quick-mute-toast")
-      .shadowRoot.querySelector(".av-mute-toast-undo");
+      .getElementById("av-feature-toast")
+      .shadowRoot.querySelector(".av-ftoast-action");
     undoBtn.click();
     await new Promise((r) => setTimeout(r, 30));
 
@@ -258,7 +263,7 @@ test("F444: opt-in quick mute popover appends validated rule, supports Undo via 
       rules: [...ctx.settings.filter.rules],
       filterEnabled: ctx.settings.filter.enabled,
       post1Hidden: document.getElementById("post-1").getAttribute("data-av-filter-result") === "hide",
-      toastText: document.getElementById("av-quick-mute-toast")?.shadowRoot?.querySelector(".av-mute-toast-text")?.textContent ?? ""
+      toastText: document.getElementById("av-feature-toast")?.shadowRoot?.querySelector(".av-ftoast-text")?.textContent ?? ""
     };
 
     // Test custom phrase via form submit and duplicate rejection
@@ -306,7 +311,7 @@ test("F444: opt-in quick mute popover appends validated rule, supports Undo via 
     const afterDestroy = {
       triggers: document.querySelectorAll("[data-av-mute-trigger]").length,
       popovers: document.querySelectorAll("[data-av-mute-popover]").length,
-      toastHost: Boolean(document.getElementById("av-quick-mute-toast")),
+      toastHost: Boolean(document.getElementById("av-feature-toast")),
       style: Boolean(document.getElementById("av-quick-mute-style"))
     };
 
@@ -331,7 +336,7 @@ test("F444: opt-in quick mute popover appends validated rule, supports Undo via 
   assert.deepEqual(flow.afterCustom, ['hide: text contains "airdrop and giveaway"']);
   assert.match(flow.dupError, /already/i);
   assert.deepEqual(flow.rollbackCheck.rulesUnchanged, ['hide: text contains "airdrop and giveaway"']);
-  assert.match(flow.rollbackCheck.errorText, /Couldn't save/i);
+  assert.match(flow.rollbackCheck.errorText, /didn't save/i);
   assert.equal(flow.rollbackCheck.submitDisabled, false);
   assert.equal(flow.triggersOnUnfilteredSurface, 0);
   assert.deepEqual(flow.afterDestroy, {

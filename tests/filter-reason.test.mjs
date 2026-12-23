@@ -110,6 +110,8 @@ before(async () => {
       };
       AviaryReason.filterEngineFeature.init(ctx);
 
+      // Dimming fades in, so a read before the fade ends sees a post that isn't dimmed yet.
+      for (const animation of document.getAnimations()) animation.finish();
       const state = {};
       for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
         const id = article.id.replace(/^post-/, "");
@@ -118,6 +120,8 @@ before(async () => {
           reason: article.getAttribute("data-av-filter-reason"),
           result: article.getAttribute("data-av-filter-result"),
           display: style.display,
+          opacity: Number(style.opacity),
+          bodyOpacity: Number(getComputedStyle(article.firstElementChild).opacity),
           // What `::before` actually resolves to, which is what the reader sees.
           before: getComputedStyle(article, "::before").content,
           height: article.getBoundingClientRect().height
@@ -454,4 +458,56 @@ test("a dimmed post says dimmed and a hidden post says hidden", async () => {
 
   // The sentence the reader actually sees agrees with the attribute.
   assert.equal(state.rule.before, `"${state.rule.reason}"`);
+});
+
+test("the reason stays readable on a dimmed post, and an untitled rule isn't named by its verb", async () => {
+  const { state } = await page.evaluate(() =>
+    window.run((s) => {
+      s.filter.rules = ["dim: text contains sale"];
+      s.filter.showReason = "dimmed";
+    })
+  );
+
+  assert.equal(state.rule.result, "dim");
+  assert.equal(state.rule.reason, "Dimmed by your rule: text contains sale");
+  assert.ok(state.rule.bodyOpacity < 1, "the post itself is faded");
+  assert.equal(state.rule.opacity, 1, "opacity on the article would fade its own ::before too");
+});
+
+/**
+ * Under "all" a hidden post becomes a one-line strip. It used to be clipped at a height that let the
+ * top of the avatar show, and its row was drawn even after the reader's own post limit held it back.
+ */
+test("a folded post shows one line, and stays behind the reader's post limit", async () => {
+  const strip = await page.evaluate(() => {
+    const settings = AviaryReason.cloneSettings(AviaryReason.DEFAULT_SETTINGS);
+    window.everything(settings);
+    settings.filter.enabled = true;
+    settings.filter.showReason = "all";
+    const ctx = {
+      settings,
+      route: { surface: "home", path: "/home" },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    AviaryReason.filterEngineFeature.init(ctx);
+    const article = document.getElementById("post-keyword");
+    const cell = article.closest('[data-testid="cellInnerDiv"]');
+    const out = {
+      room: article.clientHeight - parseFloat(getComputedStyle(article, "::before").height),
+      shown: getComputedStyle(cell).display
+    };
+    const style = document.createElement("style");
+    style.textContent = "[data-av-past-limit] { display: none !important; }";
+    document.head.append(style);
+    cell.setAttribute("data-av-past-limit", "1");
+    out.pastLimit = getComputedStyle(cell).display;
+    cell.removeAttribute("data-av-past-limit");
+    style.remove();
+    AviaryReason.filterEngineFeature.destroy(ctx);
+    return out;
+  });
+
+  assert.notEqual(strip.shown, "none");
+  assert.ok(strip.room <= 5, `${strip.room}px of the hidden post showed under its reason`);
+  assert.equal(strip.pastLimit, "none");
 });

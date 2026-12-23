@@ -36,7 +36,7 @@ export function showBootFailureNotice(reason: string): void {
       max-width: 380px;
       padding: 12px 14px;
       border: 1px solid #f4212e;
-      border-radius: 9px;
+      border-radius: 10px;
       background: #15181c;
       color: #e7e9ea;
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -56,9 +56,10 @@ export function showBootFailureNotice(reason: string): void {
     button {
       flex: none;
       min-width: 44px;
-      min-height: 28px;
+      min-height: 32px;
+      padding: 0 12px;
       border: 1px solid #536471;
-      border-radius: 7px;
+      border-radius: 6px;
       background: transparent;
       color: inherit;
       font-family: inherit;
@@ -66,7 +67,23 @@ export function showBootFailureNotice(reason: string): void {
       font-weight: 600;
       cursor: pointer;
     }
+    button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
     button:focus-visible { outline: 2px solid #1d9bf0; outline-offset: 2px; }
+    /* X puts its own color-scheme on <html>, and that's the only thing this notice can go by. */
+    @supports (color: light-dark(#fff, #000)) {
+      .card {
+        border-color: light-dark(#c4161f, #f4212e);
+        background: light-dark(#ffffff, #15181c);
+        color: light-dark(#0f1419, #e7e9ea);
+        box-shadow: 0 8px 24px light-dark(rgba(15, 20, 25, 0.18), rgba(0, 0, 0, 0.5));
+      }
+      .reason { color: light-dark(#536471, #8b98a5); }
+      button { border-color: light-dark(#8b98a5, #536471); }
+      button:focus-visible { outline-color: light-dark(#0b6cb0, #1d9bf0); }
+    }
+    @media (pointer: coarse) {
+      button { min-height: 44px; }
+    }
   `;
 
   const card = document.createElement("div");
@@ -77,9 +94,9 @@ export function showBootFailureNotice(reason: string): void {
   body.className = "body";
   const title = document.createElement("div");
   title.className = "title";
-  title.textContent = "Aviary failed to start";
+  title.textContent = "Aviary didn't start";
   const copy = document.createElement("div");
-  copy.textContent = "X is unaffected. Reload the page to try again.";
+  copy.textContent = "X still works. Reload the page to try again.";
   const detail = document.createElement("div");
   detail.className = "reason";
   detail.textContent = reason;

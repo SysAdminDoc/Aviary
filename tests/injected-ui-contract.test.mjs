@@ -38,6 +38,7 @@ before(async () => {
       `export { showFeatureToast, removeFeatureToast } from ${JSON.stringify(abs("src/features/core/feature-toast.ts"))};`,
       `export { userNotesFeature } from ${JSON.stringify(abs("src/features/library/user-notes.ts"))};`,
       `export { hiddenPostsFeature } from ${JSON.stringify(abs("src/features/filtering/hidden-posts-feature.ts"))};`,
+      `export { addPostControl, removePostControl, POST_CONTROL_ORDER } from ${JSON.stringify(abs("src/features/core/post-control.ts"))};`,
       `export { readComposerText } from ${JSON.stringify(abs("src/features/integrations/crosspost.ts"))};`
     ].join("\n"),
     "utf8"
@@ -121,22 +122,22 @@ test("injected controls render at their declared size and inherit the page famil
     const badgeStyle = getComputedStyle(badge);
 
     return {
-      aiTrigger: probe("av-ai-trigger"),
-      aiOption: probe("av-ai-option"),
+      aiTrigger: probe("av-ai-trigger av-post-control"),
+      aiOption: probe("av-ai-option av-floating-item"),
       noteBadge: { size: badgeStyle.fontSize, weight: badgeStyle.fontWeight, family: badgeStyle.fontFamily }
     };
   });
 
   // Before the longhand conversion every one of these computed Arial 13.33px/400.
-  assert.equal(computed.aiTrigger.size, "12px");
-  assert.equal(computed.aiTrigger.weight, "700");
+  assert.equal(computed.aiTrigger.size, "13px");
+  assert.equal(computed.aiTrigger.weight, "500");
   assert.match(computed.aiTrigger.family, /Georgia/, "the family must inherit, not fall back to the UA font");
 
   assert.equal(computed.aiOption.size, "14px");
-  assert.equal(computed.aiOption.weight, "600");
+  assert.equal(computed.aiOption.weight, "500");
 
-  assert.equal(computed.noteBadge.size, "10px");
-  assert.equal(computed.noteBadge.weight, "700");
+  assert.equal(computed.noteBadge.size, "12px");
+  assert.equal(computed.noteBadge.weight, "600");
   assert.match(computed.noteBadge.family, /Georgia/);
 });
 
@@ -173,7 +174,7 @@ test("AI and snippet popovers expose controlled menus and restore focus", async 
       controls: aiMenu.id === aiTrigger.getAttribute("aria-controls"),
       role: aiMenu.getAttribute("role"),
       popover: aiMenu.getAttribute("popover"),
-      focus: document.activeElement?.className
+      focus: document.activeElement?.classList[0]
     };
     const hoverTitles = {
       aiTrigger: aiTrigger.getAttribute("title"),
@@ -191,7 +192,7 @@ test("AI and snippet popovers expose controlled menus and restore focus", async 
       };
     });
     aiMenu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    const aiMoved = document.activeElement?.className;
+    const aiMoved = document.activeElement?.classList[0];
     aiMenu.hidePopover();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const aiClosed = {
@@ -208,13 +209,13 @@ test("AI and snippet popovers expose controlled menus and restore focus", async 
       controls: snippetMenu.id === snippetTrigger.getAttribute("aria-controls"),
       role: snippetMenu.getAttribute("role"),
       popover: snippetMenu.getAttribute("popover"),
-      focus: document.activeElement?.className
+      focus: document.activeElement?.classList[0]
     };
     hoverTitles.snippetTrigger = snippetTrigger.getAttribute("title");
     hoverTitles.snippetOption =
       snippetMenu.querySelector('[role="menuitem"]')?.getAttribute("title") ?? null;
     snippetMenu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    const snippetMoved = document.activeElement?.className;
+    const snippetMoved = document.activeElement?.classList[0];
     snippetMenu.hidePopover();
     await new Promise((resolve) => setTimeout(resolve, 0));
     const snippetClosed = {
@@ -292,13 +293,13 @@ test("coarse-pointer page controls keep 44px hit targets and visible prompts", a
       document.body.append(node);
       return node;
     };
-    add("button", { "data-av-hide-button": "1" }, "Hide");
+    add("button", { "data-av-hide-button": "1", class: "av-post-control" }, "Hide");
     add("button", { "data-av-media-button": "video" }, "Video");
-    add("button", { "data-av-local-bookmark": "1" }, "Save");
-    add("button", { "data-av-ai-trigger": "1", class: "av-ai-trigger" }, "AI");
-    add("button", { "data-av-snippet-palette": "trigger", class: "av-snippet-trigger" }, "Snippets");
-    add("button", { class: "av-ai-option" }, "Explain");
-    add("button", { class: "av-snippet-option" }, "Snippet");
+    add("button", { "data-av-local-bookmark": "1", class: "av-post-control" }, "Save");
+    add("button", { "data-av-ai-trigger": "1", class: "av-ai-trigger av-post-control" }, "AI");
+    add("button", { "data-av-snippet-palette": "trigger", class: "av-snippet-trigger av-post-control" }, "Snippets");
+    add("button", { class: "av-ai-option av-floating-item" }, "Explain");
+    add("button", { class: "av-snippet-option av-floating-item" }, "Snippet");
 
     const selectors = [
       '[data-av-hide-button]',
@@ -376,7 +377,22 @@ test("injected toasts and hide spacing follow the document direction", async () 
       document.body.append(article);
 
       await Aviary.hiddenPostsFeature.init(context);
-      Aviary.showFeatureToast("Feature error", { tone: "error" });
+      Aviary.showFeatureToast("Feature error", { owner: "test", tone: "error" });
+      const read = () => {
+        const host = document.getElementById("av-feature-toast");
+        const card = host.shadowRoot.querySelector(".av-ftoast");
+        const box = card.getBoundingClientRect();
+        return {
+          hosts: document.querySelectorAll("[data-av-owned]").length,
+          dir: host.dir,
+          text: card.querySelector(".av-ftoast-text").textContent,
+          popover: card.getAttribute("popover"),
+          insetInlineEnd: getComputedStyle(card).insetInlineEnd,
+          left: Math.round(box.left),
+          right: Math.round(window.innerWidth - box.right)
+        };
+      };
+      const failure = read();
       const hideButton = document.querySelector("[data-av-hide-button]");
       if (!hideButton) throw new Error("hide button did not render");
       const hideMargin = getComputedStyle(hideButton).marginInlineEnd;
@@ -384,29 +400,7 @@ test("injected toasts and hide spacing follow the document direction", async () 
       hideButton.click();
       await new Promise((resolve) => setTimeout(resolve, 25));
 
-      const featureHost = document.getElementById("av-feature-toast");
-      const hiddenHost = document.getElementById("av-hidden-toast");
-      const featureCard = featureHost?.shadowRoot?.querySelector(".av-ftoast");
-      const hiddenCard = hiddenHost?.shadowRoot?.querySelector(".av-toast");
-      results[direction] = {
-        featureHostDir: featureHost?.dir,
-        hiddenHostDir: hiddenHost?.dir,
-        feature: {
-          popover: featureCard.getAttribute("popover"),
-          insetInlineEnd: getComputedStyle(featureCard).insetInlineEnd,
-          borderInlineStart: getComputedStyle(featureCard).borderInlineStartWidth,
-          left: Math.round(featureCard.getBoundingClientRect().left),
-          right: Math.round(window.innerWidth - featureCard.getBoundingClientRect().right)
-        },
-        hidden: {
-          popover: hiddenCard.getAttribute("popover"),
-          insetInlineEnd: getComputedStyle(hiddenCard).insetInlineEnd,
-          left: Math.round(hiddenCard.getBoundingClientRect().left),
-          right: Math.round(window.innerWidth - hiddenCard.getBoundingClientRect().right)
-        },
-        hideMargin,
-        hideTitle
-      };
+      results[direction] = { failure, hidden: read(), hideMargin, hideTitle };
 
       await Aviary.hiddenPostsFeature.destroy(context);
       Aviary.removeFeatureToast();
@@ -415,29 +409,127 @@ test("injected toasts and hide spacing follow the document direction", async () 
     return results;
   });
 
-  assert.equal(results.ltr.featureHostDir, "ltr");
-  assert.equal(results.ltr.hiddenHostDir, "ltr");
-  assert.equal(results.ltr.feature.popover, "manual");
-  assert.equal(results.ltr.hidden.popover, "manual");
-  assert.equal(results.ltr.feature.insetInlineEnd, "16px");
-  assert.equal(results.ltr.hidden.insetInlineEnd, "16px");
-  assert.equal(results.ltr.feature.right, 16);
-  assert.equal(results.ltr.hidden.right, 16);
-  assert.equal(results.ltr.feature.borderInlineStart, "3px");
-  assert.equal(results.ltr.hideMargin, "4px");
+  for (const [direction, edge] of [["ltr", "right"], ["rtl", "left"]]) {
+    const { failure, hidden, hideMargin, hideTitle } = results[direction];
+    for (const toast of [failure, hidden]) {
+      assert.equal(toast.dir, direction);
+      assert.equal(toast.popover, "manual");
+      assert.equal(toast.insetInlineEnd, "16px");
+      assert.equal(toast[edge], 16, `${direction}: the message sits at the reading end of the screen`);
+      assert.equal(toast.hosts, 1, "one message at a time, in one place");
+    }
+    // Two features, one message area: the newer message takes the older one's place.
+    assert.equal(failure.text, "Feature error");
+    assert.notEqual(hidden.text, failure.text);
+    assert.equal(hideMargin, "4px");
+    assert.equal(hideTitle, null);
+  }
+});
 
-  assert.equal(results.rtl.featureHostDir, "rtl");
-  assert.equal(results.rtl.hiddenHostDir, "rtl");
-  assert.equal(results.rtl.feature.popover, "manual");
-  assert.equal(results.rtl.hidden.popover, "manual");
-  assert.equal(results.rtl.feature.insetInlineEnd, "16px");
-  assert.equal(results.rtl.hidden.insetInlineEnd, "16px");
-  assert.equal(results.rtl.feature.left, 16);
-  assert.equal(results.rtl.hidden.left, 16);
-  assert.equal(results.rtl.feature.borderInlineStart, "3px");
-  assert.equal(results.rtl.hideMargin, "4px");
-  assert.equal(results.ltr.hideTitle, null);
-  assert.equal(results.rtl.hideTitle, null);
+/**
+ * Two features that are off by default tidied up on every page change by taking down whatever
+ * message was showing, including one another feature had raised a moment earlier.
+ */
+test("a feature that is switched off leaves another feature's message alone", async () => {
+  await page.evaluate(CTX_SETUP);
+  const seen = await page.evaluate(() => {
+    document.body.replaceChildren();
+    const context = globalThis.__ctx;
+    const text = () => {
+      const card = document
+        .getElementById("av-feature-toast")
+        ?.shadowRoot?.querySelector(".av-ftoast.is-open");
+      return card?.querySelector(".av-ftoast-text")?.textContent ?? null;
+    };
+    Aviary.showFeatureToast("Post hidden.", { owner: "filtering.hidden" });
+    context.settings.ai.commandMenu = false;
+    Aviary.aiCommandMenuFeature.apply(context, document);
+    const afterOther = text();
+    Aviary.removeFeatureToast("filtering.hidden");
+    const afterOwner = text();
+    context.settings.ai.commandMenu = true;
+    Aviary.removeFeatureToast();
+    return { afterOther, afterOwner };
+  });
+  assert.equal(seen.afterOther, "Post hidden.");
+  assert.equal(seen.afterOwner, null, "the feature that raised it still takes it down");
+});
+
+/** Whatever order the features start in, a post reads the same left to right. */
+test("every Aviary control on a post shares one group, in a fixed order", async () => {
+  const seen = await page.evaluate(() => {
+    document.body.replaceChildren();
+    const bar = document.createElement("div");
+    bar.setAttribute("role", "group");
+    const reply = document.createElement("button");
+    bar.append(reply);
+    document.body.append(bar);
+    const order = Aviary.POST_CONTROL_ORDER;
+    const made = {};
+    for (const name of ["ai", "download", "save", "mute"]) {
+      made[name] = document.createElement("button");
+      made[name].textContent = name;
+      Aviary.addPostControl(bar, made[name], order[name]);
+    }
+    const groups = bar.querySelectorAll("[data-av-post-controls]").length;
+    const text = [...bar.querySelector("[data-av-post-controls]").children].map((node) => node.textContent);
+    for (const node of Object.values(made)) Aviary.removePostControl(node);
+    return { groups, text, left: bar.childElementCount, first: bar.firstElementChild === reply };
+  });
+  assert.equal(seen.groups, 1);
+  assert.deepEqual(seen.text, ["download", "mute", "save", "ai"]);
+  assert.equal(seen.left, 1, "the empty group goes with its last control");
+  assert.equal(seen.first, true);
+});
+
+/** The badge used to be a label: the note behind it could only be read by a screen reader. */
+test("pressing a note badge shows the note, and pressing it again puts it away", async () => {
+  await page.evaluate(CTX_SETUP);
+  await page.evaluate(async () => {
+    document.body.replaceChildren();
+    for (const [handle, tag] of [["alice", "a"], ["bob", "b"]]) {
+      const article = document.createElement("article");
+      article.setAttribute("data-testid", "tweet");
+      article.id = tag;
+      article.style.marginBottom = "120px"; // clear of the card the post above opens
+      const user = document.createElement("div");
+      user.setAttribute("data-testid", "User-Name");
+      const link = document.createElement("a");
+      link.href = `/${handle}`;
+      link.textContent = `@${handle}`;
+      user.append(link);
+      article.append(user);
+      document.body.append(article);
+    }
+    const context = globalThis.__ctx;
+    context.storage = {
+      get: async () => ({ notes: { alice: "Met at the conference", bob: "Sells bikes" }, colors: {}, updatedAt: null }),
+      set: async () => {}
+    };
+    await Aviary.userNotesFeature.init(context);
+  });
+  const card = () =>
+    page.evaluate(() => {
+      const node = document.querySelector(".av-note-card:popover-open");
+      return node ? { text: node.textContent, left: node.getBoundingClientRect().left } : null;
+    });
+
+  assert.equal(await card(), null);
+  await page.click("#a [data-av-note-badge]");
+  const first = await card();
+  assert.match(first.text, /@alice/);
+  assert.match(first.text, /Met at the conference/);
+  assert.ok(first.left >= 12, "the card stays on screen");
+  await page.click("#b [data-av-note-badge]");
+  assert.match((await card()).text, /Sells bikes/, "one press moves to the next note");
+  await page.click("#b [data-av-note-badge]");
+  assert.equal(await card(), null);
+
+  const after = await page.evaluate(() => {
+    Aviary.userNotesFeature.destroy(globalThis.__ctx);
+    return document.querySelectorAll(".av-note-card, [data-av-note-badge]").length;
+  });
+  assert.equal(after, 0);
 });
 
 test("media download buttons remain obvious without hover on every host container", async () => {

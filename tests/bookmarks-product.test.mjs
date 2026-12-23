@@ -133,7 +133,7 @@ test("a rendered post saves, removes, and reloads a local bookmark", async () =>
   assert.deepEqual(result.before, {
     text: "Save locally",
     title: null,
-    ariaLabel: "Save locally",
+    ariaLabel: null,
     count: 0
   });
   assert.equal(result.saved.text, "Saved locally");

@@ -201,7 +201,7 @@ leaves the clipboard unless you paste it somewhere. Imported media
 bytes are not retained after a completed archive import; resumable import state may retain the
 local source while the job is unfinished.
 
-The optional **Copy links** action writes the selected post's direct media URLs to the system
+The optional **Copy media links** action writes the selected post's direct media URLs to the system
 clipboard only after a click. Aviary does not persist that clipboard payload or send a request to
 resolve more links.
 

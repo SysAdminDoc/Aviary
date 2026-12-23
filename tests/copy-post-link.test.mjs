@@ -146,11 +146,13 @@ test("the copied link is the post's own address on the chosen host", async () =>
   const observed = await page.evaluate(async () => {
     const ctx = await window.mount("fxtwitter.com");
     const button = window.buttons()[0];
+    const restingName = button.getAttribute("aria-label");
     button.click();
     await new Promise((resolve) => setTimeout(resolve, 30));
     const result = {
       buttons: window.buttons().length,
       copied: [...window.__clipboard],
+      restingName,
       label: button.textContent,
       title: button.getAttribute("title"),
       ariaLabel: button.getAttribute("aria-label"),
@@ -165,7 +167,9 @@ test("the copied link is the post's own address on the chosen host", async () =>
   assert.deepEqual(observed.copied, ["https://fxtwitter.com/alice/status/1900000000000001"]);
   assert.match(observed.label, /Copied/);
   assert.equal(observed.title, null);
-  assert.match(observed.ariaLabel, /fxtwitter\.com/);
+  assert.match(observed.restingName, /fxtwitter\.com/, "the control says which site it copies from");
+  // The name covers the visible text, so an unchanged one would hide the outcome from a screen reader.
+  assert.match(observed.ariaLabel, /Copied/);
   assert.deepEqual(observed.audit, [{ action: "link.copy", detail: { host: "fxtwitter.com" } }]);
 });
 

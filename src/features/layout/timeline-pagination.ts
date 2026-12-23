@@ -24,6 +24,8 @@ const CELL_SELECTOR = '[data-testid="cellInnerDiv"]';
 const TIMELINE_SELECTOR = '[data-testid="primaryColumn"]';
 const OVER_LIMIT_ATTR = "data-av-past-limit";
 const CONTROL_ID = "av-timeline-more";
+/** Rows folded by the filter engine and by Hide. */
+const FOLDED_SELECTOR = '[data-av-filter-cell-hidden="1"], [data-av-hidden="1"]';
 /** Surfaces with a feed that extends. A conversation is finite and is left alone. */
 const PAGINATED_SURFACES = new Set(["home", "profile", "search"]);
 
@@ -99,7 +101,9 @@ function paginate(ctx: FeatureContext, root: ParentNode | Element): void {
   for (const cell of cells) {
     if (shown < limit) {
       cell.removeAttribute(OVER_LIMIT_ATTR);
-      shown += 1;
+      if (!isFolded(cell)) {
+        shown += 1;
+      }
       continue;
     }
     if (!firstHidden) {
@@ -109,6 +113,11 @@ function paginate(ctx: FeatureContext, root: ParentNode | Element): void {
   }
 
   syncControl(ctx, timeline, firstHidden, shown, cells.length);
+}
+
+/** A post the reader hid or filtered out takes no room, so it doesn't use up their number either. */
+function isFolded(cell: Element): boolean {
+  return cell.matches(FOLDED_SELECTOR) || cell.querySelector(FOLDED_SELECTOR) !== null;
 }
 
 function findTimeline(root: ParentNode | Element): Element | null {
@@ -135,11 +144,16 @@ function syncControl(
     return;
   }
 
-  const label = `${ft(ctx, "Show more posts")} · ${shown}`;
+  const reached = ft(ctx, "You've reached {count} posts.").replace("{count}", String(shown));
+  const more = ft(ctx, "Show {count} more").replace("{count}", String(timelineLimitFor(ctx)));
   if (existing) {
+    const note = existing.querySelector("p");
     const button = existing.querySelector("button");
-    if (button) {
-      button.textContent = label;
+    if (note && note.textContent !== reached) {
+      note.textContent = reached;
+    }
+    if (button && button.textContent !== more) {
+      button.textContent = more;
     }
     // X recycles rows, so the control has to stay immediately before the first held-back post.
     if (existing.nextElementSibling !== firstHidden) {
@@ -154,16 +168,19 @@ function syncControl(
   }
   host.id = CONTROL_ID;
   host.className = "av-timeline-more";
+  const note = timeline.ownerDocument!.createElement("p");
+  note.className = "av-timeline-more-note";
+  note.textContent = reached;
   const button = timeline.ownerDocument!.createElement("button");
   button.type = "button";
   button.className = "av-timeline-more-button";
-  button.textContent = label;
+  button.textContent = more;
   button.addEventListener("click", () => {
     released += timelineLimitFor(ctx);
     ctx.diagnostics.info("Timeline extended", { released, total });
     ctx.requestApply();
   });
-  host.append(button);
+  host.append(note, button);
   firstHidden.parentElement?.insertBefore(host, firstHidden);
 }
 
@@ -192,8 +209,17 @@ const PAGINATION_CSS = `
 
 .av-timeline-more {
   display: flex;
-  justify-content: center;
-  padding: 16px 0 24px;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 16px 28px;
+}
+
+.av-timeline-more-note {
+  margin: 0;
+  color: var(--av-muted, rgb(113, 118, 123));
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .av-timeline-more-button {
