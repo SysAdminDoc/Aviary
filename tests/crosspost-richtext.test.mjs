@@ -129,6 +129,60 @@ test("text that only looks like a link, a mention or a hashtag stays plain", asy
   assert.ok(!("facets" in seen.records[0]));
 });
 
+test("a link on Bluesky ends where X ends it, next to Japanese text, quotes and brackets", async () => {
+  const link = "https://example.com/a?b=1";
+  for (const [text, shown, uri = shown] of [
+    [`詳細は${link}です`, link],
+    [`詳細は${link}。次の話`, link],
+    [`「${link}」を見て`, link],
+    [`"${link}" she wrote`, link],
+    [`look ${link}!!`, link],
+    [`(${link})(`, link],
+    [`詳細はexample.org/xです`, "example.org/x", "https://example.org/x"],
+    [`“example.org” it says`, "example.org", "https://example.org"],
+    ["see https://en.wikipedia.org/wiki/Heron_(bird).", "https://en.wikipedia.org/wiki/Heron_(bird)"],
+    ["(see https://en.wikipedia.org/wiki/Heron_(bird))", "https://en.wikipedia.org/wiki/Heron_(bird)"],
+    ["https://fr.wikipedia.org/wiki/Hérons, oui", "https://fr.wikipedia.org/wiki/Hérons"],
+    ["https://日本語.jp/aです", "https://日本語.jp/a"]
+  ]) {
+    const { seen } = await toBluesky(text);
+    assert.deepEqual(linked(seen.records[0]), [[shown, "link", uri]], text);
+  }
+  // Letters or an @ right before it make it part of something else.
+  const { seen } = await toBluesky("xhttps://example.com/a and @https://example.com/b, сайтexample.com");
+  assert.deepEqual(linked(seen.records[0]), []);
+});
+
+test("a link too long for one Bluesky post leads to its whole address whatever stands next to it", async () => {
+  const long = `https://example.com/?q=${"a".repeat(400)}`;
+  const shown = `${long.slice(0, 60)}…`;
+  for (const [before, after] of [["", ""], ["詳細は", "です"], ["", "。次の話"], ["「", "」"], ['"', '" she wrote'], ["look ", "!!"], ["(", ")"]]) {
+    const { seen } = await toBluesky(`${before}${long}${after}`);
+    assert.deepEqual(seen.records.map((record) => record.text), [`${before}${shown}${after}`]);
+    assert.deepEqual(linked(seen.records[0]), [[shown, "link", long]], `${before}…${after}`);
+  }
+  const bare = long.replace("https://", "");
+  const typed = await toBluesky(`詳細は${bare}です`);
+  assert.deepEqual(linked(typed.seen.records[0]), [[`${bare.slice(0, 60)}…`, "link", long]]);
+  const { seen } = await toBluesky(`${long}です ${long}b。 ${long}`);
+  assert.deepEqual(linked(seen.records[0]), [
+    [shown, "link", long],
+    [`${shown}2`, "link", `${long}b`],
+    [shown, "link", long]
+  ]);
+});
+
+test("a shortened link stays in one post with its ellipsis", async () => {
+  const long = `https://example.com/?q=${"a".repeat(400)}`;
+  const shown = `${long.slice(0, 60)}…`;
+  for (const words of [238, 239, 240]) {
+    const { seen } = await toBluesky(`${"あ".repeat(words)}${long}です`);
+    const posts = seen.records.map(linked).filter((links) => links.length > 0);
+    assert.deepEqual(posts, [[[shown, "link", long]]], `${words} characters before it`);
+    assert.equal(seen.records.map((record) => record.text).join(""), `${"あ".repeat(words)}${shown}です`);
+  }
+});
+
 test("a link is never cut in half between two posts", async () => {
   const link = `https://example.com/${"a".repeat(60)}`;
   const words = "word ".repeat(56);
@@ -136,6 +190,13 @@ test("a link is never cut in half between two posts", async () => {
   assert.equal(seen.records.length, 2);
   assert.deepEqual(linked(seen.records[0]), []);
   assert.deepEqual(linked(seen.records[1]), [[link, "link", link]]);
+
+  const bare = link.replace("https://", "");
+  const typed = await toBluesky(`${"あ".repeat(290)}${bare}`);
+  assert.deepEqual(typed.seen.records.map(linked), [[], [[bare, "link", link]]]);
+  // Mastodon makes no link of it, so it costs its own length there and not a link's 23.
+  const { seen: mastodon } = await toMastodon(`${"あ".repeat(440)}${bare}`);
+  assert.deepEqual(mastodon.statuses.map((status) => status.status), ["あ".repeat(440), bare]);
 });
 
 test("a link longer than a whole Bluesky post is shown short and still leads to the full address", async () => {

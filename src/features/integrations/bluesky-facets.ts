@@ -4,12 +4,21 @@ export interface BlueskyFacet {
   features: [{ $type: string; uri?: string; did?: string; tag?: string }];
 }
 
-// The patterns are the ones Bluesky's own composer uses (`rich-text/detection.ts` in
-// bluesky-social/atproto, read 2026-12-23), so a post reads the same as one written there. Names with a hyphen or a leading digit are added.
+// Mentions and tags use the patterns of Bluesky's own composer (`rich-text/detection.ts` in
+// bluesky-social/atproto, read 2026-12-23), so a post reads the same as one written there.
 const MENTION = /(^|\s|\()@([a-zA-Z0-9.-]+)\b/g;
-const LINK = /(^|\s|\()(https?:\/\/\S+|([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)\S*)/gi;
 const TAG = /(^|\s)[#＃]((?!\ufe0f)[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]*[^\d\s\p{P}\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]+[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]*)/gu;
 const CASHTAG = /(^|\s|\()\$([A-Za-z][A-Za-z0-9]{0,4})(?=\s|$|[.,;:!?)"'\u2019])/g;
+
+// The text was written for X, so a link ends where X ends it (`validGeneralUrlPathChars` in
+// twitter/twitter-text, read 2026-12-23): Latin and Cyrillic letters go on, "。" and "です" don't.
+const IN_LINK = String.raw`[!#-;=?-\[\]_a-z|~\u00c0-\u024f\u0300-\u036f\u0400-\u04ff\u1e00-\u1eff\u2013]`;
+const HOST = String.raw`(?:(?:[\p{L}\p{M}\p{N}-]+\.)+[a-z][a-z0-9-]*|[a-z0-9])`;
+const LINK = new RegExp(
+  String.raw`(?<![a-z0-9@＠$#＃])https?:\/\/${HOST}${IN_LINK}*` +
+    String.raw`|(?<=^|[\s(]|[^\0-\u04ff])([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)${IN_LINK}*`,
+  "giu"
+);
 
 const HANDLE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -24,6 +33,50 @@ const LINKED_ENDINGS = new Set(
 
 const utf8 = new TextEncoder();
 
+export interface FoundLink {
+  index: number;
+  /** The link as it stands in the text. */
+  shown: string;
+  uri: string;
+  /** Written without "https://", which Bluesky makes a link and Mastodon doesn't. */
+  bare: boolean;
+}
+
+/** @param fullLinks Where a link that was shortened to fit really leads, by how it's shown. */
+export function findLinks(text: string, fullLinks: ReadonlyMap<string, string> = new Map()): FoundLink[] {
+  // The longest first, because "…" is also how "…2" starts.
+  const shortened = Array.from(fullLinks).sort(([left], [right]) => right.length - left.length);
+  const links: FoundLink[] = [];
+  for (const match of text.matchAll(LINK)) {
+    const { index } = match;
+    const [short, full] = shortened.find(([shown]) => text.startsWith(shown, index)) ?? [];
+    if (short && full) {
+      links.push({ index, shown: short, uri: full, bare: false });
+      continue;
+    }
+    const domain = match[1];
+    // An address such as "me.dev@example.com" and a missing space ("done.it's") aren't links.
+    if (domain && !/^(?:[/?#:]|[.,;:!?)]*$)/.test(match[0].slice(domain.length))) continue;
+    if (domain && !LINKED_ENDINGS.has(domain.split(".").at(-1)!.toLowerCase())) continue;
+    const shown = withoutTrailingMarks(match[0]);
+    links.push({ index, shown, uri: domain ? `https://${shown}` : shown, bare: domain !== undefined });
+  }
+  return links;
+}
+
+/** Leaves off what belongs to the sentence: "!!", a quote, and a ")" that was opened before the link. */
+function withoutTrailingMarks(link: string): string {
+  let unopened = link.split(")").length - link.split("(").length;
+  let end = link.length;
+  for (; end > 0; end -= 1) {
+    const last = link[end - 1]!;
+    if (last === ")" ? unopened <= 0 : /[\p{L}\p{M}\p{N}_/#=&+-]/u.test(last)) break;
+    if (last === ")") unopened -= 1;
+    if (last === "(") unopened += 1;
+  }
+  return link.slice(0, end);
+}
+
 /** The Bluesky handles a post names. X's own handles have no dot, so they're never among them. */
 export function mentionedHandles(text: string): string[] {
   const handles = Array.from(text.matchAll(MENTION), (match) => match[2]!.toLowerCase());
@@ -32,7 +85,6 @@ export function mentionedHandles(text: string): string[] {
 
 /**
  * @param dids Account ids by handle. A mention that isn't in here stays plain text.
- * @param fullLinks Where a link that was shortened to fit really leads.
  */
 export function blueskyFacets(
   text: string,
@@ -51,15 +103,8 @@ export function blueskyFacets(
       add(match.index + match[1]!.length, match[2]!.length + 1, { $type: "app.bsky.richtext.facet#mention", did });
     }
   }
-  for (const match of text.matchAll(LINK)) {
-    const domain = match[3];
-    // An address such as "me.dev@example.com" and a missing space ("done.it's") aren't links.
-    if (domain && !/^(?:[/?#:]|[.,;:!?)]*$)/.test(match[2]!.slice(domain.length))) continue;
-    if (domain && !LINKED_ENDINGS.has(domain.split(".").at(-1)!.toLowerCase())) continue;
-    let shown = match[2]!.replace(/[.,;:!?]$/, "");
-    if (shown.endsWith(")") && !shown.includes("(")) shown = shown.slice(0, -1);
-    const uri = domain ? `https://${shown}` : (fullLinks.get(shown) ?? shown);
-    add(match.index + match[1]!.length, shown.length, { $type: "app.bsky.richtext.facet#link", uri });
+  for (const { index, shown, uri } of findLinks(text, fullLinks)) {
+    add(index, shown.length, { $type: "app.bsky.richtext.facet#link", uri });
   }
   for (const match of text.matchAll(TAG)) {
     const tag = match[2]!.replace(/\p{P}+$/u, "");

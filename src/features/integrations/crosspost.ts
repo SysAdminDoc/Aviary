@@ -1,7 +1,7 @@
 import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
 import { imageFilename, smallerImageUrls } from "../media/urls.ts";
-import { blueskyFacets, mentionedHandles } from "./bluesky-facets.ts";
+import { blueskyFacets, findLinks, mentionedHandles } from "./bluesky-facets.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
 
 export type CrosspostTarget = "bluesky" | "mastodon";
@@ -60,6 +60,8 @@ interface LengthRules {
   /** What the service charges for a link, when that isn't the link's own length. */
   linkCost?: number;
   maxBytes?: number;
+  /** Links that were shortened to fit, so they're kept in one piece too. */
+  fullLinks?: ReadonlyMap<string, string>;
 }
 
 export function splitForThread(text: string): string[] {
@@ -83,16 +85,16 @@ function graphemes(text: string): string[] {
 }
 
 /** The smallest pieces a post can be split into, with what each one costs. A link is one piece. */
-function postUnits(text: string, limit: number, linkCost?: number): { text: string; cost: number }[] {
+function postUnits(text: string, limit: number, rules: LengthRules): { text: string; cost: number }[] {
   const plain = (part: string): { text: string; cost: number }[] =>
     graphemes(part).map((unit) => ({ text: unit, cost: 1 }));
   const units: { text: string; cost: number }[] = [];
   let from = 0;
-  for (const match of text.matchAll(/https?:\/\/[!-~]*[\w/#=&-]/gi)) {
-    const cost = linkCost ?? match[0].length;
+  for (const { index, shown, bare } of findLinks(text, rules.fullLinks)) {
+    const cost = bare ? shown.length : (rules.linkCost ?? shown.length);
     if (cost > limit) continue;
-    units.push(...plain(text.slice(from, match.index)), { text: match[0], cost });
-    from = match.index + match[0].length;
+    units.push(...plain(text.slice(from, index)), { text: shown, cost });
+    from = index + shown.length;
   }
   return units.concat(plain(text.slice(from)));
 }
@@ -105,7 +107,7 @@ function postUnits(text: string, limit: number, linkCost?: number): { text: stri
  * on splitForThread had promised this since the feature shipped.
  */
 export function chunkToLimit(text: string, limit: number, rules: LengthRules = {}): string[] {
-  const units = postUnits(text, limit, rules.linkCost);
+  const units = postUnits(text, limit, rules);
   const maxBytes = rules.maxBytes ?? Number.POSITIVE_INFINITY;
   const encoder = new TextEncoder();
 
@@ -143,16 +145,19 @@ export function chunkToLimit(text: string, limit: number, rules: LengthRules = {
  */
 function shortenLongLinks(text: string, limit: number): { text: string; fullLinks: Map<string, string> } {
   const fullLinks = new Map<string, string>();
-  const shortened = text.replace(/https?:\/\/[!-~]*[\w/#=&-]/gi, (link) => {
-    if (link.length <= limit) return link;
+  let shortened = "";
+  let from = 0;
+  for (const { index, shown: link, uri } of findLinks(text)) {
+    if (link.length <= limit) continue;
     let shown = `${link.slice(0, 60)}…`;
-    for (let copy = 2; (fullLinks.get(shown) ?? link) !== link; copy += 1) {
+    for (let copy = 2; (fullLinks.get(shown) ?? uri) !== uri; copy += 1) {
       shown = `${link.slice(0, 60)}…${copy}`;
     }
-    fullLinks.set(shown, link);
-    return shown;
-  });
-  return { text: shortened, fullLinks };
+    fullLinks.set(shown, uri);
+    shortened += text.slice(from, index) + shown;
+    from = index + link.length;
+  }
+  return { text: shortened + text.slice(from), fullLinks };
 }
 
 export function segmentsForTarget(
@@ -211,7 +216,10 @@ async function postToBluesky(
     return { ok: false, target: "bluesky", error: "Bluesky service must use HTTPS (or loopback HTTP)." };
   }
   const { text, fullLinks } = shortenLongLinks(request.text, TARGET_LIMITS.bluesky);
-  const segments = segmentsForTarget(text, "bluesky", request.asThread === true);
+  const segments = segmentsForTarget(text, "bluesky", request.asThread === true, TARGET_LIMITS.bluesky, {
+    maxBytes: BLUESKY_MAX_BYTES,
+    fullLinks
+  });
   const { attachment } = request;
   // Declared outside the try: a throw mid-thread has still published everything before it, and
   // the catch has to be able to say so.
