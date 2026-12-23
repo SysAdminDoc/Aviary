@@ -347,7 +347,9 @@ function contextFor(pageBridge) {
       privacy: { blockAnalyticsBeacons: false },
       export: { preserveRawPayloads: false },
       media: { buttons: false },
-      performance: { forceVideoQuality: false }
+      performance: { forceVideoQuality: false },
+      appearance: { showViewCounts: false },
+      links: { cleanShareButtons: false }
     },
     diagnostics: { info() {}, warn() {}, error() {} }
   };
