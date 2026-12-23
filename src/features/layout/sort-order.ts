@@ -26,6 +26,11 @@ let returnedTo: string | null = null;
 let settledSearch: string | null = null;
 let settledPost: string | null = null;
 let settledButtons = new WeakSet<Element>();
+let settledMedia: string | null = null;
+/** The profile whose Media is on photos, so an address without them means the reader chose videos. */
+let photosOf: string | null = null;
+/** The profile the reader switched to videos, until another one's Media is opened. */
+let videosOf: string | null = null;
 /** Changes whenever a running choice has to stop. */
 let currentRun: object | null = null;
 /** The history entry a press of ours started from, until X adds the one it leads to. */
@@ -34,13 +39,13 @@ let pressedFrom: { key: string; leadsTo: (address: URL) => boolean } | null = nu
 const hops = new Map<string, string>();
 
 /**
- * Opens a new search on Latest and an opened post's replies in the preferred order, by pressing the
- * tab and the menu X already has for it. Each is done once per search or post, so what the reader
- * picks afterwards stays.
+ * Opens a new search on Latest, an opened post's replies in the preferred order and a profile's
+ * Media on photos, by pressing the tab or menu X already has for it. Each is done once per search,
+ * post or visit, so what the reader picks afterwards stays.
  */
 export const sortOrderFeature: FeatureModule = {
   id: "layout.sortOrder",
-  title: "Search and reply order",
+  title: "Search, reply and media order",
   category: "layout",
 
   init() {
@@ -50,8 +55,8 @@ export const sortOrderFeature: FeatureModule = {
   },
 
   apply(ctx: FeatureContext) {
-    const { searchLatest, replyOrder } = ctx.settings.layout;
-    if (!searchLatest && replyOrder === "default") {
+    const { searchLatest, replyOrder, mediaPhotos } = ctx.settings.layout;
+    if (!searchLatest && replyOrder === "default" && !mediaPhotos) {
       stop();
       return;
     }
@@ -59,6 +64,7 @@ export const sortOrderFeature: FeatureModule = {
     if (returnedTo !== location.href) returnedTo = null;
     if (searchLatest) openLatest(ctx);
     if (replyOrder !== "default") orderReplies(ctx, REPLY_PLACE[replyOrder]);
+    if (mediaPhotos) openPhotos(ctx);
   },
 
   destroy() {
@@ -76,6 +82,9 @@ function stop(): void {
   settledSearch = null;
   settledPost = null;
   settledButtons = new WeakSet();
+  settledMedia = null;
+  photosOf = null;
+  videosOf = null;
   currentRun = null;
   pressedFrom = null;
   hops.clear();
@@ -180,7 +189,13 @@ function orderReplies(ctx: FeatureContext, place: number): void {
   // Still the same button after a photo or the composer closes over it on the older client.
   if (settledButtons.has(button)) return;
   settledButtons.add(button);
-  void chooseReplyOrder(ctx, id, place);
+  void chooseFromMenu(ctx, {
+    name: "reply order",
+    here: (address) => openedPost(address) === id,
+    opener: () => replyOrderButton(id),
+    item: (menu) => menuItems(menu, 3)?.items[place] ?? null,
+    leadsTo: (address) => openedPost(address) === id && address.searchParams.has("sort_replies")
+  });
 }
 
 /** The post a page is about. A photo, a quotes list and the like have an address of their own. */
@@ -203,19 +218,89 @@ function replyOrderButton(id: string): HTMLElement | null {
   );
 }
 
-/** The three orders, or null when the menu holds anything else (or nothing yet). */
-function replyOrders(menu: Element): HTMLElement[] | null {
-  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]'));
-  // An ordinary menu has an icon on every row. Here only the current order carries a check mark.
-  const current = items.filter((item) =>
-    item.getAttribute("role") === "menuitemradio" ? item.getAttribute("aria-checked") === "true" : item.querySelector("svg")
-  );
-  return items.length === 3 && current.length === 1 ? items : null;
+// ---------------------------------------------------------------------------------------------
+// Media
+
+/**
+ * The older client opens Media on videos (`/media`) and has photos behind a menu on the selected
+ * tab (`/media?filter=photo`). The rebuilt one opens on photos by itself. The older client's menu is
+ * described in the notes of HassakuTb/TwitterImageDownloader2 and App-Grove/AppGrove-s-UserScripts.
+ */
+function openPhotos(ctx: FeatureContext): void {
+  const address = new URL(location.href);
+  const profile = mediaOf(address);
+  if (!profile || isRewrittenXClient()) {
+    settledMedia = null;
+    photosOf = null;
+    return;
+  }
+  if (videosOf !== profile) videosOf = null;
+  if (address.searchParams.has("filter")) {
+    photosOf = profile;
+    return;
+  }
+  if (!returnedTo && photosOf === profile) videosOf = profile;
+  if (returnedTo || videosOf === profile || settledMedia === profile || !mediaTab(profile)) return;
+  settledMedia = profile;
+  void chooseFromMenu(ctx, {
+    name: "Media",
+    here: (at) => mediaOf(at) === profile,
+    opener: () => {
+      // Until the tab is the selected one, a press only goes to it.
+      const tab = mediaTab(profile);
+      return tab?.getAttribute("aria-selected") === "true" && tab.getAttribute("aria-haspopup") === "menu" ? tab : null;
+    },
+    item: (menu) => {
+      // Videos, the page this is, then Photos.
+      const choices = menuItems(menu, 2);
+      return choices && choices.current === choices.items[0] ? choices.items[1]! : null;
+    },
+    leadsTo: (at) => mediaOf(at) === profile && at.searchParams.get("filter") === "photo"
+  });
 }
 
-async function chooseReplyOrder(ctx: FeatureContext, id: string, place: number): Promise<void> {
+/** The profile whose Media tab an address is for. */
+function mediaOf({ pathname }: URL): string | null {
+  return /^\/([^/]+)\/media\/?$/.exec(pathname)?.[1]?.toLowerCase() ?? null;
+}
+
+function mediaTab(profile: string): HTMLElement | null {
+  return (
+    Array.from(document.querySelectorAll<HTMLAnchorElement>('[role="tablist"] a[role="tab"][href]')).find(
+      (tab) => mediaOf(new URL(tab.href)) === profile
+    ) ?? null
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// X's menus
+
+interface MenuChoice {
+  /** What is being chosen, for the diagnostics. */
+  name: string;
+  /** Whether an address is still the page the choice is for. */
+  here(address: URL): boolean;
+  /** The control that opens the menu, once it does. */
+  opener(): HTMLElement | null;
+  /** The item to press, or null when the menu holds anything else (or nothing yet). */
+  item(menu: Element): HTMLElement | null;
+  /** Whether an address is where the item leads, in a client that keeps the choice there. */
+  leadsTo(address: URL): boolean;
+}
+
+/** A menu of `size` items with one marked as current, or null when it's any other menu. */
+function menuItems(menu: Element, size: number): { items: HTMLElement[]; current: HTMLElement } | null {
+  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]'));
+  // An ordinary menu has an icon on every row. Here only the current choice carries a check mark.
+  const [current, second] = items.filter((item) =>
+    item.getAttribute("role") === "menuitemradio" ? item.getAttribute("aria-checked") === "true" : item.querySelector("svg")
+  );
+  return items.length === size && current && !second ? { items, current } : null;
+}
+
+async function chooseFromMenu(ctx: FeatureContext, choice: MenuChoice): Promise<void> {
   const run = (currentRun = {});
-  const wanted = (): boolean => currentRun === run && openedPost(new URL(location.href)) === id;
+  const wanted = (): boolean => currentRun === run && choice.here(new URL(location.href));
   const focused = document.activeElement;
   // The menu opens and closes within a moment, so it isn't shown.
   const cover = document.createElement("style");
@@ -227,19 +312,19 @@ async function chooseReplyOrder(ctx: FeatureContext, id: string, place: number):
   try {
     while (!chosen && wanted() && Date.now() < giveUpAt) {
       const menu = document.querySelector(MENU);
-      const orders = menu && cover.isConnected ? replyOrders(menu) : null;
-      if (orders) {
-        press(orders[place]!, (address) => openedPost(address) === id && address.searchParams.has("sort_replies"));
+      const item = menu && cover.isConnected ? choice.item(menu) : null;
+      if (item) {
+        press(item, choice.leadsTo);
         chosen = true;
       } else if (menu && cover.isConnected) {
         filledBy ||= Date.now() + MENU_FILL_MS;
         if (Date.now() > filledBy) break;
       } else if (!menu && Date.now() >= pressAt) {
         // A menu that was open before the first press is the reader's, and this waits for it.
-        const button = replyOrderButton(id);
-        if (button) {
+        const opener = choice.opener();
+        if (opener) {
           document.head.append(cover);
-          button.click();
+          opener.click();
           pressAt = Date.now() + PRESS_AGAIN_MS;
           continue;
         }
@@ -247,23 +332,23 @@ async function chooseReplyOrder(ctx: FeatureContext, id: string, place: number):
       await pause(LOOK_EVERY_MS);
     }
     if (!chosen && wanted()) {
-      ctx.diagnostics.warn("The reply order menu wasn't recognized", { feature: "layout.sortOrder" });
+      ctx.diagnostics.warn("X's menu wasn't recognized", { feature: "layout.sortOrder", menu: choice.name });
     }
-    if (cover.isConnected) await putAway(id, chosen, focused);
+    if (cover.isConnected) await putAway(choice, chosen, focused);
   } finally {
     cover.remove();
   }
 }
 
 /** Waits for the menu to close, closing it if nothing was chosen, and gives the focus back. */
-async function putAway(id: string, chosen: boolean, focused: Element | null): Promise<void> {
-  if (!chosen && document.querySelector(MENU)) replyOrderButton(id)?.click();
+async function putAway(choice: MenuChoice, chosen: boolean, focused: Element | null): Promise<void> {
+  if (!chosen && document.querySelector(MENU)) choice.opener()?.click();
   for (let waited = 0; waited < 1000 && document.querySelector(MENU); waited += LOOK_EVERY_MS) await pause(LOOK_EVERY_MS);
   await pause(LOOK_EVERY_MS);
-  const button = document.activeElement;
-  if (!(button instanceof HTMLElement) || button !== replyOrderButton(id)) return;
+  const opener = document.activeElement;
+  if (!(opener instanceof HTMLElement) || opener !== choice.opener()) return;
   if (focused instanceof HTMLElement && focused.isConnected && focused !== document.body) focused.focus({ preventScroll: true });
-  else button.blur();
+  else opener.blur();
 }
 
 function pause(ms: number): Promise<void> {

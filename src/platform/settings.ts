@@ -332,6 +332,8 @@ export interface AviarySettings {
     searchLatest: boolean;
     /** Pick this order in X's own menu when a post is opened. */
     replyOrder: ReplyOrder;
+    /** Open a profile's Media tab on photos where X opens it on videos. */
+    mediaPhotos: boolean;
     /** Cover the reading column outside the window below. Local only; nothing is blocked. */
     focusMode: boolean;
     /** Start of the allowed reading window, "HH:MM" local time. */
@@ -567,6 +569,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     forYouLockUntil: 0,
     searchLatest: false,
     replyOrder: "default",
+    mediaPhotos: false,
     openFromReplyOnly: false,
     focusMode: false,
     focusStart: "09:00",
@@ -1003,6 +1006,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
       ),
       searchLatest: booleanValue(layout.searchLatest, DEFAULT_SETTINGS.layout.searchLatest),
       replyOrder: enumValue(layout.replyOrder, REPLY_ORDERS, DEFAULT_SETTINGS.layout.replyOrder),
+      mediaPhotos: booleanValue(layout.mediaPhotos, DEFAULT_SETTINGS.layout.mediaPhotos),
       openFromReplyOnly: booleanValue(
         layout.openFromReplyOnly,
         DEFAULT_SETTINGS.layout.openFromReplyOnly

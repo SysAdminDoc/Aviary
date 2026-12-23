@@ -8,12 +8,14 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 
 /**
- * Search on Latest, and replies in the order the reader prefers, both through X's own controls.
+ * Search on Latest, replies in the order the reader prefers and a profile's Media on photos, all
+ * through X's own controls.
  *
  * `x` below is a small stand-in for each of X's clients: it owns the history, draws the search tabs
  * and the opened post, and opens a menu when the reply order button is pressed. The rebuilt client
  * keeps the reply order in the address (`sort_replies`), the older one keeps it in memory. Both list
- * the orders as relevant, recent, liked.
+ * the orders as relevant, recent, liked. The older client opens `/media` on videos, and pressing the
+ * tab again opens a menu with Videos and Photos (`?filter=photo`). The rebuilt one starts on photos.
  */
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,6 +60,9 @@ function installX(client) {
     foreignMenu: false,
     noReplies: false,
     photoShowsPost: false,
+    kinds: ["video", "photo"],
+    tabHasMenu: true,
+    tabDelay: 0,
     menuDelay: rebuilt ? 0 : 60,
     go(to) {
       history.pushState({}, "", to);
@@ -74,6 +79,11 @@ function installX(client) {
     },
     choose(index) {
       document.querySelector("#sort").click();
+      return new Promise((done) => setTimeout(() => { items()[index].click(); done(); }, x.menuDelay + 20));
+    },
+    media: () => (/\/media$/.test(location.pathname) ? new URLSearchParams(location.search).get("filter") ?? (rebuilt ? "photo" : "video") : null),
+    chooseMedia(index) {
+      document.querySelector("#media").click();
       return new Promise((done) => setTimeout(() => { items()[index].click(); done(); }, x.menuDelay + 20));
     },
     draw
@@ -101,6 +111,25 @@ function installX(client) {
         return `<div role="presentation"><a role="tab" aria-selected="${on}" href="${location.pathname}?${next}">${name}</a></div>`;
       });
       app.innerHTML = `<div ${rebuilt ? 'data-app-frame=""' : 'data-testid="primaryColumn"'}><main><div role="tablist">${tabs.join("")}</div></main></div>`;
+      return;
+    }
+    const profile = /^\/(alice|bob)(?:\/media)?$/i.exec(location.pathname)?.[1].toLowerCase();
+    if (profile) {
+      const onMedia = location.pathname.endsWith("/media");
+      const filter = params.get("filter");
+      app.innerHTML = `<div ${rebuilt ? 'data-app-frame=""' : 'data-testid="primaryColumn"'}><main><div role="tablist">
+        <div role="presentation"><a id="posts" role="tab" href="/${profile}" aria-haspopup="menu" aria-expanded="false" aria-selected="${!onMedia}">Posts<svg></svg></a></div>
+        <div role="presentation"><a id="media" role="tab" href="/${profile}/media${filter ? `?filter=${filter}` : ""}" ${x.tabHasMenu ? 'aria-haspopup="menu" aria-expanded="false"' : ""} aria-selected="${onMedia && !x.tabDelay}">Media<svg></svg></a></div>
+        </div></main></div>`;
+      const tab = document.querySelector("#media");
+      if (onMedia && x.tabDelay) setTimeout(() => tab.setAttribute("aria-selected", "true"), x.tabDelay);
+      tab.addEventListener("click", (event) => {
+        // The selected tab opens its menu. Any other press follows the link.
+        if (tab.getAttribute("aria-selected") !== "true") return;
+        event.preventDefault();
+        event.stopPropagation();
+        press(event);
+      });
       return;
     }
     // A photo viewer can hold the whole post beside the photo.
@@ -133,8 +162,9 @@ function installX(client) {
     const layers = document.querySelector("#layers");
     if (trigger.getAttribute("aria-expanded") === "true") return close();
     trigger.setAttribute("aria-expanded", "true");
-    const names = x.foreignMenu ? ["Edit", "Pin", "Delete"] : ["Relevant", "Recent", "Likes"];
-    const now = ["relevant", "recent", "liked"].indexOf(x.shownOrder());
+    const forMedia = trigger.id === "media";
+    const names = x.foreignMenu ? ["Edit", "Pin", "Delete"] : forMedia ? x.kinds : ["Relevant", "Recent", "Likes"];
+    const now = forMedia ? x.kinds.indexOf(x.media()) : ["relevant", "recent", "liked"].indexOf(x.shownOrder());
     const check = (index) => (x.foreignMenu || index === now ? "<svg></svg>" : "");
     const list = names.map((name, index) =>
       rebuilt && !x.foreignMenu
@@ -151,6 +181,11 @@ function installX(client) {
         x.picked.push(names[index]);
         close();
         if (x.foreignMenu || index === now) return;
+        if (forMedia) {
+          history.pushState({}, "", `${location.pathname}${x.kinds[index] === "video" ? "" : `?filter=${x.kinds[index]}`}`);
+          draw();
+          return;
+        }
         if (!rebuilt) {
           x.order = index;
           return;
@@ -207,21 +242,25 @@ async function open(client, address, layout) {
     requests.push(route.request().url());
     return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>X</title><body></body>" });
   });
+  const start = async () => {
+    await page.addScriptTag({ path: bundle });
+    await page.evaluate(installX, client);
+    await page.evaluate(installAviary, layout);
+    requests.length = 0;
+  };
   await page.goto(`https://x.com${address}`);
-  await page.addScriptTag({ path: bundle });
-  await page.evaluate(installX, client);
-  await page.evaluate(installAviary, layout);
-  requests.length = 0;
-  return { page, requests, go: (to) => page.evaluate((next) => x.go(next), to), read: (fn, arg) => page.evaluate(fn, arg) };
+  await start();
+  return { reload: async () => { await page.reload(); await start(); }, page, requests, go: (to) => page.evaluate((next) => x.go(next), to), read: (fn, arg) => page.evaluate(fn, arg) };
 }
 
 /** Long enough for a pass and a menu that fills in late; only used to show that nothing happened. */
 const settle = (page) => page.waitForTimeout(500);
 const onTab = (page, name) => page.waitForFunction((wanted) => x.selected() === wanted, name, { timeout: 4000 });
+const onMedia = (page, name) => page.waitForFunction((wanted) => x.media() === wanted, name, { timeout: 4000 });
 const inOrder = (page, name) => page.waitForFunction((wanted) => x.shownOrder() === wanted, name, { timeout: 4000 });
 
 for (const client of ["rebuilt", "older"]) {
-  test(`${client} client: with both settings off nothing is pressed`, async () => {
+  test(`${client} client: with the settings off nothing is pressed`, async () => {
     const { page, go, read } = await open(client, "/home", {});
     await go("/search?q=cats&src=typed_query");
     await settle(page);
@@ -229,6 +268,9 @@ for (const client of ["rebuilt", "older"]) {
     await go(POST);
     await settle(page);
     assert.deepEqual(await read(() => [x.opened, x.shownOrder()]), [0, "relevant"]);
+    await go("/alice/media");
+    await settle(page);
+    assert.equal(await read(() => x.opened), 0);
     await page.close();
   });
 
@@ -439,16 +481,153 @@ test("older client: Back to a post it has forgotten uses the chosen order again"
   await page.close();
 });
 
-test("both settings start off and unknown orders fall back to X's", async () => {
+test("older client: a profile's Media opens on photos, and Back returns to the profile", async () => {
+  const { page, requests, go, read } = await open("older", "/home", { mediaPhotos: true });
+  await go("/alice");
+  await settle(page);
+  assert.equal(await read(() => x.opened), 0, "the Posts tab has a menu too, and it isn't this one");
+  await read(() => x.tab("Media"));
+  await onMedia(page, "photo");
+  await settle(page);
+  const after = await read(() => ({
+    opened: x.opened,
+    picked: x.picked,
+    menus: document.querySelectorAll('[role="menu"]').length,
+    opacity: x.sawMenu,
+    styles: document.querySelectorAll("style").length,
+    warnings: aviary.warnings
+  }));
+  assert.deepEqual(after, { opened: 1, picked: ["photo"], menus: 0, opacity: ["0"], styles: 0, warnings: [] });
+  await page.goBack();
+  await page.waitForFunction(() => location.pathname === "/alice", null, { timeout: 4000 });
+  await settle(page);
+  assert.equal(await read(() => location.pathname), "/alice");
+  assert.deepEqual(requests, [], "the feature sends nothing of its own");
+
+  // Going back wasn't a choice of videos, and neither is leaving through another tab.
+  for (const visit of ["after Back", "after Posts"]) {
+    await read(() => x.tab("Media"));
+    await onMedia(page, "photo");
+    await settle(page);
+    assert.equal(await read(() => x.media()), "photo", visit);
+    await read(() => x.tab("Posts"));
+    await settle(page);
+  }
+  await page.close();
+});
+
+test("older client: Videos chosen afterwards stays until another profile's Media is opened", async () => {
+  const { page, go, read } = await open("older", "/alice", { mediaPhotos: true });
+  await read(() => x.tab("Media"));
+  await onMedia(page, "photo");
+  await settle(page);
+  await read(() => x.chooseMedia(0));
+  await settle(page);
+  assert.equal(await read(() => x.media()), "video", "the reader's own choice must stay");
+
+  await go(POST);
+  await settle(page);
+  await page.goBack();
+  await settle(page);
+  assert.equal(await read(() => x.media()), "video", "Back from a post");
+  await read(() => x.tab("Posts"));
+  await settle(page);
+  await read(() => x.tab("Media"));
+  await settle(page);
+  assert.equal(await read(() => x.media()), "video", "Media opened again on the same profile");
+
+  await go("/bob/media");
+  await onMedia(page, "photo");
+  await go("/alice/media");
+  await onMedia(page, "photo");
+
+  await settle(page);
+  await read(() => x.chooseMedia(0));
+  await settle(page);
+  await read(() => { aviary.settings.layout.mediaPhotos = false; aviary.pass(); aviary.settings.layout.mediaPhotos = true; aviary.pass(); });
+  await onMedia(page, "photo");
+  await page.close();
+});
+
+test("older client: Media that names a filter, or that Back or a reload leads to, is left alone", async () => {
+  const { page, go, read, reload } = await open("older", "/alice", { mediaPhotos: true });
+  await go("/alice/media?filter=video");
+  await settle(page);
+  assert.deepEqual(await read(() => [x.opened, x.media()]), [0, "video"]);
+  await read(() => { aviary.settings.layout.mediaPhotos = false; aviary.pass(); });
+  await go("/bob/media");
+  await go("/home");
+  await read(() => { aviary.settings.layout.mediaPhotos = true; aviary.pass(); });
+  await page.goBack();
+  await settle(page);
+  assert.deepEqual(await read(() => [x.opened, x.media()]), [0, "video"], "after Back");
+  await reload();
+  await settle(page);
+  assert.deepEqual(await read(() => [x.opened, x.media()]), [0, "video"], "after a reload");
+  await go("/home");
+  await go("/bob/media");
+  await onMedia(page, "photo");
+  await page.close();
+});
+
+test("older client: the Media tab isn't pressed before it is the selected one", async () => {
+  const { page, go, read } = await open("older", "/alice", { mediaPhotos: true });
+  await read(() => { x.tabDelay = 300; });
+  const before = await read(() => history.length);
+  // An address can be typed in any case. X's tab has the name as the account writes it.
+  await go("/ALICE/media");
+  await onMedia(page, "photo");
+  assert.deepEqual(await read(() => [x.opened, history.length]), [1, before + 2]);
+  await page.close();
+});
+
+for (const [name, change] of [
+  ["with other items", { foreignMenu: true }],
+  ["that starts with Photos", { kinds: ["photo", "video"] }],
+  ["with a third choice", { kinds: ["video", "live", "photo"] }]
+]) {
+  test(`older client: a Media menu ${name} is closed untouched`, async () => {
+    const { page, go, read } = await open("older", "/alice", { mediaPhotos: true });
+    await read((wanted) => Object.assign(x, wanted), change);
+    await go("/alice/media");
+    await page.waitForFunction(() => aviary.warnings.length === 1, null, { timeout: 6000 });
+    await settle(page);
+    assert.deepEqual(await read(() => [x.picked, x.media(), document.querySelectorAll('[role="menu"], style').length]), [[], "video", 0]);
+    await page.close();
+  });
+}
+
+test("older client: a selected Media tab without a menu isn't pressed", async () => {
+  const { page, go, read } = await open("older", "/alice", { mediaPhotos: true });
+  await read(() => { x.tabHasMenu = false; });
+  await go("/alice/media");
+  await settle(page);
+  assert.deepEqual(await read(() => [x.opened, x.media()]), [0, "video"]);
+  await page.close();
+});
+
+test("rebuilt client: Media starts on photos by itself, so nothing is pressed", async () => {
+  const { page, go, read } = await open("rebuilt", "/alice", { mediaPhotos: true });
+  await go("/alice/media");
+  await settle(page);
+  assert.deepEqual(await read(() => [x.opened, x.media(), aviary.warnings]), [0, "photo", []]);
+  await page.close();
+});
+
+test("the settings start off and unknown orders fall back to X's", async () => {
   const page = await browser.newPage();
   await page.addScriptTag({ path: bundle });
   const values = await page.evaluate(() => {
     const read = (layout) => {
       const settings = Aviary.normalizeSettings({ layout }).layout;
-      return [settings.searchLatest, settings.replyOrder];
+      return [settings.searchLatest, settings.replyOrder, settings.mediaPhotos];
     };
-    return [read({}), read({ searchLatest: true, replyOrder: "likes" }), read({ searchLatest: "yes", replyOrder: "newest" })];
+    return [
+      read({}),
+      read({ searchLatest: true, replyOrder: "likes", mediaPhotos: true }),
+      read({ searchLatest: "yes", replyOrder: "newest", mediaPhotos: 1 })
+    ];
   });
-  assert.deepEqual(values, [[false, "default"], [true, "likes"], [false, "default"]]);
+  assert.deepEqual(values, [[false, "default", false], [true, "likes", true], [false, "default", false]]);
   await page.close();
 });

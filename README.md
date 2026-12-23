@@ -97,6 +97,9 @@ preset enables both.
 **Show the original of translated posts** switches a post X has translated back to its author's own
 words. It's off by default, and "Show translation" on a post still works.
 
+A search can open on Latest, replies can start with the newest or most liked, and a profile's Media
+can open on photos. Aviary picks each one through X's own tab or menu, and you can still switch.
+
 Switches and fields wait until you choose **Save**. Action buttons run immediately and say what
 they will do. **Revert** restores the saved values. The detailed
 [feature reference](docs/FEATURES.md) explains the individual controls.

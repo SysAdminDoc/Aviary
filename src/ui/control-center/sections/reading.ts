@@ -486,6 +486,15 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
         "Sorts the replies when you open a post. You can still change the order on the post itself."
       ),
       ctx.toggleRow(
+        "Open profile media on Photos",
+        "Shows photos first when you open Media on a profile. If you switch to Videos, that profile stays there.",
+        ctx.options.settings.layout.mediaPhotos,
+        async (checked) => {
+          ctx.options.settings.layout.mediaPhotos = checked;
+          await ctx.save(checked ? "Profile media opens on Photos." : "Profile media opens the way X does it.");
+        }
+      ),
+      ctx.toggleRow(
         "Expand long posts automatically",
         "Presses Show more for you once you stop scrolling. Replies and quoted posts stay as they are.",
         ctx.options.settings.layout.autoExpandPostText,

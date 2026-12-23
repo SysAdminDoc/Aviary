@@ -16,6 +16,7 @@
 - **Searches can open on Latest, and replies can start in the order you like.** Two new choices under Layout, both off by default. A new search opens on Latest, and a post you open sorts its replies by newest or most liked. Aviary uses X's own tab and menu for it, once per search or post, so whatever you pick afterwards stays.
 - **Hide or dim posts X labels as made with AI.** A new choice under Content filters covers posts marked "Made with AI" or "Made with Grok Imagine", and filter rules can ask for the label with `ai is true`. It's off by default and only ever goes by X's label, never by the words or the picture.
 - **Read posts in their author's own words.** "Show the original of translated posts" switches a post back whenever X shows you a translation of it. If you choose "Show translation" on a post, that one stays translated. It's under Layout and off by default.
+- **Open a profile's media on photos.** X shows videos first when you press Media on a profile, with photos behind a menu. Turn on "Open profile media on Photos" under Layout and Aviary picks Photos in that menu for you. If you switch to Videos, that profile stays on videos. X's new site already starts with photos, so nothing changes there. Thanks to HassakuTb and App-Grove, whose public notes describe that menu.
 
 ### Changed
 

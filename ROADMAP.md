@@ -71,13 +71,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F486: Open a profile's Media tab on photos
-  Why: X opens it on videos, and people who follow artists and photographers want photos.
-  Evidence: `insin/control-panel-for-twitter#942` (8 reactions).
-  Touches: a layout feature, settings, nine translations, tests.
-  Acceptance: Opening Media from a profile selects Photos through X's own control. Choosing Videos afterwards is respected until the next profile.
-  Complexity: S
-
 - [ ] P3 — F487: Offer Aviary in Traditional Chinese
   Why: Readers who use X in Traditional Chinese get English or Simplified text.
   Evidence: `insin/control-panel-for-twitter#1024` (3 comments). X publishes a Traditional Chinese catalog, and Aviary has `zh-CN` only.

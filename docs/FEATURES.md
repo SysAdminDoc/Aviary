@@ -75,7 +75,7 @@ Home tab after selecting Following. Every choice is reversible.
 
 ## Reading continuity
 
-Two optional controls reduce the friction of opening posts from a virtual timeline:
+Optional controls reduce the friction of opening posts and pages:
 
 - **Expand long posts automatically** waits until scrolling has been idle for 180 milliseconds,
   then clicks an exact, localized Show more control belonging to the outer post. Controls in quoted
@@ -83,13 +83,17 @@ Two optional controls reduce the friction of opening posts from a virtual timeli
 - **Show the original of translated posts** presses X's own "Show original" on a post it shows
   translated, by the exact label X uses in each of its interface languages. The original is already
   on the page, so nothing is requested. A post you ask X to translate stays translated.
+- **Open searches on Latest**, **Reply order** and **Open profile media on Photos** press the tab or
+  menu X already has, once per search, post or visit to a profile's Media. What you pick afterwards
+  stays, and Back skips the entry X adds for the press. X's rebuilt site starts Media on photos by
+  itself, so the last one only acts on the older site.
 - **Restore position after Back** keeps a route-scoped snapshot in tab session storage for up to 30
   minutes. The snapshot contains an absolute offset and up to six visible post ids with their
   viewport positions. On Back or a browser cache restore, Aviary uses the offset while X rebuilds
   the page and then corrects against the first matching post. Wheel, touch, pointer, and keyboard
   scrolling cancel the operation immediately.
 
-Both controls start off. Quiet Reader enables them. The position snapshots close with the browser
+All of them start off. Quiet Reader enables the first and the last. The position snapshots close with the browser
 tab and are not included in settings or library backups.
 
 ## Privacy Model
