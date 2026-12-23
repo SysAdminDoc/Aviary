@@ -71,13 +71,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F483: Choose how search results and replies are sorted
-  Why: X opens search on Top and replies on its own ranking, and people who want newest first must change it every time.
-  Evidence: `insin/control-panel-for-twitter#1028` asks for Latest search by default. `ZACOOPER5G/x-reply-sorter` exists only for reply order. Nothing in `src/` handles either.
-  Touches: a layout feature, settings, the Page cleanup section, nine translations, tests.
-  Acceptance: Two settings, both off by default. A new search opens on Latest, and choosing Top afterwards is respected. Opening a post uses the chosen reply order. Aviary makes no request of its own.
-  Complexity: S
-
 - [ ] P3 — F484: Hide or dim posts X marks "Made with AI"
   Why: Aviary filters paid partnerships but has no rule for AI-made media.
   Evidence: `insin/control-panel-for-twitter#875` (4 reactions). The label's look on the new client needs live validation.

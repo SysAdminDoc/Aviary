@@ -16,7 +16,8 @@ import {
   FILTER_LIST_LIMITS,
   FILTER_MEDIA_KEYS,
   isEngagementMetric,
-  isFilterReasonMode
+  isFilterReasonMode,
+  type ReplyOrder
 } from "../../../platform/settings.ts";
 import {
   FOR_YOU_LOCK_DURATIONS_MS,
@@ -461,6 +462,29 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
           "action"
         );
       })(),
+      ctx.toggleRow(
+        "Open searches on Latest",
+        "Shows the newest posts first when you search. If you switch to Top, that search stays there.",
+        ctx.options.settings.layout.searchLatest,
+        async (checked) => {
+          ctx.options.settings.layout.searchLatest = checked;
+          await ctx.save(checked ? "New searches open on Latest." : "New searches open on Top.");
+        }
+      ),
+      ctx.selectRow(
+        "Reply order",
+        ctx.options.settings.layout.replyOrder,
+        [
+          ["default", "X's order (default)"],
+          ["recent", "Newest first"],
+          ["likes", "Most liked first"]
+        ],
+        async (value) => {
+          ctx.options.settings.layout.replyOrder = value as ReplyOrder;
+          await ctx.save("Reply order updated.");
+        },
+        "Sorts the replies when you open a post. You can still change the order on the post itself."
+      ),
       ctx.toggleRow(
         "Expand long posts automatically",
         "Presses Show more for you once you stop scrolling. Replies and quoted posts stay as they are.",

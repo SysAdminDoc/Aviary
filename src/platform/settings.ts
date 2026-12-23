@@ -128,6 +128,8 @@ export const EMPTY_CUSTOM_CSS: CustomCssRules = {
 export type RateLimitMode = "conservative" | "balanced";
 export type ReduceMotionMode = "system" | "always" | "never";
 export type FilterAction = "off" | "hide" | "dim";
+/** How an opened post's replies are sorted. `default` leaves X's own order alone. */
+export type ReplyOrder = "default" | "recent" | "likes";
 export type MediaLayout = "default" | "stacked" | "grid";
 export type MediaSidecarFormat = "off" | "text" | "json";
 export type FilterSurface =
@@ -142,6 +144,7 @@ const THEME_IDS: ThemeId[] = ["off", "dim", "lightsOut", "graphite", "plum", "mi
 const RATE_LIMIT_MODES: RateLimitMode[] = ["conservative", "balanced"];
 const REDUCE_MOTION_MODES: ReduceMotionMode[] = ["system", "always", "never"];
 const FILTER_ACTIONS: FilterAction[] = ["off", "hide", "dim"];
+const REPLY_ORDERS: ReplyOrder[] = ["default", "recent", "likes"];
 export const FILTER_SURFACES: FilterSurface[] = [
   "home",
   "status",
@@ -325,6 +328,10 @@ export interface AviarySettings {
     hideForYouTab: boolean;
     /** Epoch ms until which For you stays locked off (0 when unlocked). */
     forYouLockUntil: number;
+    /** Open a new search on X's Latest tab. A tab the reader picks afterwards stays. */
+    searchLatest: boolean;
+    /** Pick this order in X's own menu when a post is opened. */
+    replyOrder: ReplyOrder;
     /** Cover the reading column outside the window below. Local only; nothing is blocked. */
     focusMode: boolean;
     /** Start of the allowed reading window, "HH:MM" local time. */
@@ -554,6 +561,8 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     forceFollowing: false,
     hideForYouTab: false,
     forYouLockUntil: 0,
+    searchLatest: false,
+    replyOrder: "default",
     openFromReplyOnly: false,
     focusMode: false,
     focusStart: "09:00",
@@ -986,6 +995,8 @@ export function normalizeSettings(input: unknown): AviarySettings {
         0,
         4_102_444_800_000
       ),
+      searchLatest: booleanValue(layout.searchLatest, DEFAULT_SETTINGS.layout.searchLatest),
+      replyOrder: enumValue(layout.replyOrder, REPLY_ORDERS, DEFAULT_SETTINGS.layout.replyOrder),
       openFromReplyOnly: booleanValue(
         layout.openFromReplyOnly,
         DEFAULT_SETTINGS.layout.openFromReplyOnly

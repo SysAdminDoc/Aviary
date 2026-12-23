@@ -43,6 +43,7 @@ import { pinchZoomFeature } from "./features/layout/pinch-zoom.ts";
 import { postOpenGuardFeature } from "./features/layout/post-open-guard.ts";
 import { timelinePaginationFeature } from "./features/layout/timeline-pagination.ts";
 import { autoExpandPostsFeature } from "./features/layout/auto-expand-posts.ts";
+import { sortOrderFeature } from "./features/layout/sort-order.ts";
 import { timelinePositionFeature } from "./features/layout/timeline-position.ts";
 import { inlineOriginalImagesFeature } from "./features/media/inline-original-images.ts";
 import { mediaButtonsFeature } from "./features/media/media-buttons.ts";
@@ -535,6 +536,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   registry.register(pauseOffscreenVideoFeature);
   registry.register(videoPlaybackFeature);
   registry.register(forceFollowingFeature);
+  registry.register(sortOrderFeature);
   registry.register(postOpenGuardFeature);
   registry.register(timelinePaginationFeature);
   registry.register(autoExpandPostsFeature);
