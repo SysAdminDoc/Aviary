@@ -3,6 +3,7 @@ import type { LocaleCode } from "./i18n-locales.ts";
 
 export {
   LOCALES,
+  asQuestion,
   isolateHandles,
   isolateQuote,
   localeDirection,
