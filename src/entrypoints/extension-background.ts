@@ -48,6 +48,7 @@ import {
   performYtDlpCall,
   validateYtDlpCall
 } from "../features/media/yt-dlp-transport.ts";
+import { imageFilename } from "../features/media/urls.ts";
 
 const runtime = globalThis.chrome?.runtime;
 const extensionApi = globalThis.chrome as unknown as ExtensionAdRuleApi | undefined;
@@ -549,9 +550,10 @@ async function handleDownload(
   for (let index = 0; index < candidates.length; index += 1) {
     const candidate = candidates[index]!;
     try {
+      const filename = index === 0 ? message.filename : imageFilename(message.filename, candidate.url);
       const id = await downloads.download({
         url: candidate.url,
-        filename: message.filename,
+        filename,
         conflictAction: "uniquify"
       });
       await trackDownload(id, {
@@ -559,7 +561,7 @@ async function handleDownload(
         tabId,
         fallbackUrls: candidates.slice(index + 1).map((item) => item.url),
         fallbackQualities: candidates.slice(index + 1).map((item) => item.quality),
-        filename: message.filename,
+        filename,
         url: candidate.url,
         quality: candidate.quality,
         retryCount: 0
@@ -631,10 +633,11 @@ async function retryDownloadFallback(downloadId: number, error?: string): Promis
     }
     for (let index = 0; index < pending.fallbackUrls.length; index += 1) {
       const url = pending.fallbackUrls[index]!;
+      const filename = imageFilename(pending.filename, url);
       try {
         const id = await downloads.download({
           url,
-          filename: pending.filename,
+          filename,
           conflictAction: "uniquify"
         });
         await trackDownload(id, {
@@ -642,7 +645,7 @@ async function retryDownloadFallback(downloadId: number, error?: string): Promis
           tabId: pending.tabId,
           fallbackUrls: pending.fallbackUrls.slice(index + 1),
           fallbackQualities: pending.fallbackQualities.slice(index + 1),
-          filename: pending.filename,
+          filename,
           url,
           quality: pending.fallbackQualities[index] ?? unknownDownloadQuality(),
           // Transient retries belong to the original candidate. Once the bounded original

@@ -25,8 +25,30 @@ test("normalizeImageUrl forces name=orig and preserves format", async () => {
   assert.equal(png?.url, "https://pbs.twimg.com/media/ZZZ-789?format=png&name=orig");
   assert.equal(png?.format, "png");
 
-  const webp = normalizeImageUrl("https://pbs.twimg.com/media/qqqqq?format=webp");
-  assert.equal(webp?.format, "webp");
+  // X's server has no `format=webp&name=orig`: an original comes only in its uploaded format.
+  const webpPage = "https://pbs.twimg.com/media/AviaryWebpA?format=webp&name=small";
+  const unknown = normalizeImageUrl(webpPage);
+  assert.equal(unknown?.url, "https://pbs.twimg.com/media/AviaryWebpA?format=jpg&name=orig");
+  assert.deepEqual(unknown?.fallbackUrls, [
+    "https://pbs.twimg.com/media/AviaryWebpA?format=png&name=orig",
+    "https://pbs.twimg.com/media/AviaryWebpA?format=jpg&name=4096x4096"
+  ]);
+  assert.equal(unknown?.format, "jpg");
+
+  const uploadedPng = normalizeImageUrl(webpPage, { uploadedAs: "https://pbs.twimg.com/media/AviaryWebpA.png" });
+  assert.equal(uploadedPng?.url, "https://pbs.twimg.com/media/AviaryWebpA?format=png&name=orig");
+  assert.deepEqual(uploadedPng?.fallbackUrls, [
+    "https://pbs.twimg.com/media/AviaryWebpA?format=png&name=4096x4096"
+  ]);
+  assert.equal(uploadedPng?.format, "png");
+  const uploadedJpeg = normalizeImageUrl(webpPage, { uploadedAs: "https://pbs.twimg.com/media/AviaryWebpA.jpg" });
+  assert.equal(uploadedJpeg?.url, "https://pbs.twimg.com/media/AviaryWebpA?format=jpg&name=orig");
+  assert.equal(uploadedJpeg?.fallbackUrls.length, 1);
+  const otherPhoto = normalizeImageUrl(webpPage, { uploadedAs: "https://pbs.twimg.com/media/AviaryOther.png" });
+  assert.equal(otherPhoto?.format, "jpg", "another photo's address says nothing about this one");
+
+  const webpKept = normalizeImageUrl(webpPage, { preferOriginal: false });
+  assert.equal(webpKept?.url, webpPage);
 
   const pngPathOnly = normalizeImageUrl("https://pbs.twimg.com/media/path-only.png?name=small");
   assert.equal(pngPathOnly?.url, "https://pbs.twimg.com/media/path-only.png?name=orig&format=png");
@@ -36,7 +58,7 @@ test("normalizeImageUrl forces name=orig and preserves format", async () => {
   assert.equal(pngPathOnly?.format, "png");
 
   const webpPathOnly = normalizeImageUrl("https://pbs.twimg.com/media/path-only.webp");
-  assert.equal(webpPathOnly?.format, "webp");
+  assert.equal(webpPathOnly?.format, "jpg");
 
   const jpegPathOnly = normalizeImageUrl("https://pbs.twimg.com/media/path-only.jpeg?name=small");
   assert.equal(jpegPathOnly?.format, "jpg");
@@ -50,6 +72,113 @@ test("normalizeImageUrl forces name=orig and preserves format", async () => {
 
   assert.equal(normalizeImageUrl("https://example.com/foo.png"), null);
   assert.equal(normalizeImageUrl("not a url"), null);
+});
+
+test("a photo found at a later address is named and labelled for what was fetched", async () => {
+  const { imageFilename, isOriginalImageUrl } = await importSourceModule("src/features/media/urls.ts");
+  assert.equal(imageFilename("a_1.jpg", "https://pbs.twimg.com/media/a?format=png&name=orig"), "a_1.png");
+  assert.equal(imageFilename("a_1.png", "image/jpeg"), "a_1.jpg");
+  assert.equal(imageFilename("a_1.mp4", "video/mp4"), "a_1.mp4");
+  assert.equal(imageFilename("a_1.jpg", null), "a_1.jpg");
+  assert.equal(isOriginalImageUrl("https://pbs.twimg.com/media/a?format=png&name=orig"), true);
+  assert.equal(isOriginalImageUrl("https://pbs.twimg.com/media/a?format=png&name=4096x4096"), false);
+
+  const { createDownloader } = await importSourceModule("src/features/media/downloader.ts");
+  const asked = [];
+  const manager = globalThis.GM_download;
+  globalThis.GM_download = ({ url, name, onload, onerror }) => {
+    asked.push(name);
+    queueMicrotask(() => (/format=png&name=orig/.test(url) ? onload() : onerror()));
+  };
+  try {
+    const label = (label, mime) => ({ label, width: null, height: null, bitrate: null, mime });
+    const result = await createDownloader()({
+      url: "https://pbs.twimg.com/media/a?format=jpg&name=orig",
+      fallbackUrls: [
+        "https://pbs.twimg.com/media/a?format=png&name=orig",
+        "https://pbs.twimg.com/media/a?format=jpg&name=4096x4096"
+      ],
+      quality: label("original", "image/jpeg"),
+      fallbackQualities: [label("original", "image/png"), label("fallback", "image/jpeg")],
+      filename: "a_1.jpg"
+    });
+    assert.deepEqual(asked, ["a_1.jpg", "a_1.png"]);
+    assert.equal(result.ok, true);
+    assert.equal(result.quality?.label, "original");
+    assert.equal(result.quality?.mime, "image/png");
+  } finally {
+    if (manager === undefined) delete globalThis.GM_download;
+    else globalThis.GM_download = manager;
+  }
+});
+
+test("an export finds the original of a photo that was recorded with X's WebP address", async () => {
+  const { captureExportRecordMedia } = await importSourceModule("src/features/media/downloader.ts");
+  const originalFetch = globalThis.fetch;
+  const run = async (answer) => {
+    const asked = [];
+    globalThis.fetch = async (url) => {
+      asked.push(String(url));
+      return answer(String(url));
+    };
+    const record = await captureExportRecordMedia({
+      tweetId: "1900000000000000911",
+      media: [{ kind: "photo", url: "https://pbs.twimg.com/media/AviaryWebpB?format=webp&name=orig", type: "webp" }]
+    });
+    return { asked, media: record.media[0] };
+  };
+  const png = () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/png" } });
+  try {
+    const found = await run((url) => (/format=png&name=orig/.test(url) ? png() : new Response("", { status: 404 })));
+    assert.deepEqual(found.asked, [
+      "https://pbs.twimg.com/media/AviaryWebpB?format=jpg&name=orig",
+      "https://pbs.twimg.com/media/AviaryWebpB?format=png&name=orig"
+    ]);
+    assert.equal(found.media.captureStatus, "captured-bytes");
+    assert.equal(found.media.type, "image/png");
+    assert.equal(found.media.url, "https://pbs.twimg.com/media/AviaryWebpB?format=png&name=orig");
+
+    const refused = await run(() => new Response("", { status: 429 }));
+    assert.equal(refused.asked.length, 1, "only a missing file is worth another address");
+    assert.notEqual(refused.media.captureStatus, "captured-bytes");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("aria2 gets the photo address that exists", async () => {
+  const { createDownloader } = await importSourceModule("src/features/media/downloader.ts");
+  const originalFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (init?.method === "HEAD") {
+      return /format=png&name=orig/.test(String(url))
+        ? new Response(null, { status: 200, headers: { "content-length": "5000000" } })
+        : new Response(null, { status: 404 });
+    }
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: "1", result: "gid1" }), { status: 200 });
+  };
+  try {
+    const { DEFAULT_SETTINGS } = await importSourceModule("src/platform/settings.ts");
+    const integrations = structuredClone(DEFAULT_SETTINGS.integrations);
+    Object.assign(integrations.aria2, { enabled: true, endpoint: "http://127.0.0.1:6800", minBytes: 1_000_000 });
+    const result = await createDownloader({ integrations })({
+      url: "https://pbs.twimg.com/media/a?format=jpg&name=orig",
+      fallbackUrls: [
+        "https://pbs.twimg.com/media/a?format=png&name=orig",
+        "https://pbs.twimg.com/media/a?format=jpg&name=4096x4096"
+      ],
+      filename: "a_1.jpg"
+    });
+    assert.equal(result.via, "aria2");
+    const body = JSON.stringify(sent[0]);
+    assert.match(body, /format=png&name=orig/);
+    assert.match(body, /a_1\.png/);
+    assert.doesNotMatch(body, /a_1\.jpg/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("normalizeImageUrl turns a video poster into its full-size JPEG and keeps the shown frame", async () => {

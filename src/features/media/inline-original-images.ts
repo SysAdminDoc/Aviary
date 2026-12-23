@@ -1,5 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
-import { normalizeImageUrl } from "./urls.ts";
+import { getCapturedMediaMetadata } from "./media-buttons.ts";
+import { isOriginalImageUrl, normalizeImageUrl } from "./urls.ts";
 
 const PROCESSED_ATTR = "data-av-orig-image";
 const ORIGINAL_SRC = "avOriginalSrc";
@@ -22,10 +23,12 @@ export function upgradeImage(img: HTMLImageElement): boolean {
   if (!current) {
     return false;
   }
-  const normalized = normalizeImageUrl(current, { preferOriginal: true });
-  if (!normalized || normalized.url === current) {
+  const shown = normalizeImageUrl(current, { preferOriginal: true });
+  if (!shown || shown.url === current) {
     return false;
   }
+  const captured = getCapturedMediaMetadata({ tweetId: null, mediaId: shown.mediaId, poster: current, includePhoto: true });
+  const normalized = normalizeImageUrl(current, { uploadedAs: captured?.poster ?? null }) ?? shown;
 
   if (img.dataset[ORIGINAL_SRC] === undefined) {
     img.dataset[ORIGINAL_SRC] = current;
@@ -36,11 +39,19 @@ export function upgradeImage(img: HTMLImageElement): boolean {
   // X does not hold an `orig` rendition for every media item -- some 404, and a broken <img> in
   // the timeline is far worse than a slightly softer one. Revert that image the moment its
   // upgraded URL fails, so the failure mode is "no change", never "no picture".
-  img.addEventListener("error", onUpgradeError, { once: true });
   img.removeAttribute("srcset");
-  img.dataset[UPGRADED_SRC] = normalized.url;
-  img.setAttribute("src", normalized.url);
+  otherOriginals.set(img, normalized.fallbackUrls.filter(isOriginalImageUrl));
+  showOriginal(img, normalized.url);
   return true;
+}
+
+/** The same photo in the other format it may have been uploaded in. */
+const otherOriginals = new WeakMap<HTMLImageElement, string[]>();
+
+function showOriginal(img: HTMLImageElement, url: string): void {
+  img.addEventListener("error", onUpgradeError, { once: true });
+  img.dataset[UPGRADED_SRC] = url;
+  img.setAttribute("src", url);
 }
 
 function onUpgradeError(event: Event): void {
@@ -53,6 +64,11 @@ function onUpgradeError(event: Event): void {
   if (upgraded !== undefined && current !== upgraded) {
     // X recycled this <img> to a different photo before the error event fired; do not clobber it.
     clearUpgradeMetadata(img);
+    return;
+  }
+  const other = otherOriginals.get(img)?.shift();
+  if (other) {
+    showOriginal(img, other);
     return;
   }
   restoreImage(img);

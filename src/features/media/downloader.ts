@@ -21,6 +21,7 @@ import {
   type DownloadQueryState,
   normalizeDownloadQuality
 } from "../../extension/download-state.ts";
+import { imageFilename, isOriginalImageUrl, normalizeImageUrl } from "./urls.ts";
 
 export interface DownloadRequest {
   url: string;
@@ -217,6 +218,22 @@ export interface CaptureSizeOptions {
   posterFrameOnly?: boolean;
 }
 
+/** An original photo's address holds a guess at its format, and records saved earlier hold a wrong one. */
+async function captureFirstAvailable(url: string, options: CaptureMediaOptions): Promise<CapturedMediaBytes> {
+  const image = isOriginalImageUrl(url) ? normalizeImageUrl(url) : null;
+  let failure: unknown;
+  for (const candidate of image ? [image.url, ...image.fallbackUrls] : [url]) {
+    try {
+      return await captureMediaBytes(candidate, options);
+    } catch (error) {
+      failure ??= error;
+      // Only a "not here" is worth asking again. Anything else would fail the same way.
+      if (!/HTTP 404/.test(String((error as Error)?.message))) break;
+    }
+  }
+  throw failure;
+}
+
 /** Captures each asset explicitly and retains a retryable remote-reference on failure. */
 export async function captureExportRecordMedia(
   record: ExportRecord,
@@ -245,7 +262,7 @@ export async function captureExportRecordMedia(
     const posterOnly = wantsPosterOnly && Boolean(posterUrl);
     const sourceUrl = posterOnly ? posterUrl : videoUrl;
     try {
-      const captured = await captureMediaBytes(sourceUrl, options);
+      const captured = await captureFirstAvailable(sourceUrl, options);
       const reduced = await applyCaptureSize(
         captured,
         options,
@@ -260,6 +277,8 @@ export async function captureExportRecordMedia(
         // A poster is a photo. Leaving `kind: "video"` on it made the ZIP write a still under a
         // video name and let any consumer keying off `kind` or `url` read it as the video.
         ...(posterOnly ? { kind: "thumbnail" as const, url: posterUrl } : {}),
+        // The address a photo was really found at, so a link in the export opens it.
+        ...(entry.kind === "photo" ? { url: captured.sourceUrl } : {}),
         sourceUrl: captured.sourceUrl,
         capturedAt: captured.capturedAt,
         byteLength: reduced.bytes.byteLength,
@@ -488,25 +507,34 @@ export function createDownloader(options: DownloaderOptions = {}): Downloader {
   return async (request: DownloadRequest) => {
     if (options.integrations) {
       const aria = options.integrations.aria2;
-      if (options.aria2History?.hasUrl(request.url)) {
+      const originals = [request.url, ...(request.fallbackUrls ?? []).filter(isOriginalImageUrl)];
+      if (originals.some((url) => options.aria2History?.hasUrl(url))) {
         return { ok: true, via: "aria2", deduplicated: true };
       }
       // Without a size, shouldHandoffToAria2 sends everything -- so the 50 MB default threshold
       // routed 40 KB thumbnails to aria2 too. No caller had a size to give, so one is measured
       // here with a HEAD request, and a failed probe keeps the old send-anyway behaviour.
-      const estimatedBytes =
-        request.estimatedBytes ?? (aria.enabled && aria.endpoint ? await estimateBytes(request.url) : null);
+      let url = request.url;
+      let estimatedBytes = request.estimatedBytes ?? null;
+      // Aria2 gets one address, so a photo in one of two formats is looked up before it's handed over.
+      for (const candidate of aria.enabled && aria.endpoint && estimatedBytes === null ? originals : []) {
+        estimatedBytes = await estimateBytes(candidate);
+        if (estimatedBytes === null) continue;
+        url = candidate;
+        break;
+      }
+      const filename = url === request.url ? request.filename : imageFilename(request.filename, url);
       if (shouldHandoffToAria2(aria, estimatedBytes)) {
         const result = await addUriToAria2(
           { endpoint: aria.endpoint, secret: aria.secret },
-          { url: request.url, filename: request.filename }
+          { url, filename }
         );
         if (result.ok) {
           if (result.gid && options.aria2History) {
             await options.aria2History.rememberQueued({
               gid: result.gid,
-              url: request.url,
-              filename: request.filename
+              url,
+              filename
             });
           }
           return { ok: true, via: "aria2", ...(result.gid ? { gid: result.gid } : {}) };
@@ -640,7 +668,7 @@ async function tryGmDownload(
       try {
         handle = globals.GM_download?.({
           url: candidate.url,
-          name: request.filename,
+          name: index === 0 ? request.filename : imageFilename(request.filename, candidate.url),
           onload: () => finish("ok"),
           onerror: () => finish("error"),
           ontimeout: () => finish("timeout")

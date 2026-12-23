@@ -242,6 +242,11 @@ test("the post-level Download saves only the post's own media", async () => {
     const label = action?.getAttribute("aria-label") ?? null;
     const perAsset = document.querySelectorAll("[data-av-media-button]").length;
     action?.click();
+    // The save itself is awaited, since a fixed sleep loses to a busy machine. The extra moment
+    // after it is for a second save that shouldn't happen.
+    for (let tries = 0; filenames.length === 0 && tries < 100; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     await AviaryAttribution.mediaButtonsFeature.destroy(ctx);
@@ -276,6 +281,11 @@ test("the quoted photo's own Save button files it under the quoted account", asy
     );
     const button = quotePhoto.querySelector("[data-av-media-button]");
     button.click();
+    // The save itself is awaited, since a fixed sleep loses to a busy machine. The extra moment
+    // after it is for a second save that shouldn't happen.
+    for (let tries = 0; filenames.length === 0 && tries < 100; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     await AviaryAttribution.mediaButtonsFeature.destroy(ctx);

@@ -212,6 +212,28 @@ test("fallback candidates are walked in order, deduplicated, and filtered by sch
   );
 });
 
+test("a photo that turns out to be a PNG is saved under a PNG name", async () => {
+  const saved = [];
+  const background = await loadBackground({
+    downloads: {
+      async download(options) {
+        saved.push(options.filename);
+        if (saved.length < 2) throw new Error("404");
+        return 8;
+      },
+      onChanged: { addListener() {} }
+    }
+  });
+  const response = await background.send({
+    type: "AVIARY_DOWNLOAD",
+    url: "https://pbs.twimg.com/media/a?format=jpg&name=orig",
+    fallbackUrls: ["https://pbs.twimg.com/media/a?format=png&name=orig"],
+    filename: "Aviary/a.jpg"
+  });
+  assert.deepEqual(response, { ok: true, id: 8, pending: true });
+  assert.deepEqual(saved, ["Aviary/a.jpg", "Aviary/a.png"]);
+});
+
 test("an over-long fallback list is refused outright, not quietly trimmed", async () => {
   const background = await loadBackground();
 

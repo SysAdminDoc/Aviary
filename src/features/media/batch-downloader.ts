@@ -22,7 +22,7 @@ import { isSaveableVariantUrl } from "./video-extract.ts";
 import type { DownloadJob } from "./queue.ts";
 import type { FeatureContext } from "../registry.ts";
 import type { ExportMedia, ExportRecord } from "../export/types.ts";
-import { normalizeImageUrl } from "./urls.ts";
+import { imageFilename, isOriginalImageUrl, normalizeImageUrl } from "./urls.ts";
 import {
   mediaSidecarRequest,
   saveMediaSidecar,
@@ -653,7 +653,7 @@ async function runTasks(
                     if (activeReservation) await history.commit(activeReservation, fingerprint, quality);
                     else await history.record(fingerprint, quality);
                   }
-                  saveSidecarOrWarn(ctx, task.sidecar, filename);
+                  saveSidecarOrWarn(ctx, task.sidecar, filename, quality);
                   void ctx.auditLog.record("media.download", {
                     filename,
                     kind: task.kind,
@@ -698,7 +698,7 @@ async function runTasks(
                 await history.record(fingerprint, quality);
               }
             }
-            saveSidecarOrWarn(ctx, task.sidecar, filename);
+            saveSidecarOrWarn(ctx, task.sidecar, filename, quality);
           }
           progress.downloaded += 1;
           void ctx.auditLog.record("media.download", { filename, kind: task.kind, via: result.via, batch: true });
@@ -862,7 +862,7 @@ async function runPersistedJobs(
           if (ctx.settings.media.downloadHistory && history && fingerprint) {
             await history.record(fingerprint, quality);
           }
-          saveSidecarOrWarn(ctx, job.sidecar, job.filename);
+          saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
           progress.downloaded += 1;
           void ctx.auditLog.record("media.download", {
             filename: job.filename,
@@ -980,7 +980,7 @@ async function runPersistedJobs(
                     await history.record(activeFingerprint, quality);
                   }
                 }
-                saveSidecarOrWarn(ctx, job.sidecar, job.filename);
+                saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
                 void ctx.auditLog.record("media.download", {
                   filename: job.filename,
                   batch: true,
@@ -1019,7 +1019,7 @@ async function runPersistedJobs(
               await history.record(fingerprint, quality);
             }
           }
-          saveSidecarOrWarn(ctx, job.sidecar, job.filename);
+          saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
         }
         progress.downloaded += 1;
         void ctx.auditLog.record("media.download", {
@@ -1089,7 +1089,7 @@ function watchRetainedDownload(
         if (ctx.settings.media.downloadHistory && history && fingerprint) {
           await history.record(fingerprint, quality);
         }
-        saveSidecarOrWarn(ctx, job.sidecar, job.filename);
+        saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
         void ctx.auditLog.record("media.download", {
           filename: job.filename,
           batch: true,
@@ -1118,9 +1118,11 @@ function watchRetainedDownload(
 function saveSidecarOrWarn(
   ctx: FeatureContext,
   request: MediaSidecarRequest | undefined,
-  mediaFilename: string
+  filename: string,
+  quality: DownloadQualityReceipt
 ): void {
-  if (!request || saveMediaSidecar(request)) return;
+  const mediaFilename = imageFilename(filename, quality.mime);
+  if (!request || saveMediaSidecar({ ...request, mediaFilename: imageFilename(request.mediaFilename, quality.mime) })) return;
   ctx.diagnostics.warn("Media sidecar could not be saved", { mediaFilename });
 }
 
@@ -1209,7 +1211,7 @@ function resolveCapturedTarget(
       ? {
           url: image.url,
           fallbackUrls: image.fallbackUrls,
-          quality: imageQuality(image.url, "original"),
+          quality: imageQuality(image.url, "quality-unknown"),
           ...(image.fallbackUrls.length > 0
             ? { fallbackQualities: image.fallbackUrls.map((fallback) => imageQuality(fallback, "fallback")) }
             : {}),
@@ -1318,7 +1320,7 @@ export function resolveTarget(media: ExtractedMedia): ResolvedTarget | null {
     return {
       url: media.image.url,
       fallbackUrls: media.image.fallbackUrls,
-      quality: imageQuality(media.image.url, "original"),
+      quality: imageQuality(media.image.url, "quality-unknown"),
       ...(fallbackQualities.length > 0 ? { fallbackQualities } : {}),
       mediaId: media.image.mediaId,
       ext: media.image.format
@@ -1327,11 +1329,11 @@ export function resolveTarget(media: ExtractedMedia): ResolvedTarget | null {
   return null;
 }
 
-function imageQuality(url: string, label: "original" | "fallback"): DownloadQualityReceipt {
+function imageQuality(url: string, otherwise: "fallback" | "quality-unknown"): DownloadQualityReceipt {
   const size = /(?:^|[?&])name=(\d{2,5})x(\d{2,5})(?:&|$)/i.exec(url);
   const format = /(?:^|[?&])format=([a-z0-9]+)/i.exec(url)?.[1]?.toLowerCase() ?? "jpg";
   return normalizeDownloadQuality({
-    label,
+    label: isOriginalImageUrl(url) ? "original" : otherwise,
     width: size ? Number(size[1]) : null,
     height: size ? Number(size[2]) : null,
     mime: format === "png" ? "image/png" : format === "webp" ? "image/webp" : "image/jpeg"

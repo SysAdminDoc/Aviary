@@ -52,6 +52,7 @@ import { MediaHistory, type MediaMatchKind } from "./history.ts";
 import { rememberLastDownload } from "./last-download.ts";
 import { DownloadQueue } from "./queue.ts";
 import { renderFilename } from "./template.ts";
+import { imageFilename, isOriginalImageUrl } from "./urls.ts";
 import { mediaSidecarRequest, saveMediaSidecar } from "./sidecar.ts";
 import {
   normalizeDownloadQuality,
@@ -1518,6 +1519,7 @@ async function performMediaDownload(
     job = activeQueue.enqueue({
       url: target.url,
       ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
+      ...(target.fallbackQualities ? { fallbackQualities: target.fallbackQualities } : {}),
       quality: target.quality,
       filename,
       kind: media.kind,
@@ -1545,7 +1547,7 @@ async function performMediaDownload(
           await activeHistory.record(fingerprint, quality);
         }
       }
-      saveSidecarOrWarn(ctx, sidecar, filename);
+      saveSidecarOrWarn(ctx, sidecar, filename, quality);
       ctx.diagnostics.info("Media saved", { filename, kind: media.kind });
       void ctx.auditLog.record("media.download", { filename, kind: media.kind, via });
     };
@@ -1839,9 +1841,11 @@ function qualityReceiptLabel(receipt: DownloadQualityReceipt, ctx: FeatureContex
 function saveSidecarOrWarn(
   ctx: FeatureContext,
   request: ReturnType<typeof mediaSidecarRequest>,
-  mediaFilename: string
+  filename: string,
+  quality: DownloadQualityReceipt
 ): void {
-  if (!request || saveMediaSidecar(request)) return;
+  const mediaFilename = imageFilename(filename, quality.mime);
+  if (!request || saveMediaSidecar({ ...request, mediaFilename: imageFilename(request.mediaFilename, quality.mime) })) return;
   ctx.diagnostics.warn("Media sidecar could not be saved", { mediaFilename });
 }
 
@@ -1900,7 +1904,7 @@ function resolveTarget(media: ExtractedMedia): ResolvedTarget | null {
     return {
       url: media.image.url,
       fallbackUrls: media.image.fallbackUrls,
-      quality: qualityForImageUrl(media.image.url, "original"),
+      quality: qualityForImageUrl(media.image.url, "quality-unknown"),
       ...(fallbackQualities.length > 0 ? { fallbackQualities } : {}),
       mediaId: media.image.mediaId,
       ext: media.image.format
@@ -1934,16 +1938,13 @@ function qualityForMime(
   return normalizeDownloadQuality({ label, mime });
 }
 
-function qualityForImageUrl(
-  url: string,
-  label: "fallback" | "original"
-): DownloadQualityReceipt {
+function qualityForImageUrl(url: string, otherwise: "fallback" | "quality-unknown"): DownloadQualityReceipt {
   const size = /(?:^|[?&])name=(\d{2,5})x(\d{2,5})(?:&|$)/i.exec(url);
   const format = /(?:^|[?&])format=([a-z0-9]+)/i.exec(url)?.[1]?.toLowerCase() ??
     (/\.([a-z0-9]+)(?:\?|$)/i.exec(url)?.[1]?.toLowerCase() ?? "jpg");
   const mime = format === "png" ? "image/png" : format === "webp" ? "image/webp" : "image/jpeg";
   return normalizeDownloadQuality({
-    label,
+    label: isOriginalImageUrl(url) ? "original" : otherwise,
     width: size ? Number(size[1]) : null,
     height: size ? Number(size[2]) : null,
     mime

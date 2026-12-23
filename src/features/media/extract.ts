@@ -152,7 +152,7 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
       media.push({
         kind: "photo",
         source: img,
-        image: normalized,
+        image: normalizeImageUrl(img.src, { ...imageOptions, uploadedAs: capturedPhoto?.poster ?? null }) ?? normalized,
         owner: photoOwner,
         ownerPostDate: photoPostDate
       });

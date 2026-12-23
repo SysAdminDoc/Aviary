@@ -67,13 +67,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F469: Download the original photo when the page shows WebP
-  Why: A photo shown as WebP can be saved as a smaller, re-encoded copy while labelled the original.
-  Evidence: For one public photo, `format=webp&name=orig` returned 404, `format=webp&name=4096x4096` returned 74,674 bytes, and `format=jpg&name=orig` returned 119,833. X says post photos are now requested as WebP. `normalizeImageUrl` in `src/features/media/urls.ts` keeps the page's format, and `tests/media.test.mjs:28` expects that.
-  Touches: `urls.ts`, `downloader.ts`, `inline-original-images.ts`, tests.
-  Acceptance: For a WebP page address, the first request uses the format in the captured media address, or jpg and then png when that's unknown. A saved fallback is never labelled as the original.
-  Complexity: S
-
 - [ ] P1 — F471: Let the AI buttons work with a local server that has no key
   Why: Ollama and LM Studio don't need a key by default, and Aviary refuses to call them until something is typed in the field.
   Evidence: Checks in `src/features/integrations/ai-provider.ts:70`, `src/features/ai/command-menu.ts:225` and `src/features/integrations/semantic-search.ts:98`. Ollama also accepts requests only from allowed addresses, set with `OLLAMA_ORIGINS`, and Aviary's request comes from `https://x.com`. Neither fact is in Aviary's docs.

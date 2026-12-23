@@ -137,6 +137,44 @@ test("an original-quality URL that fails to load reverts to the one X served", a
   );
 });
 
+test("a photo shown as WebP is tried as a JPEG and then as a PNG before reverting", async () => {
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const asked = [];
+  const answer = (route) => {
+    const url = route.request().url();
+    asked.push(new URL(url).search);
+    return /AviaryPngUp\?format=png&name=orig/.test(url)
+      ? route.fulfill({ contentType: "image/png", body: pixel })
+      : route.fulfill({ status: 404, body: "" });
+  };
+  await page.route("**://pbs.twimg.com/media/Aviary*", answer);
+  try {
+    const run = (id) => page.evaluate(async (id) => {
+      const img = document.createElement("img");
+      const served = `https://pbs.twimg.com/media/${id}?format=webp&name=small`;
+      img.setAttribute("src", served);
+      AviaryImages.upgradeImage(img);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const src = img.getAttribute("src");
+      const width = img.naturalWidth;
+      AviaryImages.restoreImage(img);
+      return { served, src, width, restored: img.getAttribute("src") };
+    }, id);
+
+    const png = await run("AviaryPngUp");
+    assert.equal(png.src, "https://pbs.twimg.com/media/AviaryPngUp?format=png&name=orig");
+    assert.equal(png.width, 1, "the PNG has to have loaded");
+    assert.equal(png.restored, png.served);
+    assert.ok(asked.indexOf("?format=jpg&name=orig") < asked.indexOf("?format=png&name=orig"));
+    assert.ok(!asked.includes("?format=webp&name=orig"), "that address answers nothing");
+
+    const gone = await run("AviaryGoneUp");
+    assert.equal(gone.src, gone.served, "with neither original there, X's own address comes back");
+  } finally {
+    await page.unroute("**://pbs.twimg.com/media/Aviary*", answer);
+  }
+});
+
 test("non-timeline images and already-original URLs are left alone", async () => {
   const results = await page.evaluate(() => {
     const make = (src) => {
