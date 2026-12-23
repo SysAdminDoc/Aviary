@@ -56,10 +56,14 @@ const CONTROL = 'button, [role="button"]';
 /** X draws the button before it listens to it, so a press that changed nothing is made again. */
 const PRESS_AGAIN_MS = 500;
 const MOST_PRESSES = 4;
+/** How long after the reader's press a translation still counts as the answer to it. */
+const ANSWER_MS = 10_000;
 
 let listening = false;
 let presses = new WeakMap<Element, number>();
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
+/** When the reader last pressed something in a post that could have asked X to translate it. */
+const askedAt = new Map<string, number>();
 /** Posts whose translation the reader asked for. */
 const keptTranslated = new Set<string>();
 
@@ -97,6 +101,7 @@ function stop(): void {
   clearTimeout(retryTimer);
   retryTimer = undefined;
   presses = new WeakMap();
+  askedAt.clear();
   keptTranslated.clear();
 }
 
@@ -106,7 +111,10 @@ function showOriginals(roots: readonly ParentNode[]): void {
   for (const root of roots) {
     for (const article of collectArticles(root, { includeClosest: true })) {
       const found = originalButtons(article);
-      if (found.length > 0 && !keptTranslated.has(postKey(article))) found.forEach((button) => buttons.add(button));
+      if (found.length === 0) continue;
+      const key = postKey(article);
+      if (performance.now() - (askedAt.get(key) ?? -Infinity) < ANSWER_MS) keptTranslated.add(key);
+      if (!keptTranslated.has(key)) found.forEach((button) => buttons.add(button));
     }
   }
   let pressed = false;
@@ -132,16 +140,17 @@ function originalButtons(article: Element): HTMLElement[] {
 }
 
 /**
- * A translation that follows the reader's own press on a post is one they asked for, whatever the
- * button is called in their language, so it stays until they go back to the original themselves.
+ * A translation that soon follows the reader's own press in a post is one they asked for, whatever
+ * the button is called in their language, so it stays until they go back to the original themselves.
  */
 function onReaderClick(event: MouseEvent): void {
   if (!event.isTrusted || !(event.target instanceof Element)) return;
   const control = event.target.closest(CONTROL);
   const article = control && postOf(control);
-  if (!article) return;
+  if (!article || control.closest("[data-av-ui]")) return;
   const key = postKey(article);
   if (SHOW_ORIGINAL.has(plain(control.textContent ?? ""))) {
+    askedAt.delete(key);
     keptTranslated.delete(key);
   } else if (
     key &&
@@ -149,7 +158,7 @@ function onReaderClick(event: MouseEvent): void {
     !postActionBar(article)?.contains(control) &&
     !postExpansionControls(article).includes(control)
   ) {
-    keptTranslated.add(key);
+    askedAt.set(key, performance.now());
   }
 }
 

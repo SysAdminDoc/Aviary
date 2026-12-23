@@ -290,6 +290,38 @@ test("pressing something else first doesn't keep a translation that arrives late
   await page.close();
 });
 
+test("only a translation that soon follows the press counts as asked for", async () => {
+  const { page, read, shown } = await open("older", { on: false, posts: [["10", "plain"], ["11", "plain"], ["12", "plain"]] });
+  await page.clock.install();
+  await read(() => {
+    aviary.settings.layout.showOriginalText = true;
+    aviary.pass();
+    for (const [id, html] of [["10", "<button>Vote</button>"], ["11", "<button>Translate</button>"], ["12", '<div data-av-ui="1"><button>Hide</button></div>']]) {
+      document.querySelector(`#item-${id} .own`).insertAdjacentHTML("beforeend", html);
+    }
+  });
+  await page.getByText("Vote").click();
+  await page.clock.fastForward(15_000);
+  await read(() => x.arrive("10"));
+  await settle(page);
+  assert.equal((await shown())[10], "original", "a press from a while ago asked for something else");
+
+  await page.getByText("Translate", { exact: true }).click();
+  await page.clock.fastForward(5_000);
+  await read(() => x.arrive("11"));
+  await settle(page);
+  await page.clock.fastForward(60_000);
+  await read(() => x.redraw("11"));
+  await settle(page);
+  assert.equal((await shown())[11], "translated", "X can take a few seconds, and then it stays");
+
+  await page.getByText("Hide", { exact: true }).click();
+  await read(() => x.arrive("12"));
+  await settle(page);
+  assert.equal((await shown())[12], "original", "Aviary's own button in a post asks X for nothing");
+  await page.close();
+});
+
 test("turning it off and on again starts afresh", async () => {
   const { page, read, shown, press } = await open("rebuilt", { posts: [["10"], ["11"]] });
   const turn = (on) => read((value) => { aviary.settings.layout.showOriginalText = value; aviary.pass(); }, on);

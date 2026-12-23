@@ -133,6 +133,7 @@ function installX(client) {
       return;
     }
     // A photo viewer can hold the whole post beside the photo.
+    const before = document.querySelector("#sort");
     const post = x.photoShowsPost ? location.pathname.replace(/\/photo\/\d+$/, "") : location.pathname;
     if (!/\/status\/\d+$/.test(post)) {
       app.innerHTML = `<div ${rebuilt ? 'data-app-frame=""' : ""}><main><h1>Somewhere else</h1></main></div>`;
@@ -149,7 +150,8 @@ function installX(client) {
           <div data-testid="tweetText">A post</div><a href="${post}"><time datetime="2025-03-13T01:44:34.000Z">1:44 AM</time></a>
           <div><div role="group" id="id__1"><button data-testid="reply">1</button><button data-testid="retweet" aria-haspopup="menu">2</button><button data-testid="like">9</button></div></div>
           <div>${sort}<a href="${post}/quotes">View quotes</a></div></article></div></div>`;
-    document.querySelector("#sort")?.addEventListener("click", press);
+    if (x.sameButton && before) document.querySelector("#sort").replaceWith(before);
+    else document.querySelector("#sort")?.addEventListener("click", press);
   }
 
   function press(event) {
@@ -250,7 +252,7 @@ async function open(client, address, layout) {
   };
   await page.goto(`https://x.com${address}`);
   await start();
-  return { reload: async () => { await page.reload(); await start(); }, page, requests, go: (to) => page.evaluate((next) => x.go(next), to), read: (fn, arg) => page.evaluate(fn, arg) };
+  return { start, reload: async () => { await page.reload(); await start(); }, page, requests, go: (to) => page.evaluate((next) => x.go(next), to), read: (fn, arg) => page.evaluate(fn, arg) };
 }
 
 /** Long enough for a pass and a menu that fills in late; only used to show that nothing happened. */
@@ -455,6 +457,105 @@ test("older client: closing a photo or the composer keeps the order picked on th
     await settle(page);
     assert.equal(await read(() => x.shownOrder()), "relevant", over);
   }
+  await page.close();
+});
+
+test("older client: the next post is sorted too when X keeps the same button for it", async () => {
+  const { page, go, read } = await open("older", "/home", { replyOrder: "recent" });
+  await read(() => { x.sameButton = true; });
+  await go(POST);
+  await inOrder(page, "recent");
+  await settle(page);
+  await read(() => document.querySelector("#sort").setAttribute("data-first", ""));
+  await go(REPLY);
+  await inOrder(page, "recent");
+  assert.deepEqual(await read(() => [document.querySelector("#sort").hasAttribute("data-first"), x.opened]), [true, 2]);
+  await page.close();
+});
+
+for (const [name, client, layout, address, want] of [
+  ["a sorted post", "rebuilt", { replyOrder: "recent" }, POST, (page) => inOrder(page, "recent")],
+  ["a search on Latest", "older", { searchLatest: true }, "/search?q=cats", (page) => onTab(page, "Latest")],
+  ["Media on photos", "older", { mediaPhotos: true }, "/alice/media", (page) => onMedia(page, "photo")]
+]) {
+  test(`${client} client: Back from ${name} passes over the unsorted page after a reload, and so does Forward`, async () => {
+    const { page, go, read, reload } = await open(client, "/home", layout);
+    await go(address);
+    await want(page);
+    const sorted = await read(() => location.href);
+    await reload();
+    await settle(page);
+    assert.equal(await read(() => location.href), sorted);
+    await page.goBack();
+    await page.waitForFunction(() => location.pathname === "/home", null, { timeout: 4000 });
+    await settle(page);
+    assert.equal(await read(() => location.pathname), "/home");
+    await page.goForward();
+    await want(page);
+    await settle(page);
+    assert.equal(await read(() => location.href), sorted, "Forward");
+    await page.close();
+  });
+}
+
+test("a search opened from another site is on Latest again after Back and Forward", async () => {
+  const { page, start } = await open("rebuilt", "/home", { searchLatest: true });
+  await page.goto("https://example.com/");
+  await page.goto("https://x.com/search?q=dogs");
+  await start();
+  await onTab(page, "Latest");
+  await settle(page);
+  await page.goBack();
+  await page.waitForURL("https://example.com/");
+  await page.goForward();
+  await page.waitForURL("https://x.com/search?q=dogs");
+  await start();
+  await onTab(page, "Latest");
+  await page.goBack();
+  await page.waitForURL("https://example.com/");
+  await page.close();
+});
+
+test("a page picked from the browser's own history list stays, and so does one whose next page changed", async () => {
+  const { page, go, read } = await open("rebuilt", "/home", { searchLatest: true });
+  await go("/search?q=cats");
+  await onTab(page, "Latest");
+  await go("/bob");
+  await settle(page);
+  await read(() => history.go(-2));
+  await onTab(page, "Top");
+  await settle(page);
+  assert.equal(await read(() => x.selected()), "Top");
+  await go("/alice");
+  await settle(page);
+  await read(() => history.go(-2));
+  await page.waitForFunction(() => location.pathname === "/home", null, { timeout: 4000 });
+  await page.goForward();
+  await settle(page);
+  assert.deepEqual(await read(() => [location.pathname, x.selected()]), ["/search", "Top"]);
+  await page.close();
+});
+
+test("the tab's own note of what to pass over goes when the setting does, and odd contents are ignored", async () => {
+  const { page, go, read, reload } = await open("rebuilt", "/home", { searchLatest: true });
+  const kept = () => read(() => sessionStorage.getItem("aviary.sort-order.hops"));
+  assert.equal(await kept(), null);
+  await go("/search?q=cats");
+  await onTab(page, "Latest");
+  await settle(page);
+  assert.equal(JSON.parse(await kept()).length, 1);
+  await read(() => { aviary.settings.layout.searchLatest = false; aviary.pass(); });
+  assert.equal(await kept(), null);
+  for (const odd of ["{", "7", '{"a":1}', "[7,null]"]) {
+    await read((text) => sessionStorage.setItem("aviary.sort-order.hops", text), odd);
+    await reload();
+    assert.deepEqual(await read(() => aviary.warnings), [], odd);
+  }
+  await go("/search?q=dogs");
+  await onTab(page, "Latest");
+  await settle(page);
+  await read(() => aviary.feature.destroy(aviary.ctx));
+  assert.equal(await kept(), null);
   await page.close();
 });
 

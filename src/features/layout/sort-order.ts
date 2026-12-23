@@ -13,9 +13,17 @@ const PRESS_AGAIN_MS = 400;
 const MENU_FILL_MS = 1500;
 const GIVE_UP_MS = 6000;
 const REMEMBERED_HOPS = 100;
+/** Kept with the tab, since its history outlives a reload. Holds only the browser's own entry keys. */
+const HOPS_KEY = "aviary.sort-order.hops";
+
+interface HistoryEntry {
+  key: string;
+  index: number;
+}
 
 interface HistoryEntries {
-  currentEntry: { key: string } | null;
+  currentEntry: HistoryEntry | null;
+  entries(): HistoryEntry[];
   addEventListener(type: "currententrychange", listener: (event: Event) => void): void;
   removeEventListener(type: "currententrychange", listener: (event: Event) => void): void;
 }
@@ -25,7 +33,8 @@ let listening = false;
 let returnedTo: string | null = null;
 let settledSearch: string | null = null;
 let settledPost: string | null = null;
-let settledButtons = new WeakSet<Element>();
+/** The post each reply order button was last settled for. X can draw the next post around the same button. */
+let settledButtons = new WeakMap<Element, string>();
 let settledMedia: string | null = null;
 /** The profile whose Media is on photos, so an address without them means the reader chose videos. */
 let photosOf: string | null = null;
@@ -36,7 +45,7 @@ let currentRun: object | null = null;
 /** The history entry a press of ours started from, until X adds the one it leads to. */
 let pressedFrom: { key: string; leadsTo: (address: URL) => boolean } | null = null;
 /** Entries X added for a press of ours, each with the entry it replaced on screen. */
-const hops = new Map<string, string>();
+let hops = new Map<string, string>();
 
 /**
  * Opens a new search on Latest, an opened post's replies in the preferred order and a profile's
@@ -50,14 +59,17 @@ export const sortOrderFeature: FeatureModule = {
 
   init() {
     stop();
+    hops = storedHops();
     const [load] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-    if (load?.type === "reload" || load?.type === "back_forward") returnedTo = location.href;
+    // An entry that was passed over is a page the reader hasn't seen, so it's opened like a new one.
+    if (load?.type === "reload" || (load?.type === "back_forward" && !passedOver())) returnedTo = location.href;
   },
 
   apply(ctx: FeatureContext) {
     const { searchLatest, replyOrder, mediaPhotos } = ctx.settings.layout;
     if (!searchLatest && replyOrder === "default" && !mediaPhotos) {
       stop();
+      forgetHops();
       return;
     }
     listen();
@@ -69,6 +81,7 @@ export const sortOrderFeature: FeatureModule = {
 
   destroy() {
     stop();
+    forgetHops();
   }
 };
 
@@ -81,13 +94,13 @@ function stop(): void {
   returnedTo = null;
   settledSearch = null;
   settledPost = null;
-  settledButtons = new WeakSet();
+  settledButtons = new WeakMap();
   settledMedia = null;
   photosOf = null;
   videosOf = null;
   currentRun = null;
   pressedFrom = null;
-  hops.clear();
+  hops = new Map();
 }
 
 function listen(): void {
@@ -103,24 +116,59 @@ function onReturn(): void {
 
 /**
  * X adds a history entry when a tab or an order is picked. Left alone, Back from a search opened on
- * Latest would show the same search on Top, so Back passes over the entry our press started from.
+ * Latest would show the same search on Top, so Back and Forward pass over the entry our press
+ * started from.
  */
 function onEntryChange(event: Event): void {
-  const { from, navigationType } = event as Event & { from: { key: string }; navigationType: string | null };
-  const here = historyEntries()?.currentEntry?.key;
+  const { from, navigationType } = event as Event & { from: HistoryEntry; navigationType: string | null };
+  const here = historyEntries()?.currentEntry;
   if (!here) return;
   if (navigationType === "traverse") {
     // Chrome reports the finished navigation, and Aviary its new route, before `popstate`.
     onReturn();
-    if (hops.get(from.key) === here) history.back();
+    if (hops.get(from.key) === here.key) history.back();
+    else if (from.index < here.index && passedOver()) history.forward();
     return;
   }
   if (navigationType !== "push" || pressedFrom?.key !== from.key) return;
   if (pressedFrom.leadsTo(new URL(location.href))) {
-    hops.set(here, from.key);
+    hops.set(here.key, from.key);
     if (hops.size > REMEMBERED_HOPS) hops.delete(hops.keys().next().value!);
+    storeHops();
   }
   pressedFrom = null;
+}
+
+/** Whether the entry on screen is one a press of ours led on from, to the entry after it. */
+function passedOver(): boolean {
+  const history = historyEntries();
+  const here = history?.currentEntry;
+  const next = here && history.entries()[here.index + 1];
+  return Boolean(next && hops.get(next.key) === here.key);
+}
+
+function storedHops(): Map<string, string> {
+  try {
+    return new Map(JSON.parse(sessionStorage.getItem(HOPS_KEY) ?? "[]") as [string, string][]);
+  } catch {
+    return new Map();
+  }
+}
+
+function storeHops(): void {
+  try {
+    sessionStorage.setItem(HOPS_KEY, JSON.stringify([...hops]));
+  } catch {
+    // Without it, only a reload forgets which entries to pass over.
+  }
+}
+
+function forgetHops(): void {
+  try {
+    sessionStorage.removeItem(HOPS_KEY);
+  } catch {
+    // A browser that refuses session storage never kept any.
+  }
 }
 
 function historyEntries(): HistoryEntries | undefined {
@@ -186,9 +234,9 @@ function orderReplies(ctx: FeatureContext, place: number): void {
   const button = replyOrderButton(id);
   if (!button) return;
   settledPost = id;
-  // Still the same button after a photo or the composer closes over it on the older client.
-  if (settledButtons.has(button)) return;
-  settledButtons.add(button);
+  // Still the same button after a photo or the composer closes over this post on the older client.
+  if (settledButtons.get(button) === id) return;
+  settledButtons.set(button, id);
   void chooseFromMenu(ctx, {
     name: "reply order",
     here: (address) => openedPost(address) === id,
