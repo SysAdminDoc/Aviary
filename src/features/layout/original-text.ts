@@ -1,0 +1,162 @@
+import type { FeatureModule } from "../registry.ts";
+import { collectArticles } from "../../platform/article-dom.ts";
+import { postExpansionControls } from "../../platform/post-expansion.ts";
+import { postActionBar, postOf, postStatusId } from "../../platform/x-dom-adapter.ts";
+
+/**
+ * "Show original", the button X puts on a post it has translated, copied from the translation files
+ * its web client publishes for each interface language (`messages-logged-in-<language>.json`, read
+ * 2026-12-23). Copy new ones from there too: a guess would never match.
+ */
+const SHOW_ORIGINAL = new Set(
+  [
+    "Show original", // en, en-gb, and any language without its own
+    "عرض الأصلي", // ar
+    "Показване на оригинал", // bg
+    "আসল দেখান", // bn
+    "Mostra l'original", // ca
+    "Zobrazit originál", // cs
+    "Vis original", // da, no
+    "Original zeigen", // de
+    "Εμφάνιση πρωτότυπου", // el
+    "Mostrar original", // es, pt
+    "نشان دادن متن اصلی", // fa
+    "Näytä alkuperäinen", // fi
+    "Ipakita ang Orihinal", // fil
+    "Afficher l'original", // fr
+    "ઓરિજીનલ બતાવો", // gu
+    "הצגת טקסט מקורי", // he
+    "ओरिजिनल दिखाएं", // hi
+    "Prikaži original", // hr
+    "Eredeti megjelenítése", // hu
+    "Tampilkan yang asli", // id
+    "Mostra originale", // it
+    "原文を表示", // ja
+    "ಮೂಲವನ್ನು ತೋರಿಸಿ", // kn
+    "원본 보기", // ko
+    "मूळ दाखवा", // mr
+    "Tunjukkan yang asal", // msa
+    "Origineel tonen", // nl
+    "Pokaż oryginał", // pl
+    "Afișează versiunea originală", // ro
+    "Показать оригинал", // ru
+    "Zobraziť originál", // sk
+    "Прикажи оригинал", // sr
+    "Visa originalet", // sv
+    "அசலைக் காட்டு", // ta
+    "แสดงต้นฉบับ", // th
+    "Orijinali göster", // tr
+    "Показати оригінал", // uk
+    "Hiện bản gốc", // vi
+    "显示原文", // zh-cn
+    "顯示原文" // zh-tw
+  ].map(plain)
+);
+const CONTROL = 'button, [role="button"]';
+/** X draws the button before it listens to it, so a press that changed nothing is made again. */
+const PRESS_AGAIN_MS = 500;
+const MOST_PRESSES = 4;
+
+let listening = false;
+let presses = new WeakMap<Element, number>();
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+/** Posts whose translation the reader asked for. */
+const keptTranslated = new Set<string>();
+
+/**
+ * Shows what a post's author wrote when X shows a translation of it, by pressing X's own "Show
+ * original". X already holds that text, so nothing is requested.
+ */
+export const originalTextFeature: FeatureModule = {
+  id: "layout.originalText",
+  title: "Original text of translated posts",
+  category: "layout",
+
+  init() {
+    stop();
+  },
+
+  apply(ctx, root, addedNodes) {
+    if (!ctx.settings.layout.showOriginalText) {
+      stop();
+      return;
+    }
+    if (!listening) document.addEventListener("click", onReaderClick, true);
+    listening = true;
+    showOriginals(addedNodes?.length ? addedNodes : [root]);
+  },
+
+  destroy() {
+    stop();
+  }
+};
+
+function stop(): void {
+  document.removeEventListener("click", onReaderClick, true);
+  listening = false;
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
+  presses = new WeakMap();
+  keptTranslated.clear();
+}
+
+function showOriginals(roots: readonly ParentNode[]): void {
+  // A translation arrives as several new nodes in one post, and each leads to the same button.
+  const buttons = new Set<HTMLElement>();
+  for (const root of roots) {
+    for (const article of collectArticles(root, { includeClosest: true })) {
+      const found = originalButtons(article);
+      if (found.length > 0 && !keptTranslated.has(postKey(article))) found.forEach((button) => buttons.add(button));
+    }
+  }
+  let pressed = false;
+  for (const button of buttons) {
+    const made = presses.get(button) ?? 0;
+    if (made >= MOST_PRESSES) continue;
+    presses.set(button, made + 1);
+    button.click();
+    pressed = true;
+  }
+  if (!pressed || retryTimer !== undefined) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    showOriginals([document]);
+  }, PRESS_AGAIN_MS);
+}
+
+/** The post's own button, and those of a post it quotes or a note under it. */
+function originalButtons(article: Element): HTMLElement[] {
+  return Array.from(article.querySelectorAll<HTMLElement>(CONTROL)).filter((control) =>
+    SHOW_ORIGINAL.has(plain(control.textContent ?? ""))
+  );
+}
+
+/**
+ * A translation that follows the reader's own press on a post is one they asked for, whatever the
+ * button is called in their language, so it stays until they go back to the original themselves.
+ */
+function onReaderClick(event: MouseEvent): void {
+  if (!event.isTrusted || !(event.target instanceof Element)) return;
+  const control = event.target.closest(CONTROL);
+  const article = control && postOf(control);
+  if (!article) return;
+  const key = postKey(article);
+  if (SHOW_ORIGINAL.has(plain(control.textContent ?? ""))) {
+    keptTranslated.delete(key);
+  } else if (
+    key &&
+    plain(control.textContent ?? "") !== "" &&
+    !postActionBar(article)?.contains(control) &&
+    !postExpansionControls(article).includes(control)
+  ) {
+    keptTranslated.add(key);
+  }
+}
+
+function postKey(article: Element): string {
+  return postStatusId(article) ?? "";
+}
+
+function plain(text: string): string {
+  return text.replace(/’/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+}

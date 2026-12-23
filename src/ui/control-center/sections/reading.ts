@@ -495,6 +495,15 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
         }
       ),
       ctx.toggleRow(
+        "Show the original of translated posts",
+        "When X translates a post for you, switches it back to what its author wrote. \"Show translation\" on the post still works.",
+        ctx.options.settings.layout.showOriginalText,
+        async (checked) => {
+          ctx.options.settings.layout.showOriginalText = checked;
+          await ctx.save(checked ? "Translated posts show the original." : "Translated posts stay translated.");
+        }
+      ),
+      ctx.toggleRow(
         "Collapse long posts",
         "Shortens tall posts in feeds and adds a button to open each one in place.",
         ctx.options.settings.layout.collapseLongPosts,

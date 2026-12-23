@@ -80,6 +80,9 @@ Two optional controls reduce the friction of opening posts from a virtual timeli
 - **Expand long posts automatically** waits until scrolling has been idle for 180 milliseconds,
   then clicks an exact, localized Show more control belonging to the outer post. Controls in quoted
   posts, cards, and action groups are excluded. The feature makes no network request of its own.
+- **Show the original of translated posts** presses X's own "Show original" on a post it shows
+  translated, by the exact label X uses in each of its interface languages. The original is already
+  on the page, so nothing is requested. A post you ask X to translate stays translated.
 - **Restore position after Back** keeps a route-scoped snapshot in tab session storage for up to 30
   minutes. The snapshot contains an absolute offset and up to six visible post ids with their
   viewport positions. On Back or a browser cache restore, Aviary uses the offset while X rebuilds

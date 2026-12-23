@@ -351,6 +351,8 @@ export interface AviarySettings {
     timelineStopAfter: number;
     /** Click a post's own localized "Show more" control after scrolling settles. */
     autoExpandPostText: boolean;
+    /** Switch a post X shows translated back to its author's words. */
+    showOriginalText: boolean;
     /** Clamp tall post bodies in feeds via CSS with an inline expand toggle. */
     collapseLongPosts: boolean;
     /** Restore the same visible post after browser Back on a feed or conversation. */
@@ -571,6 +573,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     focusEnd: "18:00",
     timelineStopAfter: 0,
     autoExpandPostText: false,
+    showOriginalText: false,
     collapseLongPosts: false,
     restoreTimelinePosition: false,
     readMarker: true,
@@ -1017,6 +1020,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
         layout.autoExpandPostText,
         DEFAULT_SETTINGS.layout.autoExpandPostText
       ),
+      showOriginalText: booleanValue(layout.showOriginalText, DEFAULT_SETTINGS.layout.showOriginalText),
       collapseLongPosts: booleanValue(
         layout.collapseLongPosts,
         DEFAULT_SETTINGS.layout.collapseLongPosts

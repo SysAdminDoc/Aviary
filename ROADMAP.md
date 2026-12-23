@@ -71,13 +71,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F485: Show the original text instead of Grok's translation
-  Why: X translates posts automatically, and its own off switch is hard to find.
-  Evidence: `insin/control-panel-for-twitter#869`, where the maintainer notes that the original is already loaded behind "Show original". The control's markup needs live validation.
-  Touches: a layout feature modelled on `auto-expand-posts.ts`, settings, nine translations, tests.
-  Acceptance: With the setting on, translated posts show the original through X's own control. Choosing the translation on one post is respected.
-  Complexity: M
-
 - [ ] P3 — F486: Open a profile's Media tab on photos
   Why: X opens it on videos, and people who follow artists and photographers want photos.
   Evidence: `insin/control-panel-for-twitter#942` (8 reactions).
