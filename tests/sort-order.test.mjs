@@ -244,15 +244,18 @@ async function open(client, address, layout) {
     requests.push(route.request().url());
     return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>X</title><body></body>" });
   });
+  const startIn = async (target) => {
+    await target.addScriptTag({ path: bundle });
+    await target.evaluate(installX, client);
+    await target.evaluate(installAviary, layout);
+  };
   const start = async () => {
-    await page.addScriptTag({ path: bundle });
-    await page.evaluate(installX, client);
-    await page.evaluate(installAviary, layout);
+    await startIn(page);
     requests.length = 0;
   };
   await page.goto(`https://x.com${address}`);
   await start();
-  return { start, reload: async () => { await page.reload(); await start(); }, page, requests, go: (to) => page.evaluate((next) => x.go(next), to), read: (fn, arg) => page.evaluate(fn, arg) };
+  return { start, startIn, reload: async () => { await page.reload(); await start(); }, page, requests, go: (to) => page.evaluate((next) => x.go(next), to), read: (fn, arg) => page.evaluate(fn, arg) };
 }
 
 /** Long enough for a pass and a menu that fills in late; only used to show that nothing happened. */
@@ -515,6 +518,42 @@ test("a search opened from another site is on Latest again after Back and Forwar
   await page.waitForURL("https://example.com/");
   await page.close();
 });
+
+for (const [name, to, layout, where] of [
+  ["a search", "/search?q=cats", { searchLatest: true }, () => x.selected()],
+  ["a post", POST, { replyOrder: "recent" }, () => x.shownOrder()]
+]) {
+  test(`${name} opened in a new tab stays as chosen after Back, since there is nothing before it`, async () => {
+    const { page, read, startIn } = await open("rebuilt", "/home", layout);
+    await page.context().route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>X</title><body></body>" }));
+    const [tab] = await Promise.all([page.waitForEvent("popup"), read((address) => void window.open(address), to)]);
+    await tab.waitForLoadState();
+    await startIn(tab);
+    const chosen = name === "a search" ? "Latest" : "recent";
+    await tab.waitForFunction((wanted) => (x.selected?.() === wanted || x.shownOrder?.() === wanted), chosen, { timeout: 4000 });
+    await settle(tab);
+    const address = tab.url();
+    for (const reloaded of [false, true]) {
+      if (reloaded) {
+        await tab.reload();
+        await startIn(tab);
+        await settle(tab);
+      }
+      await tab.evaluate(() => history.back());
+      await settle(tab);
+      await tab.waitForFunction((wanted) => location.href === wanted, address, { timeout: 4000 });
+      assert.equal(await tab.evaluate(where), chosen, reloaded ? "after a reload" : "at once");
+    }
+    // Pages after it are gone back through as usual.
+    await tab.evaluate(() => x.go("/bob"));
+    await settle(tab);
+    await tab.goBack();
+    await settle(tab);
+    assert.equal(tab.url(), address);
+    await tab.close();
+    await page.close();
+  });
+}
 
 test("a page picked from the browser's own history list stays, and so does one whose next page changed", async () => {
   const { page, go, read } = await open("rebuilt", "/home", { searchLatest: true });

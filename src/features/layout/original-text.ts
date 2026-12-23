@@ -1,7 +1,7 @@
 import type { FeatureModule } from "../registry.ts";
 import { collectArticles } from "../../platform/article-dom.ts";
 import { postExpansionControls } from "../../platform/post-expansion.ts";
-import { postActionBar, postOf, postStatusId } from "../../platform/x-dom-adapter.ts";
+import { postOf, postStatusId } from "../../platform/x-dom-adapter.ts";
 
 /**
  * "Show original", the button X puts on a post it has translated, copied from the translation files
@@ -52,18 +52,73 @@ const SHOW_ORIGINAL = new Set(
     "顯示原文" // zh-tw
   ].map(plain)
 );
+/**
+ * The button that asks X for a translation. "Show translation" is from the same files. The older
+ * client says "Translate post" until a post has been translated once; its texts are the ones listed
+ * by llpgf/x-grok-visible-translate, and `asksForTranslation` knows the other languages by place.
+ */
+const TRANSLATE = new Set(
+  [
+    "Show translation", // en, en-gb, and any language without its own
+    "عرض الترجمة", // ar
+    "Показване на превод", // bg
+    "অনুবাদ দেখান", // bn
+    "Mostra la traducció", // ca
+    "Zobrazit překlad", // cs
+    "Vis oversættelse", // da
+    "Übersetzung zeigen", // de
+    "Εμφάνιση μετάφρασης", // el
+    "Mostrar traducción", // es
+    "نشان دادن ترجمه", // fa
+    "Näytä käännös", // fi
+    "Ipakita ang pagsasalin", // fil
+    "Afficher la traduction", // fr
+    "અનુવાદ બતાવો", // gu
+    "הצגת תרגום", // he
+    "अनुवाद दिखाएं", // hi
+    "Prikaži prijevod", // hr
+    "Fordítás megjelenítése", // hu
+    "Tampilkan terjemahan", // id
+    "Mostra traduzione", // it
+    "翻訳を表示", // ja
+    "ಅನುವಾದವನ್ನು ತೋರಿಸಿ", // kn
+    "번역 보기", // ko
+    "भाषांतर दाखवा", // mr
+    "Tunjukkan terjemahan", // msa
+    "Vertaling tonen", // nl
+    "Vis oversettelse", // no
+    "Pokaż tłumaczenie", // pl
+    "Mostrar tradução", // pt
+    "Afișează traducerea", // ro
+    "Показать перевод", // ru
+    "Zobraziť preklad", // sk
+    "Прикажи превод", // sr
+    "Visa översättningen", // sv
+    "மொழிபெயர்ப்பைக் காட்டு", // ta
+    "แสดงการแปล", // th
+    "Çeviriyi göster", // tr
+    "Показати переклад", // uk
+    "Hiện bản dịch", // vi
+    "显示翻译", // zh-cn
+    "顯示翻譯", // zh-tw
+    "Translate post",
+    "投稿を翻訳",
+    "게시물 번역하기",
+    "게시물 번역",
+    "翻译帖子",
+    "翻譯貼文"
+  ].map(plain)
+);
 const CONTROL = 'button, [role="button"]';
+const POST_WORDS = '[data-testid="tweetText"]';
+const TRANSLATION_ICON = '[data-icon="icon-logo-grok"]';
 /** X draws the button before it listens to it, so a press that changed nothing is made again. */
 const PRESS_AGAIN_MS = 500;
 const MOST_PRESSES = 4;
-/** How long after the reader's press a translation still counts as the answer to it. */
-const ANSWER_MS = 10_000;
 
 let listening = false;
 let presses = new WeakMap<Element, number>();
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
-/** When the reader last pressed something in a post that could have asked X to translate it. */
-const askedAt = new Map<string, number>();
 /** Posts whose translation the reader asked for. */
 const keptTranslated = new Set<string>();
 
@@ -101,7 +156,6 @@ function stop(): void {
   clearTimeout(retryTimer);
   retryTimer = undefined;
   presses = new WeakMap();
-  askedAt.clear();
   keptTranslated.clear();
 }
 
@@ -112,9 +166,7 @@ function showOriginals(roots: readonly ParentNode[]): void {
     for (const article of collectArticles(root, { includeClosest: true })) {
       const found = originalButtons(article);
       if (found.length === 0) continue;
-      const key = postKey(article);
-      if (performance.now() - (askedAt.get(key) ?? -Infinity) < ANSWER_MS) keptTranslated.add(key);
-      if (!keptTranslated.has(key)) found.forEach((button) => buttons.add(button));
+      if (!keptTranslated.has(postKey(article))) found.forEach((button) => buttons.add(button));
     }
   }
   let pressed = false;
@@ -139,27 +191,29 @@ function originalButtons(article: Element): HTMLElement[] {
   );
 }
 
-/**
- * A translation that soon follows the reader's own press in a post is one they asked for, whatever
- * the button is called in their language, so it stays until they go back to the original themselves.
- */
+/** A translation the reader asked X for stays until they go back to the original themselves. */
 function onReaderClick(event: MouseEvent): void {
   if (!event.isTrusted || !(event.target instanceof Element)) return;
   const control = event.target.closest(CONTROL);
   const article = control && postOf(control);
   if (!article || control.closest("[data-av-ui]")) return;
   const key = postKey(article);
-  if (SHOW_ORIGINAL.has(plain(control.textContent ?? ""))) {
-    askedAt.delete(key);
-    keptTranslated.delete(key);
-  } else if (
-    key &&
-    plain(control.textContent ?? "") !== "" &&
-    !postActionBar(article)?.contains(control) &&
-    !postExpansionControls(article).includes(control)
-  ) {
-    askedAt.set(key, performance.now());
-  }
+  if (SHOW_ORIGINAL.has(plain(control.textContent ?? ""))) keptTranslated.delete(key);
+  else if (key && asksForTranslation(control, article)) keptTranslated.add(key);
+}
+
+/**
+ * Known by its text, or by its place: the rebuilt client puts it (and "Retry", when a translation
+ * failed) next to a loose Grok icon, the older one right after the post's words.
+ */
+function asksForTranslation(control: Element, article: Element): boolean {
+  const text = plain(control.textContent ?? "");
+  if (TRANSLATE.has(text)) return true;
+  if (text === "" || postExpansionControls(article).includes(control)) return false;
+  const beside = Array.from(control.parentElement?.children ?? []).some(
+    (other) => other.querySelector(TRANSLATION_ICON)?.closest(CONTROL) === null
+  );
+  return beside || control.previousElementSibling?.matches(POST_WORDS) === true;
 }
 
 function postKey(article: Element): string {

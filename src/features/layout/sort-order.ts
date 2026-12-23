@@ -15,6 +15,7 @@ const GIVE_UP_MS = 6000;
 const REMEMBERED_HOPS = 100;
 /** Kept with the tab, since its history outlives a reload. Holds only the browser's own entry keys. */
 const HOPS_KEY = "aviary.sort-order.hops";
+const TAB_START = "start";
 
 interface HistoryEntry {
   key: string;
@@ -44,7 +45,10 @@ let videosOf: string | null = null;
 let currentRun: object | null = null;
 /** The history entry a press of ours started from, until X adds the one it leads to. */
 let pressedFrom: { key: string; leadsTo: (address: URL) => boolean } | null = null;
-/** Entries X added for a press of ours, each with the entry it replaced on screen. */
+/**
+ * Entries X added for a press of ours, each with the entry it replaced on screen. One of those that
+ * is the tab's very first page has `TAB_START`, since there's nothing before it to go back to.
+ */
 let hops = new Map<string, string>();
 
 /**
@@ -126,13 +130,17 @@ function onEntryChange(event: Event): void {
   if (navigationType === "traverse") {
     // Chrome reports the finished navigation, and Aviary its new route, before `popstate`.
     onReturn();
-    if (hops.get(from.key) === here.key) history.back();
+    if (hops.get(from.key) === here.key) {
+      if (hops.get(here.key) === TAB_START) history.forward();
+      else history.back();
+    }
     else if (from.index < here.index && passedOver()) history.forward();
     return;
   }
   if (navigationType !== "push" || pressedFrom?.key !== from.key) return;
   if (pressedFrom.leadsTo(new URL(location.href))) {
     hops.set(here.key, from.key);
+    if (history.length === 2) hops.set(from.key, TAB_START);
     if (hops.size > REMEMBERED_HOPS) hops.delete(hops.keys().next().value!);
     storeHops();
   }

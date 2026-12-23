@@ -270,55 +270,80 @@ test("a repost holding the original's article is pressed once", async () => {
   await page.close();
 });
 
-test("pressing something else first doesn't keep a translation that arrives later", async () => {
-  const { page, read, shown } = await open("older", { posts: [["10", "plain"], ["11", "plain"], ["12", "plain"], ["13", "plain"]] });
-  await read(() => {
-    const add = (id, html) => document.querySelector(`#item-${id} .own`).insertAdjacentHTML("beforeend", html);
-    add("11", '<button type="button">Show more</button>');
-    add("12", '<button type="button" aria-label="Play"><svg width="20" height="20"></svg></button>');
-    add("13", '<button type="button">Relevant</button>');
-  });
-  await page.locator('#item-10 [data-testid="like"]').click();
-  await page.locator("#item-11 .own > button").click();
-  await page.locator("#item-12 .own > button").click();
-  // A press by a script, Aviary's own reply order for one, isn't the reader's.
-  await read(() => document.querySelector("#item-13 .own > button").click());
-  await read(() => ["10", "11", "12", "13"].forEach(x.arrive));
-  await settle(page);
-  assert.deepEqual(await shown(), { 10: "original", 11: "original", 12: "original", 13: "original" });
-  assert.equal(await read(() => x.presses.length), 4, "each button is pressed once");
-  await page.close();
+test("nothing but X's own translate button counts as asking for a translation", async () => {
+  const strays = [
+    '<button type="button">Show more</button>',
+    '<button type="button" aria-label="Play"><svg width="20" height="20"></svg></button>',
+    '<button type="button">Vote</button>',
+    '<button type="button">Follow</button>',
+    '<button type="button" aria-haspopup="menu"><span>Relevant</span></button>',
+    '<div data-av-ui="1"><button type="button">Show translation</button></div>',
+    // Next to X's Grok button, which holds the same icon.
+    '<div><button type="button" aria-label="Grok"><svg data-icon="icon-logo-grok"></svg></button><button type="button">Subscribe</button></div>'
+  ];
+  for (const client of ["rebuilt", "older"]) {
+    const ids = strays.map((_, index) => String(20 + index));
+    const { page, read, shown } = await open(client, { posts: [["10", "plain"], ...ids.map((id) => [id, "plain"])] });
+    await read(([list, html]) => list.forEach((id, index) => document.querySelector(`#item-${id} .own`).insertAdjacentHTML("afterend", `<div class="stray">${html[index]}</div>`)), [ids, strays]);
+    await page.locator(`#item-10 ${client === "older" ? '[data-testid="like"]' : '[data-engagement-action="like"] button'}`).click();
+    for (const id of ids) await page.locator(`#item-${id} .stray button`).last().click();
+    await read((list) => list.forEach(x.arrive), ["10", ...ids]);
+    await settle(page);
+    assert.deepEqual(await shown(), Object.fromEntries(["10", ...ids].map((id) => [id, "original"])), client);
+    await page.close();
+  }
 });
 
-test("only a translation that soon follows the press counts as asked for", async () => {
-  const { page, read, shown } = await open("older", { on: false, posts: [["10", "plain"], ["11", "plain"], ["12", "plain"]] });
-  await page.clock.install();
+test("a translation the reader asked for stays, however long X takes and whatever the button says", async () => {
+  // The older client's first button stands right after the words and isn't in X's published texts.
+  // The rebuilt one's stands next to the icon, and so does "Retry" after a failure.
+  const icon = '<span><svg data-icon="icon-logo-grok"></svg></span>';
+  const asks = {
+    older: ['<button type="button">Translate post</button>', '<button type="button">投稿を翻訳</button>', "beside the words"],
+    rebuilt: [
+      `<div>${icon}<button type="button">Show translation</button></div>`,
+      `<div>${icon}<span>Unable to fetch translation</span><button type="button">Réessayer</button></div>`,
+      '<div><button type="button">Afficher la traduction</button></div>'
+    ]
+  };
+  for (const [client, buttons] of Object.entries(asks)) {
+    const ids = buttons.map((_, index) => String(20 + index));
+    const { page, read, shown } = await open(client, { on: false, posts: ids.map((id) => [id, "plain"]) });
+    await page.clock.install();
+    await read(([list, html]) => {
+      aviary.settings.layout.showOriginalText = true;
+      aviary.pass();
+      list.forEach((id, index) => {
+        if (html[index] === "beside the words") {
+          document.querySelector(`#item-${id} [data-testid="tweetText"]`).insertAdjacentHTML("afterend", '<button type="button" class="ask">Traduire le post</button>');
+        } else {
+          document.querySelector(`#item-${id} .own`).insertAdjacentHTML("afterend", `<div class="ask">${html[index]}</div>`);
+        }
+      });
+    }, [ids, buttons]);
+    for (const id of ids) await page.locator(`#item-${id} button.ask, #item-${id} .ask button`).click();
+    await page.clock.fastForward(60_000);
+    await read((list) => list.forEach(x.arrive), ids);
+    await settle(page);
+    const translated = Object.fromEntries(ids.map((id) => [id, "translated"]));
+    assert.deepEqual(await shown(), translated, client);
+    await page.clock.fastForward(60_000);
+    await read((list) => list.forEach(x.redraw), ids);
+    await settle(page);
+    assert.deepEqual(await shown(), translated, `${client}, drawn again`);
+    await page.close();
+  }
+});
+
+test("a script's own press asks X for nothing on the reader's behalf", async () => {
+  const { page, read, shown } = await open("older", { posts: [["10", "plain"]] });
   await read(() => {
-    aviary.settings.layout.showOriginalText = true;
-    aviary.pass();
-    for (const [id, html] of [["10", "<button>Vote</button>"], ["11", "<button>Translate</button>"], ["12", '<div data-av-ui="1"><button>Hide</button></div>']]) {
-      document.querySelector(`#item-${id} .own`).insertAdjacentHTML("beforeend", html);
-    }
+    document.querySelector("#item-10 .own").insertAdjacentHTML("afterend", '<button type="button" id="ask">Translate post</button>');
+    document.querySelector("#ask").click();
+    x.arrive("10");
   });
-  await page.getByText("Vote").click();
-  await page.clock.fastForward(15_000);
-  await read(() => x.arrive("10"));
   await settle(page);
-  assert.equal((await shown())[10], "original", "a press from a while ago asked for something else");
-
-  await page.getByText("Translate", { exact: true }).click();
-  await page.clock.fastForward(5_000);
-  await read(() => x.arrive("11"));
-  await settle(page);
-  await page.clock.fastForward(60_000);
-  await read(() => x.redraw("11"));
-  await settle(page);
-  assert.equal((await shown())[11], "translated", "X can take a few seconds, and then it stays");
-
-  await page.getByText("Hide", { exact: true }).click();
-  await read(() => x.arrive("12"));
-  await settle(page);
-  assert.equal((await shown())[12], "original", "Aviary's own button in a post asks X for nothing");
+  assert.deepEqual(await shown(), { 10: "original" });
   await page.close();
 });
 
@@ -334,20 +359,6 @@ test("turning it off and on again starts afresh", async () => {
   await turn(true);
   await settle(page);
   assert.deepEqual(await shown(), { 10: "original", 11: "original" });
-  await page.close();
-});
-
-test("a post the reader has X translate stays translated, whatever that button says", async () => {
-  const { page, read, shown } = await open("older", { posts: [["10", "plain"]] });
-  await read(() => {
-    const ask = document.createElement("button");
-    ask.textContent = "Traduire le post";
-    ask.addEventListener("click", () => { ask.remove(); x.posts.set("10", ["translated", {}]); x.redraw("10"); });
-    document.querySelector("#item-10 .own").append(ask);
-  });
-  await page.getByText("Traduire le post").click();
-  await settleFully(page);
-  assert.deepEqual(await shown(), { 10: "translated" });
   await page.close();
 });
 
