@@ -35,6 +35,9 @@ const DOCUMENT_COPY = {
 
 export type DocumentCopy = Record<keyof typeof DOCUMENT_COPY, string>;
 
+/** For a page that is English by design. The web archive's worker reads this, so it needs no translator. */
+export const ENGLISH_COPY: DocumentCopy = DOCUMENT_COPY;
+
 export function documentCopy(locale: string): DocumentCopy {
   const out = {} as DocumentCopy;
   for (const [key, english] of Object.entries(DOCUMENT_COPY)) {

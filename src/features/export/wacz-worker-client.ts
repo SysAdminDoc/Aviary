@@ -10,6 +10,9 @@ import type { WaczDigestSigner, WaczSignatureData } from "./wacz-signing.ts";
 
 declare const __AVIARY_WACZ_WORKER_SOURCE__: string;
 
+/** Read in one place, because the build writes the whole worker out at every mention. */
+const WORKER_SOURCE = typeof __AVIARY_WACZ_WORKER_SOURCE__ === "string" ? __AVIARY_WACZ_WORKER_SOURCE__ : "";
+
 export const MAX_WACZ_EXPORT_BYTES = 256 * 1024 * 1024;
 
 export interface WaczWorkerBuildOptions extends WaczBuildOptions {
@@ -49,11 +52,7 @@ export async function buildWaczArchiveOffThread(
   throwIfAborted(options.signal);
   options.onProgress?.(0);
 
-  const source =
-    typeof __AVIARY_WACZ_WORKER_SOURCE__ === "string"
-      ? __AVIARY_WACZ_WORKER_SOURCE__
-      : "";
-  if (!source) {
+  if (!WORKER_SOURCE) {
     // Unit bundles do not pass through the release builder. Yield once so their direct import
     // remains useful without pretending that this fallback is the production execution path.
     await new Promise<void>((resolve) => {
@@ -67,7 +66,7 @@ export async function buildWaczArchiveOffThread(
   if (typeof Worker !== "function") {
     throw new Error("This browser cannot build a WACZ without blocking the page.");
   }
-  const reply = await callWaczWorker(source, {
+  const reply = await callWaczWorker(WORKER_SOURCE, {
     type: "build",
     records,
     options: buildOptions(options)
@@ -91,10 +90,7 @@ export async function buildSignedWaczArchiveOffThread(
   }
   throwIfAborted(options.signal);
   options.onProgress?.(0);
-  const source = typeof __AVIARY_WACZ_WORKER_SOURCE__ === "string"
-    ? __AVIARY_WACZ_WORKER_SOURCE__
-    : "";
-  if (!source) {
+  if (!WORKER_SOURCE) {
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 0);
     });
@@ -103,7 +99,7 @@ export async function buildSignedWaczArchiveOffThread(
     options.onProgress?.(1);
     return artifact;
   }
-  const preparedReply = await callWaczWorker(source, {
+  const preparedReply = await callWaczWorker(WORKER_SOURCE, {
     type: "prepare",
     records,
     options: buildOptions(options)
@@ -117,7 +113,7 @@ export async function buildSignedWaczArchiveOffThread(
     throw new Error("WACZ signer returned a signature for a different manifest hash");
   }
   throwIfAborted(options.signal);
-  const finalReply = await callWaczWorker(source, {
+  const finalReply = await callWaczWorker(WORKER_SOURCE, {
     type: "finish",
     prepared,
     signedData

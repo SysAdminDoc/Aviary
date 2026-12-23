@@ -8,7 +8,7 @@ import type { ExportArtifact, ExportMedia, ExportRecord } from "./types.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
 import { languageAttribute } from "./language.ts";
 import { documentTime } from "./document-format.ts";
-import { contextHtml, documentCopy, textNote } from "./document-page.ts";
+import { contextHtml, ENGLISH_COPY, textNote } from "./document-page.ts";
 
 const ENCODER = new TextEncoder();
 const WARC_VERSION = "WARC/1.1";
@@ -317,8 +317,7 @@ function renderReplayPage(record: ExportRecord, title: string): string {
     return `<img src="${escaped}" alt="${escapeHtml(entry.altText || "Photo")}">`;
   }).join("");
   // Like the rest of this page, in English: it stands for what was captured, not for its reader.
-  const copy = documentCopy("en");
-  const note = textNote(record, copy);
+  const note = textNote(record, ENGLISH_COPY);
   const originalLink = original
     ? `<a class="original-link" href="${escapeHtml(original)}" rel="noreferrer">View on X</a>`
     : "";
@@ -353,7 +352,7 @@ a:focus-visible,video:focus-visible,audio:focus-visible{outline:2px solid var(--
 @media print{body{background:#ffffff;color:#000000;padding:0}article{border-color:#cccccc;background:#ffffff}}
 </style>
 </head>
-<body><main><article><header><strong>${escapeHtml(record.displayName ?? (record.handle ? `@${record.handle}` : "Saved post"))}</strong>${record.displayName && record.handle ? `<span>@${escapeHtml(record.handle)}</span>` : ""}<span class="when">${replayTime("Posted", authoredAt)}${replayTime("Saved", capturedAt)}</span></header>${record.text ? `<p${languageAttribute(record.language)} dir="auto">${escapeHtml(record.text)}</p>` : ""}${note ? `<p class="meta">${escapeHtml(note)}</p>` : ""}${media ? `<div class="media">${media}</div>` : ""}${contextHtml(record, copy)}${originalLink}</article></main></body>
+<body><main><article><header><strong>${escapeHtml(record.displayName ?? (record.handle ? `@${record.handle}` : "Saved post"))}</strong>${record.displayName && record.handle ? `<span>@${escapeHtml(record.handle)}</span>` : ""}<span class="when">${replayTime("Posted", authoredAt)}${replayTime("Saved", capturedAt)}</span></header>${record.text ? `<p${languageAttribute(record.language)} dir="auto">${escapeHtml(record.text)}</p>` : ""}${note ? `<p class="meta">${escapeHtml(note)}</p>` : ""}${media ? `<div class="media">${media}</div>` : ""}${contextHtml(record, ENGLISH_COPY)}${originalLink}</article></main></body>
 </html>`;
 }
 

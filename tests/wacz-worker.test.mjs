@@ -18,6 +18,7 @@ test("production WACZ assembly runs in the inlined worker", async () => {
       entryPoints: [path.join(root, "src/entrypoints/wacz-worker.ts")],
       bundle: true,
       write: false,
+      metafile: true,
       format: "iife",
       target: "es2022",
       platform: "browser",
@@ -27,6 +28,10 @@ test("production WACZ assembly runs in the inlined worker", async () => {
     });
     const workerSource = workerBuild.outputFiles[0]?.text;
     assert.ok(workerSource);
+    // The archive's page is in English, and the userscript carries this worker inside itself.
+    const [{ inputs }] = Object.values(workerBuild.metafile.outputs);
+    const translated = Object.keys(inputs).filter((file) => /i18n/.test(file) && inputs[file].bytesInOutput > 0);
+    assert.deepEqual(translated, [], "the worker doesn't carry the translations");
     await build({
       entryPoints: [path.join(root, "src/features/export/wacz-worker-client.ts")],
       outfile,
