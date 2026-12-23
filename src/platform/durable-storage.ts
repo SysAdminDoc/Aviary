@@ -79,7 +79,7 @@ export const DURABLE_STORAGE_KEYS = [
 
 /** One stored collection and the bytes its values occupy, measured rather than guessed. */
 export interface DurableCollectionUsage {
-  /** The unscoped store name, e.g. `aviary.library.bookmarks.v1`. */
+  /** The name it is stored under, e.g. `aviary.library.bookmarks.v1`, or `aviary.profile.<id>.…`. */
   key: string;
   bytes: number;
   records: number;
@@ -419,10 +419,7 @@ export class DurableStorageGateway implements StorageGateway {
       const breakdown = await this.#backend.measure();
       return {
         totalBytes: breakdown.totalBytes,
-        collections: breakdown.collections.map((entry) => ({
-          ...entry,
-          key: this.#unscope(entry.key)
-        })),
+        collections: breakdown.collections,
         usageDetails: breakdown.usageDetails
       };
     } catch (error) {
@@ -681,12 +678,6 @@ export class DurableStorageGateway implements StorageGateway {
       return key;
     }
     return `${this.#namespace}.${key}`;
-  }
-
-  /** The name a store knows itself by, with this profile's namespace taken back off. */
-  #unscope(key: string): string {
-    const prefix = `${this.#namespace}.`;
-    return this.#namespace.length > 0 && key.startsWith(prefix) ? key.slice(prefix.length) : key;
   }
 
   #fallback(error: unknown): void {

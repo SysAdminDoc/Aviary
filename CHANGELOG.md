@@ -77,6 +77,7 @@
 - **AI answers say when something's missing.** Current models think before they answer and could use up the whole limit, which left you with "empty answer, try again". There's now room for that, an answer that still gets cut off says so, and a model your provider no longer has gets its own message with a button to the setting.
 - **Ads are caught in every language, before you see them.** X marks which posts are ads in what it sends, and Aviary now goes by that instead of waiting to read the ad label. The same post still shows on the advertiser's own profile, or when someone quotes or reposts it.
 - **yt-dlp downloads don't pick up your personal yt-dlp settings.** A downloader or output folder set in your own yt-dlp config used to apply to videos sent from Aviary. The copied command skips it too. If your yt-dlp is older than 2026.06.09, which has a known security hole, Aviary now tells you to update it.
+- **Library storage shows a real number again.** In the extension it always read 0 bytes, so the storage limit you can set never warned you either. Both count your library now.
 
 ## 1.54.3 (2026-12-22)
 

@@ -32,6 +32,34 @@ test("profile storage forwards measurement without counting another profile's li
   assert.deepEqual(empty.collections, []);
 });
 
+test("a profile's usage is counted through the storage a real install runs on", async () => {
+  const { createDurableStorageGateway } = await importSourceModule("src/platform/durable-storage.ts");
+  const { createProfileStorageGateway } = await importSourceModule("src/platform/profile.ts");
+  const values = new Map();
+  const base = createDurableStorageGateway({ async get(_key, fallback) { return fallback; }, async set() {}, async remove() {} }, {
+    backend: {
+      async get(key) { return values.get(key); },
+      async put(key, value) { values.set(key, value); },
+      async remove(key) { values.delete(key); },
+      async getMeta() { return undefined; },
+      async putMany() { return []; },
+      async estimate() { return {}; },
+      async measure() {
+        const collections = [...values].map(([key, value]) => ({ key, bytes: JSON.stringify(value).length, records: 1 }));
+        return { totalBytes: 0, collections, usageDetails: null };
+      }
+    }
+  });
+  const reader = createProfileStorageGateway(base, "reader");
+  await reader.set("aviary.userNotes.v1", { notes: {} });
+  await createProfileStorageGateway(base, "other").set("aviary.userNotes.v1", { notes: { someone: {} } });
+  assert.deepEqual(await reader.measureCollections(), {
+    totalBytes: 12,
+    usageDetails: null,
+    collections: [{ key: "aviary.userNotes.v1", bytes: 12, records: 1 }]
+  });
+});
+
 test("an unmeasurable profile returns unknown rather than leaving its view pending", async () => {
   const { createProfileStorageGateway } = await importSourceModule("src/platform/profile.ts");
   assert.equal(await createProfileStorageGateway({}, "reader").measureCollections(), null);
