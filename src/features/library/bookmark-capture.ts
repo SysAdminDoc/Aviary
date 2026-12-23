@@ -2,6 +2,7 @@ import type { CapturedBookmarkInput } from "./bookmarks.ts";
 import {
   QUOTED_POST_KEYS,
   asFields as asRecord,
+  dateFromPostId,
   hasPostDetails,
   readPostText,
   readPostTextState,
@@ -49,13 +50,16 @@ export function parseCapturedBookmarks(
     }
     const record = value as Record<string, unknown>;
     const timestamp =
-      findBookmarkTimestamp(record) ?? findBookmarkTimestamp(asRecord(record.legacy)) ?? inheritedTimestamp;
+      findBookmarkTimestamp(record) ??
+      findBookmarkTimestamp(asRecord(record.legacy)) ??
+      readEntryTime(record, fallback) ??
+      inheritedTimestamp;
     const retweeted = readRepostedPost(record);
     if (retweeted) {
       visit(retweeted, timestamp);
       return;
     }
-    const candidate = readTweet(record, timestamp ?? fallback, operationName);
+    const candidate = readTweet(record, timestamp, fallback, operationName);
     if (candidate) {
       const previous = found.get(candidate.tweetId);
       if (
@@ -82,12 +86,20 @@ export function parseCapturedBookmarks(
   };
 
   visit(payload, null);
+  // Without a date there's still X's order, newest first.
+  let undated = 0;
+  for (const entry of found.values()) {
+    if (entry.dated) continue;
+    entry.capturedAt = new Date(Date.parse(fallback) - undated).toISOString();
+    undated += 1;
+  }
   return [...found.values()].sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
 }
 
 function readTweet(
   value: Record<string, unknown>,
-  fallbackTimestamp: string,
+  timestamp: string | null,
+  fallback: string,
   operationName: string
 ): CapturedBookmarkInput | null {
   const legacy = asRecord(value.legacy);
@@ -110,14 +122,15 @@ function readTweet(
   }
   const user = findUser(value, legacy);
   const handle = cleanHandle(user?.screen_name ?? user?.screenName);
-  const capturedAt = findBookmarkTimestamp(value) ?? findBookmarkTimestamp(legacy) ?? fallbackTimestamp;
+  const bookmarkedAt = findBookmarkTimestamp(value) ?? findBookmarkTimestamp(legacy) ?? timestamp;
   return {
     tweetId,
     handle,
     text,
     ...(readPostTextState(value) === "shortened" ? { shortened: true } : {}),
     url: `https://x.com/${handle ?? "i"}/status/${tweetId}`,
-    capturedAt,
+    capturedAt: bookmarkedAt ?? fallback,
+    dated: bookmarkedAt !== null,
     sourceOperation: operationName
   };
 }
@@ -147,6 +160,22 @@ function findBookmarkTimestamp(value: Record<string, unknown> | null): string | 
     if (candidate) return candidate;
   }
   return null;
+}
+
+/**
+ * When a post was bookmarked, from the number X sorts the list by: milliseconds, shifted left by 20
+ * bits. No other field says it. gallery-dl reads it the same way (mikf/gallery-dl). Anything that
+ * can't be that date is left alone, because X sorts other lists by post ID.
+ */
+function readEntryTime(entry: Record<string, unknown>, capturedAt: string): string | null {
+  const order = entry.sortIndex ?? entry.sort_index;
+  const name = entry.entryId ?? entry.entry_id;
+  if (typeof order !== "string" || !/^[0-9]{15,20}$/.test(order) || typeof name !== "string") return null;
+  const postId = /[0-9]+$/.exec(name)?.[0];
+  const time = Number(BigInt(order) >> 20n);
+  const posted = Date.parse(dateFromPostId(postId) ?? "");
+  if (order === postId || time < posted || time > Date.parse(capturedAt) + 86_400_000) return null;
+  return validTimestamp(new Date(time).toISOString());
 }
 
 function timestampValue(value: unknown): string | null {

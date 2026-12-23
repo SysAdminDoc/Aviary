@@ -68,6 +68,7 @@ test("bookmark parsing reads the July 2026 user shape and never stores a user as
       text: "saved after the change",
       url: "https://x.com/frank_x/status/3001",
       capturedAt: "2026-09-01T08:00:00.000Z",
+      dated: true,
       sourceOperation: "Bookmarks"
     }]);
   } finally {
@@ -134,6 +135,7 @@ test("bookmark GraphQL parsing keeps only tweet records and never fetches media"
         text: "Saved from the bookmark feed",
         url: "https://x.com/alice/status/1001",
         capturedAt: "2026-08-21T12:34:56.000Z",
+        dated: true,
         sourceOperation: "Bookmarks"
       },
       {
@@ -142,6 +144,7 @@ test("bookmark GraphQL parsing keeps only tweet records and never fetches media"
         text: "",
         url: "https://x.com/bob/status/1002",
         capturedAt: "2026-08-21T12:34:56.000Z",
+        dated: true,
         sourceOperation: "Bookmarks"
       }
     ]);

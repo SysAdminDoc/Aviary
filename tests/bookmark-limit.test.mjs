@@ -30,6 +30,44 @@ function fromX(count, startMs, firstId = 0) {
 }
 
 const { BookmarkStore, BOOKMARKS_KEY } = await importSourceModule("src/features/library/bookmarks.ts");
+const { parseCapturedBookmarks } = await importSourceModule("src/features/library/bookmark-capture.ts");
+
+/**
+ * X's own list, newest first, read a page at a time the way scrolling does. `sortIndex` holds when
+ * the post was bookmarked, in milliseconds shifted left by 20 bits, and no other field does.
+ */
+const FIRST_SAVED = Date.parse("2026-02-01T00:00:00Z");
+const bookmarkedAt = (index) => FIRST_SAVED + index * 60_000;
+const FIRST_ID = 1900000000000000000n;
+function pagesFromX(count, { rebuilt = false, firstId = FIRST_ID, sortIndex = (index) => String(BigInt(bookmarkedAt(index)) << 20n) } = {}) {
+  const [id, sort] = rebuilt ? ["entry_id", "sort_index"] : ["entryId", "sortIndex"];
+  const entries = Array.from({ length: count }, (_, index) => {
+    const restId = String(firstId + BigInt(index));
+    const order = sortIndex(index);
+    return {
+      [id]: `tweet-${restId}`,
+      ...(order === null ? {} : { [sort]: order }),
+      content: { itemContent: { tweet_results: { result: {
+        __typename: "Tweet",
+        rest_id: restId,
+        core: { user_results: { result: { core: { screen_name: "ana" } } } },
+        legacy: { id_str: restId, full_text: `post ${index}` }
+      } } } }
+    };
+  }).reverse();
+  const pages = [];
+  for (let at = 0; at < entries.length; at += 20) {
+    pages.push(JSON.stringify({ data: { bookmark_timeline_v2: { timeline: { instructions: [{ entries: entries.slice(at, at + 20) }] } } } }));
+  }
+  return pages;
+}
+async function scrollThrough(store, pages, startMs) {
+  for (const [index, body] of pages.entries()) {
+    await store.mirror(parseCapturedBookmarks(body, "Bookmarks", new Date(startMs + index * 1000).toISOString()));
+  }
+}
+const heldPosts = (store) => store.list().map((entry) => Number(entry.text.slice(5))).sort((a, b) => a - b);
+const NEWEST = Array.from({ length: LIMIT }, (_, index) => 100 - LIMIT + index);
 
 test("mirroring never removes a post that carries the user's own words", async () => {
   const storage = memoryStorage();
@@ -112,6 +150,56 @@ test("syncing the same old bookmarks again changes neither the library nor the r
   await store.mirror(seenToday);
   assert.equal(store.trimmed().count, 21);
 });
+
+for (const rebuilt of [false, true]) {
+  test(`scrolling through X's ${rebuilt ? "new" : "older"} bookmarks page keeps the newest, however often`, async () => {
+    const store = new BookmarkStore(memoryStorage(), LIMIT);
+    const pages = pagesFromX(100, { rebuilt });
+    for (const visit of ["2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z"]) {
+      await scrollThrough(store, pages, Date.parse(visit));
+      assert.deepEqual(heldPosts(store), NEWEST);
+      assert.equal(store.trimmed(), null, "nothing that was in the library had to go");
+    }
+    const newest = store.findByTweetId("1900000000000000099");
+    assert.equal(newest.capturedAt, new Date(bookmarkedAt(99)).toISOString(), "dated by when it was bookmarked");
+  });
+}
+
+test("bookmarks saved under the day they were last seen get their own date back", async () => {
+  const store = new BookmarkStore(memoryStorage(), LIMIT);
+  const seen = "2026-11-30T00:00:00.000Z";
+  await store.mirror(fromX(3, Date.parse(seen)).map((entry) => ({ ...entry, capturedAt: seen, text: "old text" })));
+  await scrollThrough(store, pagesFromX(3), Date.parse("2026-12-01T00:00:00Z"));
+  const entry = store.findByTweetId("1900000000000000002");
+  assert.equal(entry.capturedAt, new Date(bookmarkedAt(2)).toISOString());
+  assert.equal(entry.text, "post 2");
+});
+
+// Posted in October 2024. Read as a date, this ID would say November 2025.
+const OLDER_ID = 1850000000000000000n;
+for (const [why, sortIndex, firstId] of [
+  ["is missing", () => null],
+  ["isn't a time", (index) => String(500 + index)],
+  ["is the post's own number", (index) => String(OLDER_ID + BigInt(index)), OLDER_ID],
+  ["is before the post existed", (index) => String(BigInt(Date.parse("2020-01-01T00:00:00Z") + index) << 20n)],
+  ["is in the future", (index) => String(BigInt(Date.parse("2036-01-01T00:00:00Z") + index) << 20n)]
+]) {
+  test(`when X's order ${why}, a full library stays as it is`, async () => {
+    const store = new BookmarkStore(memoryStorage(), LIMIT);
+    const pages = pagesFromX(100, { sortIndex, firstId });
+    await scrollThrough(store, pages, Date.parse("2026-12-01T00:00:00Z"));
+    assert.deepEqual(heldPosts(store), NEWEST, "the first ones on X's list are the newest");
+    const before = store.list();
+    assert.ok(before.every((entry) => entry.capturedAt.startsWith("2026-1")), "dated by when they were seen");
+    const seenAt = (index) => store.findByTweetId(String((firstId ?? FIRST_ID) + BigInt(index))).capturedAt;
+    assert.ok(seenAt(99) > seenAt(98) && seenAt(98) > seenAt(97), "in X's order");
+    await scrollThrough(store, pages, Date.parse("2026-12-02T00:00:00Z"));
+    await scrollThrough(store, pages, Date.parse("2026-12-03T00:00:00Z"));
+    assert.deepEqual(heldPosts(store), NEWEST);
+    assert.equal(store.trimmed(), null);
+    assert.deepEqual(store.list().map((entry) => entry.capturedAt), before.map((entry) => entry.capturedAt), "seeing a post again doesn't make it newer");
+  });
+}
 
 test("clearing the library clears what it said about the limit", async () => {
   const store = new BookmarkStore(memoryStorage(), LIMIT);

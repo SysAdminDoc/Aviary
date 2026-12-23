@@ -88,6 +88,8 @@ export interface CapturedBookmarkInput {
   shortened?: boolean;
   url?: string | null;
   capturedAt: string;
+  /** Whether X said when it was bookmarked. False means `capturedAt` is only when it was seen. */
+  dated?: boolean;
   sourceOperation?: string | null;
 }
 
@@ -206,7 +208,8 @@ export class BookmarkStore {
    */
   async mirror(inputs: readonly CapturedBookmarkInput[]): Promise<number> {
     await this.load();
-    const normalized = dedupeCaptured(inputs);
+    // Newest first, so those are the ones that take what room is left.
+    const normalized = dedupeCaptured(inputs).sort((left, right) => right.capturedAt.localeCompare(left.capturedAt));
     if (normalized.length === 0) return 0;
     const now = new Date().toISOString();
     await this.#mutate((entries) => {
@@ -217,9 +220,15 @@ export class BookmarkStore {
       for (const input of normalized) {
         const existing = byTweetId.get(input.tweetId);
         if (existing) {
-          // A delayed response must not move a record backwards in time. Keep the user's
-          // tags, folder, reminder, and notes exactly as they were.
-          if (existing.source === "captured" && Date.parse(existing.capturedAt) > Date.parse(input.capturedAt)) continue;
+          // A delayed response must not move a record backwards in time, unless it brings the real
+          // date. Keep the user's tags, folder, reminder, and notes exactly as they were.
+          if (
+            input.dated === undefined &&
+            existing.source === "captured" &&
+            Date.parse(existing.capturedAt) > Date.parse(input.capturedAt)
+          ) {
+            continue;
+          }
           const handle = normalizeHandle(input.handle);
           const text = normalizeText(input.text);
           const url = normalizeUrl(input.url);
@@ -228,13 +237,15 @@ export class BookmarkStore {
             setText(existing, text, input.shortened === true);
           }
           if (url) existing.url = url;
-          existing.capturedAt = input.capturedAt;
+          if (input.dated !== false) existing.capturedAt = input.capturedAt;
           existing.updatedAt = now;
           existing.source = "captured";
           existing.sourceOperation = normalizeOperation(input.sourceOperation);
           existing.lastSeenUnavailableAt = null;
           continue;
         }
+        // It could be older than anything here, so it doesn't get to push a saved post out.
+        if (input.dated === false && entries.length >= this.#limit) continue;
         const entry: BookmarkRecord = {
           id: newBookmarkId(this.#sequence += 1),
           tweetId: input.tweetId,
@@ -642,6 +653,7 @@ function dedupeCaptured(inputs: readonly CapturedBookmarkInput[]): CapturedBookm
       ...(input.shortened ? { shortened: true } : {}),
       url: input.url ?? null,
       capturedAt,
+      ...(input.dated === undefined ? {} : { dated: input.dated }),
       sourceOperation: input.sourceOperation ?? null
     };
     const previous = byTweetId.get(tweetId);
