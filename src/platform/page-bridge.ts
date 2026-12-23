@@ -1,4 +1,5 @@
 import {
+  MAX_GRAPHQL_PAYLOAD_BYTES,
   PAGE_CHANNEL,
   installPageAgent,
   isPageAgentEnvelope,
@@ -6,7 +7,8 @@ import {
   type PageAgentConfig,
   type PageAgentEnvelope,
   type PageAgentKind,
-  type PageAgentTarget
+  type PageAgentTarget,
+  type SanitizedCapturedGraphqlPayload
 } from "../page/page-agent.ts";
 import {
   extractMediaMetadata,
@@ -62,10 +64,20 @@ export const MEDIA_METADATA_REPLAY_RECORD_LIMIT = 64;
 export const MEDIA_METADATA_REPLAY_BYTE_LIMIT = 256_000;
 export const MEDIA_METADATA_REPLAY_OVERFLOW_CODE = "media-metadata-replay-overflow";
 
+/**
+ * X writes the first posts into the page itself, so they arrive before any feature has started. The
+ * bridge holds the first few responses for whoever listens first, then never again. They stay in
+ * memory only, and go as soon as the saved settings say capture is off.
+ */
+export const EARLY_RESPONSE_LIMIT = 16;
+export const EARLY_RESPONSE_BYTE_LIMIT = 4 * MAX_GRAPHQL_PAYLOAD_BYTES;
+export const EARLY_RESPONSE_OVERFLOW_CODE = "early-response-overflow";
+
 export interface PageBridge {
   status(): PageScopeStatus;
   reason(): PageScopeReason;
-  configure(config: PageAgentConfig): void;
+  /** `provisional` marks the defaults used until the saved settings have been read. */
+  configure(config: PageAgentConfig, options?: { provisional?: boolean }): void;
   on(kind: PageAgentKind, handler: PageEventHandler): void;
   /**
    * Drops a handler registered with {@link on}.
@@ -183,6 +195,40 @@ export function createPageBridge(options: {
   let handshakeTimer: ReturnType<typeof setTimeout> | undefined;
   let lastRejectedAt = 0;
   let mediaMetadataCaptureEnabled = true;
+  /** Undefined once a listener has taken them, or the saved settings turned capture off. */
+  let earlyResponses: SanitizedCapturedGraphqlPayload[] | undefined = [];
+  let earlyResponseBytes = 0;
+  let earlyResponsesDropped = 0;
+
+  function holdEarlyResponse(payload: SanitizedCapturedGraphqlPayload): void {
+    if (!earlyResponses) {
+      return;
+    }
+    if (
+      earlyResponses.length >= EARLY_RESPONSE_LIMIT ||
+      earlyResponseBytes + payload.bytes > EARLY_RESPONSE_BYTE_LIMIT
+    ) {
+      earlyResponsesDropped += 1;
+      return;
+    }
+    earlyResponses.push(payload);
+    earlyResponseBytes += payload.bytes;
+  }
+
+  function takeEarlyResponses(): SanitizedCapturedGraphqlPayload[] {
+    const held = earlyResponses ?? [];
+    const dropped = earlyResponsesDropped;
+    earlyResponses = undefined;
+    earlyResponseBytes = 0;
+    earlyResponsesDropped = 0;
+    if (dropped > 0) {
+      options.diagnostics.warn("Some early page responses were not kept", {
+        code: EARLY_RESPONSE_OVERFLOW_CODE,
+        dropped
+      });
+    }
+    return held;
+  }
 
   function clearMediaMetadataReplay(): void {
     mediaMetadataReplay.clear();
@@ -325,20 +371,23 @@ export function createPageBridge(options: {
       }
       payload = sanitized;
       dispatchMediaMetadata(payload);
-    }
-    const set = handlers.get(envelope.kind);
-    if (!set) {
-      return;
-    }
-    for (const handler of set) {
-      try {
-        handler(payload);
-      } catch (error) {
-        options.diagnostics.error("Page bridge handler failed", {
-          kind: envelope.kind,
-          message: error instanceof Error ? error.message : String(error)
-        });
+      if (!handlers.has("graphql")) {
+        holdEarlyResponse(sanitized);
       }
+    }
+    for (const handler of handlers.get(envelope.kind) ?? []) {
+      deliver(envelope.kind, handler, payload);
+    }
+  }
+
+  function deliver(kind: PageAgentKind, handler: PageEventHandler, payload: unknown): void {
+    try {
+      handler(payload);
+    } catch (error) {
+      options.diagnostics.error("Page bridge handler failed", {
+        kind,
+        message: error instanceof Error ? error.message : String(error)
+      });
     }
   }
 
@@ -426,8 +475,13 @@ export function createPageBridge(options: {
   return {
     status: () => status,
     reason: () => reason,
-    configure(config) {
+    configure(config, { provisional = false } = {}) {
       lastConfig = config;
+      if (!provisional && !config.captureGraphql) {
+        earlyResponses = undefined;
+        earlyResponseBytes = 0;
+        earlyResponsesDropped = 0;
+      }
       mediaMetadataCaptureEnabled = config.captureMediaMetadata;
       if (!mediaMetadataCaptureEnabled) {
         clearMediaMetadataReplay();
@@ -441,6 +495,11 @@ export function createPageBridge(options: {
       const set = handlers.get(kind) ?? new Set<PageEventHandler>();
       set.add(handler);
       handlers.set(kind, set);
+      if (kind === "graphql" && earlyResponses) {
+        for (const payload of takeEarlyResponses()) {
+          deliver(kind, handler, payload);
+        }
+      }
     },
     off(kind, handler) {
       const set = handlers.get(kind);
@@ -486,6 +545,7 @@ export function createPageBridge(options: {
       handlers.clear();
       mediaMetadataHandlers.clear();
       clearMediaMetadataReplay();
+      earlyResponses = undefined;
       status = "unavailable";
       reason = "torn-down";
     }

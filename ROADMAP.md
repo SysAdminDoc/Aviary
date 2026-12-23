@@ -66,13 +66,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P0
 
-- [ ] P0 — F455: Capture the posts X streams into the page
-  Why: The first posts on Home, profiles, posts and bookmarks arrive inside the page itself. Capture, downloads and view counts all miss them. This was reported done as `F438` and doesn't work.
-  Evidence: `src/page/page-agent.ts` wraps `$R.tsr.push`, but real seroval output assigns by index: 0 entries seen when installed early, 1 when late. Twitter Web Exporter fixed the same fault in `9bbf58a` (`#159`). `src/platform/page-bridge.ts:329` also drops responses that arrive before anything subscribes.
-  Touches: `src/page/page-agent.ts`, `src/platform/page-bridge.ts`, `tests/page-agent.test.mjs`, `tests/page-bridge-channel.test.mjs`.
-  Acceptance: With output from the real seroval serializer, entries written before and after installation are each delivered once. The test that used `push` uses indexed writes. Up to a fixed number of early responses are held and delivered to the first subscriber, and any overflow is counted. Removing Aviary restores the original object.
-  Complexity: M
-
 ### P1
 
 - [ ] P1 — F456: Show the failure where a save failed
@@ -121,7 +114,7 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Why: X removed them in December 2026 and people want them back. Control Panel for Twitter's maintainer has declined to restore them (`#1021`).
   Evidence: All 35 posts in a public new-client Home sample still include `views.count`. At least 12 projects to restore them were created from 2026-12-14 to 2026-12-21, including `liyupi/yupi-x-helper` and `xiangningzz/x-views-restore`. Aviary can only hide counts.
   Touches: `src/platform/post-fields.ts`, a new layout feature, `src/platform/settings.ts`, the Page cleanup section, nine translations, tests.
-  Acceptance: Off by default. When on, each post shows its count beside X's actions with an accessible name, using only responses X already requested. Posts with no known count show nothing. "Hide view counts" takes priority. Turning it off removes every trace. Depends on `F455`.
+  Acceptance: Off by default. When on, each post shows its count beside X's actions with an accessible name, using only responses X already requested. Posts with no known count show nothing. "Hide view counts" takes priority. Turning it off removes every trace.
   Complexity: M
 
 - [ ] P1 — F463: Bring back the browser's right-click menu on photos and videos

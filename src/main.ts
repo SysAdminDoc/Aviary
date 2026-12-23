@@ -243,7 +243,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
     // MediaSource players; all the DOM can expose afterward is a tab-local `blob:` handle.
     captureMediaMetadata: DEFAULT_SETTINGS.media.buttons,
     forceVideoQuality: false
-  });
+  }, { provisional: true });
   const extensionBackend =
     options.source === "extension" ? createExtensionDurableStorageBackend() : null;
   if (options.source === "extension" && globalThis.chrome?.runtime?.id && !extensionBackend) {

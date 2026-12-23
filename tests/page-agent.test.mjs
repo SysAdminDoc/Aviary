@@ -864,26 +864,28 @@ test("F438: page agent passively captures TanStack Router SSR ($R.tsr) video var
   try {
     target.$R = target.$R || {};
     target.$R.tsr = target.$R.tsr || [];
-    // Repeat standard streaming SSR idiom: must not stack accessors or add enumerable push
+    // Repeat standard streaming SSR idiom: must not stack accessors or add keys of its own
     target.$R = target.$R || {};
     target.$R.tsr = target.$R.tsr || [];
-    assert.deepEqual(Object.keys(target.$R.tsr), [], "wrapped push must remain non-enumerable");
+    assert.deepEqual(Object.keys(target.$R.tsr), [], "the page's array must gain nothing");
 
-    const len1 = target.$R.tsr.push({ kind: 0, requestId: 7, key: 'Qid123{"count":20}', name: "HomeTimeline" });
-    const len2 = target.$R.tsr.push({ kind: 1, requestId: 7, key: 'Qid123{"count":20}', result: { kind: 0, value: homeVideoBody } });
-    assert.equal(len1, 1, "push return value must stay intact");
-    assert.equal(len2, 2, "push return value must stay intact");
+    // The serializer assigns to the next index. It never calls `push`.
+    const write = (message) => {
+      target.$R.tsr[target.$R.tsr.length] = message;
+    };
+    write({ kind: 0, requestId: 7, key: 'Qid123{"count":20}', name: "HomeTimeline" });
+    write({ kind: 1, requestId: 7, key: 'Qid123{"count":20}', result: { kind: 0, value: homeVideoBody } });
     assert.equal(target.$R.tsr.length, 2, "SSR array contents must remain untouched");
 
-    target.$R.tsr.push({ kind: 0, requestId: 11, key: "QidBm", name: "Bookmarks" });
-    target.$R.tsr.push({ kind: 1, requestId: 11, key: "QidBm", result: { kind: 0, value: bookmarksBody } });
+    write({ kind: 0, requestId: 11, key: "QidBm", name: "Bookmarks" });
+    write({ kind: 1, requestId: 11, key: "QidBm", result: { kind: 0, value: bookmarksBody } });
 
     // Failed SSR result (kind: 1) and oversized SSR payload handling
-    target.$R.tsr.push({ kind: 0, requestId: 8, key: "QidFail", name: "TweetDetail" });
-    target.$R.tsr.push({ kind: 1, requestId: 8, key: "QidFail", result: { kind: 1, error: "boom" } });
+    write({ kind: 0, requestId: 8, key: "QidFail", name: "TweetDetail" });
+    write({ kind: 1, requestId: 8, key: "QidFail", result: { kind: 1, error: "boom" } });
     const huge = "x".repeat(MAX_GRAPHQL_PAYLOAD_BYTES + 10);
-    target.$R.tsr.push({ kind: 0, requestId: 9, key: "QidHuge", name: "UserTweets" });
-    target.$R.tsr.push({ kind: 1, requestId: 9, key: "QidHuge", result: { kind: 0, value: huge } });
+    write({ kind: 0, requestId: 9, key: "QidHuge", name: "UserTweets" });
+    write({ kind: 1, requestId: 9, key: "QidHuge", result: { kind: 0, value: huge } });
 
     const graphqlEvents = sinkEvents.filter((e) => e.kind === "graphql");
     assert.equal(graphqlEvents.length, 3, "only Ok completions should emit graphql events");
@@ -910,14 +912,13 @@ test("F438: page agent passively captures TanStack Router SSR ($R.tsr) video var
     uninstall();
   }
   assert.equal(getLastUninstallOutcomes().ssr, "restored");
-  assert.equal(Object.hasOwn(target.$R.tsr, "push"), false, "uninstall must delete inherited push wrapper instead of leaving an own property");
   assert.equal(Object.getOwnPropertyDescriptor(target.$R, "tsr")?.get, undefined, "$R.tsr accessor must revert to a plain data property");
   assert.equal(Object.getOwnPropertyDescriptor(target, "$R")?.get, undefined, "$R accessor must revert to a plain data property");
 
-  // After uninstall, pushing new SSR messages must remain completely inert.
+  // After uninstall, writing new SSR messages must remain completely inert.
   const countBefore = sinkEvents.length;
-  target.$R.tsr.push({ kind: 0, requestId: 10, key: "AfterUninstall", name: "HomeTimeline" });
-  target.$R.tsr.push({ kind: 1, requestId: 10, key: "AfterUninstall", result: { kind: 0, value: homeVideoBody } });
+  target.$R.tsr[target.$R.tsr.length] = { kind: 0, requestId: 10, key: "AfterUninstall", name: "HomeTimeline" };
+  target.$R.tsr[target.$R.tsr.length] = { kind: 1, requestId: 10, key: "AfterUninstall", result: { kind: 0, value: homeVideoBody } };
   assert.equal(sinkEvents.length, countBefore, "uninstalled SSR observer must emit nothing");
 
   // 2. Extension pre-handshake path: pre-existing SSR chunks (including oversize) buffer safely and replay on hello
@@ -981,5 +982,5 @@ test("F438: page agent passively captures TanStack Router SSR ($R.tsr) video var
     }
   });
   assert.equal(reentrantTarget.fetch, reentrantTarget.originals.fetch, "reentrant teardown must restore fetch cleanly");
-  assert.equal(Object.hasOwn(reentrantTarget.$R.tsr, "push"), false, "reentrant teardown must restore $R.tsr.push");
+  assert.equal("get" in Object.getOwnPropertyDescriptor(reentrantTarget.$R, "tsr"), false, "reentrant teardown must restore $R.tsr");
 });

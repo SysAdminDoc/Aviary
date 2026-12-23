@@ -938,6 +938,9 @@ function emitCapturedGraphql(
 
 const SSR_PENDING_NAME_LIMIT = 512;
 const SSR_EARLY_BUFFER_LIMIT = 16;
+/** Past the limits above, only the fact that a response arrived is kept, and only this many times. */
+const SSR_EARLY_RECORD_LIMIT = 64;
+const SSR_INDEX_PATTERN = /^(?:0|[1-9]\d*)$/;
 const SSR_OPERATION_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 const SSR_QUERY_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
 
@@ -980,11 +983,11 @@ function flushEarlySsrPayloads(ownState: AgentState): void {
  * Passively observes X's December 2026 TanStack Router streaming SSR payloads on `window.$R.tsr`.
  *
  * The rewritten web app embeds the initial page's GraphQL responses directly in HTML script chunks
- * pushed onto `$R.tsr` (`kind: 0` Started with `name`, `kind: 1` Completed with `result.kind === 0`
- * and JSON string `result.value`) instead of issuing a client-side `fetch` or `XHR`. Observing
- * those messages read-only recovers initial-load video variants, bookmarks, and passive captures
- * without mutating X's router state, and uninstalling restores every descriptor and `push` wrapper
- * it installed.
+ * assigned by index onto `$R.tsr` (`kind: 0` Started with `name`, `kind: 1` Completed with
+ * `result.kind === 0` and JSON string `result.value`) instead of issuing a client-side `fetch` or
+ * `XHR`. Observing those messages read-only recovers initial-load video variants, bookmarks, and
+ * passive captures without mutating X's router state, and uninstalling puts the page's own array
+ * and descriptors back.
  */
 function installSsrObserver(
   target: PageAgentTarget,
@@ -992,12 +995,8 @@ function installSsrObserver(
 ): { scanInitial: () => void; cleanup: () => string } {
   const pendingNames = new Map<number, string>();
   const observedMessages = new WeakSet<object>();
-  const wrappedPushes: Array<{
-    owner: Record<string, unknown>;
-    originalDesc: PropertyDescriptor | undefined;
-    patched: (...args: unknown[]) => unknown;
-  }> = [];
-  const wrappedTargets = new WeakSet<object>();
+  const viewByRaw = new WeakMap<object, object>();
+  const rawByView = new WeakMap<object, object>();
   const wrappedRoots = new WeakSet<object>();
   const tsrRestorers: Array<() => boolean> = [];
 
@@ -1005,11 +1004,12 @@ function installSsrObserver(
     if (state !== ownState || !isRecord(msg) || observedMessages.has(msg)) {
       return;
     }
-    observedMessages.add(msg);
+    // Every value the serializer writes comes through here, so look before remembering it.
     const requestId = msg.requestId;
     if (typeof requestId !== "number" || !Number.isSafeInteger(requestId)) {
       return;
     }
+    observedMessages.add(msg);
     if (msg.kind === 0) {
       const name = typeof msg.name === "string" ? msg.name.trim() : "";
       if (!SSR_OPERATION_PATTERN.test(name)) {
@@ -1045,70 +1045,73 @@ function installSsrObserver(
     // arrives so initial-load metadata is delivered over the private port rather than dropped.
     if (ownState.peerNonce === undefined && !ownState.sink) {
       const byteLength = new TextEncoder().encode(body).byteLength;
-      if (ownState.earlySsrPayloads.length < SSR_EARLY_BUFFER_LIMIT) {
-        if (byteLength > MAX_GRAPHQL_PAYLOAD_BYTES) {
-          ownState.earlySsrPayloads.push({ url, status: 200, body: "", oversizeBytes: byteLength });
-        } else if (ownState.earlySsrBytes + byteLength <= MAX_GRAPHQL_PAYLOAD_BYTES) {
-          ownState.earlySsrPayloads.push({ url, status: 200, body });
-          ownState.earlySsrBytes += byteLength;
-        }
+      if (ownState.earlySsrPayloads.length >= SSR_EARLY_RECORD_LIMIT) {
+        return;
+      }
+      if (
+        ownState.earlySsrPayloads.length < SSR_EARLY_BUFFER_LIMIT &&
+        ownState.earlySsrBytes + byteLength <= MAX_GRAPHQL_PAYLOAD_BYTES
+      ) {
+        ownState.earlySsrPayloads.push({ url, status: 200, body });
+        ownState.earlySsrBytes += byteLength;
+      } else {
+        // No room for the body. Say so rather than drop it in silence, so capture can count it.
+        ownState.earlySsrPayloads.push({ url, status: 200, body: "", oversizeBytes: byteLength });
       }
       return;
     }
     emitCapturedGraphql(url, 200, body);
   };
 
-  const attachTsr = (tsrValue: unknown, deferScan = false): void => {
-    if (!tsrValue || (typeof tsrValue !== "object" && typeof tsrValue !== "function")) {
-      return;
+  /**
+   * The object the page gets back from `$R.tsr`: its own array, with writes observed on the way in.
+   *
+   * The serializer assigns each value to the next index (`$R[9]={kind:0,...}`) and never calls
+   * `push`, so wrapping a method sees nothing. Every write lands on the page's array first and
+   * unchanged. One wrapper per array keeps `$R.tsr === $R.tsr` true for the page.
+   */
+  const observedView = (value: unknown): unknown => {
+    if (!value || typeof value !== "object" || rawByView.has(value)) {
+      return value;
     }
-    const tsrObj = tsrValue as Record<string, unknown>;
-    if (wrappedTargets.has(tsrObj)) {
-      return;
+    const existing = viewByRaw.get(value);
+    if (existing) {
+      return existing;
     }
-    wrappedTargets.add(tsrObj);
-
-    const originalDesc = Object.getOwnPropertyDescriptor(tsrObj, "push");
-    if (!originalDesc || originalDesc.configurable !== false) {
-      const originalPush = tsrObj.push;
-      if (typeof originalPush === "function" && (!originalDesc || !originalDesc.get)) {
-        const patchedPush = function (this: unknown, ...items: unknown[]): unknown {
-          if (state === ownState) {
-            for (const item of items) {
-              try {
-                observeMessage(item);
-              } catch {
-                // Never interrupt X's SSR stream.
-              }
-            }
+    const view: object = new Proxy(value, {
+      set(raw, key, next, receiver) {
+        const written = Reflect.set(raw, key, next, receiver === view ? raw : receiver);
+        if (written && state === ownState && typeof key === "string" && SSR_INDEX_PATTERN.test(key)) {
+          try {
+            observeMessage(next);
+          } catch {
+            // Never interrupt X's SSR stream.
           }
-          return (originalPush as (...args: unknown[]) => unknown).apply(this, items);
-        };
-        try {
-          Object.defineProperty(tsrObj, "push", {
-            configurable: true,
-            enumerable: originalDesc ? originalDesc.enumerable === true : false,
-            writable: originalDesc ? originalDesc.writable !== false : true,
-            value: patchedPush
-          });
-          wrappedPushes.push({
-            owner: tsrObj,
-            originalDesc,
-            patched: patchedPush
-          });
-        } catch {
-          // Frozen or read-only queue object: leave X untouched.
         }
+        return written;
       }
-    }
+    });
+    viewByRaw.set(value, view);
+    rawByView.set(view, value);
+    return view;
+  };
 
-    if (!deferScan && Array.isArray(tsrValue)) {
-      for (const item of tsrValue) {
-        try {
-          observeMessage(item);
-        } catch {
-          // Never interrupt X's SSR stream on an unexpected item shape.
-        }
+  const rawOf = (value: unknown): unknown =>
+    value && typeof value === "object" ? rawByView.get(value) ?? value : value;
+
+  /** Reads what is already on the page's array. Each message is reported once, however often it's seen. */
+  const scanTsr = (value: unknown): void => {
+    if (!Array.isArray(value)) {
+      return;
+    }
+    for (const item of value) {
+      if (state !== ownState) {
+        return;
+      }
+      try {
+        observeMessage(item);
+      } catch {
+        // Never interrupt X's SSR stream on an unexpected item shape.
       }
     }
   };
@@ -1121,12 +1124,16 @@ function installSsrObserver(
 
     const origDesc = Object.getOwnPropertyDescriptor(rootValue, "tsr");
     let currentTsr: unknown = rootValue.tsr;
-    attachTsr(currentTsr, deferScan);
+    if (!deferScan) {
+      scanTsr(currentTsr);
+    }
     if (origDesc && (origDesc.configurable === false || (!origDesc.get && !origDesc.set && origDesc.writable === false))) {
       return;
     }
-    const getter = (): unknown => (origDesc?.get ? origDesc.get.call(rootValue) : currentTsr);
-    const setter = (next: unknown): void => {
+    const getter = (): unknown => observedView(origDesc?.get ? origDesc.get.call(rootValue) : currentTsr);
+    const setter = (value: unknown): void => {
+      // `$R.tsr = $R.tsr || []` hands the wrapper straight back.
+      const next = rawOf(value);
       if (origDesc?.set) {
         origDesc.set.call(rootValue, next);
         currentTsr = origDesc.get ? origDesc.get.call(rootValue) : next;
@@ -1134,7 +1141,7 @@ function installSsrObserver(
         currentTsr = next;
       }
       if (state === ownState) {
-        attachTsr(currentTsr);
+        scanTsr(currentTsr);
       }
     };
     try {
@@ -1146,7 +1153,11 @@ function installSsrObserver(
       });
       tsrRestorers.push(() => {
         const live = Object.getOwnPropertyDescriptor(rootValue, "tsr");
-        if (!live || live.get !== getter || live.set !== setter) {
+        if (!live) {
+          // The router deletes its stream once the page has started. Nothing left to put back.
+          return true;
+        }
+        if (live.get !== getter || live.set !== setter) {
           return false;
         }
         if (!origDesc && currentTsr === undefined) {
@@ -1209,37 +1220,11 @@ function installSsrObserver(
       if (state !== ownState || !isRecord(currentRoot)) {
         return;
       }
-      const existingTsr = currentRoot.tsr;
-      if (Array.isArray(existingTsr)) {
-        for (const item of existingTsr) {
-          if (state !== ownState) break;
-          try {
-            observeMessage(item);
-          } catch {
-            // Never interrupt X's SSR stream.
-          }
-        }
-      }
+      scanTsr(rawOf(currentRoot.tsr));
     },
     cleanup() {
       pendingNames.clear();
       let wrappedByAnother = false;
-      for (const entry of wrappedPushes) {
-        const liveDesc = Object.getOwnPropertyDescriptor(entry.owner, "push");
-        if (liveDesc && liveDesc.value === entry.patched) {
-          try {
-            if (entry.originalDesc) {
-              Object.defineProperty(entry.owner, "push", entry.originalDesc);
-            } else {
-              delete entry.owner.push;
-            }
-          } catch {
-            wrappedByAnother = true;
-          }
-        } else {
-          wrappedByAnother = true;
-        }
-      }
       for (const restoreTsr of tsrRestorers) {
         try {
           if (!restoreTsr()) {

@@ -53,6 +53,9 @@ export const networkCaptureFeature: FeatureModule = {
     const bridge = ctx.pageBridge;
     if (bridge && (subscribedBridge !== bridge || previousContext !== ctx)) {
       resetCaptureSession();
+      // Subscribing hands over the responses that arrived during start-up. Settle this first, or the
+      // first `apply` sees capture "just turned on" and starts a new session without them.
+      lastCaptureEnabled = ctx.settings.export.preserveRawPayloads;
       if (graphqlHandler && subscribedBridge) {
         subscribedBridge.off("graphql", graphqlHandler);
       }
