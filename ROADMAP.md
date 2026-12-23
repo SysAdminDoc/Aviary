@@ -167,6 +167,20 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: Where the browser supports it, Translate works with no key and sends nothing. The first use says a language pack will download. Other browsers keep today's behavior.
   Complexity: M
 
+- [ ] P2 — F490: Read polls, Community Notes and link cards on X's rebuilt client
+  Why: Exports and snapshots take these from the page by test ids that only the older client has, so on the rebuilt client they go missing without a word.
+  Evidence: `src/features/export/collector.ts` looks for `cardPoll`, `birdwatch-pivot` and `card.wrapper`. The adapter in `src/platform/x-dom-adapter.ts` doesn't supply them.
+  Touches: `x-dom-adapter.ts`, `collector.ts`, fixtures built from X's public bundle.
+  Acceptance: A fixture with the rebuilt client's markup for each of the three exports the same fields as the older markup does.
+  Complexity: M
+
+- [ ] P2 — F491: Search and export a library past 120,000 records
+  Why: The panel gathers records with `all.push(...records)`. A job that large overflows the call stack, so the search page fails.
+  Evidence: `collectAllRecords` in `src/features/core/control-center.ts`. Other spreads of whole record lists need the same look.
+  Touches: `control-center.ts`, any other whole-list spread, a test with 150,000 records.
+  Acceptance: Gathering 150,000 records from one job works.
+  Complexity: S
+
 ### P3
 
 - [ ] P3 — F483: Choose how search results and replies are sorted
@@ -210,3 +224,24 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Touches: `src/features/media/downloader.ts`, the Media section, nine translations, tests.
   Acceptance: An option saves an animated GIF post as a looping `.gif`, converted on the device without freezing the page. MP4 stays the default. A clip too large to convert says so and saves the MP4.
   Complexity: M
+
+- [ ] P3 — F492: Write ZIP exports with more than 65,535 files
+  Why: `writeZip` refuses past the classic ZIP limit, and an Obsidian export makes one note per post.
+  Evidence: The entry check in the ZIP writer. The ZIP64 end record lifts the limit, and Windows, 7-Zip and Python all read it.
+  Touches: the ZIP writers, tests that read the result back with an outside reader.
+  Acceptance: A 70,000 entry archive opens with a standard ZIP reader and lists every entry. Smaller archives stay byte for byte the same.
+  Complexity: S
+
+- [ ] P3 — F493: Don't replace the query list or the aria2 history after a failed read
+  Why: Both load a fallback when storage can't be read, remember it as the truth and later write it back, which erases what was stored.
+  Evidence: `src/features/export/query-discovery.ts` (`get`, then `replaceStored`) and `Aria2History.load` in `src/features/integrations/aria2.ts`.
+  Touches: those two files, `tests/storage-outage.test.mjs`.
+  Acceptance: After a failed read, neither key is written until a read has worked.
+  Complexity: S
+
+- [ ] P3 — F494: Stop counting old bookmarks as removed each time a full library is synced
+  Why: At the size limit, syncing X's older bookmarks adds and drops the same ones on every visit, and the removed count grows each time.
+  Evidence: `mirror` in `src/features/library/bookmarks.ts` adds first and trims after.
+  Touches: `bookmarks.ts`, bookmark tests.
+  Acceptance: Syncing the same old bookmarks twice into a full library changes neither the library nor the removed count.
+  Complexity: S

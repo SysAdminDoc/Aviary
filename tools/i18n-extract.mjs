@@ -424,7 +424,7 @@ function harvestCopyMap(source, marker, end = "} as const;") {
 async function readFeatureSources() {
   const { readdir } = await import("node:fs/promises");
   const roots = [path.join(root, "src/features"), path.join(root, "src/ui")];
-  const files = [path.join(root, "src/extension/control-center-launcher.ts")];
+  const files = ["src/main.ts", "src/extension/control-center-launcher.ts"].map((file) => path.join(root, file));
   const walk = async (dir) => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);

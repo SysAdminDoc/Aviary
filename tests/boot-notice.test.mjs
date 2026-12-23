@@ -212,3 +212,48 @@ test("a userscript manager missing one GM grant is refused by name", async () =>
     "and must say why it refuses rather than falling back"
   );
 });
+
+test("a start that can't tell which profile is in use says nothing will be kept", async () => {
+  // A blank page has no IndexedDB, which start-up needs for its one-time move out of X's origin.
+  const home = await browser.newPage();
+  await home.route("**/*", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
+  await home.goto("https://x.com/home");
+  await home.addScriptTag({ path: path.join(temp, "bundle.js") });
+  const seen = await home.evaluate(async () => {
+    const values = new Map();
+    globalThis.chrome = {
+      runtime: {
+        id: "fixture-extension",
+        getURL: (file) => `chrome-extension://fixture/${file}`,
+        onMessage: { addListener() {}, removeListener() {} },
+        async sendMessage() {
+          throw new Error("The message port closed before a response was received.");
+        }
+      },
+      storage: {
+        local: {
+          async get(key) {
+            if (key === null) return Object.fromEntries(values);
+            return Object.fromEntries([key].flat().filter((name) => values.has(name)).map((name) => [name, values.get(name)]));
+          },
+          async set(items) { for (const [name, value] of Object.entries(items)) values.set(name, value); },
+          async remove(keys) { for (const name of [keys].flat()) values.delete(name); }
+        },
+        onChanged: { addListener() {}, removeListener() {} }
+      }
+    };
+    const app = await AviaryBootNotice.boot({ source: "extension" });
+    const toast = document.getElementById("av-feature-toast")?.shadowRoot;
+    const result = {
+      text: toast?.querySelector(".av-ftoast-text")?.textContent ?? "",
+      actions: [...(toast?.querySelectorAll("button") ?? [])].map((button) => button.textContent.trim()),
+      profileKeys: [...values.keys()].filter((name) => name.includes("offline-default"))
+    };
+    await app?.destroy();
+    return result;
+  });
+  await home.close();
+  assert.match(seen.text, /nothing you save on this page will be kept/);
+  assert.ok(seen.actions.includes("Reload"), String(seen.actions));
+  assert.deepEqual(seen.profileKeys, []);
+});

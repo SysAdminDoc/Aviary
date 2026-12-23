@@ -69,6 +69,7 @@
 - **Obsidian exports open properly in Obsidian.** You get a ZIP with one note per post, so tags and properties work on every one of them. Before, all posts shared a file whose tags Obsidian couldn't read. Each note has the author, the date the post was written and its link.
 - **Exports keep what a post came with.** CSV and Excel files left out the day a post was written, and no page or note showed its quoted post, poll, Community Note or image descriptions. They're all there now, in the static site and the Obsidian, Notion and clipboard copies too. New columns come after the ones you already have.
 - **Poll results are saved properly.** A choice was stored with its percentage stuck to it ("Tea60%"), and the first choice was saved as the vote total. Polls you captured before read correctly in new exports.
+- **Saves stay in the profile you're using.** If Aviary couldn't read its profile list when a page opened, it fell back to the default profile and saved there. It now remembers the profile you were in. When it truly can't tell, it saves nothing and says so, with a Reload button.
 
 ## 1.54.3 (2026-12-22)
 

@@ -11,6 +11,8 @@ import {
   ACCOUNT_CLEANUP_KEY,
   accountCleanupNeedsResume
 } from "./features/account-cleanup/state.ts";
+import { ft } from "./features/core/feature-i18n.ts";
+import { showFeatureToast } from "./features/core/feature-toast.ts";
 import { firstRunFeature } from "./features/core/first-run.ts";
 import {
   clearAdObservations as clearSelectorAdObservations,
@@ -74,7 +76,7 @@ import {
 } from "./platform/settings.ts";
 import { createStorageGateway, readStored, setStorageErrorSink, tryRead } from "./platform/storage.ts";
 import { createDurableStorageGateway, DURABLE_STORAGE_KEYS } from "./platform/durable-storage.ts";
-import { createProfileStorageGateway, ProfileManager } from "./platform/profile.ts";
+import { ProfileManager } from "./platform/profile.ts";
 import { mutateStored, withStorageLock } from "./platform/storage-lock.ts";
 import { createTrustedHtmlPolicy } from "./platform/trusted-types.ts";
 import { IntegrationUsageLedger } from "./features/integrations/usage.ts";
@@ -319,7 +321,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   });
   const profileManager = new ProfileManager(durableStorage);
   await profileManager.load();
-  const storage = createProfileStorageGateway(durableStorage, profileManager.activeId);
+  const storage = profileManager.activeStorage();
   // Warnings and errors outlive the page from here on; the in-memory ring is lost on reload,
   // which is exactly when a user needs to report what failed.
   const diagnosticsStore = new DiagnosticsStore(storage);
@@ -680,6 +682,18 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
     await registry.initAll(context);
     await registry.applyAll(context, document);
     registryInitialized = true;
+    if (!profileManager.activeKnown) {
+      showFeatureToast(
+        ft(context, "Aviary couldn't tell which profile is in use, so nothing you save on this page will be kept. Reload to try again."),
+        {
+          owner: "core.profile",
+          tone: "error",
+          timeoutMs: 30_000,
+          ctx: context,
+          action: { label: ft(context, "Reload"), onClick: () => globalThis.location.reload() }
+        }
+      );
+    }
 
     // A top-level navigation tears down the document without giving the normal UI path a chance
     // to stop features. Let capture queues flush and release their storage fences before the page

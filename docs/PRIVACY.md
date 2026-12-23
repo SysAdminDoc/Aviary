@@ -142,6 +142,7 @@ bounded roster under one manager key.
 | Key | Data | Purpose and user control |
 |---|---|---|
 | `aviary.profiles.v1` / `aviary.profile.active.v1` | Profile registry and active-profile id | Keep explicit settings/library boundaries. Profiles are created and switched in Trust. |
+| `aviary.profile.activeCopy` | The active profile's id and name again, in the browser's simple storage | Keep saving to the right profile when the library's database can't be opened at start-up. |
 | `aviary.profile.migration.v1` | Per-store source and destination hashes, destination profile, phase, and bounded error text | Make explicit legacy-profile adoption retry-safe. It is install metadata, never profile data or a backup collection. |
 | `aviary.settings.v1` | Preferences, scoped custom CSS rules, portable filter rules, and any integration credentials you enter | Configure Aviary. Custom CSS stays local to the named surface. Plain-text rule exports contain only the rules you wrote. **Export settings** is a settings envelope, not a full-library backup. |
 | `aviary.backup.status.v1` | When Aviary first checked for a backup, when the last library backup was made and how many items it held per profile, and when you were last reminded | Show the date in **Backup & reset** and send at most one reminder between backups. It never leaves the browser and isn't part of a backup. |

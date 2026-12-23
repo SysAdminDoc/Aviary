@@ -172,6 +172,8 @@ test("every durable store key declared in src is registered everywhere it must b
     // The registry of profiles cannot itself be profile-scoped, and it is what migration reads.
     "aviary.profiles.v1": { durable: "is the profile registry", profile: "is the profile registry", backup: "profile plumbing, not user data" },
     "aviary.profile.active.v1": { durable: "is profile selection", profile: "is profile selection", backup: "profile plumbing, not user data" },
+    // Read when the durable store can't be, so it can't live there, and it names a profile.
+    "aviary.profile.activeCopy": { durable: "stands in for the durable store", profile: "is profile selection", backup: "profile plumbing, not user data" },
     // Records the two-phase legacy adoption receipt. It is install-wide metadata, never a profile
     // collection and never part of a user backup.
     "aviary.profile.migration.v1": { profile: "install-wide migration journal", backup: "profile plumbing, not user data" },

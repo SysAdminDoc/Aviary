@@ -447,3 +447,74 @@ test("a failed read of one post list is passed through profiles", async () => {
   backend.failures = 0;
   assert.deepEqual(await scoped.read(PROBE, null), { value: { version: 1, seen: ["1"] }, ok: true });
 });
+
+const PEOPLE = [
+  { id: "offline-default", label: "Offline library", kind: "offline", createdAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-01T00:00:00.000Z" },
+  { id: "account-b", label: "Work", kind: "x-account", createdAt: "2026-02-01T00:00:00.000Z", lastUsedAt: "2026-02-01T00:00:00.000Z" }
+];
+
+async function twoProfiles() {
+  const setup = await library(3);
+  const { api, boot } = setup;
+  const start = async () => {
+    const manager = new api.ProfileManager(await boot());
+    await manager.load();
+    await manager.legacyDataSettled();
+    return manager;
+  };
+  const gateway = await boot();
+  await gateway.set(api.PROFILE_REGISTRY_KEY, { profiles: PEOPLE });
+  await gateway.set(api.ACTIVE_PROFILE_KEY, "account-b");
+  return { ...setup, start };
+}
+
+test("a start that can't read the profile list stays in the profile it was in", async () => {
+  const { api, backend, start } = await twoProfiles();
+  assert.equal((await start()).activeId, "account-b");
+  for (const outage of [{ closed: true }, { failures: 1_000 }]) {
+    Object.assign(backend, outage);
+    const manager = await start();
+    assert.equal(manager.activeKnown, true);
+    assert.equal(manager.activeId, "account-b");
+    assert.equal(manager.status().activeLabel, "Work");
+    Object.assign(backend, { closed: false, failures: 0 });
+  }
+  backend.broken.add(api.PROFILE_REGISTRY_KEY);
+  const listless = await start();
+  assert.equal(listless.activeId, "account-b");
+  assert.equal(listless.status().activeLabel, "Work");
+});
+
+test("switching profiles is remembered for a start that can't read the database", async () => {
+  const { backend, start } = await twoProfiles();
+  const manager = await start();
+  await manager.switchTo("offline-default");
+  backend.failures = 1_000;
+  assert.equal((await start()).activeId, "offline-default");
+});
+
+test("nothing is saved when nobody can say which profile is active", async () => {
+  const { api, legacy, backend, start } = await twoProfiles();
+  backend.failures = 1_000;
+  const manager = await start();
+  assert.equal(manager.activeKnown, false);
+  const storage = manager.activeStorage();
+  assert.deepEqual(await storage.read(api.SETTINGS_KEY, null), { value: null, ok: false });
+  backend.failures = 0;
+  const before = new Set(backend.records.keys());
+  await assert.rejects(storage.set("aviary.retention.maxJobs", 5), { name: "StorageUnreadableError" });
+  await assert.rejects(new api.BookmarkStore(storage).upsert({ tweetId: "1", text: "mine" }), { name: "StorageUnreadableError" });
+  assert.deepEqual([...backend.records.keys()].filter((key) => !before.has(key)), []);
+  assert.equal([...legacy.values.keys()].some((key) => key.includes("offline-default")), false);
+  assert.equal(legacy.values.has(api.ACTIVE_PROFILE_COPY_KEY), false, "a guess must not become the remembered profile");
+  assert.equal((await start()).activeId, "account-b");
+});
+
+test("one profile needs no list to be sure", async () => {
+  const { api, backend, boot } = await library(1);
+  backend.broken.add(api.ACTIVE_PROFILE_KEY);
+  const manager = new api.ProfileManager(await boot());
+  await manager.load();
+  assert.equal(manager.activeKnown, true);
+  assert.equal(manager.activeId, "offline-default");
+});

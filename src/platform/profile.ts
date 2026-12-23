@@ -1,10 +1,15 @@
-import { tryRead, type StorageGateway } from "./storage.ts";
+import { tryRead, unreadable, type StorageGateway, type StoredRead } from "./storage.ts";
 import { inferStorageFence, type StorageLockFence } from "./storage-fence.ts";
 import { mutateStored, withStorageLock } from "./storage-lock.ts";
 import { hashStorageValue } from "./storage-value-hash.ts";
 
 export const PROFILE_REGISTRY_KEY = "aviary.profiles.v1";
 export const ACTIVE_PROFILE_KEY = "aviary.profile.active.v1";
+/**
+ * The active profile once more, for a start-up when the library's own store can't be read. The key
+ * has no version on purpose: that is what keeps it out of that store.
+ */
+export const ACTIVE_PROFILE_COPY_KEY = "aviary.profile.activeCopy";
 /** Install-wide journal for legacy profile adoption. It is never copied into a profile. */
 export const PROFILE_MIGRATION_JOURNAL_KEY = "aviary.profile.migration.v1";
 
@@ -123,6 +128,7 @@ export class ProfileManager {
   #legacyDataAvailable = false;
   #legacySweep: Promise<void> = Promise.resolve();
   #loaded = false;
+  #known = true;
 
   constructor(base: StorageGateway) {
     this.#base = base;
@@ -141,19 +147,20 @@ export class ProfileManager {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    this.#state = normalizeState(await this.#base.get<ProfileState>(PROFILE_REGISTRY_KEY, EMPTY));
-    const active = await this.#base.get<string | null>(ACTIVE_PROFILE_KEY, null);
-    if (typeof active === "string" && this.#state.profiles.some((profile) => profile.id === active)) {
-      this.#activeId = active;
+    const registry = await tryRead<ProfileState>(this.#base, PROFILE_REGISTRY_KEY, EMPTY);
+    const active = await tryRead<string | null>(this.#base, ACTIVE_PROFILE_KEY, null);
+    this.#state = normalizeState(registry.value);
+    // A database that has never opened here answers "nothing stored", which proves nothing.
+    const answered = registry.ok && active.ok && this.#base.getStatus?.().backend !== "indexeddb-fallback";
+    if (answered) {
+      if (this.#state.profiles.some((profile) => profile.id === active.value)) {
+        this.#activeId = active.value!;
+      }
+    } else {
+      await this.#activateFromCopy(active, registry.ok);
     }
     if (!this.#state.profiles.some((profile) => profile.id === this.#activeId)) {
-      this.#state.profiles.unshift({
-        id: DEFAULT_PROFILE_ID,
-        label: "Offline library",
-        kind: "offline",
-        createdAt: new Date().toISOString(),
-        lastUsedAt: new Date().toISOString()
-      });
+      this.#state.profiles.unshift(offlineProfile(DEFAULT_PROFILE_ID));
     }
     this.#loaded = true;
     // Deferred to a later task, not merely left unawaited. The answer drives one optional panel
@@ -163,9 +170,61 @@ export class ProfileManager {
     // nothing waited for the results.
     this.#legacySweep = new Promise<void>((resolve) => {
       setTimeout(() => {
-        this.#refreshLegacyAvailability().then(resolve, resolve);
+        const copied = answered ? this.#copyActive() : Promise.resolve();
+        copied.then(() => this.#refreshLegacyAvailability()).then(resolve, resolve);
       }, 0);
     });
+  }
+
+  /**
+   * Picks the profile when the list or the active id couldn't be read. A guess here would file
+   * everything saved until the next page load under someone else's profile.
+   */
+  async #activateFromCopy(active: StoredRead<string | null>, registryRead: boolean): Promise<void> {
+    const copy = normalizeProfile(await this.#base.get<unknown>(ACTIVE_PROFILE_COPY_KEY, null));
+    // An install that never made a second profile has nothing to mix up.
+    const only = active.ok || (registryRead && this.#state.profiles.every(({ id }) => id === DEFAULT_PROFILE_ID));
+    const id = active.value ?? copy?.id ?? (only ? DEFAULT_PROFILE_ID : null);
+    this.#known = id !== null;
+    if (id === null) return;
+    this.#activeId = id;
+    if (this.#state.profiles.some((profile) => profile.id === id)) return;
+    if (copy?.id === id) this.#state.profiles.push(copy);
+    else if (id !== DEFAULT_PROFILE_ID) this.#state.profiles.push({ ...offlineProfile(id), label: id });
+  }
+
+  async #copyActive(): Promise<void> {
+    const profile = this.#state.profiles.find(({ id }) => id === this.#activeId);
+    if (!profile) return;
+    try {
+      const { id, label } = normalizeProfile(await this.#base.get<unknown>(ACTIVE_PROFILE_COPY_KEY, null)) ?? {};
+      if (id === profile.id && label === profile.label) return;
+      await this.#base.set(ACTIVE_PROFILE_COPY_KEY, { ...profile });
+    } catch {
+      // The next start tries again. The copy only matters when the store it stands in for is down.
+    }
+  }
+
+  /** False when nothing could say which profile is active. Nothing is saved until a reload. */
+  get activeKnown(): boolean {
+    return this.#known;
+  }
+
+  /** The active profile's own storage, or one that refuses every write when nobody knows whose it is. */
+  activeStorage(): StorageGateway {
+    const scoped = createProfileStorageGateway(this.#base, this.#activeId);
+    if (this.#known) return scoped;
+    const refuse = async (key: string): Promise<never> => {
+      throw unreadable(key, "write");
+    };
+    return {
+      ...scoped,
+      get: async (_key, fallback) => fallback,
+      read: async (_key, fallback) => ({ value: fallback, ok: false }),
+      set: refuse,
+      remove: refuse,
+      measureCollections: async () => null
+    };
   }
 
   /**
@@ -225,10 +284,11 @@ export class ProfileManager {
     await this.load();
     const profile = this.#state.profiles.find((entry) => entry.id === profileId);
     if (!profile) return false;
+    await mutateStored<string | null>(this.#base, ACTIVE_PROFILE_KEY, null, () => profile.id);
     this.#activeId = profile.id;
     const lastUsedAt = new Date().toISOString();
     profile.lastUsedAt = lastUsedAt;
-    await mutateStored<string | null>(this.#base, ACTIVE_PROFILE_KEY, null, () => this.#activeId);
+    await this.#copyActive();
     await this.#persist({ kind: "update", id: profile.id, set: { lastUsedAt } });
     return true;
   }
@@ -510,6 +570,11 @@ export class ProfileManager {
     );
     this.#state = normalizeState(next);
   }
+}
+
+function offlineProfile(id: string): ProfileRecord {
+  const now = new Date().toISOString();
+  return { id, label: "Offline library", kind: "offline", createdAt: now, lastUsedAt: now };
 }
 
 export function createProfileStorageGateway(base: StorageGateway, profileId: string): StorageGateway {
