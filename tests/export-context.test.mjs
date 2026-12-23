@@ -9,9 +9,11 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 import { importSourceEntry } from "./helpers/source-import.mjs";
 
-const { formatExport, formatStandaloneHtmlSnapshot, buildStaticArchive, renderForExternalTarget, readStoreZip } = await importSourceEntry([
+const { formatExport, formatStandaloneHtmlSnapshot, buildStaticArchive, buildExportViewer, buildWarcArchive, renderForExternalTarget, readStoreZip } = await importSourceEntry([
   "src/features/export/formatters.ts",
   "src/features/export/static-archive.ts",
+  "src/features/export/viewer.ts",
+  "src/features/export/warc.ts",
   "src/features/export/external-targets.ts",
   "src/features/export/zip-reader.ts"
 ]);
@@ -179,4 +181,87 @@ test("a poll on the page is saved with clean choices and its real total", async 
     choices: [{ label: "Tea", percent: 60.5, voteShare: "60.5%" }, { label: "100%", percent: 39.5, voteShare: "39.5%" }],
     totalVotes: "1,234 votes"
   });
+});
+
+const SHARE = { audience: { includeUnknown: true, includeProtected: true } };
+const DRAWN = {
+  ...PAGES,
+  "web archive": (records) => decode(buildWarcArchive(records, SHARE).data).match(/<!doctype html>[^]*?<\/html>/i)[0],
+  "offline viewer": (records) => decode(buildExportViewer(records, SHARE))
+};
+
+async function draw(render, records) {
+  const tab = await browser.newPage({ viewport: { width: 900, height: 800 }, locale: "en-US" });
+  await tab.setContent(render(records));
+  return tab;
+}
+
+for (const name of ["web archive", "offline viewer"]) {
+  test(`the ${name} shows the quote, the poll and the note too`, async () => {
+    const tab = await draw(DRAWN[name], [post]);
+    const text = await tab.locator("article").innerText();
+    for (const words of ["Quoted post · @bob", "Tea <b>or</b> coffee?", "Asking for a friend", "Poll · 1,234 votes", "Tea: 60%", "Community note", "Tea is a drink."]) {
+      assert.ok(text.includes(words), `"${words}" is missing from: ${text}`);
+    }
+    await tab.close();
+    const bare = await draw(DRAWN[name], [plain]);
+    assert.equal(await bare.locator("aside").count(), 0);
+    await bare.close();
+  });
+}
+
+test("the offline viewer finds a post by the words in its quote", async () => {
+  const tab = await draw(DRAWN["offline viewer"], [post, { ...plain, text: "Another one" }]);
+  assert.equal(await tab.locator("article").count(), 2);
+  await tab.fill("#search", "asking for");
+  assert.equal(await tab.locator("article").count(), 1);
+  await tab.close();
+});
+
+for (const [name, render] of Object.entries(DRAWN)) {
+  test(`the ${name} says when a post was cut short or couldn't be read`, async () => {
+    const tab = await draw(render, [{ ...plain, text: "The opening", textState: "shortened" }]);
+    assert.match(await tab.locator("article").innerText(), /Only the opening was saved/);
+    await tab.close();
+    const empty = await draw(render, [{ ...plain, text: "", textState: "missing" }]);
+    assert.match(await empty.locator("article").innerText(), /Aviary couldn't read this post's text/);
+    await empty.close();
+  });
+
+  test(`the ${name} starts Arabic words from the right, bullets included`, async () => {
+    const poll = { choices: [{ label: "شاي", percent: 60, voteShare: "60%" }, { label: "قهوة", percent: 40, voteShare: "40%" }], totalVotes: null };
+    const tab = await draw(render, [{ ...plain, text: "أيهما تفضل؟", language: "ar", poll }]);
+    const seen = await tab.evaluate(() => {
+      const edge = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().right; };
+      const body = [...document.querySelectorAll("article p")].find((node) => node.textContent.includes("تفضل"));
+      const list = document.querySelector("article ul");
+      const item = list.querySelector("li");
+      return {
+        text: Math.round(body.getBoundingClientRect().right - edge(body)),
+        // Bullets hang outside the line, on the side the list is padded.
+        bullets: Math.round(list.getBoundingClientRect().right - edge(item))
+      };
+    });
+    assert.deepEqual(seen, { text: 0, bullets: 20 });
+    await tab.close();
+  });
+}
+
+test("the offline viewer's controls keep their distance in every language", async () => {
+  const tab = await draw(DRAWN["offline viewer"], [post]);
+  const locales = await tab.$$eval("#locale option", (options) => options.map((option) => option.value));
+  assert.ok(locales.length >= 11);
+  for (const width of [1000, 390]) {
+    await tab.setViewportSize({ width, height: 800 });
+    for (const locale of locales) {
+      await tab.selectOption("#locale", locale);
+      const spilled = await tab.$$eval("#toolbar select, #search", (fields) => fields.filter((field) => {
+        const box = field.getBoundingClientRect();
+        const cell = field.closest("label").getBoundingClientRect();
+        return box.left < cell.left - 0.5 || box.right > cell.right + 0.5;
+      }).map((field) => field.id));
+      assert.deepEqual(spilled, [], `${locale} at ${width}`);
+    }
+  }
+  await tab.close();
 });

@@ -6,7 +6,7 @@ import {
   type ReconstructedThread
 } from "./thread-reconstruction.ts";
 import type { ExportRecord } from "./types.ts";
-import { documentCopy, type DocumentCopy } from "./document-page.ts";
+import { documentCopy, postContext, type DocumentCopy } from "./document-page.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
 
 /**
@@ -71,7 +71,8 @@ export function buildExportViewer(
   options: { audience?: Partial<ExportAudienceSelection> } = {}
 ): Uint8Array {
   const visibleRecords = filterShareRecords(records, normalizeAudienceSelection(options.audience));
-  const data = safeJson(serializeExportRecords(visibleRecords));
+  const serialized = serializeExportRecords(visibleRecords);
+  const data = safeJson(serialized.map((record, index) => ({ ...record, context: postContext(visibleRecords[index]!) })));
   const threads = safeJson(serializeThreads(reconstructThreads(visibleRecords)));
   const labels = safeJson(buildViewerLabels());
   const script = viewerScript(labels, LOCALE_ORDER, RTL_CODES);
@@ -174,7 +175,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
   const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
   const currentLabels = () => LABELS[state.locale] || LABELS.en;
   const interpolate = (value, replacements) => Object.entries(replacements).reduce(
-    (result, entry) => result.replaceAll("{" + entry[0] + "}", String(entry[1])), value
+    (result, entry) => result.replaceAll("{" + entry[0] + "}", () => String(entry[1])), value
   );
   const captureOf = (media) => media && media.capture ? media.capture : {
     status: media && media.url ? "remote-reference" : "missing",
@@ -209,6 +210,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
   };
   const mediaStatuses = (record) => new Set((record.media || []).map((media) => captureOf(media).status));
   const recordText = (record) => [record.handle, record.displayName, record.text, record.permalink]
+    .concat((record.context || []).flatMap((part) => [part.detail].concat(part.lines)))
     .filter(Boolean).join(" ").toLocaleLowerCase();
   const recordKey = (record) => record.tweetId
     ? "tweet:" + record.tweetId
@@ -381,6 +383,7 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
         item.classList.add("note");
         item.append(text("span", interpolate(labels.fileNotSaved, { kind })));
         if (/^https?:\\/\\//i.test(capture.sourceUrl || "")) item.append(outsideLink(capture.sourceUrl, labels.openOriginal));
+        if (entry.altText) item.append(text("span", interpolate(labels.imageDescription, { text: entry.altText }), "description"));
       }
       section.append(item);
     });
@@ -464,18 +467,27 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     return sort === "newest" ? rightTime - leftTime : leftTime - rightTime;
   }
   function appendPost(card, entry) {
-    if (!String(entry.text || "").trim()) return;
-    const body = document.createElement("p");
-    body.className = "body";
-    body.dir = "auto";
-    body.style.unicodeBidi = "plaintext";
-    if (typeof entry.language === "string") body.lang = entry.language;
-    const bidi = document.createElement("bdi");
-    bidi.dir = "auto";
-    bidi.textContent = entry.text || "";
-    body.append(bidi);
-    if (entry.__differentAuthor) body.classList.add("different-author");
-    card.append(body);
+    const labels = currentLabels();
+    if (String(entry.text || "").trim()) {
+      const body = text("p", entry.text, "body");
+      body.dir = "auto";
+      if (typeof entry.language === "string") body.lang = entry.language;
+      if (entry.__differentAuthor) body.classList.add("different-author");
+      card.append(body);
+    }
+    if (entry.textState) card.append(text("p", entry.textState === "shortened" ? labels.textShortened : labels.textMissing, "context-title"));
+    (entry.context || []).forEach((part) => {
+      const block = document.createElement("aside");
+      block.className = "context";
+      block.append(text("p", [labels[part.label], part.detail].filter(Boolean).join(" · "), "context-title"));
+      const lines = part.lines.map((line) => text(part.list ? "li" : "p", line));
+      // A list takes one direction as a whole, or its bullets land outside it.
+      const parent = part.list ? document.createElement("ul") : block;
+      (part.list ? [parent] : lines).forEach((node) => { node.dir = "auto"; });
+      parent.append(...lines);
+      if (part.list) block.append(parent);
+      card.append(block);
+    });
   }
   function render() {
     const { groups, totalRecords } = getFilteredGroups();
@@ -565,6 +577,9 @@ select, input { min-height: 44px; border: 1px solid var(--control); border-radiu
 select:hover, input:hover { border-color: var(--accent); }
 .locale { flex: none; min-width: 130px; }
 .toolbar { display: grid; grid-template-columns: minmax(180px, 2fr) repeat(2, minmax(150px, 1fr)) auto; align-items: end; gap: 12px; padding: 20px 0 14px; }
+/* A long option would push the box past its column and into the next one. */
+.toolbar label, .toolbar select, .toolbar input { min-width: 0; }
+.toolbar select, .toolbar input[type="search"] { width: 100%; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; cursor: pointer; color: var(--text); font-size: .9375rem; }
 .check input { min-height: 20px; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .summary { color: var(--muted); margin: 0 0 8px; font-size: .875rem; }
@@ -583,6 +598,10 @@ h2 { font-size: 1rem; margin: 0; }
 .record-heading h2, .handle { unicode-bidi: plaintext; }
 .date { unicode-bidi: isolate; }
 .body { white-space: pre-wrap; margin: 8px 0 0; }
+.context { margin-top: 12px; padding-inline-start: 12px; border-inline-start: 3px solid var(--border); }
+.context p, .context ul { margin: 4px 0 0; }
+.context ul { padding-inline-start: 20px; }
+.context-title { margin: 8px 0 0; color: var(--muted); font-size: .875rem; }
 .different-author { border-inline-start: 2px solid var(--accent); padding-inline-start: 10px; }
 .author-run { margin-top: 12px; border-block: 1px solid var(--border); padding: 8px 0; }
 .author-run summary { cursor: pointer; color: var(--accent); font-size: .9375rem; }
@@ -599,6 +618,7 @@ h2 { font-size: 1rem; margin: 0; }
 .media-item video { width: 480px; aspect-ratio: 16 / 9; background: #000000; }
 .media-item audio { width: 400px; }
 .media-item.note { display: flex; flex-wrap: wrap; gap: 0 8px; flex: 1 1 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--raised); color: var(--muted); font-size: .875rem; }
+.media-item .description { flex-basis: 100%; }
 .record-card > a { display: inline-block; margin-top: 12px; font-size: .875rem; }
 a { color: var(--accent); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }

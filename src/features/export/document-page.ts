@@ -27,6 +27,7 @@ const DOCUMENT_COPY = {
   poll: "Poll",
   communityNote: "Community note",
   textShortened: "Only the opening was saved. Open the post on X for the rest.",
+  textMissing: "Aviary couldn't read this post's text.",
   postCountSingular: "{count} post",
   postCountPlural: "{count} posts",
   heldBackByAudience: "{count} held back by the audience setting"
@@ -87,33 +88,50 @@ export function pollTotal(poll: NonNullable<ExportRecord["poll"]>): string {
   return poll.choices.some(({ label }) => label.startsWith(total)) ? "" : total;
 }
 
-/** What a post carries besides its own words, for a page or a note a person reads. */
-function postContext(record: ExportRecord, copy: DocumentCopy): Array<{ title: string; lines: string[]; list?: true }> {
+/** Says why a post's words are cut short or absent. Empty when nothing is missing. */
+export function textNote(record: ExportRecord, copy: DocumentCopy): string {
+  if (!record.textState) return "";
+  return record.textState === "shortened" ? copy.textShortened : copy.textMissing;
+}
+
+/** Something a post carries besides its own words. `detail` follows the label in its title. */
+export interface PostContext {
+  label: "quotedPost" | "poll" | "communityNote";
+  detail: string;
+  lines: string[];
+  list?: true;
+}
+
+export function postContext(record: ExportRecord): PostContext[] {
   const { quote, poll, birdwatch } = record;
   const lines = (text: string): string[] => text.split(/\r?\n/).filter((line) => line.trim());
   return [
     ...(quote && (quote.handle || quote.text)
-      ? [{ title: [copy.quotedPost, quote.handle ? `@${quote.handle}` : ""].filter(Boolean).join(" · "), lines: lines(quote.text) }]
+      ? [{ label: "quotedPost" as const, detail: quote.handle ? `@${quote.handle}` : "", lines: lines(quote.text) }]
       : []),
-    ...(poll ? [{ title: [copy.poll, pollTotal(poll)].filter(Boolean).join(" · "), lines: pollLines(poll), list: true as const }] : []),
-    ...(birdwatch ? [{ title: copy.communityNote, lines: lines(birdwatch) }] : [])
+    ...(poll ? [{ label: "poll" as const, detail: pollTotal(poll), lines: pollLines(poll), list: true as const }] : []),
+    ...(birdwatch ? [{ label: "communityNote" as const, detail: "", lines: lines(birdwatch) }] : [])
   ];
 }
 
+const contextTitle = ({ label, detail }: PostContext, copy: DocumentCopy): string =>
+  [copy[label], detail].filter(Boolean).join(" · ");
+
 export function contextHtml(record: ExportRecord, copy: DocumentCopy): string {
-  return postContext(record, copy)
-    .map(({ title, lines, list }) => {
-      const tag = list ? "li" : "p";
-      const items = lines.map((line) => `<${tag} dir="auto">${escapeXmlText(line)}</${tag}>`).join("");
-      return `  <aside class="context"><p class="meta">${escapeXmlText(title)}</p>${list ? `<ul>${items}</ul>` : items}</aside>`;
+  return postContext(record)
+    .map((part) => {
+      const { lines, list } = part;
+      // A list takes one direction as a whole, or its bullets land outside it on a page read the other way.
+      const items = lines.map((line) => (list ? `<li>${escapeXmlText(line)}</li>` : `<p dir="auto">${escapeXmlText(line)}</p>`)).join("");
+      return `  <aside class="context"><p class="meta">${escapeXmlText(contextTitle(part, copy))}</p>${list ? `<ul dir="auto">${items}</ul>` : items}</aside>`;
     })
     .join("\n");
 }
 
 /** Every line is quoted, so nothing in it can start a heading or a rule in the file around it. */
 export function contextMarkdown(record: ExportRecord, copy: DocumentCopy): string {
-  return postContext(record, copy)
-    .map(({ title, lines, list }) => [`**${title}**`, "", ...lines.map((line) => (list ? `- ${line}` : line))].map((line) => `> ${line}`.trimEnd()).join("\n"))
+  return postContext(record)
+    .map((part) => [`**${contextTitle(part, copy)}**`, "", ...part.lines.map((line) => (part.list ? `- ${line}` : line))].map((line) => `> ${line}`.trimEnd()).join("\n"))
     .join("\n\n");
 }
 

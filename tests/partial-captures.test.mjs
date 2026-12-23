@@ -179,8 +179,8 @@ test("mirroring your bookmarks never swaps a full text for a cut-off one", async
   assert.ok(!store.findByTweetId(id(2)).shortened);
 });
 
-test("exported files say which posts are cut off", () => {
-  const records = [record(1), record(2, { textState: "shortened" })];
+test("exported files say which posts are cut off or couldn't be read", () => {
+  const records = [record(1), record(2, { textState: "shortened" }), record(3, { text: "", textState: "missing" })];
   const text = (format, options) => new TextDecoder().decode(formatExport(format, records, options).data);
   // Read by position: later columns were added after this one.
   const [header, whole, cut] = text("csv").trim().split("\n").map((line) => line.split(","));
@@ -190,7 +190,8 @@ test("exported files say which posts are cut off", () => {
   for (const format of ["html", "markdown"]) {
     const label = text(format).match(/Only the opening was saved\. Open the post on X for the rest\./g) ?? [];
     assert.equal(label.length, 1, `${format} labels the one shortened post`);
-    assert.doesNotMatch(text(format, { locale: "de" }), /Only the opening was saved/);
+    assert.equal(text(format).split(/Aviary couldn(?:'|&#39;)t read this post/).length, 2, `${format} explains the one empty post`);
+    assert.doesNotMatch(text(format, { locale: "de" }), /Only the opening was saved|Aviary couldn/);
   }
   assert.match(text("json"), /"textState": "shortened"/);
 });

@@ -8,6 +8,7 @@ import type { ExportArtifact, ExportMedia, ExportRecord } from "./types.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
 import { languageAttribute } from "./language.ts";
 import { documentTime } from "./document-format.ts";
+import { contextHtml, documentCopy, textNote } from "./document-page.ts";
 
 const ENCODER = new TextEncoder();
 const WARC_VERSION = "WARC/1.1";
@@ -315,6 +316,9 @@ function renderReplayPage(record: ExportRecord, title: string): string {
     }
     return `<img src="${escaped}" alt="${escapeHtml(entry.altText || "Photo")}">`;
   }).join("");
+  // Like the rest of this page, in English: it stands for what was captured, not for its reader.
+  const copy = documentCopy("en");
+  const note = textNote(record, copy);
   const originalLink = original
     ? `<a class="original-link" href="${escapeHtml(original)}" rel="noreferrer">View on X</a>`
     : "";
@@ -336,6 +340,10 @@ strong{color:var(--text);font-size:16px}
 .when{flex-basis:100%;display:flex;flex-wrap:wrap;gap:0 16px;font-size:13px}
 p{margin:14px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.55}
 .media{display:grid;gap:10px;margin-top:16px}
+.meta{color:var(--muted);font-size:14px}
+.context{margin-top:16px;padding-inline-start:12px;border-inline-start:3px solid var(--border);overflow-wrap:anywhere}
+.context p,.context ul{margin:4px 0 0}
+.context ul{padding-inline-start:20px;font-size:16px}
 img,video,audio{display:block;width:100%;max-width:100%;border-radius:8px;background:var(--media-bg)}
 a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
 .original-link{display:inline-block;margin-top:16px;font-size:14px}
@@ -345,7 +353,7 @@ a:focus-visible,video:focus-visible,audio:focus-visible{outline:2px solid var(--
 @media print{body{background:#ffffff;color:#000000;padding:0}article{border-color:#cccccc;background:#ffffff}}
 </style>
 </head>
-<body><main><article><header><strong>${escapeHtml(record.displayName ?? (record.handle ? `@${record.handle}` : "Saved post"))}</strong>${record.displayName && record.handle ? `<span>@${escapeHtml(record.handle)}</span>` : ""}<span class="when">${replayTime("Posted", authoredAt)}${replayTime("Saved", capturedAt)}</span></header><p${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text ?? "")}</bdi></p>${media ? `<div class="media">${media}</div>` : ""}${originalLink}</article></main></body>
+<body><main><article><header><strong>${escapeHtml(record.displayName ?? (record.handle ? `@${record.handle}` : "Saved post"))}</strong>${record.displayName && record.handle ? `<span>@${escapeHtml(record.handle)}</span>` : ""}<span class="when">${replayTime("Posted", authoredAt)}${replayTime("Saved", capturedAt)}</span></header>${record.text ? `<p${languageAttribute(record.language)} dir="auto">${escapeHtml(record.text)}</p>` : ""}${note ? `<p class="meta">${escapeHtml(note)}</p>` : ""}${media ? `<div class="media">${media}</div>` : ""}${contextHtml(record, copy)}${originalLink}</article></main></body>
 </html>`;
 }
 

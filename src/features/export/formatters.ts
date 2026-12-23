@@ -19,6 +19,7 @@ import {
   mediaKindLabel,
   postCountLabel,
   postTime,
+  textNote,
   type DocumentCopy
 } from "./document-page.ts";
 import { formatSize } from "../../platform/size.ts";
@@ -272,6 +273,7 @@ function postArticle(record: ExportRecord, media: string, locale: string, copy: 
   const when = postTime(record, locale, copy);
   const permalink = record.permalink ? safeHref(record.permalink) : "";
   const name = record.displayName ?? (record.handle ? `@${record.handle}` : copy.unknownAuthor);
+  const note = textNote(record, copy);
   return [
     `<article class="record" data-audience="${normalizeAudience(record.audience)}">`,
     "  <header>",
@@ -280,9 +282,9 @@ function postArticle(record: ExportRecord, media: string, locale: string, copy: 
     when ? `    <time datetime="${escapeHtml(when.iso)}">${escapeHtml(when.label)}</time>` : "",
     "  </header>",
     record.text.trim()
-      ? `  <p class="post-text"${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text)}</bdi></p>`
+      ? `  <p class="post-text"${languageAttribute(record.language)} dir="auto">${escapeHtml(record.text)}</p>`
       : "",
-    record.textState === "shortened" ? `  <p class="media-note">${escapeHtml(copy.textShortened)}</p>` : "",
+    note ? `  <p class="media-note">${escapeHtml(note)}</p>` : "",
     media ? `  ${media}` : "",
     contextHtml(record, copy),
     permalink
@@ -329,13 +331,14 @@ function markdownArtifact(records: ExportRecord[], locale: string, generatedAt: 
     // Facts for tools, in a comment a Markdown reader doesn't show. They used to sit between two
     // `---` lines, which Markdown reads as a heading: every post opened with a large "language: en".
     const facts = `<!-- language: ${normalizePostLanguage(record.language) ?? "null"}; audience: ${normalizeAudience(record.audience)} -->`;
+    const note = textNote(record, copy);
     const body = record.text.trim() ? record.text.split("\n").map((line) => `> ${line}`).join("\n") : "";
     return [
       `## ${markdownAuthor(record, copy)}`,
       byline,
       facts,
       body,
-      record.textState === "shortened" ? `_${copy.textShortened}_` : "",
+      note ? `_${note}_` : "",
       ...record.media.map((entry) => markdownMedia(entry, record, copy)),
       contextMarkdown(record, copy)
     ].filter(Boolean).join("\n\n");

@@ -21,6 +21,7 @@ import {
   fillCopy,
   mediaKindLabel,
   postCountLabel,
+  textNote,
   type DocumentCopy
 } from "./document-page.ts";
 import { documentDay, documentTime } from "./document-format.ts";
@@ -296,6 +297,7 @@ function postPage(
   const when = authoredAt(record);
   const original = safeExternalHref(record.permalink ?? "");
   const media = record.media.map((entry) => mediaBlock(entry, mediaPaths, copy)).join("\n");
+  const note = textNote(record, copy.page);
   const parent = record.parentId ? slugs.get(record.parentId) : undefined;
   const byline = [
     record.displayName && record.handle ? `<bdi>${escapeText(`@${record.handle}`)}</bdi>` : "",
@@ -329,6 +331,7 @@ function postPage(
     record.text.trim()
       ? `  <p class="post-text" lang="${escapeAttribute(record.language ?? "und")}" dir="auto">${escapeText(record.text)}</p>`
       : "",
+    note ? `  <p class="media-note">${escapeText(note)}</p>` : "",
     media,
     contextHtml(record, copy.page),
     original
