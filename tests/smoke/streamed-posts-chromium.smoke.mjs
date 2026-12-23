@@ -48,6 +48,13 @@ try {
   await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`);
   const send = (message) => options.evaluate((payload) => chrome.runtime.sendMessage(payload), message);
   const read = async (key) => (await send({ type: DURABLE, operation: "get", key }))?.result?.value;
+  // The captured posts are stored in parts, with an index that names them.
+  const readCaptured = async () => {
+    const index = await read(scoped("export.checkpoints.index.v1"));
+    const parts = (index?.lists ?? []).flatMap((list) => list.parts);
+    const values = await Promise.all(parts.map(({ id }) => read(scoped(`export.checkpoints.part${id}.v1`))));
+    return values.flatMap((value, place) => (value?.items ?? []).slice(0, parts[place].count));
+  };
 
   const write = {
     id: "streamed-posts-settings",
@@ -66,8 +73,7 @@ try {
   let bookmarks = [];
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
-    const jobs = await read(scoped("export.checkpoints.v1"));
-    captured = Object.values(jobs?.records ?? {}).flat();
+    captured = await readCaptured();
     bookmarks = (await read(scoped("library.bookmarks.v1")))?.entries ?? [];
     if (captured.some((record) => record.tweetId === HOME_POST) && bookmarks.length > 0) break;
     await new Promise((resolve) => setTimeout(resolve, 200));

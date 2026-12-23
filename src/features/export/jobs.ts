@@ -112,6 +112,11 @@ export class CheckpointStore {
     return this.#state.records[jobId] ?? [];
   }
 
+  /** Every job's records, in one list. */
+  allRecords(): ExportRecord[] {
+    return this.list().flatMap((job) => this.records(job.jobId));
+  }
+
   /** Swaps a cut-off or blank text for the full one, when any job on this device has read it. */
   fillText(records: readonly ExportRecord[]): ExportRecord[] {
     const wanted = new Set(records.filter((record) => record.textState && record.tweetId).map((record) => record.tweetId));
@@ -176,12 +181,9 @@ export class CheckpointStore {
   syncUnavailable(tweetId: string, observedAt: string | null): void {
     const clean = tweetId.trim();
     if (!clean) return;
-    for (const records of Object.values(this.#state.records)) {
-      for (const record of records) {
-        if (record.tweetId === clean) {
-          record.lastSeenUnavailableAt = observedAt;
-        }
-      }
+    const changed = setUnavailable(this.#state, clean, observedAt);
+    for (const [jobId, unsaved] of this.#unsaved) {
+      this.#unsaved.set(jobId, unsaved.map((record) => changed.get(record) ?? record));
     }
   }
 
@@ -506,21 +508,9 @@ function applyCheckpointChange(
     delete state.jobs[change.jobId];
     delete state.records[change.jobId];
   } else if (change.kind === "markUnavailable") {
-    for (const records of Object.values(state.records)) {
-      for (const record of records) {
-        if (record.tweetId === change.tweetId) {
-          record.lastSeenUnavailableAt = change.observedAt;
-        }
-      }
-    }
+    setUnavailable(state, change.tweetId, change.observedAt);
   } else if (change.kind === "clearUnavailable") {
-    for (const records of Object.values(state.records)) {
-      for (const record of records) {
-        if (record.tweetId === change.tweetId) {
-          record.lastSeenUnavailableAt = null;
-        }
-      }
-    }
+    setUnavailable(state, change.tweetId, null);
   } else {
     const swept = sweepCheckpointState(state, policy);
     result = swept.result;
@@ -528,6 +518,23 @@ function applyCheckpointChange(
   }
 
   return { state, result };
+}
+
+/** Stored records are shared and can't be edited, so a changed one takes the old one's place. */
+function setUnavailable(
+  state: CheckpointStoreShape,
+  tweetId: string,
+  observedAt: string | null
+): Map<ExportRecord, ExportRecord> {
+  const changed = new Map<ExportRecord, ExportRecord>();
+  for (const records of Object.values(state.records)) {
+    for (const [place, record] of records.entries()) {
+      if (record.tweetId !== tweetId) continue;
+      records[place] = { ...record, lastSeenUnavailableAt: observedAt };
+      changed.set(record, records[place]);
+    }
+  }
+  return changed;
 }
 
 function applyCheckpointUpdate(

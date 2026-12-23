@@ -5,6 +5,7 @@ import {
   type StorageStatus,
   type StoredRead
 } from "./storage.ts";
+import { isSplitKey, ownerOfPiece, SplitValues } from "./split-values.ts";
 import { withStorageLock } from "./storage-lock.ts";
 import { hashStorageValue } from "./storage-value-hash.ts";
 import {
@@ -248,6 +249,13 @@ export class DurableStorageGateway implements StorageGateway {
   #closed = false;
   /** Keys whose journaled change is newer than the database and couldn't be written into it. */
   #waiting = new Set<string>();
+  /** The captured posts are one value to every caller and many small ones underneath. */
+  readonly #split = new SplitValues({
+    read: (key) => this.#read<unknown>(key, undefined),
+    set: (key, value, fence) => this.#set(key, value, fence),
+    remove: (key, fence) => this.#remove(key, fence),
+    takesParts: () => !this.#backend || this.#usable
+  });
   #status: StorageStatus = {
     backend: "legacy",
     schemaVersion: 0,
@@ -419,7 +427,7 @@ export class DurableStorageGateway implements StorageGateway {
       const breakdown = await this.#backend.measure();
       return {
         totalBytes: breakdown.totalBytes,
-        collections: breakdown.collections,
+        collections: joinPieces(breakdown.collections),
         usageDetails: breakdown.usageDetails
       };
     } catch (error) {
@@ -433,6 +441,27 @@ export class DurableStorageGateway implements StorageGateway {
   }
 
   async read<T>(key: string, fallback: T): Promise<StoredRead<T>> {
+    const scopedKey = this.#scope(key);
+    if (!isSplitKey(scopedKey)) return this.#read(key, fallback);
+    const { value, ok } = await this.#split.read(scopedKey);
+    return { value: value === undefined ? fallback : value as T, ok };
+  }
+
+  async set<T>(key: string, value: T, fence?: StorageLockFence): Promise<void> {
+    const scopedKey = this.#scope(key);
+    const effectiveFence = fence ?? inferStorageFence(scopedKey);
+    if (isSplitKey(scopedKey)) await this.#split.write(scopedKey, value, effectiveFence);
+    else await this.#set(key, value, effectiveFence);
+  }
+
+  async remove(key: string, fence?: StorageLockFence): Promise<void> {
+    const scopedKey = this.#scope(key);
+    const effectiveFence = fence ?? inferStorageFence(scopedKey);
+    if (isSplitKey(scopedKey)) await this.#split.remove(scopedKey, effectiveFence);
+    else await this.#remove(key, effectiveFence);
+  }
+
+  async #read<T>(key: string, fallback: T): Promise<StoredRead<T>> {
     if (!this.#isDurable(key)) {
       return { value: await this.#legacy.get(key, fallback), ok: true };
     }
@@ -474,8 +503,7 @@ export class DurableStorageGateway implements StorageGateway {
     }
   }
 
-  async set<T>(key: string, value: T, fence?: StorageLockFence): Promise<void> {
-    const effectiveFence = fence ?? inferStorageFence(this.#scope(key));
+  async #set(key: string, value: unknown, effectiveFence: StorageLockFence | undefined): Promise<void> {
     if (!this.#isDurable(key)) {
       await this.#legacy.set(key, value, effectiveFence);
       return;
@@ -513,8 +541,7 @@ export class DurableStorageGateway implements StorageGateway {
     await this.refreshEstimate();
   }
 
-  async remove(key: string, fence?: StorageLockFence): Promise<void> {
-    const effectiveFence = fence ?? inferStorageFence(this.#scope(key));
+  async #remove(key: string, effectiveFence: StorageLockFence | undefined): Promise<void> {
     if (!this.#isDurable(key)) {
       await this.#legacy.remove(key, effectiveFence);
       return;
@@ -1215,6 +1242,21 @@ export function measureStoredBytes(value: unknown): number {
   } catch {
     return 0;
   }
+}
+
+/** Adds up the parts of a split value, so it shows as the one collection it is. */
+function joinPieces(measured: readonly DurableCollectionUsage[]): DurableCollectionUsage[] {
+  const joined = new Map<string, DurableCollectionUsage>();
+  for (const entry of measured) {
+    const key = ownerOfPiece(entry.key);
+    const held = joined.get(key);
+    joined.set(key, {
+      key,
+      bytes: (held?.bytes ?? 0) + entry.bytes,
+      records: (held?.records ?? 0) + entry.records
+    });
+  }
+  return [...joined.values()].sort((left, right) => right.bytes - left.bytes);
 }
 
 function onlyFiniteNumbers(source: Record<string, unknown>): Record<string, number> {

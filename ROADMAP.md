@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F477: Save new captures without rewriting all of them
-  Why: Each new post rewrites the whole capture store, and a large one can pass the browser's message limit, after which nothing new is saved.
-  Evidence: 4.6 MiB written per capture at 10,000 posts and 23.3 MiB at 50,000. Chrome's message limit is 64 MiB. `core/control-center.ts:1916` and `library/archive-import.ts:246` also overflow the call stack above roughly 120,000 items in Node.
-  Touches: `src/features/export/jobs.ts`, `durable-storage.ts`, those two lines, a migration, tests.
-  Acceptance: Adding one post to 50,000 writes less than 1 MiB. Existing stores migrate once and survive an interruption. Importing and searching 150,000 records doesn't throw.
-  Complexity: L
-
 - [ ] P2 — F478: Confirm the saved copy is on disk before cleanup deletes a post
   Why: A power cut just after the save could lose the only copy of something already deleted on X.
   Evidence: No storage call in `src/` asks for strict durability, and cleanup deletes right after the save resolves. How likely a loss is remains an assumption.
@@ -117,13 +110,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Touches: `x-dom-adapter.ts`, `collector.ts`, fixtures built from X's public bundle.
   Acceptance: A fixture with the rebuilt client's markup for each of the three exports the same fields as the older markup does.
   Complexity: M
-
-- [ ] P2 — F491: Search and export a library past 120,000 records
-  Why: The panel gathers records with `all.push(...records)`. A job that large overflows the call stack, so the search page fails.
-  Evidence: `collectAllRecords` in `src/features/core/control-center.ts`. Other spreads of whole record lists need the same look.
-  Touches: `control-center.ts`, any other whole-list spread, a test with 150,000 records.
-  Acceptance: Gathering 150,000 records from one job works.
-  Complexity: S
 
 ### P3
 

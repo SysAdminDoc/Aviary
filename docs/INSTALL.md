@@ -40,6 +40,7 @@ The userscript declares only the grants it uses:
 Settings and library records stay in the userscript manager's value store. Aviary does not use
 X's localStorage or IndexedDB for active userscript data. A single manager value is measured before
 writing and is refused with a visible capacity error above 16 MB, instead of failing silently.
+Captured posts are kept in small pieces, so a large library doesn't reach that limit.
 
 How long those records survive is the manager's decision, not Aviary's. The extension can ask the
 browser not to evict its database and does; a userscript has no equivalent request to make, so

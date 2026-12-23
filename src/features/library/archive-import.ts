@@ -300,13 +300,11 @@ async function importArchiveEntries(
   repairs = repairIndex.repair(records, collections);
   // One archive is one vintage, but a file set can still list the same post twice -- a monthly
   // Grailbird file overlapping the next, or a re-exported part. Keep one record per canonical id.
-  const deduped = dedupeByCanonicalId(records);
-  records.length = 0;
-  records.push(...deduped);
   return {
     vintage,
     collectionsAbsent: ARCHIVE_VINTAGE_ABSENT[vintage],
-    records, collections, warnings, errors, filesParsed, recognizedFiles, skippedFiles, malformedFiles, repairs
+    records: dedupeByCanonicalId(records),
+    collections, warnings, errors, filesParsed, recognizedFiles, skippedFiles, malformedFiles, repairs
   };
 }
 

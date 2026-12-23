@@ -78,6 +78,8 @@
 - **Ads are caught in every language, before you see them.** X marks which posts are ads in what it sends, and Aviary now goes by that instead of waiting to read the ad label. The same post still shows on the advertiser's own profile, or when someone quotes or reposts it.
 - **yt-dlp downloads don't pick up your personal yt-dlp settings.** A downloader or output folder set in your own yt-dlp config used to apply to videos sent from Aviary. The copied command skips it too. If your yt-dlp is older than 2026.06.09, which has a known security hole, Aviary now tells you to update it.
 - **Library storage shows a real number again.** In the extension it always read 0 bytes, so the storage limit you can set never warned you either. Both count your library now.
+- **Large libraries keep saving.** Every new post used to rewrite everything you'd captured, which got slower as your library grew. In the userscript, saving stopped for good at 16 MB. Now only the newest piece is written. Your existing library moves over by itself the first time a post is saved, and nothing is lost if you close the browser halfway.
+- **Big archives import, and big libraries open in search.** Both failed somewhere past 120,000 posts.
 
 ## 1.54.3 (2026-12-22)
 

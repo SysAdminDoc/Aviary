@@ -167,7 +167,7 @@ bounded roster under one manager key.
 | `aviary.waczSigning.v1` | An opt-in local ECDSA-P384-SHA256 identity, including its private key, public key, fingerprint, and creation time | Create an Aviary-only WACZ proof and export the keypair explicitly. It is never included in routine library backups. |
 | `aviary.media.last-download.v1` | Metadata for the last successful download | Make an explicitly enabled crosspost-media attachment possible. |
 | `aviary.audit.v1` | Capped local action log | Review activity; **Clear action log** removes it. |
-| `aviary.export.checkpoints.v1` | Export jobs, captured records, and checkpoints | Resume capture/export and local search; retention limits can remove old jobs. |
+| `aviary.export.checkpoints.v1` (kept in small pieces named `aviary.export.checkpoints.index.v1` and `aviary.export.checkpoints.part0.v1` onward) | Export jobs, captured records, and checkpoints | Resume capture/export and local search; retention limits can remove old jobs. |
 | `aviary.retention.maxJobs`, `aviary.retention.maxRecordsPerJob`, `aviary.retention.maxAgeDays` | Export retention limits | Bound checkpoint storage; zero disables the corresponding limit. |
 | `aviary.capture.textNoticeAt` | When Aviary last told you that captured posts were arriving without text | Show that notice at most once a week. |
 | `aviary.queryIds.v1` | GraphQL operation ids discovered in loaded X scripts | Keep export parsing resilient as X changes. |

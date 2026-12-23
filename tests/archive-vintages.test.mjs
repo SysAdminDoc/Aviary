@@ -322,6 +322,18 @@ test("an unrecognised layout is refused whole, and says what it did find", async
   assert.equal(recognised.records.length, 1, "control: a recognised layout imports its likes");
 });
 
+test("an archive of 150,000 posts imports", async () => {
+  const { importOfficialArchive } = await importSourceModule("src/features/library/archive-import.ts");
+  const tweets = Array.from({ length: 150_000 }, (_, number) => ({
+    tweet: { id_str: String(190_000_000_000_000 + number), full_text: `Post ${number}`, created_at: "Tue Jan 16 12:00:00 +0000 2026" }
+  }));
+  const archive = buildZip([{ name: "data/tweets.js", content: `window.YTD.tweets.part0 = ${JSON.stringify(tweets)}` }]);
+
+  const result = await importOfficialArchive(archive, "archive");
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.records.length, 150_000);
+});
+
 test("one malformed monthly file does not take the rest of the archive with it", async () => {
   const { importOfficialArchive } = await importSourceModule("src/features/library/archive-import.ts");
 

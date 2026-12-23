@@ -1995,25 +1995,19 @@ function searchOfflineLibrary(query: string, limit = 30): OfflineQueryHit[] {
 }
 
 function collectOfflineDocuments() {
-  const documents = collectAllRecords(getCheckpointStore()).map(documentFromExportRecord);
-  documents.push(...getBookmarks().map(documentFromBookmark));
-  documents.push(...Object.entries(getUserNotes()).map(([handle, note]) => documentFromNote(handle, note)));
-  documents.push(...(getSnapshotStore()?.list() ?? []).map(documentFromSnapshot));
-  if (archiveLibrary) {
-    documents.push(...documentsFromArchiveLibrary(archiveLibrary.snapshot()));
-  }
-  return documents;
+  return [
+    ...collectAllRecords(getCheckpointStore()).map(documentFromExportRecord),
+    ...getBookmarks().map(documentFromBookmark),
+    ...Object.entries(getUserNotes()).map(([handle, note]) => documentFromNote(handle, note)),
+    ...(getSnapshotStore()?.list() ?? []).map(documentFromSnapshot),
+    ...(archiveLibrary ? documentsFromArchiveLibrary(archiveLibrary.snapshot()) : [])
+  ];
 }
 
 function collectAllRecords(
   store: ReturnType<typeof getCheckpointStore>
 ): Array<import("../export/types.ts").ExportRecord> {
-  if (!store) return [];
-  const all: Array<import("../export/types.ts").ExportRecord> = [];
-  for (const job of store.list()) {
-    all.push(...store.records(job.jobId));
-  }
-  return all;
+  return store?.allRecords() ?? [];
 }
 
 function collectArchiveCleanupIds(
