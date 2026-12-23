@@ -184,6 +184,37 @@ test("a page that really closes has saved its posts and left no lock behind", as
   assert.ok(left.sessions.includes("completed"), left.sessions.join());
 });
 
+test("the history entries Back passes over are still known after a reload, and gone with the setting", async () => {
+  const KEY = "aviary.sort-order.hops";
+  const set = (searchLatest) => page.evaluate(async (on) => {
+    app.context.settings.layout.searchLatest = on;
+    await app.context.saveSettings();
+    await app.context.requestApply();
+  }, searchLatest);
+  const noted = () => page.evaluate((key) => sessionStorage.getItem(key), KEY);
+  await set(true);
+  for (const leave of ["reload", "another page", "no warning"]) {
+    await page.evaluate((key) => sessionStorage.setItem(key, '[["later","earlier"]]'), KEY);
+    if (leave === "reload") await page.reload();
+    else if (leave === "another page") {
+      await page.goto(`${origin}/other`);
+      await page.goto(`${origin}/home`);
+    } else {
+      // A phone can drop a page without `beforeunload`.
+      await page.evaluate(() => {
+        dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+      });
+      await page.waitForFunction(() => document.documentElement.dataset.avReady === undefined, undefined, { timeout: 8000 });
+    }
+    assert.equal(await noted(), '[["later","earlier"]]', leave);
+    await page.evaluate(async () => {
+      window.app = await Aviary.boot({ source: "userscript" });
+    });
+  }
+  await set(false);
+  assert.equal(await noted(), null);
+});
+
 /** Capture on its own, with a store that takes a moment, the way a real one does. */
 async function openCapture() {
   const { networkCaptureFeature, exportFeature } = await importSourceEntry([

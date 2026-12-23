@@ -3,7 +3,7 @@ import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import { POST_CONTROL_CLASS } from "../core/post-control.ts";
 import { normalizePostLanguage } from "../export/language.ts";
-import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
+import { EMOJI_PATTERN, readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { matchLocale } from "../../platform/i18n-locales.ts";
 
@@ -208,7 +208,6 @@ export async function showTranslation(ctx: FeatureContext, plan: TranslationPlan
   }
 }
 
-const EMOJI = String.raw`\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f\u{e0020}-\u{e007f}`;
 /**
  * What stays as the author typed it: handles, tags, links and emoji. Chrome's translator drops the
  * emoji and rewrites the rest (measured in Chrome 159: "#libros" came back as "#books"). As on X, a
@@ -218,7 +217,7 @@ const KEPT = new RegExp(
   String.raw`(?<![\w@＠])(?:[@＠]\w{1,15})+(?!\w)(?:['’]\p{L}{1,2}(?!\p{L}))?` +
     String.raw`|(?<![\p{L}\p{M}\p{N}_&])[#＃](?=[\p{N}_]*\p{L})(?:(?!https?:\/\/)[\p{L}\p{M}\p{N}_])+` +
     String.raw`|https?:\/\/[!-~]+` +
-    String.raw`|[\d#*]\ufe0f?\u20e3|[\p{Extended_Pictographic}\p{Regional_Indicator}][${EMOJI}]*`,
+    `|${EMOJI_PATTERN}`,
   "gu"
 );
 

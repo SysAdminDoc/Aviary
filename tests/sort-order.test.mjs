@@ -519,6 +519,37 @@ test("a search opened from another site is on Latest again after Back and Forwar
   await page.close();
 });
 
+test("a page the browser kept while another site was open comes back on Latest too", async () => {
+  const { page, read, start } = await open("rebuilt", "/home", { searchLatest: true });
+  await page.goto("https://example.com/");
+  await page.goto("https://x.com/search?q=dogs");
+  // A page that's kept hears nothing until it's shown again, so its last step back goes unnoticed.
+  await page.evaluate(() => {
+    const listen = navigation.addEventListener.bind(navigation);
+    navigation.addEventListener = (type, listener) => listen(type, (event) => { if (!window.kept) listener(event); });
+  });
+  await start();
+  await onTab(page, "Latest");
+  await settle(page);
+  const back = (persisted) => read(async (persisted) => {
+    window.kept = true;
+    await navigation.back().finished;
+    window.kept = false;
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted }));
+    aviary.pass();
+  }, persisted);
+  await back(true);
+  await onTab(page, "Latest");
+  await settle(page);
+  assert.equal(await read(() => location.search), "?q=dogs&f=live");
+  assert.equal(await read(() => navigation.currentEntry.index + 1), await read(() => navigation.entries().length));
+  // The same event also ends an ordinary load, where start-up has already looked.
+  await back(false);
+  await settle(page);
+  assert.equal(await read(() => x.selected()), "Top");
+  await page.close();
+});
+
 test("Forward from another site keeps the pages the reader had opened after the search", async () => {
   const { page, read, go, start } = await open("rebuilt", "/home", { searchLatest: true, replyOrder: "recent" });
   await page.goto("https://example.com/");

@@ -980,6 +980,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   let closeWarned = false;
   let lastDraftMessage = "Saved locally";
   let lastDraftMessageValues: Record<string, string | number> | null = null;
+  /** What was keeping Local-only mode off at the last save, for Revert to go back to. */
+  let heldOffWhenSaved = new Set<string>();
   let lastChangedLabel: string | null = null;
   /** English source of whatever the status line shows, so a locale change can re-translate it. */
   let lastStatusEnglish = "Saved locally";
@@ -2083,6 +2085,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       draftCommits.clear();
       transactionSaving = false;
       replaceSettings(draftSettings, options.settings);
+      heldOffWhenSaved = new Set(panelState.localOnlyHeldOffBy);
       render();
       if (lastDraftMessageValues) {
         setStatusCopy(lastDraftMessage, lastDraftMessageValues);
@@ -2121,6 +2124,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     if (!transactionDirty() || transactionSaving) return;
     const focusLabel = lastChangedLabel;
     replaceSettings(draftSettings, options.settings);
+    panelState.localOnlyHeldOffBy = new Set(heldOffWhenSaved);
     dirtyControls.clear();
     draftCommits.clear();
     lastChangedLabel = null;

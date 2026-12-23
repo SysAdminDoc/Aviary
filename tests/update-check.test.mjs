@@ -327,6 +327,31 @@ test("undoing the switch puts Local-only mode back after a save and a visit to a
   assert.equal(await row("Local-only mode").isChecked(), false);
 });
 
+test("Revert also takes back what the switch would undo", async () => {
+  const flip = (label) => row(label).evaluate((input) => input.click());
+  const press = (name) => page.locator(`#av-control-center .av-transaction-${name}`).evaluate((button) => button.click());
+  const shown = async () => [await row("Tell me about new versions").isChecked(), await row("Local-only mode").isChecked()];
+  await openTrust({ canCheckForUpdates: true, localOnly: true });
+  await flip("Tell me about new versions");
+  await press("save");
+  await page.waitForFunction(() => window.saved.privacy.updateCheck === true && document.querySelector("#av-control-center").shadowRoot.querySelector(".av-transaction-save").disabled);
+  await flip("Tell me about new versions");
+  assert.deepEqual(await shown(), [false, true]);
+  await press("revert");
+  assert.deepEqual(await shown(), [true, false]);
+  await flip("Tell me about new versions");
+  assert.deepEqual(await shown(), [false, true], "after Revert, turning it off puts Local-only mode back again");
+
+  // A change that was never saved leaves nothing behind.
+  await openTrust({ canCheckForUpdates: true, localOnly: true });
+  await flip("Tell me about new versions");
+  await press("revert");
+  await flip("Local-only mode");
+  await flip("Tell me about new versions");
+  await flip("Tell me about new versions");
+  assert.deepEqual(await shown(), [false, false]);
+});
+
 test("Local-only mode stays off while a connection or the version check needs it off, and its switch says so", async () => {
   const flip = (label) => row(label).evaluate((input) => input.click());
   const [VERSIONS, ARIA, BLUESKY, LOCAL] = ["Tell me about new versions", "Aria2 handoff", "Bluesky crosspost", "Local-only mode"];

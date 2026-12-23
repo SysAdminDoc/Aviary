@@ -10,14 +10,22 @@ export function findTabMenu(): HTMLElement | null {
  * button: added there, it takes the whole width and X's own tabs shrink to nothing.
  */
 export function isBottomBar(menu: HTMLElement): boolean {
-  const tabs = menu.querySelectorAll(TABS);
-  const first = tabs[0]?.getBoundingClientRect();
-  const last = tabs[tabs.length - 1]?.getBoundingClientRect();
-  return tabs.length > 1 && first !== undefined && last !== undefined && last.top < first.bottom;
+  // A tab the reader hid has no place at all. One with no width is only squeezed, by our own button.
+  const tabs = Array.from(menu.querySelectorAll(TABS))
+    .filter((tab) => tab.getClientRects().length > 0)
+    .map((tab) => tab.getBoundingClientRect());
+  const first = tabs[0];
+  if (!first) return false;
+  if (tabs.length > 1) return tabs[tabs.length - 1]!.top < first.bottom;
+  // One tab can't lie beside another, but only a bar starts in the lower half of the window.
+  return menu.getBoundingClientRect().top > window.innerHeight / 2;
 }
 
 /** Keeps a floating button above the bar, on the side X doesn't use for its own compose button. */
 export function floatAboveBar(button: HTMLElement, bar: HTMLElement | null): void {
-  button.style.bottom = bar ? `${Math.round(window.innerHeight - bar.getBoundingClientRect().top) + 12}px` : "";
-  button.style.insetInline = bar ? "12px auto" : "";
+  const top = bar?.getBoundingClientRect().top ?? 0;
+  // Tabs along the top of the page leave the button's usual corner free.
+  const above = top > window.innerHeight / 2;
+  button.style.bottom = above ? `${Math.round(window.innerHeight - top) + 12}px` : "";
+  button.style.insetInline = above ? "12px auto" : "";
 }

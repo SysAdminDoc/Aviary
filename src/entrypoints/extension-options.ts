@@ -309,6 +309,10 @@ function wireCard(card: CardWiring): void {
   revoke?.addEventListener("click", () => {
     void run(card, "remove");
   });
+  // The browser's own extension page can change these while this one is open.
+  const again = (): void => void refresh(card);
+  globalThis.chrome?.permissions?.onAdded?.addListener(again);
+  globalThis.chrome?.permissions?.onRemoved?.addListener(again);
 
   void refresh(card);
 }

@@ -1,3 +1,4 @@
+import { wordsOnly } from "../../platform/inline-text.ts";
 import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
 import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
@@ -64,8 +65,11 @@ export class SemanticIndex {
   readonly #usage: IntegrationUsageLedger | undefined;
   #state: SemanticIndexState = EMPTY;
   #loaded = false;
-  /** The latest questions' vectors. Asking again would cost money and bring back the same ones. */
-  readonly #asked = new Map<string, number[]>();
+  /**
+   * The latest questions' vectors, on their way or here. Asking again would cost money and bring back
+   * the same ones.
+   */
+  readonly #asked = new Map<string, Promise<number[]>>();
 
   constructor(storage: StorageGateway, usage?: IntegrationUsageLedger) {
     this.#storage = storage;
@@ -117,7 +121,7 @@ export class SemanticIndex {
         this.#state.model = config.model;
       }
 
-      const known = new Set(this.#state.entries.map((entry) => entry.id));
+      const known = new Set(this.#state.entries.map(whichText));
       let added = 0;
       let skipped = 0;
       let errors = 0;
@@ -125,8 +129,8 @@ export class SemanticIndex {
       let failure: string | undefined;
       for (let index = 0; index < records.length; index += 1) {
         const record = records[index]!;
-        const id = `${record.tweetId ?? "no-id"}:${(record.text || "").slice(0, 80)}`;
-        if (known.has(id) || record.text.length === 0) {
+        const text = whichText(record);
+        if (known.has(text) || record.text.length === 0) {
           skipped += 1;
           continue;
         }
@@ -150,14 +154,14 @@ export class SemanticIndex {
           continue;
         }
         this.#state.entries.push({
-          id,
+          id: `${record.tweetId ?? "no-id"}:${record.text.slice(0, 80)}`,
           tweetId: record.tweetId,
           handle: record.handle,
           text: record.text,
           vector: roundVector(vector),
           embeddedAt: new Date().toISOString()
         });
-        known.add(id);
+        known.add(text);
         added += 1;
       }
       const dropped = this.#trimToBudget();
@@ -183,32 +187,42 @@ export class SemanticIndex {
     await this.load();
     const dimension = this.#state.entries[0]?.vector.length;
     if (dimension === undefined) return [];
-    const question = JSON.stringify([config.endpoint, config.model, query]);
-    let queryVector = this.#asked.get(question) ?? null;
-    if (queryVector?.length !== dimension) {
+    const words = query.trim();
+    const question = JSON.stringify([config.endpoint, config.model, dimension, words]);
+    let asked = this.#asked.get(question);
+    if (!asked) {
       if (options.allowProviderRequest === false) return [];
-      assertOutboundAllowed("Embedding");
-      if (this.#usage) {
-        const decision = await this.#usage.reserveEmbedding(
-          utf8Bytes(query),
-          defaultEmbeddingBudget(config)
-        );
-        if (!decision.allowed) throw new Error(decision.reason ?? "Embedding request blocked by usage budget");
-      }
-      let failure: string | undefined;
-      queryVector = await fetchEmbedding(config, query, dimension, (reason) => {
-        failure = reason;
-      });
-      if (!queryVector) throw new Error(failure ?? "Embedding service returned an invalid vector");
+      asked = this.#ask(config, words, dimension);
       if (this.#asked.size === REMEMBERED_QUESTIONS) this.#asked.delete(this.#asked.keys().next().value!);
-      this.#asked.set(question, queryVector);
+      this.#asked.set(question, asked);
+      asked.catch(() => {
+        this.#asked.delete(question);
+      });
     }
-    const vector = queryVector;
+    const vector = await asked;
     const hits = this.#state.entries
       .map((entry) => ({ entry, score: cosineSimilarity(vector, entry.vector) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
     return hits;
+  }
+
+  async #ask(
+    config: IntegrationSettings["semanticSearch"],
+    words: string,
+    dimension: number
+  ): Promise<number[]> {
+    assertOutboundAllowed("Embedding");
+    if (this.#usage) {
+      const decision = await this.#usage.reserveEmbedding(utf8Bytes(words), defaultEmbeddingBudget(config));
+      if (!decision.allowed) throw new Error(decision.reason ?? "Embedding request blocked by usage budget");
+    }
+    let failure: string | undefined;
+    const vector = await fetchEmbedding(config, words, dimension, (reason) => {
+      failure = reason;
+    });
+    if (!vector) throw new Error(failure ?? "Embedding service returned an invalid vector");
+    return vector;
   }
 
   async clear(): Promise<void> {
@@ -286,6 +300,11 @@ async function fetchEmbedding(
     onFailure?.(await describeModelFailure(config.endpoint, error));
     return null;
   }
+}
+
+/** One text of one post, the same with or without its emoji. */
+function whichText({ tweetId, text }: Pick<SemanticEntry, "tweetId" | "text">): string {
+  return `${tweetId ?? "no-id"}:${(wordsOnly(text) || text).slice(0, 80)}`;
 }
 
 export function cosineSimilarity(a: number[], b: number[]): number {

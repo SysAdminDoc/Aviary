@@ -68,9 +68,7 @@ export const sortOrderFeature: FeatureModule = {
     const [load] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
     if (load?.type !== "reload" && load?.type !== "back_forward") return;
     returnedTo = location.href;
-    // Reached from another site, an entry that's passed over is loaded like any page. Pressing the
-    // tab again would drop the pages Forward still has after it.
-    if (load.type === "back_forward" && passedOver()) history.forward();
+    if (load.type === "back_forward") passOver();
   },
 
   apply(ctx: FeatureContext) {
@@ -87,9 +85,10 @@ export const sortOrderFeature: FeatureModule = {
     if (mediaPhotos) openPhotos(ctx);
   },
 
-  destroy() {
+  destroy(ctx: FeatureContext) {
     stop();
-    forgetHops();
+    // Closing the page ends up here too, and after a reload Back still has them to pass over.
+    if (!ctx.leaving) forgetHops();
   }
 };
 
@@ -101,6 +100,7 @@ function stop(): void {
   if (listening) {
     listening = false;
     globalThis.removeEventListener("popstate", onReturn, true);
+    globalThis.removeEventListener("pageshow", onRestored, true);
     historyEntries()?.removeEventListener("currententrychange", onEntryChange);
   }
   returnedTo = null;
@@ -119,11 +119,27 @@ function listen(): void {
   if (listening) return;
   listening = true;
   globalThis.addEventListener("popstate", onReturn, true);
+  globalThis.addEventListener("pageshow", onRestored, true);
   historyEntries()?.addEventListener("currententrychange", onEntryChange);
 }
 
 function onReturn(): void {
   returnedTo = location.href;
+}
+
+/** The browser kept the whole page while another site was open, and shows it as it was left. */
+function onRestored({ persisted }: PageTransitionEvent): void {
+  if (!persisted) return;
+  onReturn();
+  passOver();
+}
+
+/**
+ * Goes on from an entry that's passed over, when it was reached from another site. Pressing the tab
+ * again would drop the pages Forward still has after it.
+ */
+function passOver(): void {
+  if (passedOver()) history.forward();
 }
 
 /**
@@ -142,7 +158,7 @@ function onEntryChange(event: Event): void {
       if (hops.get(here.key) === TAB_START) history.forward();
       else history.back();
     }
-    else if (from.index < here.index && passedOver()) history.forward();
+    else if (from.index < here.index) passOver();
     return;
   }
   if (navigationType !== "push" || pressedFrom?.key !== from.key) return;

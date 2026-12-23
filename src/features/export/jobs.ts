@@ -1,3 +1,4 @@
+import { wordsOnly } from "../../platform/inline-text.ts";
 import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type {
@@ -713,10 +714,13 @@ function withCapturedParts(whole: ExportRecord, part: ExportRecord): ExportRecor
   };
 }
 
-/** True for a blank text, or an opening that ends in "…" with or without X's own link after it. */
+/**
+ * True for a blank text, one an earlier version saved without its emoji, or an opening that ends in
+ * "…" with or without X's own link after it.
+ */
 function isPartOf(part: string, whole: string): boolean {
   if (part.length >= whole.length) return false;
-  if (part.trim().length === 0) return true;
+  if (wordsOnly(part) === wordsOnly(whole) || part.trim().length === 0) return true;
   const opening = /^([\s\S]*\S)\s*(?:…|\.\.\.)(?:\s*https:\/\/t\.co\/\w+)?\s*$/.exec(part)?.[1];
   return opening !== undefined && whole.startsWith(opening);
 }

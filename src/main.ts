@@ -766,8 +766,9 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
       staysTimer = setTimeout(stay, STAYS_AFTER_MS);
     };
     const onPageHide = (event: PageTransitionEvent): void => {
-      if (event.persisted) leave();
-      else void activeApp?.destroy();
+      if (event.persisted) return leave();
+      context.leaving = true;
+      void activeApp?.destroy();
     };
     const onPageShow = (event: PageTransitionEvent): void => {
       if (event.persisted) stay();

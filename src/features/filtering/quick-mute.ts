@@ -7,6 +7,7 @@ import {
   SETTINGS_KEY,
   type AviarySettings
 } from "../../platform/settings.ts";
+import { EMOJI_PATTERN } from "../../platform/inline-text.ts";
 import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { withStorageLock } from "../../platform/storage-lock.ts";
 import { compileRules } from "./rules.ts";
@@ -239,6 +240,8 @@ export async function applyQuickMuteUndoAtomic(
   }
 }
 
+const BETWEEN_WORDS = new RegExp(String.raw`(?:\s|…|\.{2,}|[\u2013\u2014]|${EMOJI_PATTERN})+`, "u");
+
 /**
  * Extracts bounded, deduplicated word/hashtag quick-pick suggestions from a post's own text.
  * Skips URLs, handles, punctuation-only tokens, and common short stop words.
@@ -249,7 +252,7 @@ export function extractQuickMuteSuggestions(postText: string, maxSuggestions = 6
   const seen = new Set<string>();
   const results: string[] = [];
 
-  for (const rawToken of withoutUrls.split(/[\s\p{Extended_Pictographic}]+/u)) {
+  for (const rawToken of withoutUrls.split(BETWEEN_WORDS)) {
     if (results.length >= maxSuggestions) break;
     if (!rawToken || rawToken.startsWith("@")) continue;
     const cleaned = rawToken.replace(/^[^\p{L}\p{N}#]+|[^\p{L}\p{N}]+$/gu, "");

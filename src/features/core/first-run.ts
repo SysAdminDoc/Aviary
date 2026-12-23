@@ -17,6 +17,7 @@ interface FirstRunState {
 let shown = false;
 let offerRestore = false;
 let place: (() => void) | undefined;
+let placeLater: (() => void) | undefined;
 
 /**
  * A one-time explanation of what a fresh install already changed.
@@ -88,8 +89,8 @@ async function libraryIsEmpty(ctx: FeatureContext): Promise<boolean> {
 
 function closeNotice(): void {
   document.getElementById(HOST_ID)?.remove();
-  if (place) window.removeEventListener("resize", place);
-  place = undefined;
+  if (placeLater) window.removeEventListener("resize", placeLater);
+  place = placeLater = undefined;
 }
 
 /** Where the Aviary button is: in X's menu, or floating when there's no menu to put it in. */
@@ -128,6 +129,8 @@ function mountNotice(ctx: FeatureContext): void {
     .card {
       box-sizing: border-box;
       max-width: min(${WIDTH}px, calc(100vw - 16px - var(--start)));
+      max-height: calc(100vh - 16px - var(--end));
+      overflow-y: auto;
       padding: 12px 14px;
       border: 1px solid var(--av-border, #2f3336);
       border-radius: 10px;
@@ -225,10 +228,13 @@ function mountNotice(ctx: FeatureContext): void {
       }
     }
     host.style.setProperty("--start", `${Math.round(start)}px`);
+    host.style.setProperty("--end", `${Math.round(bottom)}px`);
     host.style.insetInlineStart = `${Math.round(start)}px`;
     host.style.insetBlockEnd = `${Math.round(bottom)}px`;
   };
-  window.addEventListener("resize", place, { passive: true });
+  // When a phone is turned, the button moves only once the page has been laid out again.
+  placeLater = () => requestAnimationFrame(() => setTimeout(() => place?.()));
+  window.addEventListener("resize", placeLater, { passive: true });
 
   const actions = document.createElement("div");
   actions.className = "actions";

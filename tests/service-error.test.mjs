@@ -306,3 +306,44 @@ test("a yt-dlp helper that turns a video down says what to change", () => {
   ];
   for (const [raw, expected] of refused) assert.match(explain(raw), expected);
 });
+
+test("a question asked again while its answer is on the way, or a post read with its emoji now, isn't paid for twice", async () => {
+  const config = { ...integrations().semanticSearch, enabled: true, endpoint: "http://127.0.0.1:1234/v1/embeddings", apiKey: "", model: "embed" };
+  const kept = new Map();
+  const storage = {
+    get: async (key, fallback) => structuredClone(kept.get(key) ?? fallback),
+    set: async (key, value) => void kept.set(key, structuredClone(value)),
+    remove: async (key) => void kept.delete(key)
+  };
+  const sent = [];
+  let answer;
+  globalThis.fetch = async (_url, { body }) => {
+    sent.push(JSON.parse(body).input);
+    if (answer) await answer;
+    if (body.includes("fails")) return new Response("no", { status: 500 });
+    return new Response(JSON.stringify({ embedding: [1, 0, 0] }));
+  };
+  const rocket = String.fromCodePoint(0x1f680);
+  const record = (tweetId, text) => ({ tweetId, handle: "alice", text });
+  const index = new SemanticIndex(storage);
+  const before = [record("1900000000000000001", "to the moon  now"), record(null, "gm")];
+  assert.equal((await index.embedAndIndex(config, before)).added, 2);
+  const again = [record("1900000000000000001", `to the moon ${rocket} now`), record("1900000000000000002", `to the moon ${rocket} now`), record("1900000000000000003", rocket), record("1900000000000000003", `${rocket}${rocket}`)];
+  const { added, skipped } = await new SemanticIndex(storage).embedAndIndex(config, again);
+  assert.deepEqual([added, skipped], [3, 1], "the first post is the one that's already there");
+
+  sent.length = 0;
+  let release;
+  answer = new Promise((resolve) => { release = resolve; });
+  const asker = new SemanticIndex(storage);
+  const questions = ["moon", "moon ", "moo", " moon"].map((words) => asker.search(config, words));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  answer = undefined;
+  const found = await Promise.all(questions);
+  assert.deepEqual(sent, ["moon", "moo"]);
+  assert.deepEqual(found.map((hits) => hits.length), [5, 5, 5, 5]);
+  // An answer that never came is asked for again.
+  for (let turn = 0; turn < 2; turn += 1) await assert.rejects(asker.search(config, "fails"));
+  assert.deepEqual(sent, ["moon", "moo", "fails", "fails"]);
+});

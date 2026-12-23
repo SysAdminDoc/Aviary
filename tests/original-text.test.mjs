@@ -83,8 +83,8 @@ function installX({ client, words }) {
     return node;
   }
 
-  x.add = (id, state = "translated", { quote, note, twice } = {}) => {
-    x.posts.set(id, [state, { quote, note, twice }]);
+  x.add = (id, state = "translated", { quote, note, twice, ad, photo } = {}) => {
+    x.posts.set(id, [state, { quote, note, twice, ad, photo }]);
     const item = document.createElement("li");
     item.id = `item-${id}`;
     const status = `/alice/status/19000000000000000${id}`;
@@ -99,6 +99,8 @@ function installX({ client, words }) {
           <div class="own"></div>${twice ? "</article>" : "</div>"}${bar}</article></div>`
       : `<div data-testid="cellInnerDiv"><article data-testid="tweet"><div data-testid="User-Name"><a href="/alice">@alice</a></div>
           <a href="${status}"><time datetime="2025-03-13T01:44:34.000Z">2h</time></a><div class="own"></div>${bar}</article></div>`;
+    // Some ads show no time, and with it no address of their own.
+    if (ad) item.querySelectorAll('[data-href], a[href*="/status/"]').forEach((part) => (part.dataset.href ? part.removeAttribute("data-href") : part.remove()));
     item.querySelector(".own").append(box(id, state));
     if (note) {
       const frame = document.createElement("div");
@@ -112,6 +114,7 @@ function installX({ client, words }) {
       frame.innerHTML = rebuilt
         ? '<div data-slot="embedded-tweet-frame" role="link" tabindex="0" data-href="/erin/status/1900000000000000099"><article><span dir="ltr">@erin</span></article></div>'
         : '<div role="link" tabindex="0"><div data-testid="User-Name"><a href="/erin">@erin</a></div></div>';
+      if (photo) frame.firstElementChild.insertAdjacentHTML("beforeend", '<a href="/erin/status/1900000000000000099/photo/1"></a>');
       frame.firstElementChild.append(box(`${id}-quote`, quote));
       item.querySelector(".own").after(frame.firstElementChild);
     }
@@ -178,6 +181,29 @@ async function open(client, { on = true, words = ENGLISH, posts = [] } = {}) {
 }
 
 const settle = (page) => page.waitForTimeout(80);
+for (const client of ["rebuilt", "older"]) {
+  test(`${client} client: the choice goes with a quoted post opened by itself, and an ad drawn again`, async () => {
+    // The older client names the quoted post only through its photo.
+    const quoting = { quote: "translated", photo: client === "older" };
+    const { page, read, shown, press } = await open(client, { posts: [["10", "translated", quoting], ["30", "translated", { ad: true }]] });
+    await settle(page);
+    assert.deepEqual(await shown(), { 10: "original", "10-quote": "original", 30: "original" });
+    await press("10", "quote");
+    await press("30");
+    await settleFully(page);
+    await read(() => { x.redraw("10"); x.redraw("30"); x.add("99"); });
+    await settle(page);
+    assert.deepEqual(await shown(), { 10: "original", "10-quote": "translated", 30: "translated", 99: "translated" });
+    // Back to the original there, and it's the original here as well.
+    await press("99");
+    await settle(page);
+    await read(() => x.redraw("10"));
+    await settle(page);
+    assert.equal((await shown())["10-quote"], "original");
+    await page.close();
+  });
+}
+
 /** Past the time after which a press is made again. */
 const settleFully = (page) => page.waitForTimeout(1100);
 

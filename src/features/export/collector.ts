@@ -158,7 +158,9 @@ function readPoll(article: Element): ExportPoll | null {
     // The share is its own element after the choice. A choice can say "50%" itself.
     const parts = Array.from(bar.querySelectorAll("*")).filter((part) => part.childElementCount === 0 && readFirstText(part));
     const last = readFirstText(parts.at(-1));
-    const percentMatch = last && last !== whole ? /^([0-9]+(?:\.[0-9]+)?)\s*%$/.exec(last) : null;
+    const percentMatch = last && last !== whole && !followsEmoji(parts.at(-1)!)
+      ? /^([0-9]+(?:\.[0-9]+)?)\s*%$/.exec(last)
+      : null;
     const label = percentMatch ? whole.slice(0, whole.lastIndexOf(percentMatch[0])).trim() : whole;
     const choice: ExportPoll["choices"][number] = { label };
     if (percentMatch) {
@@ -179,6 +181,14 @@ function readPoll(article: Element): ExportPoll | null {
     poll.totalVotes = totalText;
   }
   return poll;
+}
+
+/** "🚀 50%" is a choice somebody wrote. X breaks it up around the emoji, which it draws as a picture. */
+function followsEmoji(part: Element): boolean {
+  let whole = part;
+  while (whole.parentElement?.childNodes.length === 1) whole = whole.parentElement;
+  const before = whole.previousElementSibling;
+  return before !== null && before.matches("img, span:has(> img:last-child)");
 }
 
 /** A poll on X's rewritten client, which draws the percent in a custom element with no text to read. */

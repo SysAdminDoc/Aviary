@@ -71,7 +71,7 @@ async function mountOptions({ granted = [], grantOutcome = true, persistedDiagno
   await page.setContent(optionsHtml);
   await page.evaluate(
     ({ initial, outcome, persisted, background }) => {
-      const held = new Set(initial);
+      const held = window.__held = new Set(initial);
       const lockRosters = new Map();
       window.__calls = { request: [], remove: [], contains: [] };
       const key = (request) => JSON.stringify(request.permissions ?? request.origins);
@@ -124,6 +124,8 @@ async function mountOptions({ granted = [], grantOutcome = true, persistedDiagno
           }
         },
         permissions: {
+          onAdded: { addListener: (listener) => { (window.__added ??= []).push(listener); } },
+          onRemoved: { addListener: (listener) => { (window.__removed ??= []).push(listener); } },
           async contains(request) {
             window.__calls.contains.push(request);
             return held.has(key(request));
@@ -220,6 +222,32 @@ test("revoking gives the permission back and re-enables the grant button", async
   assert.equal(state.granted, "false");
   assert.equal(buttons.grant, false, "a revoked permission must be grantable again");
   assert.equal(buttons.revoke, true);
+});
+
+test("a permission changed on the browser's own page is shown here too", async () => {
+  await mountOptions();
+  const name = await page.evaluate(async () => {
+    const held = [];
+    const { contains } = chrome.permissions;
+    chrome.permissions.contains = async (request) => {
+      held.push(JSON.stringify(request.permissions ?? request.origins));
+      return contains(request);
+    };
+    for (const listener of window.__added) listener();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const downloads = held.find((key) => key.includes("downloads"));
+    window.__held.add(downloads);
+    for (const listener of window.__added) listener();
+    return downloads;
+  });
+  await page.waitForFunction(() => document.getElementById("downloads-state").dataset.granted === "true");
+  assert.equal(await page.locator("#downloads-grant").isDisabled(), true);
+  await page.evaluate((key) => {
+    window.__held.delete(key);
+    for (const listener of window.__removed) listener();
+  }, name);
+  await page.waitForFunction(() => document.getElementById("downloads-state").dataset.granted === "false");
+  assert.equal(await page.locator("#downloads-grant").isDisabled(), false);
 });
 
 test("the helper card asks for loopback host access and nothing else", async () => {

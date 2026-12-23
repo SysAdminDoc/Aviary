@@ -369,7 +369,7 @@ const MEDIA_GAP = 10;
 
 const RTL_CHAR_RE = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
 /** X gives links, tags and handles a direction of their own, so they don't decide the post's. */
-const OWN_DIRECTION_RE = /\u2066[^\u2069]*\u2069|https?:\/\/\S+|[@#\uff03\uff20][\p{L}\p{M}\p{N}_]+/gu;
+const OWN_DIRECTION_RE = /\u2066[^\u2069]*\u2069|https?:\/\/\S+|[@#\uff03\uff20][\p{L}\p{M}\p{N}_]+|\$[A-Za-z]{1,6}(?:[._][A-Za-z]{1,2})?(?![\p{L}\p{N}])/gu;
 
 /** The side the text starts on: its first letter decides, as on X. */
 function readsRightToLeft(text: string): boolean {
@@ -398,16 +398,20 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-/** Draws lines from the side their language starts on, and returns the baseline after the last one. */
+/**
+ * Draws lines from the side `text` starts on, and returns the baseline after the last one. The lines
+ * can't say that themselves, because a long link may be spread over several.
+ */
 function drawLines(
   ctx: CanvasRenderingContext2D,
+  text: string,
   lines: string[],
   x: number,
   baseline: number,
   width: number,
   lineHeight: number
 ): number {
-  const rtl = readsRightToLeft(lines.join(" "));
+  const rtl = readsRightToLeft(text);
   ctx.save();
   ctx.direction = rtl ? "rtl" : "ltr";
   ctx.textAlign = rtl ? "right" : "left";
@@ -459,7 +463,7 @@ export function renderPostCardCanvas(
       altLines[altLines.length - 1] = appendTruncationEllipsis(mctx, altLines[altLines.length - 1]!, innerWidth - 28);
     }
     const blockHeight = altLines.length > 0 ? 44 + altLines.length * 18 : 40;
-    return { header, altLines, blockHeight };
+    return { header, alt: item.altText ?? "", altLines, blockHeight };
   });
 
   mctx.font = `400 12px ${fontStack}`;
@@ -531,7 +535,7 @@ export function renderPostCardCanvas(
 
   ctx.fillStyle = postText ? palette.text : palette.muted;
   ctx.font = `400 18px ${fontStack}`;
-  cursorY = drawLines(ctx, bodyLines, contentX, cursorY + 18, innerWidth, 26) - 18;
+  cursorY = drawLines(ctx, bodyText, bodyLines, contentX, cursorY + 18, innerWidth, 26) - 18;
 
   // Whose media it is, and its description when the author wrote one
   if (mediaBlocks.length > 0) {
@@ -548,11 +552,11 @@ export function renderPostCardCanvas(
       ctx.fillStyle = palette.accent;
       ctx.font = `700 13px ${fontStack}`;
       const heading = fitTextWithEllipsis(ctx, block.header, innerWidth - 28);
-      drawLines(ctx, [heading], contentX + 14, cursorY + 25, innerWidth - 28, 18);
+      drawLines(ctx, heading, [heading], contentX + 14, cursorY + 25, innerWidth - 28, 18);
 
       ctx.fillStyle = palette.text;
       ctx.font = `400 13px ${fontStack}`;
-      drawLines(ctx, block.altLines, contentX + 14, cursorY + 46, innerWidth - 28, 18);
+      drawLines(ctx, block.alt, block.altLines, contentX + 14, cursorY + 46, innerWidth - 28, 18);
       cursorY += block.blockHeight;
     }
   }

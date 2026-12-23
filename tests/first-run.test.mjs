@@ -149,6 +149,58 @@ test("a copy that already holds something, or can't say, isn't offered a restore
   }
 });
 
+test("a turned phone moves the notice along with the button, and a low screen keeps its title", async () => {
+  const size = page.viewportSize();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(async () => {
+    AviaryFirstRun.resetFirstRunGuard();
+    const holder = document.createElement("div");
+    holder.id = "holder";
+    holder.innerHTML = `<nav style="position:fixed;height:53px;bottom:0;left:0;right:0"></nav><div id="av-control-center" style="position:fixed;left:12px;bottom:65px;width:92px"></div>`;
+    document.body.append(holder);
+    const host = holder.querySelector("#av-control-center");
+    const button = document.createElement("button");
+    button.className = "av-launcher";
+    button.style.cssText = "width: 100%; height: 48px";
+    host.attachShadow({ mode: "open" }).append(button);
+    // Like Aviary's own button, which follows X's bar once the page has been laid out again.
+    new ResizeObserver(() => {
+      const wide = innerWidth > innerHeight;
+      host.style.bottom = wide ? "18px" : "65px";
+      host.style.left = wide ? "" : "12px";
+      host.style.right = wide ? "18px" : "";
+    }).observe(holder.querySelector("nav"));
+    const ctx = window.turned = {
+      freshInstall: true,
+      settings: AviaryFirstRun.normalizeSettings({}),
+      storage: { get: async (_key, fallback) => fallback, set: async () => {} },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    await AviaryFirstRun.firstRunFeature.init(ctx);
+  });
+  const look = () => page.evaluate(() => {
+    const card = document.getElementById("av-first-run").shadowRoot.querySelector(".card");
+    const [a, b] = [card, document.querySelector("#av-control-center").shadowRoot.querySelector("button")].map((part) => part.getBoundingClientRect());
+    return { clear: a.left >= b.right || b.left >= a.right || a.top >= b.bottom || b.top >= a.bottom, top: a.top >= 0, corner: innerHeight - a.bottom === 16 };
+  });
+  const settled = async (view, wanted, why) => {
+    await page.setViewportSize(view);
+    await page.waitForTimeout(150);
+    assert.deepEqual(await look(), wanted, why);
+  };
+  await settled({ width: 390, height: 844 }, { clear: true, top: true, corner: false }, "upright");
+  await settled({ width: 844, height: 390 }, { clear: true, top: true, corner: true }, "on its side");
+  await settled({ width: 390, height: 844 }, { clear: true, top: true, corner: false }, "upright again");
+  await settled({ width: 330, height: 260 }, { clear: true, top: true, corner: false }, "very low");
+  await page.evaluate(() => {
+    AviaryFirstRun.firstRunFeature.destroy(window.turned);
+    document.getElementById("holder").remove();
+  });
+  await page.setViewportSize(size);
+  await page.emulateMedia({ reducedMotion: null });
+});
+
 test("the notice stays clear of the Aviary button it names", async () => {
   const size = page.viewportSize();
   // It rises into place, and this measures where it ends up.

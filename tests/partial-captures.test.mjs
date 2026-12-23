@@ -130,6 +130,33 @@ test("the full text takes the place of a cut-off copy and keeps what that copy h
   assert.equal(held.text, "Read https://t.co/abc and then the rest of it");
 });
 
+test("a post an earlier version saved without its emoji is completed, not saved twice", async () => {
+  const rocket = String.fromCodePoint(0x1f680);
+  const flag = String.fromCodePoint(0x1f1eb, 0x1f1f7);
+  const keycap = `1${String.fromCodePoint(0xfe0f, 0x20e3)}`;
+  for (const [saved, seen] of [
+    ["to the moon  now", `to the moon ${rocket} now`],
+    ["to the moonnow", `to the moon${rocket}now`],
+    [" first", `${keycap} first ${flag}`]
+  ]) {
+    for (const [first, second] of [[saved, seen], [seen, saved]]) {
+      const store = new CheckpointStore(memoryStorage());
+      await store.load();
+      await store.start("job", "home", ["json"], false);
+      await store.append("job", [record(1, { text: first })]);
+      await store.append("job", [record(1, { text: second })]);
+      assert.deepEqual(store.allRecords().map(({ text }) => text), [seen]);
+    }
+  }
+  // Other words are another version of the post, and both stay.
+  const store = new CheckpointStore(memoryStorage());
+  await store.load();
+  await store.start("job", "home", ["json"], false);
+  await store.append("job", [record(1, { text: "to the moon" })]);
+  await store.append("job", [record(1, { text: `to the moon ${rocket} today` })]);
+  assert.equal(store.allRecords().length, 2);
+});
+
 test("copies from two exports merge into the full text whichever comes first", () => {
   const cut = record(1, { text: "A much longer looking opening that the page cut off", textState: "shortened" });
   const full = record(1, { text: "A much longer https://t.co/x" });

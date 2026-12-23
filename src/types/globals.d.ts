@@ -134,6 +134,8 @@ declare global {
       request(permissions: { permissions?: string[]; origins?: string[]; data_collection?: string[] }): Promise<boolean>;
       remove(permissions: { permissions?: string[]; origins?: string[]; data_collection?: string[] }): Promise<boolean>;
       getAll?(): Promise<{ permissions?: string[]; origins?: string[]; data_collection?: string[] }>;
+      onAdded?: { addListener(listener: () => void): void };
+      onRemoved?: { addListener(listener: () => void): void };
     };
     action?: {
       onClicked?: {

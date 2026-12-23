@@ -42,6 +42,7 @@ before(async () => {
       ["extractAccountCleanupRecord", "src/features/account-cleanup/dom.ts"],
       ["aiCommandMenuFeature", "src/features/ai/command-menu.ts"],
       ["quickMuteFeature", "src/features/filtering/quick-mute-feature.ts"],
+      ["extractQuickMuteSuggestions", "src/features/filtering/quick-mute.ts"],
       ["filterEngineFeature", "src/features/filtering/filter-engine.ts"],
       ["extractPostCardFromArticle, renderPostCardCanvas, downloadPostCardPng", "src/features/media/post-card.ts"],
       ["DEFAULT_SETTINGS, cloneSettings", "src/platform/settings.ts"]
@@ -105,6 +106,15 @@ test("an export keeps the emoji of a post, its author, the post it quotes and it
   // Before the vote there's no share, and a choice can be a percentage itself.
   await open(post("Which?", { more: `<div data-testid="cardPoll"><ul>${bar(emoji(PARTY))}${bar("50%")}</ul></div>` }));
   assert.deepEqual((await exported()).poll.choices, [{ label: PARTY }, { label: "50%" }]);
+  // X puts the words after an emoji in an element of their own.
+  const words = [`${emoji(ROCKET)}<span> 50%</span>`, `<span>Up </span><span>${emoji(ROCKET)}</span><span><span> 100%</span></span>`];
+  await open(post("Which?", { more: `<div data-testid="cardPoll"><ul>${words.map((label) => `<li><div>${label}</div></li>`).join("")}</ul></div>` }));
+  assert.deepEqual((await exported()).poll.choices, [{ label: `${ROCKET} 50%` }, { label: `Up ${ROCKET} 100%` }]);
+  await open(post("Which?", { more: `<div data-testid="cardPoll"><ul>${words.map((label, at) => `<li><div>${label}</div><div><span>${at ? 40 : 60}%</span></div></li>`).join("")}</ul></div>` }));
+  assert.deepEqual((await exported()).poll.choices, [
+    { label: `${ROCKET} 50%`, percent: 60, voteShare: "60%" },
+    { label: `Up ${ROCKET} 100%`, percent: 40, voteShare: "40%" }
+  ]);
 });
 
 test("a cleanup record and an AI prompt keep the emoji", async () => {
@@ -164,6 +174,20 @@ test("muting from a post offers its words, and keeps the emoji in what's selecte
   assert.equal(chosen, `big${ROCKET}launch`);
 });
 
+test("quick mute's suggestions stop at a flag, a keycap and the marks between words", async () => {
+  await open(post("words"));
+  const keycap = `1${String.fromCodePoint(0xfe0f, 0x20e3)}`;
+  for (const [words, wanted] of [
+    [`bonjour${FRANCE}paris`, ["bonjour", "paris"]],
+    [`tulips${keycap}roses`, ["tulips", "roses"]],
+    ["wait...tulips now\u2026roses", ["wait", "tulips", "roses"]],
+    ["word\u2014another range\u2013end", ["word", "another", "range"]],
+    ["it's co-op v1.54 rock&roll", ["it's", "co-op", "v1.54", "rock&roll"]]
+  ]) {
+    assert.deepEqual(await page.evaluate((words) => Aviary.extractQuickMuteSuggestions(words), words), wanted, words);
+  }
+});
+
 /** The words drawn on a post's card, and which side each line starts on. */
 const drawn = (labels) => page.evaluate((labels) => {
   const lines = [];
@@ -207,6 +231,9 @@ test("an image card starts a post on the side its first word does", async () => 
     [`@foo_bar ${arabic}`, "right"],
     [`#news https://example.com/a ${arabic}`, "right"],
     [`@alice hello ${arabic}`, "left"],
+    [`$TSLA ${arabic}`, "right"],
+    [`$BRK.B ${arabic}`, "right"],
+    [`US$ ${arabic}`, "left"],
     [`#${arabic}`, "right"],
     ["2025!", "left"]
   ]) {
@@ -214,6 +241,13 @@ test("an image card starts a post on the side its first word does", async () => 
     const line = (await drawn()).find(({ text }) => text === words);
     assert.equal(line?.side, side, words);
     assert.equal(line.direction, side === "right" ? "rtl" : "ltr", words);
+  }
+  // A long link is spread over several lines, and its later pieces aren't words either.
+  for (const long of [`https://example.com/${"a-long-page-name/".repeat(12)}`, `#${"tag".repeat(60)}`]) {
+    await open(post(`${long} ${arabic} ${arabic}`));
+    const lines = (await drawn()).filter(({ text }) => text.includes(arabic) || long.includes(text));
+    assert.ok(lines.length > 2, "the link takes more than one line");
+    assert.deepEqual([...new Set(lines.map(({ side }) => side))], ["right"], long);
   }
 });
 

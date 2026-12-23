@@ -157,3 +157,42 @@ test("on a phone the button floats above X's bottom bar and leaves the tabs thei
     await page.close();
   }
 });
+
+test("a hidden tab, or tabs along the top, don't put the button in the wrong place", async () => {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 844 } });
+  const row = "display: flex; height: 53px; left: 0; right: 0;";
+  const column = "display: flex; flex-direction: column; top: 0; bottom: 0; left: 0; width: 259px;";
+  try {
+    for (const [name, nav, hidden, inMenu] of [
+      ["a menu without its last tab", column, ["Chat"], true],
+      ["a menu without its first tab", column, ["Home"], true],
+      ["a menu with one tab left", column, ["Home", "Chat"], true],
+      ["a bar without its first tab", `${row} bottom: 0;`, ["Home"], false],
+      ["a bar without its last tab", `${row} bottom: 0;`, ["Chat"], false],
+      ["a bar with one tab left", `${row} bottom: 0;`, ["Home", "Explore"], false],
+      ["a bar along the top", `${row} top: 0;`, [], false]
+    ]) {
+      const tabs = ["Home", "Explore", "Chat"].map((tab) => `<a data-testid="AppTabBar_${tab}_Link" style="flex: 1 1 0; min-height: 53px; min-width: 0;${hidden.includes(tab) ? "display: none" : ""}">${tab}</a>`);
+      await page.setContent(`<!doctype html><html><body><nav style="position: fixed; ${nav}">${tabs.join("")}</nav></body></html>`);
+      await page.addScriptTag({ content: bundleCode });
+      const seen = await page.evaluate(() => {
+        const { controlCenterLauncherFeature, DEFAULT_SETTINGS, cloneSettings } = window.LauncherTest;
+        const ctx = { settings: cloneSettings(DEFAULT_SETTINGS) };
+        controlCenterLauncherFeature.init(ctx);
+        const host = document.getElementById("av-control-center");
+        const button = host.shadowRoot.querySelector(".av-launcher").getBoundingClientRect();
+        const bar = document.querySelector("nav").getBoundingClientRect();
+        const seen = {
+          inMenu: host.closest("nav") !== null,
+          onScreen: button.width > 0 && button.top >= 0 && button.bottom <= innerHeight,
+          clear: button.top >= bar.bottom || button.bottom <= bar.top
+        };
+        controlCenterLauncherFeature.destroy(ctx);
+        return seen;
+      });
+      assert.deepEqual(seen, { inMenu, onScreen: true, clear: !inMenu }, name);
+    }
+  } finally {
+    await page.close();
+  }
+});
