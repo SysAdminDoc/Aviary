@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
 import { mergeKeyed, mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 
@@ -99,7 +99,7 @@ export class SnapshotStore {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const stored = await this.#storage.get<SnapshotsStore>(SNAPSHOTS_KEY, EMPTY);
+    const stored = await readStored<SnapshotsStore>(this.#storage, SNAPSHOTS_KEY, EMPTY);
     const entries = Array.isArray(stored?.entries) ? stored.entries : [];
     this.#state = { entries: entries.filter(isSnapshotEntry).slice(-this.#limit) };
     this.#loaded = true;

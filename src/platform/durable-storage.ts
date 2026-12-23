@@ -1,4 +1,9 @@
-import { reportStorageError, type StorageGateway, type StorageStatus } from "./storage.ts";
+import {
+  refuseUnreadable,
+  reportStorageError,
+  type StorageGateway,
+  type StorageStatus
+} from "./storage.ts";
 import { withStorageLock } from "./storage-lock.ts";
 import { hashStorageValue } from "./storage-value-hash.ts";
 import {
@@ -22,6 +27,15 @@ export const PENDING_WRITES_SCHEMA_VERSION = 2;
 const PENDING_WRITES_LOCK = "durable.pending-writes";
 const DURABLE_MIGRATION_LOCK = "durable.migration";
 const DURABLE_PENDING_MARKER_PREFIX = "__aviary_pending__:";
+/**
+ * Set in the legacy store once the database has worked here. Without it, an outage and a browser
+ * that never had a working database look the same, and only the first has data to protect.
+ */
+const DURABLE_READY_KEY = "aviary.durable.ready";
+/** A restarted extension worker answers on the second try, so a failed read is asked again first. */
+const READ_RETRY_DELAYS_MS = [50, 250] as const;
+const RECOVER_AFTER_MS = 1_000;
+const RECOVER_AFTER_MAX_MS = 60_000;
 
 /** Base stores seed migration; legacy-key enumeration also discovers every dynamic profile key. */
 export const DURABLE_STORAGE_KEYS = [
@@ -166,6 +180,10 @@ export interface DurableStorageOptions {
   backend?: DurableStorageBackend | null;
   namespace?: string;
   legacyBackend?: "legacy" | "userscript-manager";
+  /** Waits before each repeat of a failed read. */
+  retryDelaysMs?: readonly number[];
+  /** How long after a failure to try the database again. Doubles while it keeps failing. */
+  recoverAfterMs?: number;
 }
 
 export const DURABLE_DATABASE_NAME = "aviary.durable.v1";
@@ -210,6 +228,15 @@ export class DurableStorageGateway implements StorageGateway {
   #initialized = false;
   #initPromise: Promise<StorageStatus> | null = null;
   #usable = true;
+  #keys: readonly string[] = DURABLE_STORAGE_KEYS;
+  /** Keys whose last read failed. Nothing is written to one of these until a read succeeds. */
+  readonly #unreadable = new Set<string>();
+  readonly #retryDelaysMs: readonly number[];
+  readonly #recoverAfterMs: number;
+  #failedRecoveries = 0;
+  #recoverAt = 0;
+  #recovering: Promise<unknown> | null = null;
+  #ready = false;
   #status: StorageStatus = {
     backend: "legacy",
     schemaVersion: 0,
@@ -225,8 +252,11 @@ export class DurableStorageGateway implements StorageGateway {
     legacy: StorageGateway,
     backend: DurableStorageBackend | null,
     namespace = "aviary",
-    legacyBackend: "legacy" | "userscript-manager" = "legacy"
+    legacyBackend: "legacy" | "userscript-manager" = "legacy",
+    timing: Pick<DurableStorageOptions, "retryDelaysMs" | "recoverAfterMs"> = {}
   ) {
+    this.#retryDelaysMs = timing.retryDelaysMs ?? READ_RETRY_DELAYS_MS;
+    this.#recoverAfterMs = timing.recoverAfterMs ?? RECOVER_AFTER_MS;
     this.#legacy = legacy;
     this.#backend = backend;
     this.#namespace = namespace;
@@ -253,6 +283,7 @@ export class DurableStorageGateway implements StorageGateway {
       return this.getStatus();
     }
 
+    this.#keys = keys;
     const pending = this.#runInitialize(keys).finally(() => {
       if (this.#initPromise === pending) {
         this.#initPromise = null;
@@ -280,7 +311,8 @@ export class DurableStorageGateway implements StorageGateway {
         ])];
 
         for (const key of scopedKeys) {
-          const existing = await readDurableBackend(this.#backend!, key);
+          const existing = await this.#readBackend(key);
+          if (!existing) continue;
           if (existing.found) {
             migratedKeys.add(key);
             continue;
@@ -327,6 +359,11 @@ export class DurableStorageGateway implements StorageGateway {
 
       this.#status.schemaVersion = meta.schemaVersion;
       this.#status.migratedKeys = meta.migratedKeys.length;
+      this.#usable = true;
+      this.#failedRecoveries = 0;
+      this.#status.backend = "indexeddb";
+      if (this.#unreadable.size === 0) this.#status.lastError = null;
+      await this.#markReady();
       await this.refreshEstimate();
     } catch (error) {
       this.#fallback(error);
@@ -396,7 +433,10 @@ export class DurableStorageGateway implements StorageGateway {
 
     const scopedKey = this.#scope(key);
     try {
-      const stored = await readDurableBackend(this.#backend, scopedKey);
+      const stored = await this.#readBackend(scopedKey);
+      if (!stored) {
+        return fallback;
+      }
       if (stored.found) {
         return stored.removed ? fallback : stored.value as T;
       }
@@ -418,6 +458,10 @@ export class DurableStorageGateway implements StorageGateway {
     }
   }
 
+  isUnreadable(key: string): boolean {
+    return this.#unreadable.has(this.#scope(key));
+  }
+
   async set<T>(key: string, value: T, fence?: StorageLockFence): Promise<void> {
     const effectiveFence = fence ?? inferStorageFence(this.#scope(key));
     if (!this.#isDurable(key)) {
@@ -425,6 +469,7 @@ export class DurableStorageGateway implements StorageGateway {
       return;
     }
     await this.#ensureInitialized();
+    refuseUnreadable(this, key, "write");
     const operation = createDurableOperation();
     if (!this.#backend || !this.#usable) {
       if (this.#backend) {
@@ -494,6 +539,88 @@ export class DurableStorageGateway implements StorageGateway {
     if (!this.#initialized || this.#initPromise) {
       await this.initialize();
     }
+    if (this.#backend && !this.#usable) {
+      await this.#recover();
+    }
+  }
+
+  /** Tries the database again after a failure, so an outage ends without a reload. */
+  async #recover(): Promise<void> {
+    if (this.#recovering) {
+      await this.#recovering;
+      return;
+    }
+    if (Date.now() < this.#recoverAt) {
+      return;
+    }
+    const attempt = this.#runInitialize(this.#keys).finally(() => {
+      this.#recovering = null;
+    });
+    this.#recovering = attempt;
+    await attempt;
+  }
+
+  /**
+   * One value from the database, asked for again if the first answer is lost.
+   *
+   * Returns `null` when this value alone can't be read. When nothing can, it throws, and the
+   * caller moves the whole session to the fallback.
+   */
+  async #readBackend(scopedKey: string): Promise<DurableStorageRead | null> {
+    let failure: unknown;
+    for (let attempt = 0; attempt <= this.#retryDelaysMs.length; attempt += 1) {
+      if (attempt > 0) {
+        const wait = this.#retryDelaysMs[attempt - 1];
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, wait);
+        });
+      }
+      try {
+        const stored = await readDurableBackend(this.#backend!, scopedKey);
+        this.#unreadable.delete(scopedKey);
+        return stored;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    this.#unreadable.add(scopedKey);
+    if (!(await this.#answers())) {
+      throw failure;
+    }
+    this.#status.lastError = failure instanceof Error ? failure.message : String(failure);
+    reportStorageError(scopedKey, failure, "read");
+    return null;
+  }
+
+  async #answers(): Promise<boolean> {
+    try {
+      await this.#backend!.getMeta();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async #markReady(): Promise<void> {
+    if (this.#ready) return;
+    this.#ready = true;
+    try {
+      if ((await this.#legacy.get<unknown>(DURABLE_READY_KEY, null)) !== true) {
+        await this.#legacy.set(DURABLE_READY_KEY, true);
+      }
+    } catch (error) {
+      reportStorageError(DURABLE_READY_KEY, error, "write");
+    }
+  }
+
+  /** Whether the database has ever worked here, and so may hold something this session can't see. */
+  async #mayHoldData(): Promise<boolean> {
+    if (this.#ready) return true;
+    try {
+      return (await this.#legacy.get<unknown>(DURABLE_READY_KEY, null)) === true;
+    } catch {
+      return true;
+    }
   }
 
   #isDurable(key: string): boolean {
@@ -516,6 +643,11 @@ export class DurableStorageGateway implements StorageGateway {
 
   #fallback(error: unknown): void {
     this.#usable = false;
+    this.#recoverAt = Date.now() + Math.min(
+      this.#recoverAfterMs * 2 ** Math.min(this.#failedRecoveries, 10),
+      RECOVER_AFTER_MAX_MS
+    );
+    this.#failedRecoveries += 1;
     this.#status.backend = "indexeddb-fallback";
     this.#status.lastError = error instanceof Error ? error.message : String(error);
     reportStorageError("aviary.durable", error, "write");
@@ -565,7 +697,8 @@ export class DurableStorageGateway implements StorageGateway {
       this.#status.pendingWrites = pending.size;
       if (pending.size === 0) return;
 
-      for (const write of pending.values()) {
+      const waiting = new Map<string, DurablePendingWrite>();
+      for (const [id, write] of pending) {
         const scopedWrite = { ...write, key: this.#scope(write.key) };
         try {
           await this.#backend!.stagePendingWrite(scopedWrite, fence);
@@ -573,13 +706,17 @@ export class DurableStorageGateway implements StorageGateway {
           await verifyPendingWriteReceipt(scopedWrite, receipt);
         } catch (error) {
           reportStorageError(write.key, error, "write");
-          throw error;
+          // One change that won't go in must not keep every other store on the fallback. It stays
+          // in the journal for the next try. If nothing answers, this is an outage.
+          if (!(await this.#answers())) throw error;
+          waiting.set(id, write);
         }
       }
 
       // Old releases stored fallback values under their ordinary legacy keys. Do not clear the
       // journal until every stale copy is gone, or a later backend outage could expose old data.
-      for (const write of pending.values()) {
+      for (const [id, write] of pending) {
+        if (waiting.has(id)) continue;
         try {
           await this.#legacy.remove(write.key, fence);
         } catch (error) {
@@ -589,12 +726,12 @@ export class DurableStorageGateway implements StorageGateway {
       }
 
       try {
-        await this.#writePendingWrites(new Map(), fence);
+        await this.#writePendingWrites(waiting, fence);
       } catch (error) {
         reportStorageError(PENDING_WRITES_KEY, error, "write");
         throw error;
       }
-      this.#status.pendingWrites = 0;
+      this.#status.pendingWrites = waiting.size;
     }, { restoreGate: false });
   }
 
@@ -602,8 +739,16 @@ export class DurableStorageGateway implements StorageGateway {
     return withStorageLock(PENDING_WRITES_LOCK, async () => {
       const pending = await this.#readPendingWrites();
       const write = pending.get(key);
-      if (write?.kind === "put") return write.value as T;
-      if (write?.kind === "remove") return fallback;
+      if (write) {
+        // Written during this outage, so it is the newest value there is.
+        this.#unreadable.delete(this.#scope(key));
+        return write.kind === "put" ? write.value as T : fallback;
+      }
+      if (await this.#mayHoldData()) {
+        this.#unreadable.add(this.#scope(key));
+      } else {
+        this.#unreadable.delete(this.#scope(key));
+      }
       return this.#legacy.get(key, fallback);
     }, { restoreGate: false });
   }
@@ -667,7 +812,8 @@ export function createDurableStorageGateway(
     legacy,
     backend,
     options.namespace ?? "aviary",
-    options.legacyBackend ?? "legacy"
+    options.legacyBackend ?? "legacy",
+    options
   );
 }
 

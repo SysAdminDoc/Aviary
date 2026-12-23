@@ -527,6 +527,9 @@ export function createProfileStorageGateway(base: StorageGateway, profileId: str
     remove(key: string, fence?: StorageLockFence): Promise<void> {
       return base.remove(scoped(key), fence ?? inferStorageFence(key));
     },
+    isUnreadable(key: string): boolean {
+      return base.isUnreadable?.(scoped(key)) ?? false;
+    },
     async measureCollections() {
       const measured = await base.measureCollections?.();
       if (!measured) return null;

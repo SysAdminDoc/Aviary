@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { openStore } from "../../platform/storage.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
@@ -66,8 +67,12 @@ export const exportFeature: FeatureModule = {
     lastAutoDiscoverQueryIds = false;
     lifecycleQueue = Promise.resolve();
     manuallyPausedJobId = undefined;
-    checkpointStore = new CheckpointStore(ctx.storage);
-    const retention = await checkpointStore.load();
+    const opened = new CheckpointStore(ctx.storage);
+    checkpointStore = opened;
+    let retention = { removedJobs: 0, removedRecords: 0 };
+    await openStore(async () => {
+      retention = await opened.load();
+    }, (message, detail) => ctx.diagnostics.warn(message, detail));
     unsubscribeVanished?.();
     unsubscribeVanished = subscribeVanishedPostUpdates((tweetId, observedAt) => {
       checkpointStore?.syncUnavailable(tweetId, observedAt);

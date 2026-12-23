@@ -163,6 +163,7 @@ import {
 import { getLastDownload } from "../media/last-download.ts";
 import { buildMediaHistoryExportArtifacts } from "../media/history.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { openStore } from "../../platform/storage.ts";
 import type { PerformanceMetricsSnapshot } from "../../platform/performance-diagnostics.ts";
 import {
   buildSettingsExport,
@@ -201,28 +202,32 @@ export const controlCenterFeature: FeatureModule = {
   category: "core",
 
   async init(ctx) {
+    // The panel is where someone would come to find out what's wrong, so a store that can't be
+    // read must never keep it from opening.
+    const open = (store: { load(): Promise<unknown> }): Promise<void> =>
+      openStore(() => store.load(), (message, detail) => ctx.diagnostics.warn(message, detail));
     const waczSigning = new WaczSigningKeyStore(ctx.storage);
-    await waczSigning.load();
+    await open(waczSigning);
     if (!cleanupQueue) {
       cleanupQueue = new CleanupQueue(ctx.storage);
-      await cleanupQueue.load();
+      await open(cleanupQueue);
     }
     if (!semanticIndex) {
       semanticIndex = new SemanticIndex(ctx.storage, ctx.integrationUsage);
-      await semanticIndex.load();
+      await open(semanticIndex);
     }
     retentionPolicy = await loadRetentionPolicy(ctx.storage);
     if (!archiveImportJobs) {
       archiveImportJobs = new ArchiveImportJobStore(ctx.storage);
-      await archiveImportJobs.load();
+      await open(archiveImportJobs);
     }
     if (!archiveLibrary) {
       archiveLibrary = new ArchiveLibraryStore(ctx.storage);
-      await archiveLibrary.load();
+      await open(archiveLibrary);
     }
     if (!underTheHoodStore) {
       underTheHoodStore = new UnderTheHoodStore(ctx.storage);
-      await underTheHoodStore.load();
+      await open(underTheHoodStore);
     }
     const refreshLibraryStorage = (): void => {
       void Promise.resolve(ctx.storage.measureCollections?.())

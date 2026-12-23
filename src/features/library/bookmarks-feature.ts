@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { openStore } from "../../platform/storage.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import {
@@ -34,8 +35,9 @@ export const bookmarksFeature: FeatureModule = {
   category: "core",
 
   async init(ctx) {
-    store = new BookmarkStore(ctx.storage);
-    await store.load();
+    const opened = new BookmarkStore(ctx.storage);
+    store = opened;
+    await openStore(() => opened.load(), (message, detail) => ctx.diagnostics.warn(message, detail));
     unsubscribeVanished?.();
     unsubscribeVanished = subscribeVanishedPostUpdates((tweetId, observedAt) => {
       store?.syncUnavailable(tweetId, observedAt);

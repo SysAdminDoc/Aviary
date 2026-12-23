@@ -230,17 +230,31 @@ export interface LibraryBackupRestoreResult {
   preview: LibraryBackupPreview;
 }
 
+export type LibraryBackupErrorCode = "invalid" | "too-large" | "unsupported" | "checksum" | "unreadable";
+
 export class LibraryBackupError extends Error {
-  readonly code: "invalid" | "too-large" | "unsupported" | "checksum";
+  readonly code: LibraryBackupErrorCode;
 
   constructor(
     message: string,
-    code: "invalid" | "too-large" | "unsupported" | "checksum" = "invalid"
+    code: LibraryBackupErrorCode = "invalid"
   ) {
     super(message);
     this.name = "LibraryBackupError";
     this.code = code;
   }
+}
+
+/** A backup that quietly leaves out what it couldn't read is worse than none. */
+async function readForBackup(storage: StorageGateway, key: string): Promise<unknown> {
+  const value = await storage.get<unknown>(key, undefined);
+  if (storage.isUnreadable?.(key)) {
+    throw new LibraryBackupError(
+      "Your saved data couldn't be read just now, so no backup was made. Try again in a moment.",
+      "unreadable"
+    );
+  }
+  return value;
 }
 
 export async function createLibraryBackup(
@@ -257,7 +271,7 @@ export async function createLibraryBackup(
   // of the other profiles it carries.
   if (profiles.length > 0) {
     for (const definition of selectedGlobalDefinitions(options.selectedKeys)) {
-      const current = await storage.get<unknown>(definition.key, undefined);
+      const current = await readForBackup(storage, definition.key);
       collections.push(makeCollection(definition.key, current, includeCredentials, null));
     }
   }
@@ -273,7 +287,7 @@ export async function createLibraryBackup(
 
   for (const scope of scopes) {
     for (const definition of definitions) {
-      const current = await scope.gateway.get<unknown>(definition.key, undefined);
+      const current = await readForBackup(scope.gateway, definition.key);
       collections.push(makeCollection(definition.key, current, includeCredentials, scope.id));
     }
   }

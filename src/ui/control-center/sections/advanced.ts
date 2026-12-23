@@ -1386,7 +1386,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
             });
           } catch (error) {
             ctx.options.onError("Could not export full library backup", error);
-            ctx.setStatus("Couldn't export full library backup.");
+            reportBackupFailure(ctx, error);
           }
         }
       )
@@ -1411,7 +1411,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
             );
           } catch (error) {
             ctx.options.onError("Could not export full library backup", error);
-            ctx.setStatus("Couldn't export full library backup.");
+            reportBackupFailure(ctx, error);
           }
         }
       )
@@ -1616,4 +1616,12 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
 /** Rounded up, because these limits treat 0 as "block everything" and a small one must not read as it. */
 function toKilobytes(bytes: number): number {
   return Math.ceil(bytes / 1000);
+}
+
+function reportBackupFailure(ctx: PanelContext, error: unknown): void {
+  if ((error as { code?: unknown } | null)?.code === "unreadable") {
+    ctx.setStatus("Couldn't read your saved data just now, so no backup was made. Try again in a moment.");
+  } else {
+    ctx.setStatus("Couldn't export full library backup.");
+  }
 }

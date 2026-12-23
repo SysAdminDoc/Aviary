@@ -298,7 +298,8 @@ test("DurableStorageGateway.initialize chunks >64 keys across extension put-many
   assert.equal(status.backend, "indexeddb");
   assert.equal(status.lastError, null);
   assert.equal(putManyCalls, 2);
-  assert.equal(legacyMap.size, 0);
+  // Every value moved. What stays is the note that the database has worked here.
+  assert.deepEqual([...legacyMap.keys()], ["aviary.durable.ready"]);
   assert.deepEqual(await backend.get("aviary.profile.p3.store79.v1"), { index: 79 });
 });
 

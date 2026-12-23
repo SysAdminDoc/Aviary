@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { mergeKeyed, mutateStored } from "../../platform/storage-lock.ts";
 import type { CleanupCandidate } from "./cleanup-preview.ts";
 
@@ -80,7 +80,7 @@ export class CleanupQueue {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const stored = await this.#storage.get<CleanupQueueState>(CLEANUP_QUEUE_KEY, emptyState());
+    const stored = await readStored<CleanupQueueState>(this.#storage, CLEANUP_QUEUE_KEY, emptyState());
     this.#state = {
       items: Array.isArray(stored?.items) ? stored.items.filter(isQueueItem).slice(-this.#limit) : [],
       destructiveExecuted: stored?.destructiveExecuted === true,

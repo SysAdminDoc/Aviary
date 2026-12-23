@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
 import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import type { ExportRecord } from "../export/types.ts";
@@ -68,7 +68,7 @@ export class SemanticIndex {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const stored = await this.#storage.get<SemanticIndexState>(SEMANTIC_INDEX_KEY, EMPTY);
+    const stored = await readStored<SemanticIndexState>(this.#storage, SEMANTIC_INDEX_KEY, EMPTY);
     this.#state = {
       entries: Array.isArray(stored?.entries)
         ? stored.entries.filter(isEntry).slice(-SEMANTIC_INDEX_LIMIT)

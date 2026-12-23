@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
 
 export const ARCHIVE_IMPORT_JOBS_KEY = "aviary.archive.imports.v1";
@@ -94,7 +94,7 @@ export class ArchiveImportJobStore {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const raw = await this.#storage.get<ArchiveImportState>(ARCHIVE_IMPORT_JOBS_KEY, EMPTY);
+    const raw = await readStored<ArchiveImportState>(this.#storage, ARCHIVE_IMPORT_JOBS_KEY, EMPTY);
     this.#state = normalizeState(raw);
     let interrupted = false;
     for (const job of Object.values(this.#state.jobs)) {

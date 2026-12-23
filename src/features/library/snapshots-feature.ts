@@ -1,4 +1,5 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { openStore } from "../../platform/storage.ts";
 import {
   collectAccountsFromDom,
   measureListCoverage,
@@ -15,8 +16,9 @@ export const snapshotsFeature: FeatureModule = {
   category: "core",
 
   async init(ctx) {
-    store = new SnapshotStore(ctx.storage);
-    await store.load();
+    const opened = new SnapshotStore(ctx.storage);
+    store = opened;
+    await openStore(() => opened.load(), (message, detail) => ctx.diagnostics.warn(message, detail));
     ctx.diagnostics.info("Snapshots initialized", { entries: store.size() });
   },
 

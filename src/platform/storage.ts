@@ -35,6 +35,23 @@ export interface StorageGateway {
    * from zero and has to read as one.
    */
   measureCollections?(): Promise<DurableStorageBreakdown | null>;
+  /**
+   * True when the last read of this key failed, so what `get` returned was the caller's own
+   * default and not what is stored. Writing back something built on it would erase the real value.
+   */
+  isUnreadable?(key: string): boolean;
+}
+
+/** Thrown in place of a write that would replace stored data nobody managed to read. */
+export class StorageUnreadableError extends Error {
+  readonly code = "storage-unreadable";
+  readonly key: string;
+
+  constructor(key: string) {
+    super(`${key} couldn't be read, so nothing was written over it.`);
+    this.name = "StorageUnreadableError";
+    this.key = key;
+  }
 }
 
 export interface StorageStatus {
@@ -124,6 +141,40 @@ export function setStorageErrorSink(sink: StorageErrorSink | undefined): void {
 
 export function reportStorageError(key: string, error: unknown, op: "read" | "write"): void {
   onWriteError?.(key, error, op);
+}
+
+/** Reports and throws when the read just made of `key` failed. */
+export function refuseUnreadable(storage: StorageGateway, key: string, op: "read" | "write"): void {
+  if (!storage.isUnreadable?.(key)) return;
+  const error = new StorageUnreadableError(key);
+  reportStorageError(key, error, op);
+  throw error;
+}
+
+/**
+ * A read for a store that keeps what it loaded. A failed read throws here instead of passing for
+ * an empty store, so the caller can try again rather than remember "nothing saved".
+ */
+export async function readStored<T>(storage: StorageGateway, key: string, fallback: T): Promise<T> {
+  const value = await storage.get<T>(key, fallback);
+  refuseUnreadable(storage, key, "read");
+  return value;
+}
+
+/**
+ * Opens a store while a feature starts. An outage is noted and passed over: the store has not
+ * remembered an empty library, and it reads again the next time it's used.
+ */
+export async function openStore(
+  open: () => Promise<unknown>,
+  note: (message: string, detail: Record<string, unknown>) => void
+): Promise<void> {
+  try {
+    await open();
+  } catch (error) {
+    if (!(error instanceof StorageUnreadableError)) throw error;
+    note("Saved data couldn't be read yet", { key: error.key });
+  }
 }
 
 export function createStorageGateway(

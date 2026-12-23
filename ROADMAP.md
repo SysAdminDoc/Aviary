@@ -66,13 +66,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P0
 
-- [ ] P0 — F454: Never save over a library that couldn't be read
-  Why: One failed message to the extension background can erase saved posts, notes and captures, sometimes with no click at all.
-  Evidence: Script against the real modules: 200 saved posts became 1 after one failed read, one save and a reload, and 500 captured posts became 0 with no action. `src/platform/durable-storage.ts` returns defaults after a failure and never retries, `src/platform/storage-lock.ts` saves the changed default, and `src/features/export/jobs.ts:95` saves during load.
-  Touches: `src/platform/durable-storage.ts`, `src/platform/storage-lock.ts`, `src/extension/durable-storage-api.ts`, `src/features/core/library-backup.ts`, `tests/durable-storage.test.mjs`.
-  Acceptance: With 200 stored entries, failing one read during an append leaves at least 200 entries after a reload. A failed read rejects the change and shows a save error. The connection is retried, so later saves work without a reload. A backup is refused with a plain reason while the library can't be read. One unreadable pending entry doesn't block the others.
-  Complexity: M
-
 - [ ] P0 — F455: Capture the posts X streams into the page
   Why: The first posts on Home, profiles, posts and bookmarks arrive inside the page itself. Capture, downloads and view counts all miss them. This was reported done as `F438` and doesn't work.
   Evidence: `src/page/page-agent.ts` wraps `$R.tsr.push`, but real seroval output assigns by index: 0 entries seen when installed early, 1 when late. Twitter Web Exporter fixed the same fault in `9bbf58a` (`#159`). `src/platform/page-bridge.ts:329` also drops responses that arrive before anything subscribes.
@@ -232,7 +225,7 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Complexity: S
 
 - [ ] P2 — F477: Save new captures without rewriting all of them
-  Why: Each new post rewrites the whole capture store, and a large one can pass the browser's message limit and start the failure in `F454`.
+  Why: Each new post rewrites the whole capture store, and a large one can pass the browser's message limit, after which nothing new is saved.
   Evidence: 4.6 MiB written per capture at 10,000 posts and 23.3 MiB at 50,000. Chrome's message limit is 64 MiB. `core/control-center.ts:1916` and `library/archive-import.ts:246` also overflow the call stack above roughly 120,000 items in Node.
   Touches: `src/features/export/jobs.ts`, `durable-storage.ts`, those two lines, a migration, tests.
   Acceptance: Adding one post to 50,000 writes less than 1 MiB. Existing stores migrate once and survive an interruption. Importing and searching 150,000 records doesn't throw.

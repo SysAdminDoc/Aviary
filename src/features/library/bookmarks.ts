@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import { csvCell, escapeXmlText, safeExternalHref } from "../export/text-safety.ts";
@@ -104,7 +104,7 @@ export class BookmarkStore {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const stored = await this.#storage.get<BookmarksState>(BOOKMARKS_KEY, emptyState());
+    const stored = await readStored<BookmarksState>(this.#storage, BOOKMARKS_KEY, emptyState());
     this.#state = { entries: readBookmarks(stored).slice(-this.#limit) };
     this.#loaded = true;
   }

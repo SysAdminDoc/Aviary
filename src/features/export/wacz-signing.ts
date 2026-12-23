@@ -1,6 +1,6 @@
 import { AVIARY_VERSION } from "../../platform/build-version.ts";
 import { withStorageLock } from "../../platform/storage-lock.ts";
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { sha256Hex } from "./assets.ts";
 import type { ExportArtifact } from "./types.ts";
 
@@ -53,7 +53,7 @@ export class WaczSigningKeyStore implements WaczDigestSigner {
   }
 
   async load(): Promise<WaczSigningStatus> {
-    const raw = await this.#storage.get<unknown>(WACZ_SIGNING_KEY, undefined);
+    const raw = await readStored<unknown>(this.#storage, WACZ_SIGNING_KEY, undefined);
     if (raw === undefined || raw === null) {
       this.#identity = null;
       this.#status = { state: "missing", fingerprint: null, createdAt: null };

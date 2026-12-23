@@ -42,6 +42,9 @@
 - **Long posts are saved whole.** Captured posts and mirrored bookmarks stopped at the opening lines, on both versions of X.
 - **Only your own bookmarks are mirrored.** A post quoted inside a bookmark was saved as if you'd bookmarked it too.
 - **"Q&A" no longer turns into "Q&amp;amp;A".** Captured text kept X's codes for &, < and >.
+- **Your library can't be wiped by one failed read.** If the extension's storage dropped a single message, the next save could replace every saved post with just the new one, and captured posts could go without you touching anything. Aviary now asks again, won't write over anything it couldn't read, and picks up where it left off without a reload.
+- **A backup is never missing data without telling you.** While your library can't be read, Aviary says so and doesn't make one. Before, it saved an empty backup and called it done.
+- **Two open tabs share one capture.** A tab opened earlier could clear what another tab had already captured.
 
 ## 1.54.3 (2026-12-22)
 

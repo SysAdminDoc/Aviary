@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 
 export const UNDER_THE_HOOD_KEY = "aviary.library.underTheHood.v1";
@@ -192,7 +192,7 @@ export class UnderTheHoodStore {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const stored = await this.#storage.get<unknown>(UNDER_THE_HOOD_KEY, EMPTY_STATE);
+    const stored = await readStored<unknown>(this.#storage, UNDER_THE_HOOD_KEY, EMPTY_STATE);
     this.#state = normalizeState(stored, this.#limit);
     this.#loaded = true;
   }

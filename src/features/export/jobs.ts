@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type {
   ExportCheckpoint,
@@ -48,7 +48,7 @@ const EMPTY: CheckpointStoreShape = { jobs: {}, records: {} };
 type CheckpointField = keyof ExportCheckpoint;
 
 type CheckpointChange =
-  | { kind: "start"; job: ExportCheckpoint }
+  | { kind: "start" | "open"; job: ExportCheckpoint }
   | { kind: "append"; jobId: string; records: ExportRecord[]; total: number | null; updatedAt: string }
   | { kind: "update"; jobId: string; set: Partial<ExportCheckpoint>; remove?: readonly CheckpointField[] }
   | { kind: "updates"; updates: ReadonlyArray<{ jobId: string; set: Partial<ExportCheckpoint>; remove?: readonly CheckpointField[] }> }
@@ -69,7 +69,7 @@ export class CheckpointStore {
 
   async load(): Promise<RetentionSweepResult> {
     if (this.#loaded) return emptySweep(this.#policy, Object.keys(this.#state.jobs).length);
-    const raw = await this.#storage.get<CheckpointStoreShape>(CHECKPOINT_KEY, EMPTY);
+    const raw = await readStored<CheckpointStoreShape>(this.#storage, CHECKPOINT_KEY, EMPTY);
     this.#state = {
       jobs: normalizeJobs(raw?.jobs),
       records: normalizeRecords(raw?.records)
@@ -194,21 +194,21 @@ export class CheckpointStore {
 
   async start(jobId: string, surface: string, formats: ExportFormat[], preserveRawPayloads: boolean): Promise<void> {
     await this.load();
-    this.#state.jobs[jobId] = {
-      jobId,
-      startedAt: new Date().toISOString(),
-      surface,
-      recordCount: 0,
-      done: false,
-      formats,
-      preserveRawPayloads,
-      status: "running",
-      progress: { completed: 0, total: null },
-      updatedAt: new Date().toISOString(),
-      resumeOnBoot: false
-    };
+    const job = newJob(jobId, surface, formats, preserveRawPayloads);
+    this.#state.jobs[jobId] = job;
     this.#state.records[jobId] = [];
-    await this.#persist({ kind: "start", job: cloneJob(this.#state.jobs[jobId]) });
+    await this.#persist({ kind: "start", job: cloneJob(job) });
+    await this.sweep();
+  }
+
+  /**
+   * Starts a job unless one is already stored. Every tab feeds the same capture job, and a tab
+   * that opened before the job existed must add to it, not clear it.
+   */
+  async open(jobId: string, surface: string, formats: ExportFormat[], preserveRawPayloads: boolean): Promise<void> {
+    await this.load();
+    if (this.#state.jobs[jobId]) return;
+    await this.#persist({ kind: "open", job: newJob(jobId, surface, formats, preserveRawPayloads) });
     await this.sweep();
   }
 
@@ -413,6 +413,28 @@ function normalizeCheckpointState(value: unknown): CheckpointStoreShape {
   };
 }
 
+function newJob(
+  jobId: string,
+  surface: string,
+  formats: ExportFormat[],
+  preserveRawPayloads: boolean
+): ExportCheckpoint {
+  const now = new Date().toISOString();
+  return {
+    jobId,
+    startedAt: now,
+    surface,
+    recordCount: 0,
+    done: false,
+    formats,
+    preserveRawPayloads,
+    status: "running",
+    progress: { completed: 0, total: null },
+    updatedAt: now,
+    resumeOnBoot: false
+  };
+}
+
 function cloneJob(job: ExportCheckpoint): ExportCheckpoint {
   return {
     ...job,
@@ -436,6 +458,11 @@ function applyCheckpointChange(
   if (change.kind === "start") {
     state.jobs[change.job.jobId] = cloneJob(change.job);
     state.records[change.job.jobId] = [];
+  } else if (change.kind === "open") {
+    if (!state.jobs[change.job.jobId]) {
+      state.jobs[change.job.jobId] = cloneJob(change.job);
+      state.records[change.job.jobId] = [];
+    }
   } else if (change.kind === "append") {
     const job = state.jobs[change.jobId];
     if (job && !isTerminal(job.status)) {

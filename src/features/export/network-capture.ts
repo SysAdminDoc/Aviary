@@ -260,9 +260,7 @@ async function persistPayload(
   }
   if (!store) return;
   const jobId = `capture-${operationName}`;
-  if (store.list().every((entry) => entry.jobId !== jobId)) {
-    await store.start(jobId, "capture", ["json"], true);
-  }
+  await store.open(jobId, "capture", ["json"], true);
   const scrubbed = truncateUtf8(scrubAuth(body), MAX_GRAPHQL_PAYLOAD_BYTES);
   const threadRecords = parseCapturedThreadRecords(body, operationName, capturedAt, url);
   await store.append(jobId, [

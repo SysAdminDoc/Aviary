@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { openStore, readStored, type StorageGateway } from "../../platform/storage.ts";
 import { handleFromProfileHref, normalizeHandle } from "../../platform/handles.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
@@ -45,9 +45,11 @@ export const userNotesFeature: FeatureModule = {
   async init(ctx) {
     activeStorage = ctx.storage;
     ensureStyle();
-    cache = await load(ctx.storage);
+    await openStore(async () => {
+      cache = await load(ctx.storage);
+    }, (message, detail) => ctx.diagnostics.warn(message, detail));
     decorate(ctx, document);
-    ctx.diagnostics.info("User notes initialized", { count: Object.keys(cache.notes).length });
+    ctx.diagnostics.info("User notes initialized", { count: Object.keys(getUserNotes()).length });
   },
 
   apply(ctx, root, addedNodes) {
@@ -185,7 +187,7 @@ export async function clearUserNotes(): Promise<void> {
 
 async function load(storage: StorageGateway): Promise<UserNotesStore> {
   const fallback: UserNotesStore = { notes: {}, colors: {}, updatedAt: null };
-  const stored = await storage.get<UserNotesStore>(USER_NOTES_KEY, fallback);
+  const stored = await readStored<UserNotesStore>(storage, USER_NOTES_KEY, fallback);
   const notes = stored?.notes ?? {};
   const sanitized: Record<string, string> = {};
   for (const [handle, note] of Object.entries(notes)) {

@@ -1,4 +1,4 @@
-import type { StorageGateway } from "../../platform/storage.ts";
+import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import {
   emptyArchiveRepairSummary,
@@ -49,7 +49,7 @@ export class ArchiveLibraryStore {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    this.#snapshot = normalizeSnapshot(await this.#storage.get<unknown>(ARCHIVE_LIBRARY_KEY, EMPTY));
+    this.#snapshot = normalizeSnapshot(await readStored<unknown>(this.#storage, ARCHIVE_LIBRARY_KEY, EMPTY));
     this.#loaded = true;
   }
 
