@@ -3,8 +3,10 @@ import { mediaIdentityHash, type MediaFingerprint, type MediaFingerprintKind } f
 import { fingerprintMediaDownload, queryExtensionDownload, type DownloadRequest } from "./downloader.ts";
 import { expectedMediaId, historyMediaId, prepareSave, type PreparedSave } from "./gif-save.ts";
 import type { MediaHistory, MediaHistoryReservationResult, MediaMatchKind } from "./history.ts";
-import { holdJobs } from "./job-locks.ts";
-import type { DownloadQueue } from "./queue.ts";
+import { heldJobIds } from "./job-locks.ts";
+import { isHeldElsewhere, type DownloadQueue } from "./queue.ts";
+
+const NO_ANSWER_MS = 10 * 60 * 1000;
 
 export interface SaveItem {
   kind: MediaFingerprintKind;
@@ -22,9 +24,11 @@ export interface SaveClaim {
   token: string | null;
 }
 
-/** The history already has the file, and nothing is held. */
+/** The history already has the file, or a place for it, and nothing is held for this one. */
 export interface SavedAlready {
   match: MediaMatchKind;
+  /** Another button or tab is still at it, so it may yet fail. */
+  saving: boolean;
   /** It's there as a GIF, not as the MP4 X keeps for it. */
   gif: boolean;
 }
@@ -40,9 +44,9 @@ export async function findSaved(
   const expected = { identityHash: mediaIdentityHash(kind, url, expectedAs) };
   if (!history.findMatch(expected, false)) return null;
   // Another tab may have cleared the history since this one read it, and only a claim looks again.
-  const { match, token } = await claimPlace(history, queue, expected, false, job);
+  const { match, token, saving } = await claimPlace(history, queue, expected, false, job);
   if (token) await history.release(token);
-  return match && { match, gif: expectedAs !== mediaId };
+  return match && { match, saving, gif: expectedAs !== mediaId };
 }
 
 /**
@@ -75,8 +79,8 @@ export async function claimSave(
     includePerceptual
   });
   signal.throwIfAborted();
-  const { match, token } = await claimPlace(history, queue, fingerprint, includePerceptual, item.job);
-  if (match) return { match, gif: savedAs !== mediaId };
+  const { match, token, saving } = await claimPlace(history, queue, fingerprint, includePerceptual, item.job);
+  if (match) return { match, saving, gif: savedAs !== mediaId };
   if (signal.aborted) {
     if (token) await history.release(token);
     throw signal.reason;
@@ -85,8 +89,8 @@ export async function claimSave(
 }
 
 /**
- * A page that closes in the middle of a save leaves its place in the history held for ten minutes.
- * With nobody saving that file any more, it isn't one that's "already saved".
+ * A page that closes in the middle of a save leaves its place in the history held. With nobody
+ * saving that file any more, it isn't one that's "already saved".
  */
 async function claimPlace(
   history: MediaHistory,
@@ -94,23 +98,30 @@ async function claimPlace(
   fingerprint: MediaFingerprint,
   allowPerceptual: boolean,
   job: string | undefined
-): Promise<MediaHistoryReservationResult> {
+): Promise<MediaHistoryReservationResult & { saving: boolean }> {
   const gone = job ? [job] : [];
   while (true) {
     const place = await history.reserve(fingerprint, allowPerceptual, job, gone);
-    if (!place.heldFor || await stillSaving(queue, place.heldFor)) return place;
+    if (!place.heldFor) return { ...place, saving: false };
+    const now = await howItGoes(queue, place.heldFor);
+    if (now !== "stopped") return { ...place, saving: now === "saving" };
     gone.push(place.heldFor);
   }
 }
 
-async function stillSaving(queue: DownloadQueue | undefined, id: string): Promise<boolean> {
-  const { ids, release } = await holdJobs([id]);
-  release();
-  if (!ids.has(id)) return true;
-  await queue?.refresh();
-  const downloadId = queue?.get(id)?.downloadId;
-  if (downloadId === undefined) return false;
-  // The browser may still have it. No answer means nobody knows, so it stays held.
-  const state = (await queryExtensionDownload(downloadId))?.state;
-  return state !== "interrupted" && state !== "missing";
+async function howItGoes(queue: DownloadQueue | undefined, id: string): Promise<"saving" | "saved" | "stopped"> {
+  if ((await heldJobIds()).has(id)) return "saving";
+  // With the queue out of reach nobody knows, and a second copy can't be taken back.
+  if (queue && !(await queue.refresh())) return "saving";
+  const job = queue?.get(id);
+  if (!job) return "stopped";
+  if (job.status === "completed") return "saved";
+  if (isHeldElsewhere(job)) return "saving";
+  if (job.downloadId === undefined) return "stopped";
+  const state = (await queryExtensionDownload(job.downloadId))?.state;
+  if (state === "complete") return "saved";
+  if (state === "interrupted" || state === "missing") return "stopped";
+  if (state) return "saving";
+  // No answer. That can be a moment's trouble, but it can't block the file for good.
+  return Date.now() - Date.parse(job.startedAt ?? "") < NO_ANSWER_MS ? "saving" : "stopped";
 }

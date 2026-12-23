@@ -92,9 +92,8 @@ export class AuditLog {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    if (!this.#loading) {
-      this.#loading = this.#hydrate();
-    }
+    // A read that failed isn't kept, so the next one looks again.
+    this.#loading ??= this.#hydrate().finally(() => { this.#loading = undefined; });
     await this.#loading;
   }
 

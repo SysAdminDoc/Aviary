@@ -8,6 +8,7 @@ import {
   normalizeDownloadQuality,
   type DownloadQualityReceipt
 } from "../../extension/download-state.ts";
+import { heldJobIds } from "./job-locks.ts";
 import { imageFilename } from "./urls.ts";
 
 export type JobStatus =
@@ -40,6 +41,11 @@ export interface DownloadJob {
   startedAt?: string;
   finishedAt?: string;
   resumeOnBoot?: boolean;
+  /**
+   * The address of the page that is saving it. The browser's locks say so too, but x.com can't see
+   * pro.x.com's. Gone once the browser has the transfer, which can then be asked about it.
+   */
+  heldBy?: { origin: string; until: number };
 }
 
 export interface QueueSnapshot {
@@ -58,6 +64,9 @@ export interface QueueSnapshot {
 export const MEDIA_QUEUE_KEY = "aviary.media.queue.v1";
 const RECENT_LIMIT = 40;
 const QUEUE_LIMIT = 5_000;
+/** How long a page that closed in the middle of a save keeps X's other addresses off that file. */
+const HOLD_MS = 10 * 60 * 1000;
+const ORIGIN = globalThis.location?.origin ?? "";
 interface QueueState {
   sequence: number;
   jobs: DownloadJob[];
@@ -69,6 +78,9 @@ type QueueChange =
   | { kind: "add"; job: DownloadJob; sequence: number }
   | { kind: "update"; id: string; set: Partial<DownloadJob>; remove?: readonly QueueField[] }
   | { kind: "updates"; updates: ReadonlyArray<{ id: string; set: Partial<DownloadJob>; remove?: readonly QueueField[] }> }
+  | { kind: "retry"; ids: readonly string[] }
+  | { kind: "hold"; ids: readonly string[]; until: number }
+  | { kind: "interrupted"; ids: readonly string[] }
   | { kind: "remove"; id: string }
   | { kind: "clear"; sequence: number };
 
@@ -96,30 +108,20 @@ export class DownloadQueue {
     try {
       const raw = await this.#storage.get<QueueState>(MEDIA_QUEUE_KEY, { sequence: 0, jobs: [] });
       const jobs = Array.isArray(raw?.jobs) ? raw.jobs.filter(isDownloadJob).map(normalizeJob) : [];
-      for (const job of jobs) {
-        if (job.status === "running") {
-          job.status = "paused";
-          job.resumeOnBoot = true;
-          job.error = "Interrupted before completion; resume when ready.";
-        }
-      }
       this.#jobs.push(...jobs.slice(-QUEUE_LIMIT));
       this.#seq = Math.max(
         Number.isFinite(raw?.sequence) ? Math.trunc(raw.sequence) : 0,
         ...this.#jobs.map((job) => sequenceFromId(job.id))
       );
-      const interrupted = jobs
-        .filter((job) => job.status === "paused" && job.resumeOnBoot)
-        .map((job) => ({
-          id: job.id,
-          set: {
-            status: "paused" as const,
-            resumeOnBoot: true,
-            ...(job.error ? { error: job.error } : {})
-          }
-        }));
-      if (interrupted.length > 0) {
-        this.#persist({ kind: "updates", updates: interrupted });
+      const running = jobs.filter((job) => job.status === "running");
+      if (running.length > 0) {
+        const held = await heldJobIds();
+        const change = {
+          kind: "interrupted" as const,
+          ids: running.flatMap(({ id }) => held.has(id) ? [] : [id])
+        };
+        this.#adopt(applyQueueChange(this.#currentState(), change));
+        this.#persist(change);
       }
       this.#notify();
     } catch (error) {
@@ -131,9 +133,26 @@ export class DownloadQueue {
     await this.#persistTail;
   }
 
-  /** Takes in what other tabs have done with the queue since this one last wrote to it. */
-  async refresh(): Promise<void> {
-    await this.#queuePersist({ kind: "updates", updates: [] }).catch(() => undefined);
+  /** Takes in what other tabs have done with the queue. False when it couldn't be read. */
+  async refresh(): Promise<boolean> {
+    return this.#queuePersist({ kind: "updates", updates: [] }).then(() => true, () => false);
+  }
+
+  /** Marks jobs as this page's to save, and returns the ones no other X address is saving. */
+  async hold(ids: Iterable<string>): Promise<ReadonlySet<string>> {
+    const wanted = [...ids];
+    await this.#queuePersist({ kind: "hold", ids: wanted, until: Date.now() + HOLD_MS });
+    return new Set(wanted.filter((id) => {
+      const job = this.get(id);
+      return job && !isHeldElsewhere(job);
+    }));
+  }
+
+  /** Takes this page's marks off again, once everything it did to the jobs is stored. */
+  async letGo(ids: Iterable<string>): Promise<void> {
+    const mine = [...ids].filter((id) => this.get(id)?.heldBy?.origin === ORIGIN);
+    if (mine.length > 0) this.#persist({ kind: "hold", ids: mine, until: 0 });
+    await this.flush();
   }
 
   get(jobId: string): DownloadJob | undefined {
@@ -157,6 +176,7 @@ export class DownloadQueue {
       id: `job-${++this.#seq}-${randomSuffix()}`,
       status: "queued",
       resumeOnBoot: true,
+      heldBy: { origin: ORIGIN, until: Date.now() + HOLD_MS },
       ...job
     };
     this.#jobs.push(entry);
@@ -218,6 +238,7 @@ export class DownloadQueue {
       job.resumeOnBoot = false;
       delete job.downloadId;
       delete job.handedQuality;
+      delete job.heldBy;
     }
     job.status = status;
     if (error) {
@@ -231,7 +252,7 @@ export class DownloadQueue {
     if (status === "completed" || status === "failed" || status === "opened" || status === "duplicate" || status === "cancelled") {
       if (job.finishedAt) set.finishedAt = job.finishedAt;
       set.resumeOnBoot = false;
-      remove.push("downloadId", "handedQuality");
+      remove.push("downloadId", "handedQuality", "heldBy");
     }
     if (error) set.error = error;
     else if (status !== "failed") remove.push("error");
@@ -244,7 +265,13 @@ export class DownloadQueue {
     if (!job || !Number.isSafeInteger(downloadId) || downloadId < 0) return;
     job.downloadId = downloadId;
     job.handedQuality = { ...handedQuality };
-    this.#persist({ kind: "update", id: jobId, set: { downloadId, handedQuality: { ...handedQuality } } });
+    delete job.heldBy;
+    this.#persist({
+      kind: "update",
+      id: jobId,
+      set: { downloadId, handedQuality: { ...handedQuality } },
+      remove: ["heldBy"]
+    });
     this.#notify();
   }
 
@@ -302,30 +329,19 @@ export class DownloadQueue {
     const waiting = this.#jobs.filter((job) => listed.has(job.id) && isWaiting(job));
     if (waiting.length === 0) return;
     const set = { status: "cancelled" as const, resumeOnBoot: false, finishedAt: new Date().toISOString() };
-    for (const job of waiting) Object.assign(job, set);
-    this.#persist({ kind: "updates", updates: waiting.map(({ id }) => ({ id, set })) });
+    for (const job of waiting) {
+      Object.assign(job, set);
+      delete job.heldBy;
+    }
+    this.#persist({ kind: "updates", updates: waiting.map(({ id }) => ({ id, set, remove: ["heldBy"] })) });
     this.#notify();
   }
 
   retryFailed(): DownloadJob[] {
-    const retryable = this.#jobs.filter(
-      (job) => job.status === "failed" || job.status === "cancelled"
-    );
-    for (const job of retryable) {
-      job.status = "queued";
-      job.resumeOnBoot = true;
-      delete job.error;
-      delete job.finishedAt;
-    }
+    const retryable = this.#jobs.filter(canRetry);
+    retryable.forEach(putBack);
     if (retryable.length > 0) {
-      this.#persist({
-        kind: "updates",
-        updates: retryable.map((job) => ({
-          id: job.id,
-          set: { status: "queued" as const, resumeOnBoot: true },
-          remove: ["error", "finishedAt"] as QueueField[]
-        }))
-      });
+      this.#persist({ kind: "retry", ids: retryable.map((job) => job.id) });
       this.#notify();
     }
     return retryable.map((job) => ({ ...job }));
@@ -441,7 +457,7 @@ export class DownloadQueue {
 
   #adopt(next: QueueState, change?: QueueChange): void {
     const normalized = normalizeQueueState(next);
-    const preserveMissing = change?.kind === "update" || change?.kind === "updates";
+    const preserveMissing = change !== undefined && !["add", "remove", "clear"].includes(change.kind);
     const existing = preserveMissing
       ? new Map(this.#jobs.map((job) => [job.id, cloneJob(job)]))
       : undefined;
@@ -460,9 +476,25 @@ export class DownloadQueue {
   }
 }
 
+/** Whether a page on another of X's addresses is saving it, or closed in the middle of that. */
+export function isHeldElsewhere({ heldBy }: Pick<DownloadJob, "heldBy">): boolean {
+  return heldBy !== undefined && heldBy.origin !== ORIGIN && heldBy.until > Date.now();
+}
+
 /** Whether Resume would take it. */
 export function isWaiting({ status }: Pick<DownloadJob, "status">): boolean {
   return status === "queued" || status === "paused";
+}
+
+function canRetry({ status }: DownloadJob): boolean {
+  return status === "failed" || status === "cancelled";
+}
+
+function putBack(job: DownloadJob): void {
+  job.status = "queued";
+  job.resumeOnBoot = true;
+  delete job.error;
+  delete job.finishedAt;
 }
 
 function isDownloadJob(value: unknown): value is DownloadJob {
@@ -506,6 +538,9 @@ function normalizeJob(value: DownloadJob): DownloadJob {
     ...(typeof value.error === "string" ? { error: value.error } : {}),
     ...(typeof value.startedAt === "string" ? { startedAt: value.startedAt } : {}),
     ...(typeof value.finishedAt === "string" ? { finishedAt: value.finishedAt } : {}),
+    ...(typeof value.heldBy?.origin === "string" && Number.isFinite(value.heldBy.until)
+      ? { heldBy: { origin: value.heldBy.origin, until: value.heldBy.until } }
+      : {}),
     resumeOnBoot: value.resumeOnBoot === true
   };
 }
@@ -561,6 +596,32 @@ function applyQueueChange(value: unknown, change: QueueChange): QueueState {
     byId.set(change.job.id, cloneJob(change.job));
   } else if (change.kind === "remove") {
     byId.delete(change.id);
+  } else if (change.kind === "hold") {
+    for (const id of change.ids) {
+      const job = byId.get(id);
+      if (!job || isHeldElsewhere(job)) continue;
+      if (change.until > 0 && (isWaiting(job) || job.status === "running")) {
+        job.heldBy = { origin: ORIGIN, until: change.until };
+      } else {
+        delete job.heldBy;
+      }
+    }
+  } else if (change.kind === "retry") {
+    for (const id of change.ids) {
+      const job = byId.get(id);
+      // Another tab may have tried it again already, and even have saved it.
+      if (job && canRetry(job)) putBack(job);
+    }
+  } else if (change.kind === "interrupted") {
+    for (const id of change.ids) {
+      const job = byId.get(id);
+      // Another page may have finished it since this one looked.
+      if (job?.status !== "running" || isHeldElsewhere(job)) continue;
+      job.status = "paused";
+      job.resumeOnBoot = true;
+      job.error = "Interrupted before completion; resume when ready.";
+      delete job.heldBy;
+    }
   } else {
     const updates = change.kind === "update" ? [change] : change.updates;
     for (const update of updates) {

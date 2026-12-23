@@ -79,6 +79,7 @@ async function load() {
       `export { CleanupQueue, CLEANUP_QUEUE_KEY } from ${JSON.stringify(abs("src/features/library/cleanup-queue.ts"))};`,
       `export { ArchiveLibraryStore, ARCHIVE_LIBRARY_KEY, ARCHIVE_COLLECTION_LIMIT } from ${JSON.stringify(abs("src/features/library/archive-library.ts"))};`,
       `export { DownloadQueue, MEDIA_QUEUE_KEY } from ${JSON.stringify(abs("src/features/media/queue.ts"))};`,
+      `export { heldJobIds, holdJobs } from ${JSON.stringify(abs("src/features/media/job-locks.ts"))};`,
       `export { CheckpointStore, CHECKPOINT_KEY } from ${JSON.stringify(abs("src/features/export/jobs.ts"))};`,
       `export { DiagnosticsStore, DIAGNOSTICS_KEY } from ${JSON.stringify(abs("src/platform/diagnostics-store.ts"))};`,
       `export { diagnosticMessageId } from ${JSON.stringify(abs("src/platform/diagnostics.ts"))};`,
@@ -1032,6 +1033,60 @@ test("download queue merges additions and does not resurrect a cleared job", asy
   b.mark(first.id, "completed");
   await b.checkpoint();
   assert.deepEqual(mod.readShared(mod.MEDIA_QUEUE_KEY).jobs, [], "a stale update resurrected a cleared job");
+});
+
+test("a Retry in a tab that hasn't seen the file saved doesn't put it back in the queue", async () => {
+  const mod = await load();
+  mod.setSettleDelay(2);
+  const a = new mod.DownloadQueue(mod.tab());
+  const job = a.enqueue({ url: "https://cdn.test/a.mp4", filename: "a.mp4", kind: "video" });
+  const other = a.enqueue({ url: "https://cdn.test/b.mp4", filename: "b.mp4", kind: "video" });
+  a.mark(job.id, "failed", "The transfer broke off");
+  a.mark(other.id, "failed", "The transfer broke off");
+  await a.checkpoint();
+  const b = new mod.DownloadQueue(mod.tab());
+  await b.load();
+  a.mark(job.id, "completed");
+  await a.checkpoint();
+
+  b.retryFailed();
+  await b.checkpoint();
+  const stored = mod.readShared(mod.MEDIA_QUEUE_KEY).jobs;
+  assert.deepEqual(stored.map(({ status, error }) => [status, error]), [["completed", undefined], ["queued", undefined]]);
+  assert.deepEqual([b.get(job.id).status, b.get(other.id).status], ["completed", "queued"]);
+});
+
+test("a page keeps its mark on a file for as long as it takes to save it", async (t) => {
+  const mod = await load();
+  mod.setSettleDelay(2);
+  const queue = new mod.DownloadQueue(mod.tab());
+  const job = queue.enqueue({ url: "https://cdn.test/a.mp4", filename: "a.mp4", kind: "video" });
+  const markedUntil = () => mod.readShared(mod.MEDIA_QUEUE_KEY).jobs[0].heldBy?.until;
+  await queue.checkpoint();
+  const first = markedUntil();
+  assert.ok(first > Date.now() + 9 * 60_000);
+
+  const beats = [];
+  t.mock.method(globalThis, "setInterval", (beat, every) => { beats.push([beat, every]); return beats.length; });
+  const stopped = [];
+  t.mock.method(globalThis, "clearInterval", (id) => { stopped.push(id); });
+  const held = await mod.holdJobs([job.id], queue);
+  const [[beat, every]] = beats.filter(([, every]) => every >= 60_000);
+  assert.ok(every < first - Date.now(), "renewed before it runs out");
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  beat();
+  await queue.checkpoint();
+  assert.ok(markedUntil() > first);
+
+  // Once the browser has it, the browser can be asked. A late beat doesn't bring the mark back.
+  queue.mark(job.id, "running");
+  queue.trackDownload(job.id, 5, { label: "original", width: null, height: null, bitrate: null, mime: null });
+  beat();
+  await queue.checkpoint();
+  assert.equal(markedUntil(), undefined);
+  await held.release();
+  assert.ok(stopped.length > 0);
+  assert.deepEqual([...(await mod.heldJobIds())], []);
 });
 
 test("download queue field updates keep independent target and lifecycle changes", async () => {

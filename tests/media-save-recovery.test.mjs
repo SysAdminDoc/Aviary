@@ -29,6 +29,8 @@ const stored = new Map();
 let files;
 let answer;
 let clipGate;
+/** Waited for before a page is told what the queue holds. */
+let queueGate;
 
 before(async () => {
   clip = await readFile(path.join(root, "tests/fixtures/gif-post.mp4"));
@@ -40,7 +42,7 @@ before(async () => {
     stdin: {
       contents: [
         `export { mediaButtonsFeature } from ${from("features/media/media-buttons.ts")};`,
-        `export { cancelMediaBatch, resumePendingMediaJobs, runMediaBatch, suspendMediaBatch } from ${from("features/media/batch-downloader.ts")};`,
+        `export { cancelMediaBatch, resumePendingMediaJobs, retryFailedMediaJobs, runMediaBatch, suspendMediaBatch } from ${from("features/media/batch-downloader.ts")};`,
         `export { DEFAULT_SETTINGS, cloneSettings } from ${from("platform/settings.ts")};`
       ].join("\n"),
       resolveDir: root,
@@ -53,14 +55,18 @@ before(async () => {
   });
   browser = await chromium.launch({ headless: true });
   context = await browser.newContext({ viewport: { width: 1000, height: 800 }, acceptDownloads: true });
-  await context.exposeFunction("nodeGet", (key) => stored.get(key) ?? null);
+  await context.exposeFunction("nodeGet", async (key) => {
+    const value = stored.get(key) ?? null;
+    if (key === QUEUE) await queueGate?.();
+    return value;
+  });
   await context.exposeFunction("nodeSet", (key, value) => void stored.set(key, value));
   await context.exposeFunction("nodeRemove", (key) => void stored.delete(key));
   await context.exposeFunction("nodeBackground", (message) => answer(message));
-  await context.route("https://x.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>X</title><body></body>" }));
+  await context.route(/^https:\/\/(pro\.)?x\.com\//, (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>X</title><body></body>" }));
   await context.route("https://video.twimg.com/**", async (route) => {
     if (route.request().resourceType() === "fetch") await clipGate;
-    await route.fulfill({ contentType: "video/mp4", headers: { "access-control-allow-origin": "https://x.com" }, body: clip }).catch(() => {});
+    await route.fulfill({ contentType: "video/mp4", headers: { "access-control-allow-origin": "*" }, body: clip }).catch(() => {});
   });
 });
 
@@ -75,6 +81,7 @@ beforeEach(async () => {
   files = [];
   answer = null;
   clipGate = undefined;
+  queueGate = undefined;
 });
 
 const queue = () => JSON.parse(stored.get(QUEUE) ?? '{"jobs":[]}').jobs;
@@ -94,12 +101,38 @@ function leave(status, count) {
   })) }));
 }
 
-async function open({ gifs = true, history = true, extension = false } = {}) {
+/** The page's clock, moved on. */
+const later = (page, minutes) => page.evaluate((ms) => {
+  const now = Date.now.bind(Date);
+  globalThis.Date = class extends Date {
+    constructor(...parts) { super(...(parts.length ? parts : [now() + ms])); }
+    static now() { return now() + ms; }
+  };
+}, minutes * 60_000);
+
+/** The background, and the browser's downloads behind it. */
+async function browserDownloads() {
+  const downloadStates = {};
+  const background = await loadBackground({ downloadStates });
+  answer = (message) => background.send(message, { tab: { id: 7 } });
+  return {
+    handed: () => background.downloads.map(({ filename }) => filename),
+    async end(id, state) {
+      background.onDownloadChanged({ id, state: { current: state } });
+      await background.settled();
+      for (const { message } of background.tabMessages.splice(0)) {
+        for (const page of context.pages()) await page.evaluate((message) => tell(message), message);
+      }
+    }
+  };
+}
+
+async function open({ gifs = true, history = true, extension = false, address = "x.com", posts = 1, unread = 0 } = {}) {
   const page = await context.newPage();
   page.on("download", (download) => files.push(`link:${download.suggestedFilename()}`));
   await page.addInitScript({ path: path.join(temp, "aviary.js") });
-  await page.goto("https://x.com/home");
-  await page.evaluate(async ({ gifs, history, extension }) => {
+  await page.goto(`https://${address}/home`);
+  await page.evaluate(async ({ gifs, history, extension, posts, unread }) => {
     const settings = Aviary.cloneSettings(Aviary.DEFAULT_SETTINGS);
     Object.assign(settings.media, { convertGifs: gifs, downloadHistory: history });
     window.audit = [];
@@ -107,7 +140,11 @@ async function open({ gifs = true, history = true, extension = false } = {}) {
       settings,
       route: { surface: "home", path: "/home" },
       storage: {
-        get: async (key, fallback) => { const raw = await nodeGet(key); return raw === null ? fallback : JSON.parse(raw); },
+        get: async (key, fallback) => {
+          if (key === "aviary.media.history.v1" && (unread -= 1) >= 0) throw new Error("The disk is busy");
+          const raw = await nodeGet(key);
+          return raw === null ? fallback : JSON.parse(raw);
+        },
         set: (key, value) => nodeSet(key, JSON.stringify(value)),
         remove: (key) => nodeRemove(key)
       },
@@ -116,24 +153,39 @@ async function open({ gifs = true, history = true, extension = false } = {}) {
       requestApply() {},
       diagnostics: { info() {}, warn() {}, error() {} }
     };
-    if (extension) {globalThis.chrome = { ...globalThis.chrome, runtime: { sendMessage: async (message) => {
-      const reply = await nodeBackground(message);
-      if (reply?.rejects) throw new Error(reply.rejects);
-      return reply ?? undefined;
-    } } };}
+    const listeners = new Set();
+    window.tell = (message) => listeners.forEach((listener) => listener(message, {}, () => {}));
+    if (extension) {globalThis.chrome = { ...globalThis.chrome, runtime: {
+      sendMessage: async (message) => {
+        const reply = await nodeBackground(message);
+        if (reply?.rejects) throw new Error(reply.rejects);
+        return reply ?? undefined;
+      },
+      onMessage: { addListener: (listener) => listeners.add(listener), removeListener: (listener) => listeners.delete(listener) }
+    } };}
     window.press = () => document.querySelector('[data-av-media-button="video"]').click();
     window.shown = () => document.querySelector('[data-av-media-button="video"]').textContent;
+    window.says = () => document.querySelector('[data-av-media-button="video"]').getAttribute("aria-label");
+    window.failOnce = (method, part) => {
+      const real = ctx.storage[method];
+      window.failures = 0;
+      ctx.storage[method] = async (key, value) => {
+        if (failures === 0 && key.includes(part)) { failures += 1; throw new Error("The disk is busy"); }
+        return real(key, value);
+      };
+    };
     const counts = ({ total, downloaded, started, duplicate, failed }) => ({ total, downloaded, started, duplicate, failed });
     window.resume = () => Aviary.resumePendingMediaJobs(ctx).then(counts);
+    window.retry = () => Aviary.retryFailedMediaJobs(ctx).then(counts);
     window.batch = (gifs) => { ctx.settings.media.convertGifs = gifs; return Aviary.runMediaBatch(ctx).then(counts); };
-    document.body.innerHTML = `<article data-testid="tweet">
-      <div data-testid="User-Name"><a href="/alice">@alice</a><a href="/alice/status/1900000000000000001"><time datetime="2026-12-01T10:00:00.000Z"></time></a></div>
+    document.body.innerHTML = Array.from({ length: posts }, (_, index) => `<article data-testid="tweet">
+      <div data-testid="User-Name"><a href="/alice">@alice</a><a href="/alice/status/190000000000000000${index + 1}"><time datetime="2026-12-01T10:00:00.000Z"></time></a></div>
       <div data-testid="tweetText">a loop</div>
-      <div data-testid="videoPlayer" style="width:400px;height:260px"><div data-testid="videoComponent"><video src="https://video.twimg.com/tweet_video/GkQxyz123.mp4" style="width:400px;height:260px"></video></div></div>
-      <div role="group"><button data-testid="reply">Reply</button></div></article>`;
+      <div data-testid="videoPlayer" style="width:400px;height:260px"><div data-testid="videoComponent"><video src="https://video.twimg.com/tweet_video/${index ? `Other${index}` : "GkQxyz123"}.mp4" style="width:400px;height:260px"></video></div></div>
+      <div role="group"><button data-testid="reply">Reply</button></div></article>`).join("");
     await Aviary.mediaButtonsFeature.init(ctx);
     await Aviary.mediaButtonsFeature.apply(ctx, document);
-  }, { gifs, history, extension });
+  }, { gifs, history, extension, posts, unread });
   return page;
 }
 
@@ -188,18 +240,19 @@ test("a save that broke off with its page isn't called saved", async () => {
 });
 
 test("Resume leaves a file alone that's still being saved, in this tab or another", async () => {
-  for (const [history, tabs] of [[false, 1], [false, 2], [true, 2]]) {
-    const what = `${tabs} tab(s), history ${history}`;
+  for (const [history, tabs, address] of [[false, 1], [false, 2], [true, 2], [false, 2, "pro.x.com"], [true, 2, "pro.x.com"]]) {
+    const what = `${tabs} tab(s), history ${history}, ${address ?? "x.com"}`;
     stored.clear();
     files = [];
     let letGo;
     clipGate = new Promise((resolve) => { letGo = resolve; });
     const page = await open({ history });
-    const other = tabs === 2 ? await open({ history }) : page;
     const asked = page.waitForRequest((request) => request.url() === CLIP && request.resourceType() === "fetch");
     await page.evaluate(() => press());
     await asked;
     await until(() => states()[0] === "queued", what);
+    // Opened now, so that it has seen the file waiting.
+    const other = tabs === 2 ? await open({ history, address }) : page;
     await other.evaluate(() => { window.resumed = resume(); });
     await sleep(300);
     letGo();
@@ -286,4 +339,185 @@ test("the queue and the log name a saved GIF as the file it is", async () => {
   assert.deepEqual(files, [`link:${NAME}.gif`]);
   await until(() => queue()[0].filename === `${NAME}.gif`, "the queue has its name");
   assert.deepEqual(await page.evaluate(() => audit), [["media.download", `${NAME}.gif`]]);
+});
+
+test("a file that's still on its way isn't called saved, or saved twice", async () => {
+  for (const address of ["x.com", "pro.x.com"]) {
+    for (const minutes of [0, 11]) {
+      const what = `${address}, ${minutes} minutes later`;
+      stored.clear();
+      const downloads = await browserDownloads();
+      let taken;
+      const real = answer;
+      // The browser takes its time to accept the file, and then to transfer it.
+      const accepted = new Promise((resolve) => { taken = resolve; });
+      answer = async (message) => {
+        if (message.type === "AVIARY_DOWNLOAD") await accepted;
+        return real(message);
+      };
+      const page = await open({ extension: true });
+      const other = await open({ extension: true, address });
+      await page.evaluate(() => press());
+      await until(() => states()[0] === "running", what);
+      const underWay = async (when) => {
+        const jobs = queue().length;
+        await other.evaluate(() => press());
+        await until(() => states()[jobs] === "duplicate", `${what}, ${when}`);
+        await until(() => other.evaluate(() => /Started/.test(shown())), `${what}, ${when}`);
+        assert.equal(await other.evaluate(() => says()), "Another button or tab is already saving this file.", `${what}, ${when}`);
+        await until(() => other.evaluate(() => /GIF/.test(shown())), `${what}, ${when}: the button is back`);
+        assert.equal(await other.evaluate(() => says()), "Download GIF", `${what}, ${when}`);
+      };
+      await underWay("before the browser has it");
+      taken();
+      await until(() => queue()[0].downloadId === 1, what);
+      assert.equal(queue()[0].heldBy, undefined, what);
+      if (minutes) await later(other, minutes);
+      await underWay("while it's transferred");
+      assert.deepEqual(downloads.handed(), [`${NAME}.gif`], what);
+
+      // It broke off, so nothing was saved after all.
+      await downloads.end(1, "interrupted");
+      await until(() => states()[0] === "failed", what);
+      await other.evaluate(() => press());
+      await until(() => downloads.handed().length === 2, `${what}: it can be saved again`);
+      await downloads.end(2, "complete");
+      await until(() => states().at(-1) === "completed", what);
+      await until(() => page.evaluate(() => /Retry/.test(shown())), what);
+      await page.evaluate(() => press());
+      await until(() => page.evaluate(() => /GIF saved/.test(shown())), what);
+      assert.equal(downloads.handed().length, 2, what);
+      await page.close();
+      await other.close();
+    }
+  }
+});
+
+test("a saved file isn't saved again when the history couldn't be written", async () => {
+  const downloads = await browserDownloads();
+  const page = await open({ extension: true });
+  await page.evaluate(() => press());
+  await until(() => queue()[0]?.downloadId === 1, "the browser has it");
+  await page.evaluate(() => failOnce("set", "media.history"));
+  await downloads.end(1, "complete");
+  await until(() => states()[0] === "completed", "saved");
+  assert.equal(await page.evaluate(() => failures), 1);
+
+  const other = await open({ extension: true });
+  await other.evaluate(() => press());
+  await until(() => other.evaluate(() => /GIF saved/.test(shown())), "the other tab knows");
+  assert.deepEqual(downloads.handed(), [`${NAME}.gif`]);
+});
+
+test("a browser that never answers holds a file for ten minutes, not for good", async () => {
+  let handed = 0;
+  answer = ({ type }) => (type === "AVIARY_DOWNLOAD" ? { ok: true, id: handed += 1, pending: true } : undefined);
+  const page = await open({ extension: true });
+  await page.evaluate(() => press());
+  await until(() => queue()[0]?.downloadId === 1, "handed over");
+  await page.close();
+
+  const next = await open({ extension: true });
+  await next.evaluate(() => press());
+  await until(() => states()[1] === "duplicate", "left alone");
+  assert.equal(handed, 1);
+  await later(next, 11);
+  await until(() => next.evaluate(() => /GIF/.test(shown())), "the button is back");
+  await next.evaluate(() => press());
+  await until(() => handed === 2, "saved again");
+});
+
+test("a page that closed in the middle of a save holds the file on X's other address for ten minutes", async () => {
+  clipGate = new Promise(() => {});
+  const page = await open();
+  const asked = page.waitForRequest((request) => request.url() === CLIP && request.resourceType() === "fetch");
+  await page.evaluate(() => press());
+  await asked;
+  await until(() => queue()[0]?.heldBy?.origin === "https://x.com", "marked");
+  await page.close();
+  clipGate = undefined;
+
+  const other = await open({ address: "pro.x.com" });
+  assert.equal((await other.evaluate(() => resume())).total, 0);
+  await later(other, 11);
+  assert.equal((await other.evaluate(() => resume())).downloaded, 1);
+  assert.equal(queue()[0].heldBy, undefined);
+});
+
+test("a tab that opens during a save doesn't put it back in the queue", async () => {
+  const downloads = await browserDownloads();
+  const page = await open({ extension: true, history: false });
+  await page.evaluate(() => press());
+  await until(() => queue()[0]?.downloadId === 1, "the browser has it");
+  const second = await open({ extension: true, history: false });
+  await sleep(300);
+  assert.deepEqual(states(), ["running"], "the first tab is still at it");
+
+  // This one is told what the queue held just before the file was done.
+  let told;
+  let reads = 0;
+  const done = new Promise((resolve) => { told = resolve; });
+  queueGate = () => ((reads += 1) === 1 ? done : undefined);
+  const opening = open({ extension: true, history: false });
+  await until(() => reads > 0, "it asked");
+  const real = stored.get(QUEUE);
+  stored.set(QUEUE, JSON.stringify({ sequence: 1, jobs: [{ ...JSON.parse(real).jobs[0], status: "completed", downloadId: undefined }] }));
+  await page.close();
+  await until(() => second.evaluate(async () => (await navigator.locks.query()).held.length === 0), "the first tab's mark is gone");
+  told();
+  const late = await opening;
+  assert.equal((await late.evaluate(() => resume())).total, 0);
+  assert.deepEqual(states(), ["completed"]);
+  assert.equal(downloads.handed().length, 1);
+});
+
+test("Resume waits for a queue it can read", async () => {
+  const downloads = await browserDownloads();
+  leave("queued", 1);
+  const page = await open({ extension: true, history: false });
+  // Another tab has saved it since.
+  stored.set(QUEUE, JSON.stringify({ sequence: 1, jobs: [{ ...queue()[0], status: "completed" }] }));
+  await page.evaluate(() => failOnce("get", "media.queue"));
+  await assert.rejects(page.evaluate(() => resume()), /The disk is busy/);
+  assert.equal((await page.evaluate(() => resume())).total, 0);
+  assert.deepEqual([states(), downloads.handed()], [["completed"], []]);
+});
+
+test("Retry right after Cancel waits for the cancelled batch, then saves its files", async () => {
+  const downloads = await browserDownloads();
+  leave("queued", 3);
+  const jobs = queue();
+  jobs[2].status = "failed";
+  stored.set(QUEUE, JSON.stringify({ sequence: 3, jobs }));
+  const page = await open({ extension: true });
+  await page.evaluate(() => {
+    window.limit = new Promise((resolve) => { window.letGo = resolve; });
+    window.resumed = resume();
+  });
+  await page.waitForFunction(() => ctx.limiter.waited === 1);
+
+  // Nothing is cancelled yet, so there's a batch in the way. A refused Retry changes nothing.
+  await assert.rejects(page.evaluate(() => retry()), /already running/);
+  await sleep(200);
+  assert.deepEqual(states(), ["queued", "queued", "failed"]);
+
+  await page.evaluate(() => {
+    Aviary.cancelMediaBatch();
+    window.retried = retry();
+    window.limit = undefined;
+    setTimeout(letGo, 300);
+  });
+  assert.equal((await page.evaluate(() => retried)).started, 3);
+  assert.equal(downloads.handed().length, 3);
+  assert.deepEqual(states(), ["running", "running", "running"]);
+});
+
+test("one file that can't be checked fails alone", async () => {
+  const downloads = await browserDownloads();
+  // The history can't be read when the page opens, nor for the first file.
+  const page = await open({ extension: true, posts: 3, unread: 2 });
+  await page.evaluate(() => { ctx.settings.jobs.concurrentDownloads = 1; });
+  assert.deepEqual(await page.evaluate(() => batch(false)), { total: 3, downloaded: 0, started: 2, duplicate: 0, failed: 1 });
+  assert.equal(downloads.handed().length, 2);
+  assert.deepEqual(states().sort(), ["failed", "running", "running"]);
 });

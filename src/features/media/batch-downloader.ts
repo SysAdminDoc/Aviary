@@ -16,9 +16,8 @@ import {
   type DownloaderResult
 } from "./downloader.ts";
 import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
-import { claimSave, findSaved, type SaveItem } from "./claim-save.ts";
+import { claimSave, findSaved, type SavedAlready, type SaveItem } from "./claim-save.ts";
 import { expectedFilename, historyMediaId } from "./gif-save.ts";
-import type { MediaMatchKind } from "./history.ts";
 import { getAria2History, getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
 import { isSaveableVariantUrl } from "./video-extract.ts";
 import { holdJobs, type HeldJobs } from "./job-locks.ts";
@@ -89,6 +88,9 @@ interface ActiveBatch {
   jobIds: readonly string[];
   waiters: Set<() => void>;
   progress: BatchProgress;
+  /** Settles when the last of its files has been let go. */
+  done: Promise<void>;
+  finish(): void;
 }
 
 interface MediaBatchTask {
@@ -430,6 +432,7 @@ async function runTasks(
     duplicate: 0,
     failed: 0
   };
+  await waitForCancelledBatch();
   const control = beginBatch(tasks.length, progress);
   let prepared: PreparedMediaBatchTask[] = [];
   let jobIds: string[] = [];
@@ -480,12 +483,22 @@ async function runTasks(
     });
     jobIds = prepared.flatMap((task) => task.job ? [task.job.id] : []);
     control.jobIds = jobIds;
-    held = await holdJobs(jobIds);
+    held = await holdJobs(jobIds, queue);
     await queue?.checkpoint();
-    const skipDuplicate = async ({ job }: PreparedMediaBatchTask, match: MediaMatchKind): Promise<void> => {
-      await history?.noteMatch(match);
+    const skipDuplicate = async ({ job }: PreparedMediaBatchTask, { match, saving }: SavedAlready): Promise<void> => {
+      if (!saving) await history?.noteMatch(match);
       progress.duplicate += 1;
       if (job) queue?.mark(job.id, "duplicate");
+    };
+    const fail = ({ filename, kind, job }: PreparedMediaBatchTask, error: unknown): void => {
+      if (job) queue?.mark(job.id, "failed", String((error as Error)?.message ?? error));
+      progress.failed += 1;
+      ctx.diagnostics.error("Batch media download failed", {
+        filename,
+        kind,
+        error: String((error as Error)?.message ?? error)
+      });
+      void ctx.auditLog.record("media.download.failed", { filename, kind, batch: true });
     };
     const next = async (): Promise<void> => {
       while (true) {
@@ -500,25 +513,24 @@ async function runTasks(
         if (index >= prepared.length) return;
         const task = prepared[index]!;
         const { filename, job } = task;
-        refreshTaskTarget(task, job, queue);
-
-        const saved = ctx.settings.media.downloadHistory && history && await findSaved(ctx, history, queue, saveItem(task));
-        if (saved) {
-          await skipDuplicate(task, saved.match);
-          continue;
-        }
-
-        // `jobs.rateLimitMode` used to change nothing but the bucket's capacity, because no
-        // feature ever drew from it. A batch is the one place the pacing matters: it is the
-        // only path that fires hundreds of requests at X's media hosts back to back.
-        await ctx.limiter.waitForToken();
-        if (control.cancelled || needsDownloadPermission) return;
-        await waitForBatch(control);
-        if (control.cancelled || needsDownloadPermission) return;
-
         const checked = ctx.settings.media.downloadHistory ? history : undefined;
         let claim: Awaited<ReturnType<typeof claimSave>>;
         try {
+          refreshTaskTarget(task, job, queue);
+          const saved = checked && await findSaved(ctx, checked, queue, saveItem(task));
+          if (saved) {
+            await skipDuplicate(task, saved);
+            continue;
+          }
+
+          // `jobs.rateLimitMode` used to change nothing but the bucket's capacity, because no
+          // feature ever drew from it. A batch is the one place the pacing matters: it is the
+          // only path that fires hundreds of requests at X's media hosts back to back.
+          await ctx.limiter.waitForToken();
+          if (control.cancelled || needsDownloadPermission) return;
+          await waitForBatch(control);
+          if (control.cancelled || needsDownloadPermission) return;
+
           claim = await claimSave(ctx, checked, queue, saveItem(task), control.stop.signal);
           // A player can receive richer metadata while this task waits for pacing. Refresh only
           // after that wait, while the queue job is still queued, so the durable target and the
@@ -529,10 +541,12 @@ async function runTasks(
           }
         } catch (error) {
           if (control.cancelled) return;
-          throw error;
+          // One file that can't be checked doesn't end the batch while the others are under way.
+          fail(task, error);
+          continue;
         }
         if (claim.match) {
-          await skipDuplicate(task, claim.match);
+          await skipDuplicate(task, claim);
           void ctx.auditLog.record("media.download.duplicate", { matchKind: claim.match, batch: true });
           continue;
         }
@@ -658,8 +672,6 @@ async function runTasks(
             await history.release(reservationToken);
             reservationToken = null;
           }
-          if (job) queue?.mark(job.id, "failed", String((error as Error)?.message ?? error));
-          progress.failed += 1;
           if (error instanceof DownloadPermissionError) {
             needsDownloadPermission = true;
             if (!permissionSurfaceRequested) {
@@ -667,12 +679,7 @@ async function runTasks(
               void requestDownloadPermissionSurface();
             }
           }
-          ctx.diagnostics.error("Batch media download failed", {
-            filename,
-            kind: task.kind,
-            error: String((error as Error)?.message ?? error)
-          });
-          void ctx.auditLog.record("media.download.failed", { filename, kind: task.kind, batch: true });
+          fail(task, error);
         }
       }
     };
@@ -691,7 +698,7 @@ async function runTasks(
       ...(needsDownloadPermission ? { needsDownloadPermission: true } : {})
     };
   } finally {
-    held?.release();
+    await held?.release();
     finishBatch(control);
   }
 }
@@ -747,6 +754,7 @@ function refreshTaskTarget(
 
 /** Replays jobs left in the durable queue after a restart, only after an explicit user action. */
 export async function resumePendingMediaJobs(ctx: FeatureContext): Promise<BatchResult> {
+  await waitForCancelledBatch();
   const queue = getMediaQueue();
   const pending = queue?.pending() ?? [];
   return runPersistedJobs(ctx, queue, pending);
@@ -754,6 +762,9 @@ export async function resumePendingMediaJobs(ctx: FeatureContext): Promise<Batch
 
 /** Marks failed/cancelled queue entries retryable, then runs them through the normal downloader. */
 export async function retryFailedMediaJobs(ctx: FeatureContext): Promise<BatchResult> {
+  await waitForCancelledBatch();
+  // Before any job is touched, or a refused Retry would leave them queued.
+  if (activeBatch) throw batchRunning();
   const queue = getMediaQueue();
   const pending = queue?.retryFailed() ?? [];
   return runPersistedJobs(ctx, queue, pending);
@@ -790,11 +801,11 @@ async function runPersistedJobs(
   let held: HeldJobs | undefined;
 
   try {
-    held = await holdJobs(jobIds);
+    held = await holdJobs(jobIds, queue);
     // Another tab may be saving some of these, or have saved them since this one last looked.
-    await queue.refresh();
+    const free = await queue.hold(held.ids);
     const jobs = jobIds.flatMap((id) => {
-      const job = held!.ids.has(id) ? queue.get(id) : undefined;
+      const job = free.has(id) ? queue.get(id) : undefined;
       return job && isWaiting(job) ? [job] : [];
     });
     jobIds = jobs.map((job) => job.id);
@@ -872,7 +883,7 @@ async function runPersistedJobs(
           }
         }, control.stop.signal);
         if (claim.match) {
-          await history?.noteMatch(claim.match);
+          if (!claim.saving) await history?.noteMatch(claim.match);
           queue.mark(job.id, "duplicate");
           progress.duplicate += 1;
           void ctx.auditLog.record("media.download.duplicate", {
@@ -1019,7 +1030,7 @@ async function runPersistedJobs(
       ...(needsDownloadPermission ? { needsDownloadPermission: true } : {})
     };
   } finally {
-    held?.release();
+    await held?.release();
     finishBatch(control);
   }
 }
@@ -1091,10 +1102,19 @@ function saveSidecarOrWarn(
   ctx.diagnostics.warn("Media sidecar could not be saved", { mediaFilename });
 }
 
+function batchRunning(): Error {
+  return new Error("A media batch is already running");
+}
+
+/** A cancelled batch still has the files it was at, which are the ones Resume and Retry want. */
+async function waitForCancelledBatch(): Promise<void> {
+  while (activeBatch?.cancelled) await activeBatch.done;
+}
+
 function beginBatch(total: number, progress: BatchProgress): ActiveBatch {
-  if (activeBatch) {
-    throw new Error("A media batch is already running");
-  }
+  if (activeBatch) throw batchRunning();
+  let finish!: () => void;
+  const done = new Promise<void>((resolve) => { finish = resolve; });
   const control: ActiveBatch = {
     id: `media-${Date.now()}-${++batchSequence}`,
     status: "running",
@@ -1103,7 +1123,9 @@ function beginBatch(total: number, progress: BatchProgress): ActiveBatch {
     keepsQueue: false,
     jobIds: [],
     waiters: new Set(),
-    progress
+    progress,
+    done,
+    finish
   };
   activeBatch = control;
   return control;
@@ -1129,6 +1151,7 @@ function finishBatch(control: ActiveBatch): void {
   if (activeBatch === control) {
     activeBatch = undefined;
   }
+  control.finish();
 }
 
 function capturedMediaTasks(

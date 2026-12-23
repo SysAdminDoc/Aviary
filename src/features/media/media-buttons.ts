@@ -1322,11 +1322,11 @@ async function handleDownload(
           ? "Opened"
           : outcome.status === "aria2-duplicate"
             ? "Queued"
-            : outcome.status === "started"
+            : isUnderWay(outcome)
               ? "Started"
               : successLabel(media, outcome.gif === true)
       ),
-      icon: outcome.degraded ? "↗" : outcome.status === "started" ? "↓" : "✓",
+      icon: outcome.degraded ? "↗" : isUnderWay(outcome) ? "↓" : "✓",
       className:
         outcome.status === "completed"
           ? "is-success"
@@ -1339,6 +1339,9 @@ async function handleDownload(
         "aria-label",
         ft(ctx, "The browser is still transferring this file. Check your downloads for the result.")
       );
+    }
+    if (outcome.status === "being-saved") {
+      button.setAttribute("aria-label", ft(ctx, "Another button or tab is already saving this file."));
     }
     if (outcome.matchKind) {
       button.setAttribute("aria-label", duplicateMatchTitle(outcome.matchKind, ctx));
@@ -1367,13 +1370,18 @@ interface MediaDownloadOutcome {
   /**
    * `started` means the browser took the request and the transfer had not finished by the time
    * the wait gave up. It is deliberately not `completed`: nothing has proved the file is on disk,
-   * so it is neither reported as saved nor written to the duplicate history.
+   * so it is neither reported as saved nor written to the duplicate history. `being-saved` is the
+   * same about a file that another button or tab began.
    */
-  status: "completed" | "started" | "opened" | "history-duplicate" | "aria2-duplicate";
+  status: "completed" | "started" | "opened" | "history-duplicate" | "aria2-duplicate" | "being-saved";
   degraded: boolean;
   matchKind?: MediaMatchKind;
   /** The file is a GIF, not the MP4 X keeps for it. */
   gif?: boolean;
+}
+
+function isUnderWay({ status }: MediaDownloadOutcome): boolean {
+  return status === "started" || status === "being-saved";
 }
 
 async function handlePostDownload(
@@ -1431,7 +1439,7 @@ async function handlePostDownload(
   const degraded = outcomes.some((outcome) => outcome.degraded);
   const aria2Duplicate =
     outcomes.length > 0 && outcomes.every((outcome) => outcome.status === "aria2-duplicate");
-  const anyStarted = outcomes.some((outcome) => outcome.status === "started");
+  const anyStarted = outcomes.some(isUnderWay);
   const allDuplicate =
     outcomes.length > 0 && outcomes.every((outcome) => outcome.status !== "completed");
   setButtonFeedback(button, {
@@ -1528,14 +1536,18 @@ async function performMediaDownload(
     mediaId: target.mediaId,
     ...(sidecar ? { sidecar } : {})
   });
-  const held = await holdJobs([job.id]);
+  const held = await holdJobs([job.id], activeQueue);
   try {
     const checked = ctx.settings.media.downloadHistory && !allowQualityUpgrade ? activeHistory : undefined;
     const claim = await claimSave(ctx, checked, activeQueue, { ...item, job: job.id }, signal);
     if (claim.match) {
-      const { match, gif } = claim;
-      await activeHistory.noteMatch(match);
+      const { match, gif, saving } = claim;
       activeQueue.mark(job.id, "duplicate");
+      if (saving) {
+        ctx.diagnostics.info("Media skipped because another button or tab is saving it", { matchKind: match });
+        return { status: "being-saved", degraded: false };
+      }
+      await activeHistory.noteMatch(match);
       ctx.diagnostics.info("Media skipped because its fingerprint is already in history", { matchKind: match });
       void ctx.auditLog.record("media.download.duplicate", { matchKind: match });
       return { status: "history-duplicate", degraded: false, matchKind: match, gif };
@@ -1678,8 +1690,7 @@ async function performMediaDownload(
     });
     throw error;
   } finally {
-    // Other tabs have to be able to read how it went before they may touch it.
-    void activeQueue.flush().then(held.release);
+    void held.release();
   }
 }
 

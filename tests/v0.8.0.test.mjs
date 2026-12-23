@@ -87,6 +87,22 @@ test("AuditLog persists, caps, and clears", async () => {
   assert.equal(reloaded.size(), 0);
 });
 
+test("one failed read doesn't stop the action log for the rest of the page", async () => {
+  const { AuditLog } = await importSourceModule("src/features/core/audit-log.ts");
+  let reads = 0;
+  const log = new AuditLog({
+    async get(_key, fallback) {
+      if ((reads += 1) === 1) throw new Error("The disk is busy");
+      return fallback;
+    },
+    async set() {},
+    async remove() {}
+  });
+  await assert.rejects(log.load(), /The disk is busy/);
+  await log.record("media.download", { filename: "a.mp4" });
+  assert.deepEqual(log.snapshot().entries.map(({ action }) => action), ["media.download"]);
+});
+
 test("query discovery extracts /i/api/graphql/<id>/<op> pairs", async () => {
   const { QUERY_REGISTRY_KEY } = await importSourceModule(
     "src/features/export/query-discovery.ts"

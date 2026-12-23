@@ -19,6 +19,8 @@ import {
 export const MEDIA_HISTORY_KEY = "aviary.media.history.v1";
 export const MEDIA_HISTORY_LIMIT = 1500;
 export const MEDIA_HISTORY_RESERVATION_TTL_MS = 10 * 60 * 1000;
+/** For a queued file. The queue knows how that one is going, and a long video can take hours. */
+const QUEUED_RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
 const MEDIA_HISTORY_RESERVATION_LIMIT = 128;
 export const MEDIA_HISTORY_SCHEMA_VERSION = 5;
 
@@ -171,9 +173,8 @@ export class MediaHistory {
     if (this.#loaded) {
       return;
     }
-    if (!this.#loading) {
-      this.#loading = this.#hydrate();
-    }
+    // A read that failed isn't kept, so the next one looks again.
+    this.#loading ??= this.#hydrate().finally(() => { this.#loading = undefined; });
     await this.#loading;
   }
 
@@ -242,7 +243,7 @@ export class MediaHistory {
       token: reservationToken(candidate, now),
       ...(job ? { job } : {}),
       at: new Date(now).toISOString(),
-      expiresAt: now + MEDIA_HISTORY_RESERVATION_TTL_MS
+      expiresAt: now + (job ? QUEUED_RESERVATION_TTL_MS : MEDIA_HISTORY_RESERVATION_TTL_MS)
     };
     const stands = (held: MediaHistoryReservation): boolean => held.job === undefined || !gone.includes(held.job);
     let result: MediaHistoryReservationResult = { match: null, token: reservation.token };

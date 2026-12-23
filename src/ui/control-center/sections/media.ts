@@ -246,7 +246,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
               failed: result.failed
             });
           },
-          "That batch couldn't run. Grant download access on the Aviary permissions page, then try again."
+          "That batch couldn't run. If other downloads are still running, let them finish, then try again."
         )
       );
     }
@@ -268,7 +268,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
               failed: result.failed
             });
           },
-          "That batch couldn't run. Grant download access on the Aviary permissions page, then try again."
+          "That batch couldn't run. If other downloads are still running, let them finish, then try again."
         )
       );
     }
@@ -292,7 +292,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
             }
           );
         },
-        "The queued downloads couldn't be resumed. Grant download access on the Aviary permissions page, then try again."),
+        "The queued downloads couldn't be resumed. If others are still running, let them finish, then try again."),
         status !== undefined && (status.queued ?? 0) + (status.paused ?? 0) === 0
       )
     );
@@ -317,7 +317,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
             );
           }
         },
-        "The failed downloads couldn't be retried. Grant download access on the Aviary permissions page, then try again."),
+        "The failed downloads couldn't be retried. If others are still running, let them finish, then try again."),
         status !== undefined && status.failed + (status.cancelled ?? 0) === 0
       )
     );
