@@ -152,12 +152,13 @@ test("media-buttons, batch-downloader, extension-background, and control-center 
   // F404: immediate complete branch reads downloadWatcher.receipt(downloadId)
   assert.ok(mediaButtons.includes("result.downloadId !== undefined ? downloadWatcher.receipt(result.downloadId) : undefined"));
 
-  // F405: refreshTaskTarget releases superseded reservationToken before re-reserving
-  const refreshIdx = batchDownloader.indexOf("if (refreshTaskTarget(task, job, queue))");
+  // F405: a refreshed target releases the claim it replaces before claiming again
+  const refreshIdx = batchDownloader.indexOf("refreshTaskTarget(task, job, queue)) {");
   assert.ok(refreshIdx > 0);
-  const refreshSnippet = batchDownloader.slice(refreshIdx, refreshIdx + 1200);
-  assert.ok(refreshSnippet.includes("await history.release(reservationToken)"));
-  assert.ok(refreshSnippet.includes("await history.reserve("));
+  const refreshSnippet = batchDownloader.slice(refreshIdx, refreshIdx + 300);
+  const releaseIdx = refreshSnippet.indexOf("await history?.release(claim.token)");
+  assert.ok(releaseIdx > 0);
+  assert.ok(refreshSnippet.indexOf("claim = await claimSave(") > releaseIdx);
 
   // F416: AVIARY_LOAD_PANEL responds from executeScript Promise and returns true
   const loadPanelIdx = background.indexOf('if (isType(message, "AVIARY_LOAD_PANEL"))');

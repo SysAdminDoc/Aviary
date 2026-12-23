@@ -167,8 +167,8 @@ media) through that user-initiated path; an opened cross-origin tab is not repor
 GIFs come down as MP4 because that's how X stores them. Turn on **Save GIFs as GIF files** if you need
 a real `.gif`, for a forum or chat that won't loop a video. Your browser does the converting, which
 takes a few seconds for a long clip, and the file is often several times bigger than the MP4. In
-Firefox and the userscript a converted GIF goes straight to your download folder, so a folder in your
-filename template turns into part of the name.
+Firefox and the userscript, and in Chrome until you give Aviary the download permission, a converted GIF
+goes straight to your download folder, so a folder in your filename template turns into part of the name.
 
 Enable **Show Copy media links** for a separate **Copy media links** action. It copies the same best direct
 URLs Download would use, one per line, but does not start a transfer. Only the outer post's own

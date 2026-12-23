@@ -10,14 +10,15 @@ import { sharedDownloadWatcher } from "./download-watch.ts";
 import {
   createDownloader,
   DownloadPermissionError,
-  fingerprintMediaDownload,
   queryExtensionDownload,
   requestDownloadPermissionSurface,
   type Downloader,
   type DownloaderResult
 } from "./downloader.ts";
 import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
-import { expectedFilename, gifInstead, historyMediaId } from "./gif-save.ts";
+import { claimSave, findSaved, type SaveItem } from "./claim-save.ts";
+import { expectedFilename, historyMediaId } from "./gif-save.ts";
+import type { MediaMatchKind } from "./history.ts";
 import { getAria2History, getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
 import { isSaveableVariantUrl } from "./video-extract.ts";
 import type { DownloadJob } from "./queue.ts";
@@ -80,6 +81,10 @@ interface ActiveBatch {
   id: string;
   status: "running" | "paused" | "cancelling";
   cancelled: boolean;
+  /** Cuts off work a task is waiting for, such as making a GIF. */
+  stop: AbortController;
+  /** Set when Aviary is turned off or the page closes. What's left stays queued for Resume. */
+  keepsQueue: boolean;
   waiters: Set<() => void>;
   progress: BatchProgress;
 }
@@ -145,10 +150,21 @@ export function cancelMediaBatch(): BatchActionResult {
   if (!activeBatch) {
     return { ok: false, error: "No media batch is running" };
   }
-  activeBatch.status = "cancelling";
-  activeBatch.cancelled = true;
-  wakeBatch(activeBatch);
+  stopBatch(activeBatch, false);
   return { ok: true };
+}
+
+/** Stops a running batch as Aviary turns off. Its files that haven't started wait for Resume. */
+export function suspendMediaBatch(): void {
+  if (activeBatch) stopBatch(activeBatch, true);
+}
+
+function stopBatch(control: ActiveBatch, keepsQueue: boolean): void {
+  control.status = "cancelling";
+  control.cancelled = true;
+  control.keepsQueue = keepsQueue;
+  control.stop.abort();
+  wakeBatch(control);
 }
 
 export async function runMediaBatch(
@@ -159,7 +175,6 @@ export async function runMediaBatch(
   const history = getMediaHistory();
   const aria2History = getAria2History();
   const downloader: Downloader = createDownloader({
-    convert: (request) => gifInstead(ctx, request),
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -371,7 +386,6 @@ export async function runCapturedMediaBatch(
   const history = getMediaHistory();
   const aria2History = getAria2History();
   const downloader = createDownloader({
-    convert: (request) => gifInstead(ctx, request),
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -456,6 +470,11 @@ async function runTasks(
     });
     jobIds = prepared.flatMap((task) => task.job ? [task.job.id] : []);
     await queue?.checkpoint();
+    const skipDuplicate = async ({ job }: PreparedMediaBatchTask, match: MediaMatchKind): Promise<void> => {
+      await history?.noteMatch(match);
+      progress.duplicate += 1;
+      if (job) queue?.mark(job.id, "duplicate");
+    };
     const next = async (): Promise<void> => {
       while (true) {
         // A missing download permission fails every remaining task the same way — stop
@@ -471,27 +490,9 @@ async function runTasks(
         const { filename, job } = task;
         refreshTaskTarget(task, job, queue);
 
-        let fingerprint: MediaFingerprint = {
-          identityHash: mediaIdentityHash(
-            task.kind,
-            task.target.url,
-            historyMediaId(ctx, task.target.url, task.target.mediaId)
-          )
-        };
-        let historyMatch = ctx.settings.media.downloadHistory
-          ? history?.findMatch(fingerprint, false) ?? null
-          : null;
-        let reservationToken: string | null = null;
-
-        if (historyMatch && history) {
-          const reservation = await history.reserve(fingerprint, false);
-          historyMatch = reservation.match;
-          reservationToken = reservation.token;
-        }
-        if (historyMatch && history) {
-          await history.noteMatch(historyMatch);
-          progress.duplicate += 1;
-          if (job) queue?.mark(job.id, "duplicate");
+        const saved = ctx.settings.media.downloadHistory && history && await findSaved(ctx, history, saveItem(task));
+        if (saved) {
+          await skipDuplicate(task, saved.match);
           continue;
         }
 
@@ -499,99 +500,38 @@ async function runTasks(
         // feature ever drew from it. A batch is the one place the pacing matters: it is the
         // only path that fires hundreds of requests at X's media hosts back to back.
         await ctx.limiter.waitForToken();
-        if (control.cancelled || needsDownloadPermission) {
-          if (reservationToken && history) await history.release(reservationToken);
-          return;
-        }
+        if (control.cancelled || needsDownloadPermission) return;
         await waitForBatch(control);
-        if (control.cancelled || needsDownloadPermission) {
-          if (reservationToken && history) await history.release(reservationToken);
+        if (control.cancelled || needsDownloadPermission) return;
+
+        const checked = ctx.settings.media.downloadHistory ? history : undefined;
+        let claim: Awaited<ReturnType<typeof claimSave>>;
+        try {
+          claim = await claimSave(ctx, checked, saveItem(task), control.stop.signal);
+          // A player can receive richer metadata while this task waits for pacing. Refresh only
+          // after that wait, while the queue job is still queued, so the durable target and the
+          // fingerprint agree with the best direct file observed before the handoff starts.
+          if (!claim.match && !claim.save.request.file && refreshTaskTarget(task, job, queue)) {
+            if (claim.token) await history?.release(claim.token);
+            claim = await claimSave(ctx, checked, saveItem(task), control.stop.signal);
+          }
+        } catch (error) {
+          if (control.cancelled) return;
+          throw error;
+        }
+        if (claim.match) {
+          await skipDuplicate(task, claim.match);
+          void ctx.auditLog.record("media.download.duplicate", { matchKind: claim.match, batch: true });
+          continue;
+        }
+        const { save, fingerprint } = claim;
+        const quality = save.request.quality ?? task.target.quality;
+        let reservationToken = claim.token;
+        if (needsDownloadPermission) {
+          if (reservationToken) await history?.release(reservationToken);
           return;
         }
-
-        if (ctx.settings.media.downloadHistory && history && !reservationToken) {
-          fingerprint = await fingerprintMediaDownload({
-            kind: task.kind,
-            url: task.target.url,
-            ...(task.target.fallbackUrls
-              ? { fallbackUrls: task.target.fallbackUrls }
-              : {}),
-            mediaId: historyMediaId(ctx, task.target.url, task.target.mediaId),
-            includePerceptual: ctx.settings.media.perceptualDedup
-          });
-          if (control.cancelled || needsDownloadPermission) {
-            return;
-          }
-          const reservation = await history.reserve(
-            fingerprint,
-            ctx.settings.media.perceptualDedup
-          );
-          historyMatch = reservation.match;
-          reservationToken = reservation.token;
-          if (historyMatch) {
-            await history.noteMatch(historyMatch);
-            progress.duplicate += 1;
-            if (job) queue?.mark(job.id, "duplicate");
-            void ctx.auditLog.record("media.download.duplicate", {
-              matchKind: historyMatch,
-              batch: true
-            });
-            continue;
-          }
-        }
-        if (control.cancelled || needsDownloadPermission) {
-          if (reservationToken && history) await history.release(reservationToken);
-          return;
-        }
-
-        // A player can receive richer metadata while this task waits for pacing. Refresh only after
-        // that wait, while the queue job is still queued, so the durable target and the fingerprint
-        // agree with the best direct file observed before the handoff starts.
-        if (refreshTaskTarget(task, job, queue)) {
-          if (reservationToken && history) {
-            await history.release(reservationToken);
-          }
-          fingerprint = { identityHash: mediaIdentityHash(task.kind, task.target.url, historyMediaId(ctx, task.target.url, task.target.mediaId)) };
-          historyMatch = null;
-          reservationToken = null;
-          if (control.cancelled || needsDownloadPermission) {
-            return;
-          }
-          if (ctx.settings.media.downloadHistory && history) {
-            fingerprint = await fingerprintMediaDownload({
-              kind: task.kind,
-              url: task.target.url,
-              ...(task.target.fallbackUrls
-                ? { fallbackUrls: task.target.fallbackUrls }
-                : {}),
-              mediaId: historyMediaId(ctx, task.target.url, task.target.mediaId),
-              includePerceptual: ctx.settings.media.perceptualDedup
-            });
-            if (control.cancelled || needsDownloadPermission) {
-              return;
-            }
-            const reservation = await history.reserve(
-              fingerprint,
-              ctx.settings.media.perceptualDedup
-            );
-            historyMatch = reservation.match;
-            reservationToken = reservation.token;
-            if (control.cancelled || needsDownloadPermission) {
-              if (reservationToken) await history.release(reservationToken);
-              return;
-            }
-            if (historyMatch) {
-              await history.noteMatch(historyMatch);
-              progress.duplicate += 1;
-              if (job) queue?.mark(job.id, "duplicate");
-              void ctx.auditLog.record("media.download.duplicate", {
-                matchKind: historyMatch,
-                batch: true
-              });
-              continue;
-            }
-          }
-        }
+        save.explain?.();
 
         if (job) {
           queue?.mark(job.id, "running");
@@ -599,15 +539,7 @@ async function runTasks(
         progress.enqueued += 1;
 
         try {
-          const result: DownloaderResult = await downloader({
-            url: task.target.url,
-            ...(task.target.fallbackUrls
-              ? { fallbackUrls: task.target.fallbackUrls }
-              : {}),
-            quality: task.target.quality,
-            ...(task.target.fallbackQualities ? { fallbackQualities: task.target.fallbackQualities } : {}),
-            filename
-          });
+          const result: DownloaderResult = await downloader(save.request);
           if (result.deduplicated) {
             if (reservationToken && history) {
               await history.release(reservationToken);
@@ -649,14 +581,14 @@ async function runTasks(
               .terminal(result.downloadId)
               .then(async (terminal) => {
                 if (terminal === "complete") {
-                  const quality = sharedDownloadWatcher().receipt(result.downloadId!) ?? task.target.quality;
+                  const receipt = sharedDownloadWatcher().receipt(result.downloadId!) ?? quality;
                   if (jobId) queue?.mark(jobId, "completed");
-                  if (jobId) queue?.setQuality(jobId, quality);
+                  if (jobId) queue?.setQuality(jobId, receipt);
                   if (ctx.settings.media.downloadHistory && history) {
-                    if (activeReservation) await history.commit(activeReservation, fingerprint, quality);
-                    else await history.record(fingerprint, quality);
+                    if (activeReservation) await history.commit(activeReservation, fingerprint, receipt);
+                    else await history.record(fingerprint, receipt);
                   }
-                  saveSidecarOrWarn(ctx, task.sidecar, filename, quality);
+                  saveSidecarOrWarn(ctx, task.sidecar, filename, receipt);
                   void ctx.auditLog.record("media.download", {
                     filename,
                     kind: task.kind,
@@ -690,18 +622,18 @@ async function runTasks(
             progress.started += 1;
             continue;
           } else {
-            const quality = result.quality ?? task.target.quality;
+            const receipt = result.quality ?? quality;
             if (job) queue?.mark(job.id, "completed");
-            if (job) queue?.setQuality(job.id, quality);
+            if (job) queue?.setQuality(job.id, receipt);
             if (ctx.settings.media.downloadHistory && history) {
               if (reservationToken) {
-                await history.commit(reservationToken, fingerprint, quality);
+                await history.commit(reservationToken, fingerprint, receipt);
                 reservationToken = null;
               } else {
-                await history.record(fingerprint, quality);
+                await history.record(fingerprint, receipt);
               }
             }
-            saveSidecarOrWarn(ctx, task.sidecar, filename, quality);
+            saveSidecarOrWarn(ctx, task.sidecar, filename, receipt);
           }
           progress.downloaded += 1;
           void ctx.auditLog.record("media.download", { filename, kind: task.kind, via: result.via, batch: true });
@@ -733,7 +665,7 @@ async function runTasks(
       workers.push(next());
     }
     await Promise.all(workers);
-    if (control.cancelled) {
+    if (control.cancelled && !control.keepsQueue) {
       for (const task of prepared) {
         if (task.job && task.job.status === "queued") {
           queue?.cancel(task.job.id);
@@ -751,6 +683,20 @@ async function runTasks(
   } finally {
     finishBatch(control);
   }
+}
+
+function saveItem({ kind, target, filename }: PreparedMediaBatchTask): SaveItem {
+  return {
+    kind,
+    mediaId: target.mediaId,
+    request: {
+      url: target.url,
+      ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
+      quality: target.quality,
+      ...(target.fallbackQualities ? { fallbackQualities: target.fallbackQualities } : {}),
+      filename
+    }
+  };
 }
 
 function sameTarget(left: ResolvedTarget, right: ResolvedTarget): boolean {
@@ -822,7 +768,6 @@ async function runPersistedJobs(
   const control = beginBatch(jobs.length, progress);
   const aria2History = getAria2History();
   const downloader = createDownloader({
-    convert: (request) => gifInstead(ctx, request),
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -862,7 +807,7 @@ async function runPersistedJobs(
           queue.mark(job.id, "completed");
           const quality = retained.quality ?? job.quality ?? unknownQualityReceipt();
           queue.setQuality(job.id, quality);
-          const fingerprint = retainedFingerprint(ctx, job);
+          const fingerprint = retainedFingerprint(job, quality.mime);
           if (ctx.settings.media.downloadHistory && history && fingerprint) {
             await history.record(fingerprint, quality);
           }
@@ -889,48 +834,37 @@ async function runPersistedJobs(
         await ctx.limiter.waitForToken();
         if (control.cancelled) break;
 
-        if (ctx.settings.media.downloadHistory && history && job.kind) {
-          fingerprint = {
-            identityHash: mediaIdentityHash(job.kind, job.url, historyMediaId(ctx, job.url, job.mediaId ?? null))
-          };
-          let historyMatch = history.findMatch(fingerprint, false);
-          if (!historyMatch) {
-            fingerprint = await fingerprintMediaDownload({
-              kind: job.kind,
-              url: job.url,
-              ...(job.fallbackUrls ? { fallbackUrls: job.fallbackUrls } : {}),
-              mediaId: historyMediaId(ctx, job.url, job.mediaId ?? null),
-              includePerceptual: ctx.settings.media.perceptualDedup
-            });
+        const checked = ctx.settings.media.downloadHistory && job.kind ? history : undefined;
+        const claim = await claimSave(ctx, checked, {
+          kind: job.kind ?? "photo",
+          mediaId: job.mediaId ?? null,
+          request: {
+            url: job.url,
+            ...(job.fallbackUrls ? { fallbackUrls: job.fallbackUrls } : {}),
+            ...(job.quality ? { quality: job.quality } : {}),
+            ...(job.fallbackQualities ? { fallbackQualities: job.fallbackQualities } : {}),
+            filename: job.filename
           }
-          const reservation = await history.reserve(
-            fingerprint,
-            ctx.settings.media.perceptualDedup
-          );
-          historyMatch = reservation.match;
-          reservationToken = reservation.token;
-          if (historyMatch) {
-            await history.noteMatch(historyMatch);
-            queue.mark(job.id, "duplicate");
-            progress.duplicate += 1;
-            void ctx.auditLog.record("media.download.duplicate", {
-              matchKind: historyMatch,
-              batch: true,
-              resumed: true
-            });
-            continue;
-          }
+        }, control.stop.signal);
+        if (claim.match) {
+          await history?.noteMatch(claim.match);
+          queue.mark(job.id, "duplicate");
+          progress.duplicate += 1;
+          void ctx.auditLog.record("media.download.duplicate", {
+            matchKind: claim.match,
+            batch: true,
+            resumed: true
+          });
+          continue;
         }
-
+        const { save } = claim;
+        if (checked) fingerprint = claim.fingerprint;
+        reservationToken = claim.token;
+        save.explain?.();
         queue.mark(job.id, "running");
         progress.enqueued += 1;
-        const result = await downloader({
-          url: job.url,
-          ...(job.fallbackUrls ? { fallbackUrls: job.fallbackUrls } : {}),
-          ...(job.quality ? { quality: job.quality } : {}),
-          ...(job.fallbackQualities ? { fallbackQualities: job.fallbackQualities } : {}),
-          filename: job.filename
-        });
+        const knownQuality = save.request.quality ?? unknownQualityReceipt();
+        const result = await downloader(save.request);
         if (result.deduplicated) {
           if (reservationToken && history) {
             await history.release(reservationToken);
@@ -974,7 +908,7 @@ async function runPersistedJobs(
             .terminal(result.downloadId)
             .then(async (terminal) => {
               if (terminal === "complete") {
-                const quality = sharedDownloadWatcher().receipt(result.downloadId!) ?? job.quality ?? unknownQualityReceipt();
+                const quality = sharedDownloadWatcher().receipt(result.downloadId!) ?? knownQuality;
                 queue.mark(jobId, "completed");
                 queue.setQuality(jobId, quality);
                 if (ctx.settings.media.downloadHistory && history && activeFingerprint) {
@@ -1012,7 +946,7 @@ async function runPersistedJobs(
           progress.started += 1;
           continue;
         } else {
-          const quality = result.quality ?? job.quality ?? unknownQualityReceipt();
+          const quality = result.quality ?? knownQuality;
           queue.mark(job.id, "completed");
           queue.setQuality(job.id, quality);
           if (ctx.settings.media.downloadHistory && history && fingerprint) {
@@ -1037,6 +971,8 @@ async function runPersistedJobs(
           await history.release(reservationToken);
           reservationToken = null;
         }
+        // Stopped before the save began, so it's still queued.
+        if (control.cancelled && error === control.stop.signal.reason) break;
         queue.mark(job.id, "failed", String((error as Error)?.message ?? error));
         progress.failed += 1;
         if (error instanceof DownloadPermissionError) {
@@ -1050,7 +986,7 @@ async function runPersistedJobs(
         void ctx.auditLog.record("media.download.failed", { filename: job.filename, batch: true, resumed: true });
       }
     }
-    if (control.cancelled) {
+    if (control.cancelled && !control.keepsQueue) {
       for (const job of jobs) {
         if (job.status === "queued") {
           queue.cancel(job.id);
@@ -1069,9 +1005,10 @@ async function runPersistedJobs(
   }
 }
 
-function retainedFingerprint(ctx: FeatureContext, job: DownloadJob): MediaFingerprint | undefined {
+/** Goes by the file that was saved. The setting may have changed since. */
+function retainedFingerprint(job: DownloadJob, mime: string | null): MediaFingerprint | undefined {
   return job.kind
-    ? { identityHash: mediaIdentityHash(job.kind, job.url, historyMediaId(ctx, job.url, job.mediaId ?? null)) }
+    ? { identityHash: mediaIdentityHash(job.kind, job.url, historyMediaId(job.url, job.mediaId ?? null, mime)) }
     : undefined;
 }
 
@@ -1082,12 +1019,12 @@ function watchRetainedDownload(
   job: DownloadJob,
   downloadId: number
 ): void {
-  const fingerprint = retainedFingerprint(ctx, job);
   void sharedDownloadWatcher()
     .terminal(downloadId)
     .then(async (terminal) => {
       if (terminal === "complete") {
         const quality = sharedDownloadWatcher().receipt(downloadId) ?? job.quality ?? unknownQualityReceipt();
+        const fingerprint = retainedFingerprint(job, quality.mime);
         queue?.mark(job.id, "completed");
         queue?.setQuality(job.id, quality);
         if (ctx.settings.media.downloadHistory && history && fingerprint) {
@@ -1138,6 +1075,8 @@ function beginBatch(total: number, progress: BatchProgress): ActiveBatch {
     id: `media-${Date.now()}-${++batchSequence}`,
     status: "running",
     cancelled: false,
+    stop: new AbortController(),
+    keepsQueue: false,
     waiters: new Set(),
     progress
   };

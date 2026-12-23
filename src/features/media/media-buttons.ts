@@ -22,12 +22,11 @@ import type { PageBridge } from "../../platform/page-bridge.ts";
 import {
   createDownloader,
   DownloadPermissionError,
-  fingerprintMediaDownload,
   queryExtensionDownload,
   requestDownloadPermissionSurface,
   type Downloader
 } from "./downloader.ts";
-import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
+import { mediaIdentityHash } from "../export/assets.ts";
 import { extractTweet, mediaIdentity, type ExtractedMedia, type ExtractedTweet } from "./extract.ts";
 import { MediaMetadataCache, type CapturedMediaMetadata } from "./media-metadata.ts";
 import { DOWNLOAD_BUTTON_TIMEOUT_MS, sharedDownloadWatcher } from "./download-watch.ts";
@@ -52,7 +51,8 @@ import {
 } from "./yt-dlp-helper.ts";
 import { MediaHistory, type MediaMatchKind } from "./history.ts";
 import { rememberLastDownload } from "./last-download.ts";
-import { gifInstead, historyMediaId, removeGifNotice } from "./gif-save.ts";
+import { claimSave, type SaveItem } from "./claim-save.ts";
+import { expectedMediaId, removeGifNotice } from "./gif-save.ts";
 import { DownloadQueue } from "./queue.ts";
 import { renderFilename } from "./template.ts";
 import { imageFilename, isOriginalImageUrl } from "./urls.ts";
@@ -140,6 +140,8 @@ let pendingContextTarget: PendingContextTarget | undefined;
 let contextMenuListener: ((event: MouseEvent) => void) | undefined;
 let extensionMessageListener: ExtensionMessageListener | undefined;
 let lifecycleGeneration = 0;
+/** Stops saves that haven't reached the browser yet. */
+let saves = new AbortController();
 const buttonResetTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
 export const mediaButtonsFeature: FeatureModule = {
@@ -174,8 +176,8 @@ export const mediaButtonsFeature: FeatureModule = {
         ctx.diagnostics.warn("Aria2 history reconcile skipped", errorDetails(error));
       }
     }
+    saves = new AbortController();
     downloader = createDownloader({
-      convert: (request) => gifInstead(ctx, request),
       integrations: ctx.settings.integrations,
       aria2History,
       onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -210,7 +212,6 @@ export const mediaButtonsFeature: FeatureModule = {
     // immediately without leaking URLs or secrets to the previous endpoint.
     if (appliedIntegrations !== ctx.settings.integrations) {
       downloader = createDownloader({
-        convert: (request) => gifInstead(ctx, request),
         integrations: ctx.settings.integrations,
         ...(aria2History ? { aria2History } : {}),
         onWarn: (message, details) => ctx.diagnostics.warn(message, details)
@@ -304,6 +305,7 @@ export const mediaButtonsFeature: FeatureModule = {
 
   async destroy(ctx) {
     lifecycleGeneration += 1;
+    saves.abort();
     uninstallContextDownload();
     downloadWatcher.stop();
     clearDecorations();
@@ -1321,7 +1323,7 @@ async function handleDownload(
             ? "Queued"
             : outcome.status === "started"
               ? "Started"
-              : successLabel(media)
+              : successLabel(media, outcome.gif === true)
       ),
       icon: outcome.degraded ? "↗" : outcome.status === "started" ? "↓" : "✓",
       className:
@@ -1369,6 +1371,8 @@ interface MediaDownloadOutcome {
   status: "completed" | "started" | "opened" | "history-duplicate" | "aria2-duplicate";
   degraded: boolean;
   matchKind?: MediaMatchKind;
+  /** The file is a GIF, not the MP4 X keeps for it. */
+  gif?: boolean;
 }
 
 async function handlePostDownload(
@@ -1503,73 +1507,48 @@ async function performMediaDownload(
       : null,
     queuedAt: new Date().toISOString()
   });
-  const knownAs = historyMediaId(ctx, target.url, target.mediaId);
-  let fingerprint: MediaFingerprint = {
-    identityHash: mediaIdentityHash(media.kind, target.url, knownAs)
-  };
-  let historyMatch: MediaMatchKind | null = null;
+  const { signal } = saves;
   let reservationToken: string | null = null;
-  let job: ReturnType<typeof activeQueue.enqueue> | undefined;
-  try {
-    if (ctx.settings.media.downloadHistory && !allowQualityUpgrade) {
-      historyMatch = activeHistory.findMatch(fingerprint, false);
-      if (historyMatch) {
-        const reservation = await activeHistory.reserve(fingerprint, false);
-        historyMatch = reservation.match;
-        reservationToken = reservation.token;
-      } else {
-        fingerprint = await fingerprintMediaDownload({
-          kind: media.kind,
-          url: target.url,
-          ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
-          mediaId: knownAs,
-          includePerceptual: ctx.settings.media.perceptualDedup
-        });
-        const reservation = await activeHistory.reserve(
-          fingerprint,
-          ctx.settings.media.perceptualDedup
-        );
-        historyMatch = reservation.match;
-        reservationToken = reservation.token;
-      }
-    }
-
-    if (historyMatch) {
-      await activeHistory.noteMatch(historyMatch);
-      const duplicate = activeQueue.enqueue({
-        url: target.url,
-        ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
-        quality: target.quality,
-        filename,
-        kind: media.kind,
-        mediaId: target.mediaId
-      });
-      activeQueue.mark(duplicate.id, "duplicate");
-      ctx.diagnostics.info("Media skipped because its fingerprint is already in history", {
-        matchKind: historyMatch
-      });
-      void ctx.auditLog.record("media.download.duplicate", { matchKind: historyMatch });
-      return { status: "history-duplicate", degraded: false, matchKind: historyMatch };
-    }
-
-    job = activeQueue.enqueue({
+  const item: SaveItem = {
+    kind: media.kind,
+    mediaId: target.mediaId,
+    request: {
       url: target.url,
       ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
-      ...(target.fallbackQualities ? { fallbackQualities: target.fallbackQualities } : {}),
       quality: target.quality,
-      filename,
-      kind: media.kind,
-      mediaId: target.mediaId,
-      ...(sidecar ? { sidecar } : {})
-    });
-    const activeJob = job;
-    activeQueue.mark(activeJob.id, "running");
+      ...(target.fallbackQualities ? { fallbackQualities: target.fallbackQualities } : {}),
+      filename
+    }
+  };
+  // Queued before anything slow, so a page that closes halfway can pick it up later.
+  const job = activeQueue.enqueue({
+    ...item.request,
+    kind: media.kind,
+    mediaId: target.mediaId,
+    ...(sidecar ? { sidecar } : {})
+  });
+  try {
+    const checked = ctx.settings.media.downloadHistory && !allowQualityUpgrade ? activeHistory : undefined;
+    const claim = await claimSave(ctx, checked, item, signal);
+    if (claim.match) {
+      const { match, gif } = claim;
+      await activeHistory.noteMatch(match);
+      activeQueue.mark(job.id, "duplicate");
+      ctx.diagnostics.info("Media skipped because its fingerprint is already in history", { matchKind: match });
+      void ctx.auditLog.record("media.download.duplicate", { matchKind: match });
+      return { status: "history-duplicate", degraded: false, matchKind: match, gif };
+    }
+    const { save, fingerprint } = claim;
+    reservationToken = claim.token;
+    const knownQuality = save.request.quality ?? target.quality;
+    save.explain?.();
+    activeQueue.mark(job.id, "running");
     const completeConfirmedSave = async (
       via: string,
-      quality: DownloadQualityReceipt = target.quality
+      quality: DownloadQualityReceipt
     ): Promise<void> => {
-      activeQueue.mark(activeJob.id, "completed");
-      activeQueue.setQuality(activeJob.id, quality);
+      activeQueue.mark(job.id, "completed");
+      activeQueue.setQuality(job.id, quality);
       const url = savedUrl(target, quality);
       await rememberLastDownload(ctx.storage, {
         url,
@@ -1594,24 +1573,18 @@ async function performMediaDownload(
         await activeHistory.release(reservationToken);
         reservationToken = null;
       }
-      activeQueue.mark(activeJob.id, "failed", "the browser interrupted this transfer");
+      activeQueue.mark(job.id, "failed", "the browser interrupted this transfer");
       ctx.diagnostics.warn("Media transfer was interrupted", { filename, kind: media.kind });
       void ctx.auditLog.record("media.download.failed", { filename, kind: media.kind });
     };
 
-    const result = await activeDownloader({
-      url: target.url,
-      ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
-      quality: target.quality,
-      ...(target.fallbackQualities ? { fallbackQualities: target.fallbackQualities } : {}),
-      filename
-    });
+    const result = await activeDownloader(save.request);
     if (result.deduplicated) {
       if (reservationToken) {
         await activeHistory.release(reservationToken);
         reservationToken = null;
       }
-      activeQueue.mark(activeJob.id, "duplicate");
+      activeQueue.mark(job.id, "duplicate");
       ctx.diagnostics.info("Media skipped: already queued in Aria2 history", {
         url: target.url
       });
@@ -1626,7 +1599,7 @@ async function performMediaDownload(
         await activeHistory.release(reservationToken);
         reservationToken = null;
       }
-      activeQueue.mark(activeJob.id, "opened", "the browser opened this URL; a saved file was not confirmed");
+      activeQueue.mark(job.id, "opened", "the browser opened this URL; a saved file was not confirmed");
       ctx.diagnostics.info("Media opened without a confirmed save", {
         filename,
         kind: media.kind,
@@ -1645,7 +1618,7 @@ async function performMediaDownload(
     // duplicate-history entry that then refused the retry.
     if (result.pending && result.downloadId !== undefined) {
       const downloadId = result.downloadId;
-      activeQueue.trackDownload(activeJob.id, downloadId);
+      activeQueue.trackDownload(job.id, downloadId);
       onStarted?.();
       const terminalResult = downloadWatcher.terminal(downloadId);
       const terminal = await downloadWatcher.wait(downloadId, DOWNLOAD_BUTTON_TIMEOUT_MS, {
@@ -1667,7 +1640,7 @@ async function performMediaDownload(
         // stay alive so a large transfer cannot become a permanently running orphan.
         void terminalResult.then(async (eventual) => {
           if (eventual === "complete") {
-            await completeConfirmedSave(result.via, downloadWatcher.receipt(downloadId) ?? target.quality);
+            await completeConfirmedSave(result.via, downloadWatcher.receipt(downloadId) ?? knownQuality);
           } else if (eventual === "interrupted") {
             await failInterruptedSave();
           }
@@ -1682,18 +1655,18 @@ async function performMediaDownload(
     const resolvedQuality =
       (result.downloadId !== undefined ? downloadWatcher.receipt(result.downloadId) : undefined) ??
       result.quality ??
-      target.quality;
+      knownQuality;
     await completeConfirmedSave(result.via, resolvedQuality);
-    return { status: "completed", degraded: false };
+    return { status: "completed", degraded: false, gif: save.request.file !== undefined };
   } catch (error) {
     if (reservationToken) {
       await activeHistory.release(reservationToken);
       reservationToken = null;
     }
+    // Aviary was turned off before the save began. It stays queued, and Resume picks it up.
+    if (signal.aborted && error === signal.reason) throw error;
     const needsPermission = error instanceof DownloadPermissionError;
-    if (job) {
-      activeQueue.mark(job.id, "failed", String((error as Error)?.message ?? error));
-    }
+    activeQueue.mark(job.id, "failed", String((error as Error)?.message ?? error));
     ctx.diagnostics.error("Media download failed", errorDetails(error));
     void ctx.auditLog.record("media.download.failed", {
       filename,
@@ -1843,7 +1816,7 @@ function downloadReceipt(
   ctx: FeatureContext
 ): DownloadQualityReceipt | null {
   return history?.findQuality({
-    identityHash: mediaIdentityHash(kind, target.url, historyMediaId(ctx, target.url, target.mediaId))
+    identityHash: mediaIdentityHash(kind, target.url, expectedMediaId(ctx, target.url, target.mediaId))
   }) ?? null;
 }
 
@@ -2024,9 +1997,9 @@ function extensionForSubtitle(mime: string, url: string): string {
   return "vtt";
 }
 
-function successLabel(media: ExtractedMedia): string {
+function successLabel(media: ExtractedMedia, gif: boolean): string {
+  if (gif) return "GIF saved";
   if (media.kind === "thumbnail") return "Got it";
-  if (media.kind === "video") return media.video?.isGif ? "GIF saved" : "Saved";
   if (media.kind === "audio") return "Audio saved";
   if (media.kind === "subtitle") return "Captions saved";
   return "Saved";

@@ -115,7 +115,8 @@ import {
   retryFailedMediaJobs,
   previewCapturedMediaBatch,
   runCapturedMediaBatch,
-  runMediaBatch
+  runMediaBatch,
+  suspendMediaBatch
 } from "../media/batch-downloader.ts";
 import { LocalSearchIndex } from "../library/local-search.ts";
 import { buildMarkdownReport } from "../library/reports.ts";
@@ -1512,6 +1513,7 @@ export const controlCenterFeature: FeatureModule = {
     // features is being torn down in the same pass, so putting them back would leave features
     // running that nothing is left to destroy.
     bisect.forget();
+    suspendMediaBatch();
     // The digest is opened from this panel and lives on <body> with its own stylesheet, so this is
     // the teardown that owns it.
     closeCatchUpDigest();

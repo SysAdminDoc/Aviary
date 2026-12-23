@@ -25,6 +25,8 @@ import { imageFilename, isOriginalImageUrl, normalizeImageUrl } from "./urls.ts"
 
 export interface DownloadRequest {
   url: string;
+  /** A file made on this page. It's saved in place of what's at `url`. */
+  file?: Blob;
   /** Ordered lower-quality candidates used only when the preferred transfer fails. */
   fallbackUrls?: string[];
   filename: string;
@@ -80,6 +82,8 @@ export const MEDIA_FINGERPRINT_TIMEOUT_MS = 1_500;
 const GM_DOWNLOAD_TIMEOUT_MS = 30_000;
 /** Bounds an extension `AVIARY_DOWNLOAD` handoff when the worker stalls or the browser blocks it. */
 const EXTENSION_HANDOFF_TIMEOUT_MS = 15_000;
+/** Long enough for the browser to have started saving a file made on this page. */
+const MADE_FILE_LIFETIME_MS = 60_000;
 
 /** Code shared with the background worker so both sides agree on the failure. */
 export const DOWNLOAD_PERMISSION_CODE = "downloads-permission-missing";
@@ -427,11 +431,9 @@ type ExtensionAttempt =
   | { status: "ok"; id?: number; pending?: boolean }
   | { status: "unavailable" }
   | { status: "needs-permission" }
-  | { status: "failed"; error: string };
+  | { status: "failed"; error: string; timedOut?: true };
 
 export interface DownloaderOptions {
-  /** Makes another file to save from what a request names, or returns null to save it as it is. */
-  convert?: (request: DownloadRequest) => Promise<DownloadRequest | null>;
   integrations?: IntegrationSettings;
   aria2History?: Aria2History;
   /**
@@ -507,8 +509,7 @@ interface GmDownloadOptions {
 
 export function createDownloader(options: DownloaderOptions = {}): Downloader {
   return async (request: DownloadRequest) => {
-    const converted = await options.convert?.(request);
-    if (converted) return saveMadeFile(converted, options.handoffTimeoutMs);
+    if (request.file) return saveMadeFile(request, request.file, options.handoffTimeoutMs);
     if (options.integrations) {
       const aria = options.integrations.aria2;
       const originals = [request.url, ...(request.fallbackUrls ?? []).filter(isOriginalImageUrl)];
@@ -588,12 +589,24 @@ function acceptedByExtension(attempt: Extract<ExtensionAttempt, { status: "ok" }
  * Saves a file made on this page. The browser's download API can put it in a folder and say when
  * it's done, but Firefox won't take a page's file there, and a link needs no permission.
  */
-async function saveMadeFile(request: DownloadRequest, timeoutMs?: number): Promise<DownloaderResult> {
-  const attempt = await tryExtensionDownload(request, timeoutMs);
-  const quality = request.quality ? { quality: request.quality } : {};
-  if (attempt.status === "ok") return { ...acceptedByExtension(attempt), ...quality };
-  triggerAnchor(request);
-  return { ok: true, via: "anchor", ...quality };
+async function saveMadeFile(
+  { filename, quality }: DownloadRequest,
+  file: Blob,
+  timeoutMs?: number
+): Promise<DownloaderResult> {
+  const url = URL.createObjectURL(file);
+  const made: DownloadRequest = { url, filename, ...(quality ? { quality } : {}) };
+  try {
+    const attempt = await tryExtensionDownload(made, timeoutMs);
+    const receipt = quality ? { quality } : {};
+    if (attempt.status === "ok") return { ...acceptedByExtension(attempt), ...receipt };
+    // The browser may still be about to save it, and a link as well would make two.
+    if (attempt.status === "failed" && attempt.timedOut) throw new Error(attempt.error);
+    triggerAnchor(made);
+    return { ok: true, via: "anchor", ...receipt };
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), MADE_FILE_LIFETIME_MS);
+  }
 }
 
 /**
@@ -734,7 +747,8 @@ async function tryExtensionDownload(
     if (raced === "__timeout__") {
       return {
         status: "failed",
-        error: "The browser did not respond to the download request in time."
+        error: "The browser did not respond to the download request in time.",
+        timedOut: true
       };
     }
     const response = raced;

@@ -47,6 +47,7 @@ before(async () => {
       `export { mediaButtonsFeature, getMediaQueue, ingestMediaMetadata } from ${JSON.stringify(abs("src/features/media/media-buttons.ts"))};`,
       `export { sharedDownloadWatcher } from ${JSON.stringify(abs("src/features/media/download-watch.ts"))};`,
       `export { DownloadPermissionError, createDownloader } from ${JSON.stringify(abs("src/features/media/downloader.ts"))};`,
+      `export { controlCenterFeature } from ${JSON.stringify(abs("src/features/core/control-center.ts"))};`,
       `export { TokenBucket } from ${JSON.stringify(abs("src/platform/rate-limit.ts"))};`,
       // The page bundle carries its own copy of the outbound policy, and nothing is permitted
       // until one is installed. The cases below drive a configured integration, so they say so.
@@ -257,116 +258,121 @@ test("the original-image preference reaches the URL the batch actually asks for"
   );
 });
 
-test("a late high-quality observation updates an unstarted queued batch target", async () => {
-  const observed = await page.evaluate(async () => {
-    const originalBody = document.body.innerHTML;
-    const poster = "https://pbs.twimg.com/media/late-quality?format=jpg&name=small";
-    const lowUrl = "https://video.twimg.com/ext_tw_video/late/pu/vid/640x360/low.mp4";
-    const highUrl = "https://video.twimg.com/ext_tw_video/late/pu/vid/1920x1080/high.mp4";
-    const payload = (variants) => JSON.stringify({
-      data: {
-        tweetResult: {
-          rest_id: "late-quality",
-          legacy: {
-            extended_entities: {
-              media: [{
-                type: "video",
-                media_key: "7_late-quality",
-                preview_image_url_https: poster,
-                video_info: { variants }
-              }]
+for (const [id, downloadHistory] of [["late-quality", false], ["late-remembered", true]]) {
+  test(`a late high-quality observation updates an unstarted queued batch target, history ${downloadHistory ? "on" : "off"}`, async () => {
+    const observed = await page.evaluate(async ({ id, downloadHistory }) => {
+      const originalBody = document.body.innerHTML;
+      const poster = `https://pbs.twimg.com/media/${id}?format=jpg&name=small`;
+      const lowUrl = `https://video.twimg.com/ext_tw_video/${id}/pu/vid/640x360/low.mp4`;
+      const highUrl = `https://video.twimg.com/ext_tw_video/${id}/pu/vid/1920x1080/high.mp4`;
+      const payload = (variants) => JSON.stringify({
+        data: {
+          tweetResult: {
+            rest_id: id,
+            legacy: {
+              extended_entities: {
+                media: [{
+                  type: "video",
+                  media_key: `7_${id}`,
+                  preview_image_url_https: poster,
+                  video_info: { variants }
+                }]
+              }
             }
           }
         }
-      }
-    });
-    document.body.innerHTML = `
-      <main data-testid="primaryColumn">
-        <article data-testid="tweet">
-          <a href="/alice/status/late-quality"><time datetime="2026-09-06T10:00:00.000Z">now</time></a>
-          <div data-testid="User-Name"><a href="/alice">@alice</a></div>
-          <div data-testid="videoPlayer"><video poster="${poster}" src="blob:https://x.com/late-quality"></video></div>
-        </article>
-      </main>`;
-    const settings = AviaryBatch.cloneSettings(AviaryBatch.DEFAULT_SETTINGS);
-    settings.media.buttons = true;
-    settings.media.downloadHistory = false;
-    const stored = new Map();
-    const storage = {
-      async get(key, fallback) {
-        return stored.has(key) ? structuredClone(stored.get(key)) : structuredClone(fallback);
-      },
-      async set(key, value) {
-        stored.set(key, structuredClone(value));
-      },
-      async remove(key) {
-        stored.delete(key);
-      }
-    };
-    const attempts = [];
-    globalThis.chrome = {
-      runtime: {
-        id: "aviary-test",
-        onMessage: { addListener() {}, removeListener() {} },
-        async sendMessage(message) {
-          if (message.url) attempts.push(message.url);
-          return { ok: true };
-        }
-      }
-    };
-    AviaryBatch.ingestMediaMetadata(payload([{
-      content_type: "video/mp4",
-      url: lowUrl,
-      width: 640,
-      height: 360,
-      bitrate: 500000
-    }]));
-    const ctx = {
-      settings,
-      route: { surface: "home", path: "/home" },
-      storage,
-      limiter: {
-        release: null,
-        async waitForToken() {
-          await new Promise((resolve) => { this.release = resolve; });
-        }
-      },
-      auditLog: { async record() {} },
-      diagnostics: { info() {}, warn() {}, error() {} }
-    };
-    try {
-      await AviaryBatch.mediaButtonsFeature.init(ctx);
-      const batch = AviaryBatch.runMediaBatch(ctx, { filterKind: "video" });
-      while (!ctx.limiter.release) await new Promise((resolve) => setTimeout(resolve, 0));
-      AviaryBatch.ingestMediaMetadata(payload([
-        {
-          content_type: "video/mp4",
-          url: lowUrl,
-          width: 640,
-          height: 360,
-          bitrate: 500000
+      });
+      document.body.innerHTML = `
+        <main data-testid="primaryColumn">
+          <article data-testid="tweet">
+            <a href="/alice/status/${id}"><time datetime="2026-09-06T10:00:00.000Z">now</time></a>
+            <div data-testid="User-Name"><a href="/alice">@alice</a></div>
+            <div data-testid="videoPlayer"><video poster="${poster}" src="blob:https://x.com/${id}"></video></div>
+          </article>
+        </main>`;
+      const settings = AviaryBatch.cloneSettings(AviaryBatch.DEFAULT_SETTINGS);
+      settings.media.buttons = true;
+      settings.media.downloadHistory = downloadHistory;
+      const stored = new Map();
+      const storage = {
+        async get(key, fallback) {
+          return stored.has(key) ? structuredClone(stored.get(key)) : structuredClone(fallback);
         },
-        {
-          content_type: "video/mp4",
-          url: highUrl,
-          width: 1920,
-          height: 1080,
-          bitrate: 8000000
+        async set(key, value) {
+          stored.set(key, structuredClone(value));
+        },
+        async remove(key) {
+          stored.delete(key);
         }
-      ]));
-      ctx.limiter.release();
-      const result = await batch;
-      return { attempts, result, queued: stored.get("aviary.media.queue.v1") };
-    } finally {
-      await AviaryBatch.mediaButtonsFeature.destroy(ctx);
-      document.body.innerHTML = originalBody;
+      };
+      const attempts = [];
+      globalThis.chrome = {
+        runtime: {
+          id: "aviary-test",
+          onMessage: { addListener() {}, removeListener() {} },
+          async sendMessage(message) {
+            if (message.url) attempts.push(message.url);
+            return { ok: true };
+          }
+        }
+      };
+      AviaryBatch.ingestMediaMetadata(payload([{
+        content_type: "video/mp4",
+        url: lowUrl,
+        width: 640,
+        height: 360,
+        bitrate: 500000
+      }]));
+      const ctx = {
+        settings,
+        route: { surface: "home", path: "/home" },
+        storage,
+        limiter: {
+          release: null,
+          async waitForToken() {
+            await new Promise((resolve) => { this.release = resolve; });
+          }
+        },
+        auditLog: { async record() {} },
+        diagnostics: { info() {}, warn() {}, error() {} }
+      };
+      try {
+        await AviaryBatch.mediaButtonsFeature.init(ctx);
+        const batch = AviaryBatch.runMediaBatch(ctx, { filterKind: "video" });
+        while (!ctx.limiter.release) await new Promise((resolve) => setTimeout(resolve, 0));
+        AviaryBatch.ingestMediaMetadata(payload([
+          {
+            content_type: "video/mp4",
+            url: lowUrl,
+            width: 640,
+            height: 360,
+            bitrate: 500000
+          },
+          {
+            content_type: "video/mp4",
+            url: highUrl,
+            width: 1920,
+            height: 1080,
+            bitrate: 8000000
+          }
+        ]));
+        ctx.limiter.release();
+        const result = await batch;
+        return { attempts, result, queued: stored.get("aviary.media.queue.v1"), history: stored.get("aviary.media.history.v1") };
+      } finally {
+        await AviaryBatch.mediaButtonsFeature.destroy(ctx);
+        document.body.innerHTML = originalBody;
+      }
+    }, { id, downloadHistory });
+
+    assert.equal(observed.result.downloaded, 1);
+    assert.deepEqual(observed.attempts, [`https://video.twimg.com/ext_tw_video/${id}/pu/vid/1920x1080/high.mp4`]);
+    assert.equal(observed.queued.jobs[0].url, observed.attempts[0]);
+    if (downloadHistory) {
+      assert.deepEqual([observed.history.entries.length, observed.history.reservations], [1, []], "the claim on the low-quality file is given back");
     }
   });
-
-  assert.equal(observed.result.downloaded, 1);
-  assert.deepEqual(observed.attempts, ["https://video.twimg.com/ext_tw_video/late/pu/vid/1920x1080/high.mp4"]);
-  assert.equal(observed.queued.jobs[0].url, observed.attempts[0]);
-});
+}
 
 test("a captured-library batch checkpoints every task before media handoff and originates no GraphQL", async () => {
   const observed = await page.evaluate(async () => {
@@ -987,4 +993,61 @@ test("only the selected ids reach the queue", async () => {
   // a selection the same records produce three, so two is a decision rather than a coincidence.
   assert.equal(outcome.selected, 2, "an item nobody ticked must not be queued");
   assert.equal(outcome.everything, 3, "control: with no selection the whole result set still runs");
+});
+
+test("turning Aviary off stops a running batch, and its files wait for Resume", async () => {
+  const observed = await page.evaluate(async () => {
+    const settings = AviaryBatch.cloneSettings(AviaryBatch.DEFAULT_SETTINGS);
+    settings.media.downloadHistory = false;
+    settings.jobs.concurrentDownloads = 1;
+    const stored = new Map();
+    const sent = [];
+    globalThis.chrome = {
+      runtime: { async sendMessage(message) { sent.push(message.url); return { ok: true }; } }
+    };
+    let draws = 0;
+    let reachedThird;
+    const third = new Promise((resolve) => { reachedThird = resolve; });
+    let goOn;
+    const held = new Promise((resolve) => { goOn = resolve; });
+    const ctx = {
+      settings,
+      route: { surface: "home", path: "/home" },
+      storage: {
+        get: async (key, fallback) => structuredClone(stored.has(key) ? stored.get(key) : fallback),
+        set: async (key, value) => void stored.set(key, structuredClone(value)),
+        remove: async (key) => void stored.delete(key)
+      },
+      limiter: {
+        async waitForToken() {
+          draws += 1;
+          if (draws < 3) return;
+          reachedThird();
+          await held;
+        }
+      },
+      auditLog: { async record() {} },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    await AviaryBatch.mediaButtonsFeature.init(ctx);
+    const batch = AviaryBatch.runMediaBatch(ctx);
+    await third;
+    // The order the app closes in: the panel first, then every feature.
+    await AviaryBatch.controlCenterFeature.destroy(ctx);
+    await AviaryBatch.mediaButtonsFeature.destroy(ctx);
+    goOn();
+    const { total, downloaded, failed, cancelled } = await batch;
+    const jobs = stored.get("aviary.media.queue.v1").jobs.map(({ status }) => status);
+    return { total, downloaded, failed, cancelled, sent: new Set(sent).size, jobs };
+  });
+
+  assert.ok(observed.total > 3, `the fixture must offer work, saw ${observed.total}`);
+  assert.deepEqual(
+    [observed.sent, observed.downloaded, observed.failed, observed.cancelled],
+    [2, 2, 0, true],
+    "nothing may be sent once Aviary is off"
+  );
+  assert.deepEqual(observed.jobs, [
+    "completed", "completed", ...Array(observed.total - 2).fill("queued")
+  ]);
 });

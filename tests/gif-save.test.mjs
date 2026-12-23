@@ -42,9 +42,9 @@ before(async () => {
       `export { convertGifOffThread } from ${JSON.stringify(abs("src/features/media/gif-worker-client.ts"))};`,
       `export { convertMp4ToGif } from ${JSON.stringify(abs("src/features/media/gif-convert.ts"))};`,
       `export { createDownloader } from ${JSON.stringify(abs("src/features/media/downloader.ts"))};`,
-      `export { gifInstead } from ${JSON.stringify(abs("src/features/media/gif-save.ts"))};`,
+      `export { prepareSave } from ${JSON.stringify(abs("src/features/media/gif-save.ts"))};`,
       `export { mediaButtonsFeature } from ${JSON.stringify(abs("src/features/media/media-buttons.ts"))};`,
-      `export { previewCapturedMediaBatch, retryFailedMediaJobs, runMediaBatch } from ${JSON.stringify(abs("src/features/media/batch-downloader.ts"))};`,
+      `export { cancelMediaBatch, previewCapturedMediaBatch, resumePendingMediaJobs, retryFailedMediaJobs, runMediaBatch, suspendMediaBatch } from ${JSON.stringify(abs("src/features/media/batch-downloader.ts"))};`,
       `export { DEFAULT_SETTINGS, cloneSettings, normalizeSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};`
     ].join("\n"),
     "utf8"
@@ -54,7 +54,8 @@ before(async () => {
   const workers = {
     real: worker.outputFiles[0].text,
     tooLarge: 'onmessage = () => postMessage({ error: { name: "GifTooLargeError", message: "too large" } });',
-    broken: "throw new Error('no');"
+    broken: "throw new Error('no');",
+    stuck: "onmessage = () => {};"
   };
   for (const [name, source] of Object.entries(workers)) {
     bundles[name] = path.join(temp, `${name}.js`);
@@ -88,6 +89,7 @@ async function open({ worker = "real", on = true, served = clip } = {}) {
     headers: { "access-control-allow-origin": "https://x.com" },
     body: served
   }));
+  if (!served) await page.route("https://video.twimg.com/**", () => {});
   await page.addInitScript({ path: bundles[worker] });
   await page.goto("https://x.com/home");
   await page.evaluate((convertGifs) => {
@@ -106,10 +108,32 @@ async function open({ worker = "real", on = true, served = clip } = {}) {
         remove: async (key) => void stored.delete(key)
       },
       auditLog: { async record() {} },
-      limiter: { async waitForToken() {} },
+      limiter: { waited: 0, async waitForToken() { this.waited += 1; } },
       requestApply() {},
       diagnostics: { info() {}, warn: (message) => warnings.push(message), error: (message, details) => warnings.push(`${message} ${JSON.stringify(details)}`) }
     };
+    // Every way of saving prepares the file first and hands it over after.
+    window.prepare = (request) => Aviary.prepareSave(ctx, request, new AbortController().signal);
+    window.save = async (request) => {
+      const { request: ready, explain } = await prepare(request);
+      explain?.();
+      return Aviary.createDownloader()(ready);
+    };
+    window.showPost = async () => {
+      document.body.innerHTML = `<article data-testid="tweet">
+        <div data-testid="User-Name"><a href="/alice">@alice</a><a href="/alice/status/1900000000000000001"><time datetime="2026-12-01T10:00:00.000Z"></time></a></div>
+        <div data-testid="tweetText">a loop</div>
+        <div data-testid="videoPlayer" style="width:400px;height:260px"><div data-testid="videoComponent"><video src="https://video.twimg.com/tweet_video/GkQxyz123.mp4" style="width:400px;height:260px"></video></div></div>
+        <div role="group"><button data-testid="reply">Reply</button></div></article>`;
+      await Aviary.mediaButtonsFeature.init(ctx);
+      await Aviary.mediaButtonsFeature.apply(ctx, document);
+    };
+    window.press = () => document.querySelector('[data-av-media-button="video"]').click();
+    window.shown = () => {
+      const button = document.querySelector('[data-av-media-button="video"]');
+      return `${button.textContent} (${button.getAttribute("aria-label")})`;
+    };
+    window.jobs = () => ctx.storage.stored.get("aviary.media.queue.v1").jobs.map(({ status }) => status);
     window.toast = () => document.querySelector("#av-feature-toast")?.shadowRoot.querySelector(".av-ftoast-text")?.textContent ?? null;
   }, on);
   return page;
@@ -176,7 +200,7 @@ test("a GIF post saves as a looping GIF with the clip's frames, times and colors
     // The page itself can't decode or encode, so only a worker can have done it.
     delete window.VideoDecoder;
     delete window.OffscreenCanvas;
-    window.result = await Aviary.createDownloader({ convert: (request) => Aviary.gifInstead(ctx, request) })({
+    window.result = await save({
       url,
       filename: "alice/alice_190.mp4",
       quality: { label: "best-direct", width: 96, height: 64, bitrate: 0, mime: "video/mp4", codec: null, codecSource: null, playbackProven: true }
@@ -239,7 +263,7 @@ test("a clip that can't become a GIF says so and saves the MP4", async () => {
     const saves = await page.evaluate(async (url) => {
       const saves = [];
       window.GM_download = (request) => { saves.push([request.url, request.name]); request.onload(); };
-      const result = await Aviary.createDownloader({ convert: (request) => Aviary.gifInstead(ctx, request) })({ url, filename: "alice_190.mp4" });
+      const result = await save({ url, filename: "alice_190.mp4" });
       return [result.via, saves];
     }, CLIP);
     assert.deepEqual(saves, ["gm", [[CLIP, "alice_190.mp4"]]], says);
@@ -281,7 +305,11 @@ test("a browser that hides canvas pixels saves the MP4, not a picture of noise",
   await writeFile(worker, source.replace(marker, `new Blob([${JSON.stringify(hides)} + source]`), "utf8");
   bundles.hiddenCanvas = worker;
   const page = await open({ worker: "hiddenCanvas" });
-  assert.equal(await page.evaluate((url) => Aviary.gifInstead(ctx, { url, filename: "a.mp4" }), CLIP), null);
+  assert.equal(await page.evaluate(async (url) => {
+    const { request, explain } = await prepare({ url, filename: "a.mp4" });
+    explain();
+    return request.file;
+  }, CLIP), undefined);
   assert.match(await page.evaluate(() => toast()), /couldn't be converted/);
   await page.close();
 });
@@ -295,9 +323,10 @@ test("only GIF posts are converted, and only with the setting on", async () => {
     "https://pbs.twimg.com/tweet_video_thumb/GkQxyz123.jpg",
     "https://example.com/tweet_video/GkQxyz123.mp4"
   ];
-  assert.deepEqual(await page.evaluate((urls) => Promise.all(urls.map((url) => Aviary.gifInstead(ctx, { url, filename: "a.mp4" }))), others), [null, null, null]);
+  const prepared = (urls) => page.evaluate((urls) => Promise.all(urls.map((url) => prepare({ url, filename: "a.mp4" }))), urls);
+  assert.deepEqual(await prepared(others), others.map((url) => ({ request: { url, filename: "a.mp4" } })));
   await page.evaluate(() => { ctx.settings.media.convertGifs = false; });
-  assert.equal(await page.evaluate((url) => Aviary.gifInstead(ctx, { url, filename: "a.mp4" }), CLIP), null);
+  assert.deepEqual(await prepared([CLIP]), [{ request: { url: CLIP, filename: "a.mp4" } }]);
   assert.deepEqual([asked, await page.evaluate(() => toast())], [[], null]);
   assert.deepEqual(
     await page.evaluate(() => [{}, { convertGifs: true }, { convertGifs: "yes" }].map((media) => Aviary.normalizeSettings({ media }).media.convertGifs)),
@@ -314,7 +343,7 @@ test("in the extension the browser saves it to its folder, or a link does when i
       sent.push({ ...message, bytes: (await (await fetch(message.url)).arrayBuffer()).byteLength });
       return reply;
     } } };
-    const result = await Aviary.createDownloader({ convert: (request) => Aviary.gifInstead(ctx, request) })({ url, filename: "alice/190.mp4", fallbackUrls: [] });
+    const result = await save({ url, filename: "alice/190.mp4", fallbackUrls: [] });
     return { result, sent };
   }, { url: CLIP, reply });
 
@@ -333,18 +362,12 @@ test("in the extension the browser saves it to its folder, or a link does when i
 
 test("a post's Download saves the GIF, and one saved as MP4 before isn't a duplicate", async () => {
   const page = await open({ on: false });
-  await page.evaluate(async (url) => {
-    document.body.innerHTML = `<article data-testid="tweet">
-      <div data-testid="User-Name"><a href="/alice">@alice</a><a href="/alice/status/1900000000000000001"><time datetime="2026-12-01T10:00:00.000Z"></time></a></div>
-      <div data-testid="tweetText">a loop</div>
-      <div data-testid="videoPlayer" style="width:400px;height:260px"><div data-testid="videoComponent"><video src="${url}" style="width:400px;height:260px"></video></div></div>
-      <div role="group"><button data-testid="reply">Reply</button></div></article>`;
+  await page.evaluate(async () => {
     ctx.settings.media.sidecarFormat = "json";
     window.mp4s = [];
     window.GM_download = (request) => { mp4s.push(request.name); request.onload(); };
-    await Aviary.mediaButtonsFeature.init(ctx);
-    await Aviary.mediaButtonsFeature.apply(ctx, document);
-  }, CLIP);
+    await showPost();
+  });
   const button = () => page.locator('[data-av-media-button="video"]');
   const names = [];
   page.on("download", (download) => names.push(download.suggestedFilename()));
@@ -389,7 +412,9 @@ test("a post's Download saves the GIF, and one saved as MP4 before isn't a dupli
   await downloads(5);
   assert.ok(names.slice(3).includes("alice_1900000000000000001_01.gif"));
   const again = () => page.evaluate(() => Aviary.runMediaBatch(ctx).then(({ downloaded, duplicate }) => ({ downloaded, duplicate })));
+  const waited = await page.evaluate(() => ctx.limiter.waited);
   assert.deepEqual(await again(), { downloaded: 0, duplicate: 1 });
+  assert.equal(await page.evaluate(() => ctx.limiter.waited), waited, "nothing is sent for it, so it takes no turn");
   await page.evaluate(() => { ctx.settings.media.convertGifs = false; });
   assert.deepEqual(await again(), { downloaded: 1, duplicate: 0 }, "the MP4 isn't saved yet");
   assert.deepEqual(await page.evaluate(() => warnings), []);
@@ -404,13 +429,10 @@ test("a failed MP4 save that's tried again comes out as a GIF, and the review li
   ]).items.map(({ filename }) => filename), media);
   assert.deepEqual(await name(), ["alice_1900000000000000001_01.mp4"]);
 
-  await page.evaluate(async (url) => {
-    await Aviary.mediaButtonsFeature.init(ctx);
-    document.body.innerHTML = `<article data-testid="tweet">
-      <div data-testid="User-Name"><a href="/alice">@alice</a><a href="/alice/status/1900000000000000001"><time datetime="2026-12-01T10:00:00.000Z"></time></a></div>
-      <div data-testid="videoPlayer"><div data-testid="videoComponent"><video src="${url}"></video></div></div></article>`;
+  await page.evaluate(async () => {
+    await showPost();
     window.GM_download = (request) => request.onload();
-  }, CLIP);
+  });
   const run = (which) => page.evaluate((which) => Aviary[which](ctx).then(({ downloaded, duplicate, failed }) => ({ downloaded, duplicate, failed })), which);
   // Saved once as an MP4, then saved again with the history off, which fails.
   assert.deepEqual(await run("runMediaBatch"), { downloaded: 1, duplicate: 0, failed: 0 });
@@ -456,7 +478,11 @@ test("the clip's frames are read as ffprobe reads them, and a damaged file is re
     ["sound only", changed("vide", (view, at) => view.setUint8(at, 0x73)), /no video track/],
     ["a million frames", changed("stsz", (view, at) => view.setUint32(at + 12, 1_000_000)), /unexpected number/],
     ["a frame outside the file", changed("stco", (view, at) => view.setUint32(at + 12, 0xfffffff0)), /cut short/],
-    ["a box larger than its parent", changed("stbl", (view, at) => view.setUint32(at - 4, 0x7fffffff)), /damaged/]
+    ["a box larger than its parent", changed("stbl", (view, at) => view.setUint32(at - 4, 0x7fffffff)), /damaged/],
+    // Both of these can keep a reader going round for as long as the file likes.
+    ["no frames in a chunk", changed("stsc", (view, at) => view.setUint32(at + 16, 0)), /damaged/],
+    ["thousands of empty boxes", Buffer.concat([...Array(2000).fill(Buffer.from([0, 0, 0, 8, 0x66, 0x72, 0x65, 0x65])), clip]), /damaged/],
+    ["a chunk numbered 0", changed("stsc", (view, at) => view.setUint32(at + 12, 0)), /damaged/]
   ]) {
     assert.throws(() => readMp4Video(bytes), says, name);
   }
@@ -471,4 +497,207 @@ test("frames too short to be shown are left out without moving the others", asyn
   // X's clips end on a frame of 1 ms.
   assert.deepEqual(starts([0, 0.5, 1], 1.001), [0, 50]);
   assert.deepEqual(starts([0], 0.001), [0]);
+});
+
+test("a clip whose last picture comes late keeps every frame and its pause", async () => {
+  const { readMp4Video } = await importSourceModule("src/features/media/mp4-samples.ts");
+  // The last picture up, at 1.14 s, isn't the last to decode. Two seconds are added to its wait,
+  // which the frames' decoding times know nothing about: they still add up to 1.24 s.
+  const late = Buffer.from(clip);
+  const at = clip.lastIndexOf("ctts", PACKETS[0][2]) + 12 + 9 * 8;
+  assert.deepEqual([late.readUInt32BE(at), late.readUInt32BE(at + 4)], [1, 300]);
+  late.writeUInt32BE(2300, at + 4);
+  assert.equal(readMp4Video(new Uint8Array(late)).duration, 3.24);
+
+  const page = await open({ served: late });
+  const { bytes } = await saved(page, () => page.evaluate((url) => save({ url, filename: "late.mp4" }), CLIP));
+  const { frames } = await readGif(page, bytes, []);
+  assert.deepEqual(frames.map(({ lasts }) => lasts), [120, 120, 60, 120, 120, 60, 120, 120, 60, 120, 2120, 100]);
+  await page.close();
+});
+
+test("a page that reloads halfway through a GIF still owes it", async () => {
+  const halfway = await open({ worker: "stuck" });
+  await halfway.evaluate(async () => {
+    await showPost();
+    press();
+  });
+  await halfway.waitForEvent("worker");
+  await halfway.waitForFunction(() => ctx.storage.stored.has("aviary.media.queue.v1"));
+  const left = await halfway.evaluate(() => [...ctx.storage.stored]);
+  assert.deepEqual(await halfway.evaluate(() => jobs()), ["queued"]);
+  await halfway.close();
+
+  const page = await open();
+  await page.evaluate(async (left) => {
+    for (const [key, value] of left) ctx.storage.stored.set(key, value);
+    await showPost();
+  }, left);
+  assert.equal(await page.evaluate(() => document.querySelector('[data-av-media-button="video"]').hasAttribute("data-av-downloaded")), false);
+  let result;
+  const file = await saved(page, async () => { result = await page.evaluate(() => Aviary.resumePendingMediaJobs(ctx)); });
+  assert.deepEqual([file.name, result.downloaded, result.duplicate], ["alice_1900000000000000001_01.gif", 1, 0]);
+  const asked = [];
+  page.on("request", (request) => { if (request.resourceType() === "fetch") asked.push(request.url()); });
+  await page.evaluate(() => press());
+  await page.waitForFunction(() => /GIF saved.*Skipped/.test(shown()), null, { timeout: 4000 });
+  assert.deepEqual(asked, [], "a GIF that's saved isn't made again to find that out");
+
+  // Another tab clears the history, which this one has only read.
+  await page.evaluate(() => { for (const key of ctx.storage.stored.keys()) if (/history/.test(key)) ctx.storage.stored.delete(key); });
+  await page.waitForFunction(() => !document.querySelector('[data-av-media-button="video"]').disabled);
+  assert.equal((await saved(page, () => page.evaluate(() => press()))).name, "alice_1900000000000000001_01.gif");
+  await page.close();
+});
+
+test("an MP4 saved in a GIF's place is remembered as the MP4", async () => {
+  const page = await open({ worker: "broken" });
+  const pressed = async (says) => {
+    await page.waitForFunction(() => !document.querySelector('[data-av-media-button="video"]').disabled, null, { timeout: 8000 });
+    await page.evaluate(() => press());
+    await page.waitForFunction((says) => shown().includes(says), says, { timeout: 8000 });
+  };
+  await page.evaluate(async () => {
+    window.mp4s = [];
+    window.GM_download = (request) => { mp4s.push(request.name); request.onload(); };
+    await showPost();
+  });
+  await pressed("Saved");
+  assert.doesNotMatch(await page.evaluate(() => shown()), /GIF/, "no GIF was saved");
+  assert.match(await page.evaluate(() => toast()), /Saving the MP4 instead/);
+
+  // The history knows the MP4, so a second try that ends in the same MP4 saves and says nothing.
+  await page.evaluate(() => document.querySelector("#av-feature-toast").remove());
+  await pressed("Skipped");
+  assert.deepEqual(await page.evaluate(() => [mp4s.length, toast(), shown().includes("GIF")]), [1, null, false]);
+  await page.evaluate(() => { ctx.settings.media.convertGifs = false; });
+  await pressed("Skipped");
+  assert.equal(await page.evaluate(() => mp4s.length), 1);
+  assert.deepEqual(await page.evaluate(async () => {
+    Object.assign(ctx.settings.media, { convertGifs: true, downloadHistory: false });
+    const { downloaded } = await Aviary.runMediaBatch(ctx);
+    return [downloaded, mp4s.length, toast()];
+  }), [1, 2, "This GIF couldn't be converted. Saving the MP4 instead."], "a batch says so too");
+  const left = await page.evaluate(() => [...ctx.storage.stored]);
+  await page.close();
+
+  // Once it can be made, the GIF isn't taken for the MP4.
+  const able = await open();
+  const { name } = await saved(able, () => able.evaluate(async (left) => {
+    for (const [key, value] of left) ctx.storage.stored.set(key, value);
+    await showPost();
+    press();
+  }, left));
+  assert.equal(name, "alice_1900000000000000001_01.gif");
+  await able.waitForFunction(() => shown().includes("GIF saved"), null, { timeout: 4000 });
+  await able.close();
+});
+
+test("turning Aviary off stops a GIF being made, and its job waits for Resume", async () => {
+  const page = await open({ worker: "stuck" });
+  const started = page.waitForEvent("worker");
+  await page.evaluate(async () => {
+    await showPost();
+    press();
+  });
+  const worker = await started;
+  const ended = worker.waitForEvent("close");
+  await page.evaluate(() => Aviary.mediaButtonsFeature.destroy(ctx));
+  await ended;
+  await page.waitForTimeout(100);
+  assert.deepEqual(await page.evaluate(() => [jobs(), toast(), warnings]), [["queued"], null, []]);
+  await page.close();
+});
+
+test("a stopped batch ends the GIF it's making: Cancel drops the rest, turning off keeps it", async () => {
+  for (const [stop, status] of [["cancelMediaBatch", "cancelled"], ["suspendMediaBatch", "queued"]]) {
+    const page = await open({ worker: "stuck" });
+    await page.evaluate(() => showPost());
+    const started = page.waitForEvent("worker");
+    await page.evaluate(() => { window.batch = Aviary.runMediaBatch(ctx); });
+    const ended = (await started).waitForEvent("close");
+    const result = await page.evaluate(async (stop) => {
+      Aviary[stop]();
+      const { cancelled, downloaded, failed } = await batch;
+      return { cancelled, downloaded, failed };
+    }, stop);
+    await ended;
+    assert.deepEqual(result, { cancelled: true, downloaded: 0, failed: 0 }, stop);
+    assert.deepEqual(await page.evaluate(() => [jobs(), toast(), warnings]), [[status], null, []], stop);
+    await page.close();
+  }
+
+  // Stopped again after Resume, this time while the clip is still on its way.
+  const page = await open({ served: null });
+  await page.evaluate(() => showPost());
+  for (const run of ["runMediaBatch", "resumePendingMediaJobs"]) {
+    const asked = page.waitForRequest((request) => request.url() === CLIP && request.resourceType() === "fetch");
+    await page.evaluate((run) => { window.batch = Aviary[run](ctx); }, run);
+    await asked;
+    const { cancelled, downloaded, failed } = await page.evaluate(() => {
+      Aviary.suspendMediaBatch();
+      return Promise.race([batch, new Promise((resolve) => { setTimeout(() => resolve({}), 5000); })]);
+    });
+    assert.deepEqual([cancelled, downloaded, failed], [true, 0, 0], run);
+    assert.deepEqual(await page.evaluate(() => [jobs(), toast(), warnings]), [["queued"], null, []], run);
+  }
+  await page.close();
+});
+
+test("a conversion that's stopped while it waits lets the next one run", async () => {
+  const page = await open();
+  assert.deepEqual(await page.evaluate(async (url) => {
+    const bytes = async () => new Uint8Array(await (await fetch(url)).arrayBuffer());
+    const limits = { maxSide: 48, maxBytes: 1e6 };
+    const clips = [await bytes(), await bytes(), await bytes()];
+    const stop = new AbortController();
+    const all = [
+      Aviary.convertGifOffThread(clips[0], limits),
+      Aviary.convertGifOffThread(clips[1], limits, stop.signal),
+      Aviary.convertGifOffThread(clips[2], limits)
+    ];
+    stop.abort();
+    return (await Promise.allSettled(all)).map(({ status, value, reason }) => [status, value?.frames ?? reason.name]);
+  }, CLIP), [["fulfilled", 12], ["rejected", "AbortError"], ["fulfilled", 12]]);
+  await page.close();
+});
+
+test("a GIF the browser doesn't answer for isn't saved a second time by link", async () => {
+  const page = await open();
+  const names = [];
+  page.on("download", (download) => names.push(download.suggestedFilename()));
+  const says = await page.evaluate(async (url) => {
+    window.asked = 0;
+    globalThis.chrome = { ...globalThis.chrome, runtime: { sendMessage: () => { asked += 1; return new Promise(() => {}); } } };
+    const { request } = await prepare({ url, filename: "a.mp4" });
+    return Aviary.createDownloader({ handoffTimeoutMs: 50 })(request).then(({ via }) => via, (error) => error.message);
+  }, CLIP);
+  assert.equal(says, "The browser did not respond to the download request in time.");
+  await page.waitForTimeout(300);
+  assert.deepEqual([names, await page.evaluate(() => asked)], [[], 1]);
+  await page.close();
+});
+
+test("a finished save is remembered by the file it was, whatever the setting says now", async () => {
+  const page = await open({ on: false });
+  const batch = (convertGifs) => page.evaluate((convertGifs) => {
+    ctx.settings.media.convertGifs = convertGifs;
+    return Aviary.runMediaBatch(ctx).then(({ downloaded, duplicate }) => ({ downloaded, duplicate }));
+  }, convertGifs);
+  // Handed to the browser as a GIF. The page closed, and the setting was turned off before it came back.
+  await page.evaluate(async (url) => {
+    ctx.storage.stored.set("aviary.media.queue.v1", { sequence: 1, jobs: [{
+      id: "job-1", url, filename: "alice_1900000000000000001_01.mp4", kind: "video", mediaId: "GkQxyz123", status: "running", downloadId: 41
+    }] });
+    globalThis.chrome = { ...globalThis.chrome, runtime: { sendMessage: async ({ type, id }) => (type === "AVIARY_DOWNLOAD_QUERY"
+      ? { ok: true, id, state: "complete", quality: { label: "best-direct", mime: "image/gif" } }
+      : { ok: true })
+    } };
+    await showPost();
+    const { downloaded, failed } = await Aviary.resumePendingMediaJobs(ctx);
+    if (downloaded !== 1 || failed !== 0) throw new Error(`${downloaded} saved, ${failed} failed`);
+  }, CLIP);
+  assert.deepEqual(await batch(true), { downloaded: 0, duplicate: 1 }, "the GIF is saved");
+  assert.deepEqual(await batch(false), { downloaded: 1, duplicate: 0 }, "the MP4 isn't");
+  await page.close();
 });

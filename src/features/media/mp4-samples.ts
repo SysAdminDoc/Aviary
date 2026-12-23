@@ -35,6 +35,8 @@ interface Box {
 const MAX_SAMPLES = 20_000;
 /** `avc1` has 78 bytes of fixed fields between its header and its child boxes. */
 const VISUAL_SAMPLE_ENTRY_BYTES = 78;
+/** X's clips have about ten boxes at any level. */
+const MAX_BOXES = 1_000;
 
 export function readMp4Video(bytes: Uint8Array): Mp4Video {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -63,18 +65,20 @@ function readTrack(bytes: Uint8Array, view: DataView, table: Box[], timescale: n
 
   const sizes = readSizes(view, need(table, "stsz").start);
   const offsets = readOffsets(view, table, sizes);
-  const { decodeTimes, end } = readDecodeTimes(view, need(table, "stts").start, sizes.length);
+  const { decodeTimes, lastDelta } = readDecodeTimes(view, need(table, "stts").start, sizes.length);
   const shifts = readShifts(view, table.find((box) => box.type === "ctts")?.start, sizes.length);
   const keys = readKeys(view, table.find((box) => box.type === "stss")?.start);
 
   const shown = decodeTimes.map((time, index) => time + shifts[index]!);
   const first = shown.reduce((low, time) => Math.min(low, time), Infinity);
+  const last = shown.reduce((high, time) => Math.max(high, time), -Infinity);
   return {
     codec,
     description,
     width: view.getUint16(entry.start + 24),
     height: view.getUint16(entry.start + 26),
-    duration: end / timescale,
+    // The decode times alone end too early when a B-frame decodes after the last frame shown.
+    duration: (last - first + lastDelta) / timescale,
     samples: sizes.map((size, index) => ({
       offset: offsets[index]!,
       size,
@@ -96,7 +100,7 @@ function boxes(view: DataView, from: number, to: number): Box[] {
     } else if (size === 0) {
       size = to - at;
     }
-    if (size < header || at + size > to) throw new Error("The video file is damaged.");
+    if (size < header || at + size > to || found.length === MAX_BOXES) throw new Error("The video file is damaged.");
     found.push({ type: fourcc(view, at + 4), start: at + header, end: at + size });
     at += size;
   }
@@ -131,6 +135,7 @@ function readOffsets(view: DataView, table: Box[], sizes: number[]): number[] {
     const at = runs + 8 + run * 12;
     const firstChunk = view.getUint32(at);
     const perChunk = view.getUint32(at + 4);
+    if (firstChunk === 0 || perChunk === 0) throw new Error("The video file is damaged.");
     const nextChunk = run + 1 < runCount ? view.getUint32(at + 12) : chunkCount + 1;
     for (let chunk = firstChunk; chunk < nextChunk && offsets.length < sizes.length; chunk += 1) {
       let offset = wide
@@ -148,9 +153,10 @@ function readOffsets(view: DataView, table: Box[], sizes: number[]): number[] {
   return offsets;
 }
 
-function readDecodeTimes(view: DataView, at: number, count: number): { decodeTimes: number[]; end: number } {
+function readDecodeTimes(view: DataView, at: number, count: number): { decodeTimes: number[]; lastDelta: number } {
   const decodeTimes: number[] = [];
   let time = 0;
+  let lastDelta = 0;
   const entries = view.getUint32(at + 4);
   for (let entry = 0; entry < entries; entry += 1) {
     const repeat = view.getUint32(at + 8 + entry * 8);
@@ -158,10 +164,11 @@ function readDecodeTimes(view: DataView, at: number, count: number): { decodeTim
     for (let index = 0; index < repeat && decodeTimes.length < count; index += 1) {
       decodeTimes.push(time);
       time += delta;
+      lastDelta = delta;
     }
   }
   if (decodeTimes.length !== count) throw new Error("The video is missing frame times.");
-  return { decodeTimes, end: time };
+  return { decodeTimes, lastDelta };
 }
 
 /** How much later than its decode time each frame is shown. Only files with B-frames have these. */
