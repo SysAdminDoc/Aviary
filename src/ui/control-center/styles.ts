@@ -1380,6 +1380,7 @@ label.av-row:hover {
   overflow: auto;
 }
 
+.av-row-stack > .av-search-note,
 .av-row-stack > .av-search-results {
   grid-column: 1 / -1;
 }

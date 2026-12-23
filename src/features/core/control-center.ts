@@ -935,19 +935,13 @@ export const controlCenterFeature: FeatureModule = {
         ) {
           return lexicalHits.slice(0, 30);
         }
-        // The words still find what they can when the service doesn't answer, and each result says
-        // which of the two it matched.
+        // A service that doesn't answer throws, and the panel says why next to the words' matches.
         const hits = await semanticIndex.search(
           ctx.settings.integrations.semanticSearch,
           parsed.text,
           60,
           { allowProviderRequest: true }
-        ).catch((error: unknown) => {
-          ctx.diagnostics.warn("Search by meaning didn't answer", {
-            message: error instanceof Error ? error.message : String(error)
-          });
-          return [];
-        });
+        );
         if (hits.length === 0) return lexicalHits.slice(0, 30);
         const semanticHits = hits.map((hit) => ({
           document: documentFromSemanticEntry(hit.entry),

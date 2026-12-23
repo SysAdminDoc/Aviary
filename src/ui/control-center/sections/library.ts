@@ -1,8 +1,11 @@
 import { labelled } from "../../../platform/i18n-locales.ts";
 import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../platform/settings.ts";
+import { explainServiceError } from "../../../features/integrations/service-error.ts";
 import { isHandlelessMirroredBookmark, isUnavailableBookmark } from "../../../features/library/bookmarks.ts";
 import { lineLimits } from "../line-limits.ts";
 import type { PanelContext } from "../panel-context.ts";
+
+const TYPING_PAUSE_MS = 400;
 
 export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   const rows: HTMLElement[] = [];
@@ -169,6 +172,9 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     semanticRow.append(semanticToggle, semanticCopy);
     const results = ctx.el("div", "av-search-results");
     results.setAttribute("aria-live", "polite");
+    const note = ctx.el("div", "av-row-description av-search-note");
+    note.setAttribute("role", "status");
+    note.hidden = true;
     let searchSequence = 0;
     const libraryTools = ctx.el("div", "av-inline-controls av-library-media-actions");
     libraryTools.append(semanticRow);
@@ -410,31 +416,9 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       libraryTools.append(download, mediaCount);
     }
 
-    const renderUnified = async (): Promise<void> => {
-      const sequence = ++searchSequence;
-      const query = input.value.trim();
-      ctx.state.libraryQuery = input.value;
-      updateMediaCount();
+    const showMatches = (matches: ReturnType<NonNullable<typeof ctx.options.offlineSearch>>): void => {
       results.replaceChildren();
       results.removeAttribute("role");
-      if (query.length === 0) {
-        results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
-        return;
-      }
-      let matches: ReturnType<NonNullable<typeof ctx.options.offlineSearch>>;
-      try {
-        matches = ctx.state.unifiedSemantic && ctx.options.offlineSemanticSearch
-          ? await ctx.options.offlineSemanticSearch(query)
-          : ctx.options.offlineSearch!(query);
-      } catch (error) {
-        // The semantic path reaches a provider, so this rejects in the ordinary course of things.
-        // The results area has already been cleared, so without this the reader was left looking
-        // at an empty pane with no message anywhere.
-        ctx.options.onError("Library search failed", error);
-        ctx.setStatus("Library search failed. Check the embedding endpoint and key in Connections.");
-        return;
-      }
-      if (sequence !== searchSequence) return;
       if (matches.length === 0) {
         results.append(ctx.el("div", "av-row-description", ctx.t("Nothing saved here matches that search.")));
         return;
@@ -462,7 +446,48 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       }
     };
 
-    input.addEventListener("input", () => void renderUnified());
+    const say = (text: string): void => {
+      note.textContent = text;
+      note.hidden = text.length === 0;
+    };
+
+    const renderUnified = async (pause = 0): Promise<void> => {
+      const sequence = ++searchSequence;
+      const query = input.value.trim();
+      ctx.state.libraryQuery = input.value;
+      updateMediaCount();
+      say("");
+      if (query.length === 0) {
+        results.replaceChildren();
+        results.removeAttribute("role");
+        results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
+        return;
+      }
+      showMatches(ctx.options.offlineSearch!(query));
+      if (!ctx.state.unifiedSemantic || !ctx.options.offlineSemanticSearch) return;
+      say(ctx.t("Searching…"));
+      // Each question to the service can cost money, so it waits until the typing stops.
+      if (pause > 0) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, pause);
+        });
+        if (sequence !== searchSequence) return;
+      }
+      try {
+        const matches = await ctx.options.offlineSemanticSearch(query);
+        if (sequence !== searchSequence) return;
+        showMatches(matches);
+        say("");
+      } catch (error) {
+        ctx.options.onError("Search by meaning failed", error);
+        if (sequence !== searchSequence) return;
+        say(ctx.formatCopy(ctx.t("Searching by meaning didn't work, so only words were matched. {error}"), {
+          error: explainServiceError(ctx.t, error instanceof Error ? error.message : String(error))
+        }));
+      }
+    };
+
+    input.addEventListener("input", () => void renderUnified(TYPING_PAUSE_MS));
     semanticToggle.addEventListener("change", () => {
       ctx.state.unifiedSemantic = semanticToggle.checked;
       void renderUnified();
@@ -473,7 +498,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     } else {
       results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
     }
-    row.append(copy, input, libraryTools, results);
+    row.append(copy, input, libraryTools, note, results);
     rows.push(row);
     if (mediaReviewPanel) rows.push(mediaReviewPanel);
   }

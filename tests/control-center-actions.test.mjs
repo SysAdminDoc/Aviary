@@ -428,6 +428,84 @@ test("library search labels the ranking signals used for each result", async () 
   assert.match(result.hybrid, /Matches words and meaning/);
 });
 
+test("a ranking service that fails leaves the words' matches and says why", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const settings = AviaryActions.cloneSettings(AviaryActions.DEFAULT_SETTINGS);
+    const hit = (text) => ({
+      document: { id: `record:${text}`, collection: "posts", account: "alice", text, tags: [], folder: null, capturedAt: "2026-08-21T00:00:00.000Z", mediaCount: 0 },
+      score: 1, matchedTerms: [], snippet: text, mode: "lexical"
+    });
+    const asked = [];
+    let answer = async () => { throw new Error("Embedding HTTP 401"); };
+    const panel = AviaryActions.mountControlCenter({
+      settings,
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {},
+      offlineSearch: (query) => (query === "none" ? [] : [hit(`words for ${query}`)]),
+      offlineSemanticSearch: (query) => { asked.push(query); return answer(query); }
+    });
+    const shadow = document.querySelector("#av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="library"]').click();
+    const input = [...shadow.querySelectorAll('input[type="search"]')].find((candidate) => candidate.placeholder.startsWith("Search local library"));
+    const row = input.closest(".av-row");
+    const note = row.querySelector('[role="status"]');
+    const shown = () => ({ results: row.querySelector(".av-search-results").textContent, note: note.hidden ? "" : note.textContent });
+    const type = (text) => {
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const until = async (done) => {
+      for (let tries = 0; !done() && tries < 200; tries += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      return shown();
+    };
+    const seen = {};
+    for (const text of ["c", "ca", "cats"]) type(text);
+    seen.wordsOnly = shown();
+    shadow.querySelector('input[aria-label="Rank by meaning"]').click();
+    seen.refused = await until(() => shown().note.includes("401"));
+    asked.length = 0;
+    for (const text of ["d", "do", "dog", "dogs"]) type(text);
+    seen.typing = shown();
+    seen.askedWhileTyping = asked.length;
+    seen.again = await until(() => shown().note.includes("401"));
+    seen.asked = [...asked];
+    type("none");
+    seen.nothing = await until(() => shown().note.includes("401"));
+    answer = async (query) => [{ ...hit(`meaning for ${query}`), mode: "semantic" }];
+    type("birds");
+    seen.answered = await until(() => shown().results.includes("meaning"));
+    // An answer to an earlier question, and an emptied box, leave no trace.
+    let finish;
+    answer = () => new Promise((resolve, reject) => { finish = reject; });
+    type("late");
+    await until(() => asked.includes("late"));
+    type("");
+    finish(new Error("Embedding HTTP 401"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    seen.emptied = shown();
+    panel.destroy();
+    return seen;
+  });
+
+  const why = "Searching by meaning didn't work, so only words were matched. Your key or password was refused (HTTP 401). Check it in Connections.";
+  assert.match(result.wordsOnly.results, /words for cats$/);
+  assert.equal(result.wordsOnly.note, "");
+  assert.match(result.refused.results, /words for cats$/);
+  assert.equal(result.refused.note, why);
+  assert.match(result.typing.results, /words for dogs$/, "the words' matches are there while it waits");
+  assert.equal(result.typing.note, "Searching…");
+  assert.equal(result.askedWhileTyping, 0);
+  assert.deepEqual(result.asked, ["dogs"], "one question for one search, not one for each letter");
+  assert.match(result.again.results, /words for dogs$/);
+  assert.deepEqual(result.nothing, { results: "Nothing saved here matches that search.", note: why });
+  assert.match(result.answered.results, /meaning for birds$/);
+  assert.equal(result.answered.note, "");
+  assert.deepEqual(result.emptied, { results: "Try source:bookmarks, tag:reading, or has:media.", note: "" });
+});
+
 test("Library downloads use the visible query and keep it when the page is revisited", async () => {
   const result = await page.evaluate(async () => {
     document.body.replaceChildren();
