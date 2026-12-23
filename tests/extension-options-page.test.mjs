@@ -233,6 +233,25 @@ test("the helper card asks for loopback host access and nothing else", async () 
   assert.equal(await cardState("downloads-state").then((entry) => entry.granted), "false", "one card never grants another");
 });
 
+test("the helper card stops asking for access once it has it", async () => {
+  await page.evaluate(() => Object.defineProperty(navigator, "permissions", {
+    configurable: true,
+    value: { query: async () => ({ state: "prompt" }) }
+  }));
+  try {
+    await mountOptions();
+    const note = page.locator("#loopback-network-state");
+    await note.waitFor({ state: "visible" });
+    assert.match(await note.textContent(), /Grant helper access below/);
+    await page.click("#helper-grant");
+    await note.waitFor({ state: "hidden" });
+    await page.click("#helper-revoke");
+    await note.waitFor({ state: "visible" });
+  } finally {
+    await page.evaluate(() => delete navigator.permissions);
+  }
+});
+
 test("the version card asks for GitHub's file host and nothing else", async () => {
   await mountOptions();
   await page.click("#update-grant");
@@ -350,6 +369,28 @@ test("a narrow window stacks the permission cards instead of clipping them", asy
     assert.equal(layout.columns, 1, `a 420px window lays a card out in ${layout.columns} columns`);
     assert.equal(layout.overflows, false, "the page must not scroll sideways");
     assert.ok(layout.buttonWidth > 0, "the grant button must still be on screen");
+  } finally {
+    await page.setViewportSize({ width: 900, height: 900 });
+  }
+});
+
+test("a scrollbar takes its width from both sides of the page, not only the right", async () => {
+  try {
+    for (const width of [1400, 1000, 800, 420]) {
+      await page.setViewportSize({ width, height: 900 });
+      await mountOptions();
+      const sides = await page.evaluate(() => {
+        // Headless Chromium draws no scrollbars, so the page itself gives up the room one takes.
+        document.documentElement.style.width = `${innerWidth - 15}px`;
+        const page = document.body.getBoundingClientRect();
+        const shell = document.querySelector(".shell").getBoundingClientRect();
+        const bar = getComputedStyle(document.querySelector(".topbar"));
+        return { page: page.width, left: shell.left - page.left, right: page.right - shell.right, bar: parseFloat(bar.paddingLeft) };
+      });
+      assert.equal(sides.page, width - 15, "the page made room");
+      assert.ok(Math.abs(sides.left - sides.right) <= 1, `${width}px: ${sides.left} on the left, ${sides.right} on the right`);
+      if (width > 900) assert.ok(Math.abs(sides.bar - sides.left) <= 1, `${width}px: the name bar lines up with the page`);
+    }
   } finally {
     await page.setViewportSize({ width: 900, height: 900 });
   }

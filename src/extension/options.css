@@ -48,7 +48,8 @@ body {
   align-items: center;
   justify-content: space-between;
   min-height: 56px;
-  padding: 0 max(28px, calc((100vw - 1120px) / 2));
+  /* A share of the page rather than of the window, which counts the scrollbar's width too. */
+  padding: 0 max(28px, calc((100% - 1120px) / 2));
   border-bottom: 1px solid var(--av-border);
   background: color-mix(in srgb, var(--av-surface) 94%, var(--av-bg));
 }
@@ -114,7 +115,7 @@ h3 {
 .shell {
   display: grid;
   gap: 22px;
-  width: min(1120px, calc(100vw - 56px));
+  width: min(1120px, calc(100% - 56px));
   margin: 0 auto;
   padding: 38px 0 48px;
 }
@@ -308,6 +309,11 @@ h3 {
   color: var(--av-text);
 }
 
+/* It asks for the access this card already has. */
+#helper-card:has([data-granted="true"]) .loopback-note {
+  display: none;
+}
+
 .host-chips {
   flex-wrap: wrap;
   gap: 6px 12px;
@@ -354,8 +360,15 @@ a:focus-visible {
 }
 
 button:disabled {
+  border-color: var(--av-border);
+  background: transparent;
+  color: var(--av-text);
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+button.ghost:disabled {
+  border-color: transparent;
 }
 
 button[aria-busy="true"] {
@@ -493,7 +506,7 @@ button.secondary {
   }
 
   .shell {
-    width: calc(100vw - 40px);
+    width: calc(100% - 40px);
   }
 
   .workspace {
@@ -539,7 +552,7 @@ button.secondary {
   }
 
   .shell {
-    width: calc(100vw - 28px);
+    width: calc(100% - 28px);
     padding-block: 28px 36px;
   }
 
