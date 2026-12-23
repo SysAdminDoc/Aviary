@@ -1547,17 +1547,23 @@ async function finishScrollmarkImport(
   });
 
   const store = getCheckpointStore();
+  let saved = 0;
   if (result.records.length > 0 && store) {
     const jobId = `scrollmark-${Date.now()}`;
     await store.start(jobId, "archive", ["json"], false);
-    // The checkpoint store dedupes by tweet identity, so a second import of the same bundle
-    // cannot double the library.
-    await store.append(jobId, result.records);
-    await store.finish(jobId);
+    try {
+      // The checkpoint store dedupes by tweet identity, so a second import of the same bundle
+      // cannot double the library.
+      saved = await store.append(jobId, result.records);
+      await store.finish(jobId);
+    } catch (error) {
+      await store.fail(jobId, error);
+      throw error;
+    }
     rebuildSearchIndex();
     void ctx.auditLog.record("settings.import", {
       archive: "scrollmark-bundle",
-      records: result.records.length,
+      records: saved,
       collections: 0,
       warnings: result.warnings.length,
       repairs: {
@@ -1569,7 +1575,7 @@ async function finishScrollmarkImport(
     });
   }
   return {
-    records: result.records.length,
+    records: saved,
     warnings: result.warnings.length,
     errors: result.errors.length,
     // A bundle is one file with one record stream, so "files" is one of each rather than a walk.
@@ -1694,22 +1700,25 @@ async function processArchiveImport(
       await archiveLibrary.merge(result.collections, jobId, result.repairs);
     }
     const store = getCheckpointStore();
+    let saved = 0;
     if (result.records.length > 0 && store) {
-      if (!store.list().some((job) => job.jobId === jobId)) {
+      const previous = store.list().find((job) => job.jobId === jobId);
+      // A run that failed is over, and a finished job takes no more posts. Trying again starts over.
+      if (!previous || previous.done) {
         await store.start(jobId, "archive", ["json"], false);
       } else {
         await store.resume(jobId);
       }
       // CheckpointStore dedupes records by tweet identity, so a restart after append but before
       // finish cannot duplicate the imported library.
-      await store.append(jobId, result.records);
+      saved = await store.append(jobId, result.records);
       await store.finish(jobId);
       rebuildSearchIndex();
     }
     if (result.records.length > 0 || hasArchiveCollections(result.collections)) {
       void ctx.auditLog.record("settings.import", {
         archive: jobs.get(jobId)?.filename ?? "archive.zip",
-        records: result.records.length,
+        records: saved,
         collections: result.recognizedFiles.length,
         warnings: result.warnings.length,
         repairs: result.repairs
@@ -1717,18 +1726,18 @@ async function processArchiveImport(
     }
     await jobs.updateProgress(jobId, {
       filesParsed: result.filesParsed.length,
-      recordCount: result.records.length,
+      recordCount: saved,
       warningCount: result.warnings.length,
       errorCount: result.errors.length
     });
     await jobs.complete(jobId, {
       filesParsed: result.filesParsed.length,
-      recordCount: result.records.length,
+      recordCount: saved,
       warningCount: result.warnings.length,
       errorCount: result.errors.length
     });
     return {
-      records: result.records.length,
+      records: saved,
       warnings: result.warnings.length,
       errors: result.errors.length,
       recognizedFiles: result.recognizedFiles.length,

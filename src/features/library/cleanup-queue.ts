@@ -100,11 +100,7 @@ export class CleanupQueue {
         enqueuedAt: new Date().toISOString(),
         status: "queued"
       };
-      this.#state.items.push(item);
       added.push(item);
-    }
-    while (this.#state.items.length > this.#limit) {
-      this.#state.items.shift();
     }
     // Stamped at write time, from what is on disk. Stamping at enqueue time would use this tab's
     // idea of the generation, which is stale the moment another tab clears -- and an enqueue after
@@ -126,8 +122,9 @@ export class CleanupQueue {
 
   async setStatus(id: string, status: CleanupQueueStatus, note?: string): Promise<void> {
     await this.load();
-    const item = this.#state.items.find((entry) => entry.id === id);
-    if (!item) return;
+    const held = this.#state.items.find((entry) => entry.id === id);
+    if (!held) return;
+    const item: CleanupQueueItem = { ...held };
     item.status = status;
     item.reviewedAt = new Date().toISOString();
     if (note) item.reviewerNote = note;
@@ -189,35 +186,31 @@ export class CleanupQueue {
    * so it is or-ed rather than overwritten.
    */
   async #persist(touched: readonly CleanupQueueItem[], kind: "new" | "existing"): Promise<void> {
-    try {
-      this.#state = await mutateStored<CleanupQueueState>(
-        this.#storage,
-        CLEANUP_QUEUE_KEY,
-        emptyState(),
-        (stored) => {
-          const generation = typeof stored?.generation === "number" ? stored.generation : 0;
-          const existing = Array.isArray(stored?.items) ? stored.items.filter(isQueueItem) : [];
-          const incoming =
-            kind === "new"
-              ? touched.map((item) => ({ ...item, generation }))
-              : touched.filter((item) => !clearedAway(item, generation));
-          const merged = mergeKeyed(
-            existing.map((item) => [item.id, item] as [string, CleanupQueueItem]),
-            incoming.map((item) => [item.id, item] as [string, CleanupQueueItem])
-          );
-          const items = [...merged.values()].sort(
-            (a, b) => Date.parse(a.enqueuedAt) - Date.parse(b.enqueuedAt)
-          );
-          return {
-            items: items.slice(-this.#limit),
-            destructiveExecuted: stored?.destructiveExecuted === true || this.#state.destructiveExecuted,
-            generation
-          };
-        }
-      );
-    } catch {
-      // best effort
-    }
+    this.#state = await mutateStored<CleanupQueueState>(
+      this.#storage,
+      CLEANUP_QUEUE_KEY,
+      emptyState(),
+      (stored) => {
+        const generation = typeof stored?.generation === "number" ? stored.generation : 0;
+        const existing = Array.isArray(stored?.items) ? stored.items.filter(isQueueItem) : [];
+        const incoming =
+          kind === "new"
+            ? touched.map((item) => ({ ...item, generation }))
+            : touched.filter((item) => !clearedAway(item, generation));
+        const merged = mergeKeyed(
+          existing.map((item) => [item.id, item] as [string, CleanupQueueItem]),
+          incoming.map((item) => [item.id, item] as [string, CleanupQueueItem])
+        );
+        const items = [...merged.values()].sort(
+          (a, b) => Date.parse(a.enqueuedAt) - Date.parse(b.enqueuedAt)
+        );
+        return {
+          items: items.slice(-this.#limit),
+          destructiveExecuted: stored?.destructiveExecuted === true || this.#state.destructiveExecuted,
+          generation
+        };
+      }
+    );
   }
 }
 

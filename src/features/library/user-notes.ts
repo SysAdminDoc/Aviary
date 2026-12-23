@@ -95,41 +95,20 @@ export function getUserNotes(): Record<string, string> {
   return { ...(cache?.notes ?? {}) };
 }
 
+/** Rejects when the note didn't reach storage, and then the old one stays on screen. */
 export async function setUserNote(handle: string, note: string): Promise<void> {
   const normalized = normalizeHandle(handle);
-  if (!normalized || !activeStorage) {
+  if (!normalized) {
     return;
   }
   const trimmed = note.trim().slice(0, 280);
-  const now = new Date().toISOString();
-  try {
-    const merged = await mutateStored<UserNotesStore>(
-      activeStorage,
-      USER_NOTES_KEY,
-      { notes: {}, colors: {}, updatedAt: null },
-      (stored) => {
-        const next: UserNotesStore = {
-          notes: { ...(stored?.notes ?? {}) },
-          colors: { ...(stored?.colors ?? {}) },
-          updatedAt: now
-        };
-        if (trimmed.length === 0) {
-          delete next.notes[normalized];
-        } else {
-          next.notes[normalized] = trimmed;
-        }
-        return next;
-      }
-    );
-    cache = merged;
-  } catch {
-    if (!cache) {
-      cache = { notes: {}, colors: {}, updatedAt: now };
+  await change((next) => {
+    if (trimmed.length === 0) {
+      delete next.notes[normalized];
+    } else {
+      next.notes[normalized] = trimmed;
     }
-    if (trimmed.length === 0) delete cache.notes[normalized];
-    else cache.notes[normalized] = trimmed;
-    cache.updatedAt = now;
-  }
+  });
 }
 
 export function getUserColors(): Record<string, UserColor> {
@@ -138,51 +117,44 @@ export function getUserColors(): Record<string, UserColor> {
 
 export async function setUserColor(handle: string, color: UserColor | ""): Promise<void> {
   const normalized = normalizeHandle(handle);
-  if (!normalized || !activeStorage) {
+  if (!normalized || (color !== "" && !isUserColor(color))) {
     return;
   }
-  if (color !== "" && !isUserColor(color)) {
-    return;
-  }
-  const now = new Date().toISOString();
-  try {
-    const merged = await mutateStored<UserNotesStore>(
-      activeStorage,
-      USER_NOTES_KEY,
-      { notes: {}, colors: {}, updatedAt: null },
-      (stored) => {
-        const next: UserNotesStore = {
-          notes: { ...(stored?.notes ?? {}) },
-          colors: { ...(stored?.colors ?? {}) },
-          updatedAt: now
-        };
-        if (color === "") {
-          delete next.colors[normalized];
-        } else {
-          next.colors[normalized] = color;
-        }
-        return next;
-      }
-    );
-    cache = merged;
-  } catch {
-    if (!cache) {
-      cache = { notes: {}, colors: {}, updatedAt: now };
+  await change((next) => {
+    if (color === "") {
+      delete next.colors[normalized];
+    } else {
+      next.colors[normalized] = color;
     }
-    if (color === "") delete cache.colors[normalized];
-    else cache.colors[normalized] = color;
-    cache.updatedAt = now;
+  });
+}
+
+/** Changes what is stored under the lock. The cache follows only once the write has landed. */
+async function change(apply: (next: UserNotesStore) => void): Promise<void> {
+  if (!activeStorage) {
+    return;
   }
+  cache = await mutateStored<UserNotesStore>(
+    activeStorage,
+    USER_NOTES_KEY,
+    { notes: {}, colors: {}, updatedAt: null },
+    (stored) => {
+      const next: UserNotesStore = {
+        notes: { ...(stored?.notes ?? {}) },
+        colors: { ...(stored?.colors ?? {}) },
+        updatedAt: new Date().toISOString()
+      };
+      apply(next);
+      return next;
+    }
+  );
 }
 
 export async function clearUserNotes(): Promise<void> {
   if (!activeStorage) return;
-  cache = { notes: {}, colors: {}, updatedAt: new Date().toISOString() };
-  try {
-    await replaceStored(activeStorage, USER_NOTES_KEY, cache);
-  } catch {
-    // best effort
-  }
+  const cleared: UserNotesStore = { notes: {}, colors: {}, updatedAt: new Date().toISOString() };
+  await replaceStored(activeStorage, USER_NOTES_KEY, cleared);
+  cache = cleared;
 }
 
 async function load(storage: StorageGateway): Promise<UserNotesStore> {

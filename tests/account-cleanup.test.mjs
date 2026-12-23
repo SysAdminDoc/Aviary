@@ -721,7 +721,7 @@ test("cleanup reloads an unresponsive X page and retries the same action", async
   assert.equal(stalledRun.failures["likes:909"], 2);
   assert.ok(sleeps.includes(source.ACCOUNT_CLEANUP_TIMING.recoveryPauseBaseMs));
   assert.ok(events.some((event) =>
-    event.message === "X did not apply the action twice. Waiting 30 seconds before reloading Likes (1/5)."));
+    event.message === "X didn't apply the action twice. Waiting 30 seconds before reloading Likes (1/5)."));
   assert.ok(events.some((event) =>
     event.message === "Reloading Likes now. Deletion continues automatically."));
   stalled.teardown();

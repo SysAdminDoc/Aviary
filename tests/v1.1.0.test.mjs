@@ -229,16 +229,20 @@ test("network capture rejects forged payloads and bounds a burst before persiste
   const { networkCaptureFeature, getRecentCapturedPayloads } = await importSourceModule(
     "src/features/export/network-capture.ts"
   );
+  // Only a response that was saved is counted, so the store has to be open, as it is in the app.
+  const { exportFeature } = await importSourceModule("src/features/export/export-feature.ts");
   const bridge = fakeBridge();
   const diagnostics = { events: [], info() {}, warn(message, details) { this.events.push({ message, details }); }, error() {} };
   const context = {
     pageBridge: bridge,
     route: { href: "https://x.com/home" },
-    settings: { export: { preserveRawPayloads: true } },
+    settings: { export: { preserveRawPayloads: true, enabled: false, autoDiscoverQueryIds: false } },
+    storage: { get: async (_key, fallback) => fallback, set: async () => {}, remove: async () => {} },
     diagnostics,
     auditLog: { record: async () => {} }
   };
 
+  await exportFeature.init(context);
   networkCaptureFeature.init(context);
   const at = new Date().toISOString();
   bridge.emit("graphql", {
@@ -267,7 +271,8 @@ test("network capture rejects forged payloads and bounds a burst before persiste
     "malformed or off-origin page messages must be diagnosed"
   );
   assert.match(networkCaptureFeature.getStatus().message, /rejected/);
-  networkCaptureFeature.destroy(context);
+  await networkCaptureFeature.destroy(context);
+  await exportFeature.destroy(context);
 });
 
 test("page-world feature subscriptions survive a destroy and reboot", async () => {

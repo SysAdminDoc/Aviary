@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F456: Show the failure where a save failed
-  Why: Buttons say "Saved locally" when nothing reached the disk, so people find out only when the post is gone.
-  Evidence: With every write failing, `BookmarkStore.upsert` resolved and the disk held 0 entries. Errors are swallowed in `src/features/library/bookmarks.ts:471`, `user-notes.ts`, `snapshots.ts` and `src/features/export/jobs.ts:404`.
-  Touches: those four stores, `bookmarks-feature.ts`, the archive import summary in `src/features/core/control-center.ts`, tests.
-  Acceptance: With writes failing, a save rejects, the post isn't listed as saved, the button returns to its resting label and the existing "That didn't save" message appears. The import summary counts what was stored, not what was read.
-  Complexity: S
-
 - [ ] P1 — F457: Import X archives that contain videos and thousands of photos
   Why: X's official archive includes the account's own media, so ordinary archives are refused with only "Archive import failed."
   Evidence: One 26 MB video gave 0 imported posts, and so did 4,200 small photos. `src/features/export/zip-reader.ts:25` applies its limits to every entry, and `src/features/library/archive-import.ts:109` refuses files over 256 MB.

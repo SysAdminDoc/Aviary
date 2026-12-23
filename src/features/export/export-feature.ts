@@ -52,6 +52,7 @@ let lifecycleQueue: Promise<void> = Promise.resolve();
 let sessionSequence = 0;
 let manuallyPausedJobId: string | undefined;
 let unsubscribeVanished: (() => void) | undefined;
+let captureSavesFailing = false;
 
 export const exportFeature: FeatureModule = {
   id: "export.core",
@@ -67,6 +68,7 @@ export const exportFeature: FeatureModule = {
     lastAutoDiscoverQueryIds = false;
     lifecycleQueue = Promise.resolve();
     manuallyPausedJobId = undefined;
+    captureSavesFailing = false;
     const opened = new CheckpointStore(ctx.storage);
     checkpointStore = opened;
     let retention = { removedJobs: 0, removedRecords: 0 };
@@ -111,8 +113,7 @@ export const exportFeature: FeatureModule = {
     lastAutoDiscoverQueryIds = false;
     manuallyPausedJobId = undefined;
     lifecycleQueue = Promise.resolve();
-    // The storage-cap notice is the only toast this feature raises, and it must not outlive the
-    // feature that raised it.
+    captureSavesFailing = false;
     removeFeatureToast("export.core");
     ctx.diagnostics.info("Export core destroyed");
   },
@@ -174,23 +175,37 @@ export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<Exp
     await checkpointStore.load();
   }
 
+  const jobs = checkpointStore;
   const jobId = `job-${Date.now()}`;
   const formats = selectSupportedFormats(ctx.settings.export.formats);
-  await checkpointStore.start(jobId, ctx.route.surface, formats, ctx.settings.export.preserveRawPayloads);
+  // The file is what was asked for. A browser with no room left can still make one, and that's
+  // when someone needs it most, so the job list is allowed to fall behind.
+  const track = async (step: () => Promise<unknown>): Promise<void> => {
+    try {
+      await step();
+    } catch (error) {
+      ctx.diagnostics.warn("Export job couldn't be saved", errorDetails(error));
+      await jobs.fail(jobId, error);
+    }
+  };
+  await track(() => jobs.start(jobId, ctx.route.surface, formats, ctx.settings.export.preserveRawPayloads));
   void ctx.auditLog.record("export.start", { jobId, formats, surface: ctx.route.surface });
   try {
     const initialRecords = collectExportRecords(document, ctx.route.surface, {
       mediaMetadata: getCapturedMediaMetadata
     });
-    await checkpointStore.append(jobId, initialRecords);
-
-    const records = checkpointStore.records(jobId);
+    let records = initialRecords;
+    await track(async () => {
+      await jobs.append(jobId, initialRecords);
+      const stored = jobs.records(jobId);
+      if (stored.length > 0) records = stored;
+    });
     let packageRecords = reconstructExportOrder(records);
     if (ctx.settings.export.captureMediaBytes) {
       await warnIfCaptureCrossesCap(ctx, records);
       packageRecords = await captureExportMedia(records, ctx.settings.export);
     }
-    await checkpointStore.updateProgress(jobId, { completed: packageRecords.length, total: packageRecords.length });
+    await track(() => jobs.updateProgress(jobId, { completed: packageRecords.length, total: packageRecords.length }));
     // Handing the user an empty ZIP is worse than telling them nothing was captured.
     const audience = summarizeAudience(packageRecords, {
       includeProtected: ctx.settings.export.includeProtected,
@@ -212,7 +227,7 @@ export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<Exp
               locale: ctx.settings.i18n.locale
             }
           );
-    await checkpointStore.finish(jobId);
+    await track(() => jobs.finish(jobId));
     ctx.diagnostics.info("Export completed", { records: packageRecords.length, formats });
     void ctx.auditLog.record("export.complete", { jobId, records: packageRecords.length, formats });
     if (ctx.settings.integrations.semanticSearch.autoIndex) {
@@ -226,7 +241,7 @@ export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<Exp
       audience
     };
   } catch (error) {
-    await checkpointStore.fail(jobId, error);
+    await jobs.fail(jobId, error);
     ctx.diagnostics.error("Export failed", errorDetails(error));
     void ctx.auditLog.record("export.failed", { jobId, error: String((error as Error)?.message ?? error) });
     throw error;
@@ -771,7 +786,11 @@ async function reconcileExportState(
       lastExportEnabled = true;
       return;
     }
-    await startCaptureSession(ctx);
+    try {
+      await startCaptureSession(ctx);
+    } catch (error) {
+      noteCaptureSave(ctx, error);
+    }
   }
   lastExportEnabled = true;
 
@@ -782,10 +801,32 @@ async function reconcileExportState(
   if (records.length === 0) {
     return;
   }
-  await checkpointStore.append(activeJobId, records);
+  try {
+    await checkpointStore.append(activeJobId, records);
+  } catch (error) {
+    noteCaptureSave(ctx, error);
+    return;
+  }
+  noteCaptureSave(ctx);
   if (addedNodes) {
     ctx.diagnostics.info("Export captured nodes", { count: records.length });
   }
+}
+
+/**
+ * Says once that captured posts aren't being saved, and again only after a save has worked since.
+ * Capture runs on every scroll, so a message per failure would never leave the screen.
+ */
+export function noteCaptureSave(ctx: FeatureContext, error?: unknown): void {
+  const failed = error !== undefined;
+  if (failed && !captureSavesFailing) {
+    ctx.diagnostics.warn("Captured posts couldn't be saved", errorDetails(error));
+    showFeatureToast(
+      ft(ctx, "Aviary couldn't save the posts it just captured. Your browser may be out of space. Aviary will keep trying."),
+      { owner: "export.core", tone: "error", timeoutMs: 8000, ctx }
+    );
+  }
+  captureSavesFailing = failed;
 }
 
 async function discoverQueryIdsForContext(ctx: FeatureContext): Promise<void> {
@@ -828,8 +869,7 @@ async function startCaptureSession(ctx: FeatureContext): Promise<void> {
     activeJobId = jobId;
     ctx.diagnostics.info("Export capture session started", { jobId });
   } catch (error) {
-    // Do not leave a phantom id behind when persistence rejects the start. A later apply can
-    // retry the transition, while the registry still receives the original failure.
+    // Do not leave a phantom id behind when persistence rejects the start. A later apply retries.
     activeJobId = undefined;
     throw error;
   }
@@ -844,6 +884,9 @@ async function finishCaptureSession(ctx: FeatureContext): Promise<void> {
   try {
     await checkpointStore.finish(jobId);
     ctx.diagnostics.info("Export capture session finished", { jobId });
+  } catch (error) {
+    // The job stays open in storage and the next start picks it up. Teardown still has to finish.
+    ctx.diagnostics.warn("Export capture session couldn't be closed", errorDetails(error));
   } finally {
     if (activeJobId === jobId) {
       activeJobId = undefined;

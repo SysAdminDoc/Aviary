@@ -280,6 +280,8 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
           );
         } catch (error) {
           ctx.options.onError("Archive import failed", error);
+          // Redrawn so the failed import, its reason and its Retry button are on screen.
+          ctx.render();
           ctx.setStatus("Archive import failed.");
         } finally {
           input.value = "";

@@ -57,8 +57,13 @@ type CheckpointChange =
   | { kind: "clearUnavailable"; tweetId: string }
   | { kind: "sweep"; policy: RetentionPolicy };
 
+/**
+ * A change that can't be written rejects, and memory keeps saying what is stored. The one
+ * exception is a captured post: it stays readable in this tab and goes in with the next write.
+ */
 export class CheckpointStore {
   readonly #storage: StorageGateway;
+  readonly #unsaved = new Map<string, ExportRecord[]>();
   #state: CheckpointStoreShape = EMPTY;
   #policy: RetentionPolicy = DEFAULT_RETENTION_POLICY;
   #loaded = false;
@@ -90,9 +95,9 @@ export class CheckpointStore {
     if (interrupted.length > 0) {
       // Persist the recovery transition before sweep so a second context cannot write the live
       // status back over the paused state this boot just discovered.
-      await this.#persistMany(interrupted);
+      await this.#tryPersist({ kind: "updates", updates: interrupted });
     }
-    return this.sweep();
+    return this.#tidy();
   }
 
   get retentionPolicy(): RetentionPolicy {
@@ -132,8 +137,7 @@ export class CheckpointStore {
       }
     }
     if (matched === 0) return 0;
-    await this.#persist({ kind: "markUnavailable", tweetId: clean, observedAt: iso });
-    return matched;
+    return (await this.#tryPersist({ kind: "markUnavailable", tweetId: clean, observedAt: iso })) ? matched : 0;
   }
 
   async clearUnavailable(tweetId: string): Promise<number> {
@@ -147,8 +151,7 @@ export class CheckpointStore {
       }
     }
     if (matched === 0) return 0;
-    await this.#persist({ kind: "clearUnavailable", tweetId: clean });
-    return matched;
+    return (await this.#tryPersist({ kind: "clearUnavailable", tweetId: clean })) ? matched : 0;
   }
 
   /** Updates in-memory cache when the core vanished-post observer patches storage directly. */
@@ -194,11 +197,9 @@ export class CheckpointStore {
 
   async start(jobId: string, surface: string, formats: ExportFormat[], preserveRawPayloads: boolean): Promise<void> {
     await this.load();
-    const job = newJob(jobId, surface, formats, preserveRawPayloads);
-    this.#state.jobs[jobId] = job;
-    this.#state.records[jobId] = [];
-    await this.#persist({ kind: "start", job: cloneJob(job) });
-    await this.sweep();
+    await this.#persist({ kind: "start", job: newJob(jobId, surface, formats, preserveRawPayloads) });
+    this.#unsaved.delete(jobId);
+    await this.#tidy();
   }
 
   /**
@@ -209,71 +210,56 @@ export class CheckpointStore {
     await this.load();
     if (this.#state.jobs[jobId]) return;
     await this.#persist({ kind: "open", job: newJob(jobId, surface, formats, preserveRawPayloads) });
-    await this.sweep();
+    await this.#tidy();
   }
 
-  async append(jobId: string, batch: ExportRecord[]): Promise<void> {
-    if (batch.length === 0) return;
+  /** Adds to a job and returns how many posts are now stored for it. */
+  async append(jobId: string, batch: ExportRecord[]): Promise<number> {
     await this.load();
     const job = this.#state.jobs[jobId];
-    if (!job || isTerminal(job.status)) return;
-    const records = this.#state.records[jobId] ?? [];
+    if (!job || isTerminal(job.status)) return 0;
+    const records = [...(this.#state.records[jobId] ?? [])];
     const added = mergeRecords(records, batch);
-    if (added.length === 0) return;
-    const retained = this.#policy.maxRecordsPerJob > 0
+    const unsaved = [...(this.#unsaved.get(jobId) ?? []), ...added];
+    if (unsaved.length === 0) return job.recordCount;
+    this.#unsaved.set(jobId, unsaved);
+    this.#state.records[jobId] = this.#policy.maxRecordsPerJob > 0
       ? records.slice(-this.#policy.maxRecordsPerJob)
       : records;
-    this.#state.records[jobId] = retained;
-    job.recordCount = retained.length;
-    job.progress = { completed: retained.length, total: job.progress.total };
-    job.updatedAt = new Date().toISOString();
     await this.#persist({
       kind: "append",
       jobId,
-      records: added.map(cloneRecord),
+      records: unsaved,
       total: job.progress.total,
-      updatedAt: job.updatedAt
+      updatedAt: new Date().toISOString()
     });
+    return this.#state.jobs[jobId]?.recordCount ?? 0;
   }
 
   async finish(jobId: string): Promise<void> {
     await this.load();
+    if (!this.#state.jobs[jobId]) return;
+    await this.append(jobId, []);
     const job = this.#state.jobs[jobId];
-    if (job) {
-      job.done = true;
-      job.status = "completed";
-      job.progress = { completed: job.recordCount, total: job.progress.total ?? job.recordCount };
-      job.resumeOnBoot = false;
-      job.updatedAt = new Date().toISOString();
-      delete job.error;
-      await this.#persist({
-        kind: "update",
-        jobId,
-        set: {
-          done: true,
-          status: "completed",
-          progress: { ...job.progress },
-          resumeOnBoot: false,
-          updatedAt: job.updatedAt
-        },
-        remove: ["error"]
-      });
-    }
+    if (!job) return;
+    await this.#update(
+      jobId,
+      {
+        done: true,
+        status: "completed",
+        progress: { completed: job.recordCount, total: job.progress.total ?? job.recordCount },
+        resumeOnBoot: false
+      },
+      ["error"]
+    );
   }
 
   async pause(jobId: string): Promise<boolean> {
     await this.load();
     const job = this.#state.jobs[jobId];
     if (!job || isTerminal(job.status)) return false;
-    job.status = "paused";
-    job.done = false;
-    job.resumeOnBoot = false;
-    job.updatedAt = new Date().toISOString();
-    await this.#persist({
-      kind: "update",
-      jobId,
-      set: { status: "paused", done: false, resumeOnBoot: false, updatedAt: job.updatedAt }
-    });
+    await this.append(jobId, []);
+    await this.#update(jobId, { status: "paused", done: false, resumeOnBoot: false });
     return true;
   }
 
@@ -281,17 +267,7 @@ export class CheckpointStore {
     await this.load();
     const job = this.#state.jobs[jobId];
     if (!job || (job.status !== "paused" && job.status !== "queued")) return false;
-    job.status = "running";
-    job.done = false;
-    job.resumeOnBoot = false;
-    job.updatedAt = new Date().toISOString();
-    delete job.error;
-    await this.#persist({
-      kind: "update",
-      jobId,
-      set: { status: "running", done: false, resumeOnBoot: false, updatedAt: job.updatedAt },
-      remove: ["error"]
-    });
+    await this.#update(jobId, { status: "running", done: false, resumeOnBoot: false }, ["error"]);
     return true;
   }
 
@@ -299,38 +275,29 @@ export class CheckpointStore {
     await this.load();
     const job = this.#state.jobs[jobId];
     if (!job || isTerminal(job.status)) return false;
-    job.status = "cancelled";
-    job.done = true;
-    job.resumeOnBoot = false;
-    job.updatedAt = new Date().toISOString();
-    await this.#persist({
-      kind: "update",
-      jobId,
-      set: { status: "cancelled", done: true, resumeOnBoot: false, updatedAt: job.updatedAt }
-    });
+    await this.append(jobId, []);
+    await this.#update(jobId, { status: "cancelled", done: true, resumeOnBoot: false });
     return true;
   }
 
+  /** Never rejects: whoever calls it is already reporting `error`, and that is the one to show. */
   async fail(jobId: string, error: unknown): Promise<boolean> {
     await this.load();
     const job = this.#state.jobs[jobId];
     if (!job || isTerminal(job.status)) return false;
-    job.status = "failed";
-    job.done = true;
-    job.resumeOnBoot = false;
-    job.updatedAt = new Date().toISOString();
-    job.error = error instanceof Error ? error.message : String(error);
-    await this.#persist({
-      kind: "update",
-      jobId,
-      set: {
-        status: "failed",
-        done: true,
-        resumeOnBoot: false,
-        updatedAt: job.updatedAt,
-        error: job.error
-      }
-    });
+    const set: Partial<ExportCheckpoint> = {
+      status: "failed",
+      done: true,
+      resumeOnBoot: false,
+      updatedAt: new Date().toISOString(),
+      error: error instanceof Error ? error.message : String(error)
+    };
+    const unsaved = new Set(this.#unsaved.get(jobId) ?? []);
+    this.#unsaved.delete(jobId);
+    if (!(await this.#tryPersist({ kind: "update", jobId, set }))) {
+      this.#state.jobs[jobId] = { ...job, ...set };
+      this.#state.records[jobId] = (this.#state.records[jobId] ?? []).filter((record) => !unsaved.has(record));
+    }
     return true;
   }
 
@@ -338,15 +305,11 @@ export class CheckpointStore {
     await this.load();
     const job = this.#state.jobs[jobId];
     if (!job || isTerminal(job.status)) return false;
-    job.progress = {
-      completed: nonNegativeInteger(progress.completed, job.progress.completed),
-      total: progress.total === null ? null : nonNegativeInteger(progress.total, job.progress.total ?? 0)
-    };
-    job.updatedAt = new Date().toISOString();
-    await this.#persist({
-      kind: "update",
-      jobId,
-      set: { progress: { ...job.progress }, updatedAt: job.updatedAt }
+    await this.#update(jobId, {
+      progress: {
+        completed: nonNegativeInteger(progress.completed, job.progress.completed),
+        total: progress.total === null ? null : nonNegativeInteger(progress.total, job.progress.total ?? 0)
+      }
     });
     return true;
   }
@@ -359,16 +322,13 @@ export class CheckpointStore {
 
   async remove(jobId: string): Promise<void> {
     await this.load();
-    delete this.#state.jobs[jobId];
-    delete this.#state.records[jobId];
     await this.#persist({ kind: "remove", jobId });
   }
 
-  async sweep(policy?: RetentionPolicy): Promise<RetentionSweepResult> {
+  /** Applies the limits the user chose. Rejects if what they asked to remove is still there. */
+  async sweep(policy: RetentionPolicy = this.#policy): Promise<RetentionSweepResult> {
     await this.load();
-    if (policy) {
-      this.#policy = normalizeRetentionPolicy(policy);
-    }
+    this.#policy = normalizeRetentionPolicy(policy);
     let result = emptySweep(this.#policy, Object.keys(this.#state.jobs).length);
     await this.#persist({ kind: "sweep", policy: this.#policy }, (nextResult) => {
       result = nextResult;
@@ -376,31 +336,64 @@ export class CheckpointStore {
     return result;
   }
 
+  /** The same sweep as housekeeping after another change. The next one catches what this misses. */
+  async #tidy(): Promise<RetentionSweepResult> {
+    return this.sweep().catch(() => emptySweep(this.#policy, Object.keys(this.#state.jobs).length));
+  }
+
+  async #update(
+    jobId: string,
+    set: Partial<ExportCheckpoint>,
+    remove?: readonly CheckpointField[]
+  ): Promise<void> {
+    await this.#persist({
+      kind: "update",
+      jobId,
+      set: { ...set, updatedAt: new Date().toISOString() },
+      ...(remove ? { remove } : {})
+    });
+  }
+
+  async #tryPersist(change: CheckpointChange): Promise<boolean> {
+    try {
+      await this.#persist(change);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async #persist(
     change: CheckpointChange,
     onResult?: (result: RetentionSweepResult) => void
   ): Promise<void> {
-    try {
-      const next = await mutateStored<CheckpointStoreShape>(
-        this.#storage,
-        CHECKPOINT_KEY,
-        EMPTY,
-        (stored) => {
-          const applied = applyCheckpointChange(stored, change, this.#policy);
-          onResult?.(applied.result);
-          return applied.state;
-        }
-      );
-      this.#state = normalizeCheckpointState(next);
-    } catch {
-      // best effort
+    const next = await mutateStored<CheckpointStoreShape>(
+      this.#storage,
+      CHECKPOINT_KEY,
+      EMPTY,
+      (stored) => {
+        const applied = applyCheckpointChange(stored, change, this.#policy);
+        onResult?.(applied.result);
+        return applied.state;
+      }
+    );
+    this.#state = normalizeCheckpointState(next);
+    if (change.kind === "append") {
+      const written = new Set(change.records);
+      const left = (this.#unsaved.get(change.jobId) ?? []).filter((record) => !written.has(record));
+      if (left.length > 0) this.#unsaved.set(change.jobId, left);
+      else this.#unsaved.delete(change.jobId);
     }
-  }
-
-  async #persistMany(
-    updates: ReadonlyArray<{ jobId: string; set: Partial<ExportCheckpoint> }>
-  ): Promise<void> {
-    await this.#persist({ kind: "updates", updates });
+    for (const [jobId, unsaved] of this.#unsaved) {
+      const job = this.#state.jobs[jobId];
+      if (!job || isTerminal(job.status)) {
+        this.#unsaved.delete(jobId);
+        continue;
+      }
+      const records = [...(this.#state.records[jobId] ?? [])];
+      mergeRecords(records, unsaved);
+      this.#state.records[jobId] = records;
+    }
   }
 }
 

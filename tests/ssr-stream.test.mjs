@@ -234,19 +234,22 @@ test("capture keeps the early responses through its own start-up", async () => {
   const { networkCaptureFeature, getRecentCapturedPayloads } = await importSourceModule(
     "src/features/export/network-capture.ts"
   );
+  // Only a response that was saved is counted, so the store has to be open, as it is in the app.
+  const { exportFeature } = await importSourceModule("src/features/export/export-feature.ts");
   const target = pageWindow();
   for (const chunk of chunks) runChunk(target, chunk);
   await withUserscriptBridge(target, async (bridge) => {
     bridge.configure(config(true));
     const ctx = {
-      settings: { export: { preserveRawPayloads: true } },
+      settings: { export: { preserveRawPayloads: true, enabled: false, autoDiscoverQueryIds: false } },
       route: { surface: "home", href: "https://x.com/home", path: "/home" },
-      storage: { get: async (_key, fallback) => fallback, set: async () => {} },
+      storage: { get: async (_key, fallback) => fallback, set: async () => {}, remove: async () => {} },
       diagnostics: { info() {}, warn() {}, error() {} },
       auditLog: { record: async () => {} },
       pageBridge: bridge,
       requestApply() {}
     };
+    await exportFeature.init(ctx);
     await networkCaptureFeature.init(ctx);
     await networkCaptureFeature.apply(ctx);
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -255,5 +258,6 @@ test("capture keeps the early responses through its own start-up", async () => {
       ["HomeTimeline", "Bookmarks"]
     );
     await networkCaptureFeature.destroy(ctx);
+    await exportFeature.destroy(ctx);
   });
 });

@@ -1,6 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import type { CheckpointStore } from "./jobs.ts";
-import { getCheckpointStore } from "./export-feature.ts";
+import { getCheckpointStore, noteCaptureSave } from "./export-feature.ts";
 import {
   MAX_GRAPHQL_PAYLOAD_BYTES,
   sanitizeCapturedGraphqlPayload,
@@ -143,12 +143,13 @@ async function onCaptured(payload: SanitizedCapturedGraphqlPayload, epoch: numbe
     return;
   }
   try {
-    recordPayload(payload.url, payload.status, payload.bytes);
-    await persistPayload(ctx, payload.url, payload.operation, payload.body, epoch);
+    if (await persistPayload(ctx, payload.url, payload.operation, payload.body, epoch)) {
+      recordPayload(payload.url, payload.status, payload.bytes);
+      noteCaptureSave(ctx);
+    }
   } catch (error) {
-    ctx.diagnostics.warn("Network capture skipped", {
-      error: String((error as Error)?.message ?? error)
-    });
+    rejectCapture(ctx, `response couldn't be saved: ${String((error as Error)?.message ?? error)}`);
+    noteCaptureSave(ctx, error);
   }
 }
 
@@ -241,9 +242,9 @@ async function persistPayload(
   operationName: string,
   body: string,
   epoch: number
-): Promise<void> {
+): Promise<boolean> {
   if (epoch !== captureEpoch || activeContext !== ctx) {
-    return;
+    return false;
   }
   const store = getCheckpointStore() as CheckpointStore | undefined;
   const capturedAt = new Date().toISOString();
@@ -261,7 +262,7 @@ async function persistPayload(
       });
     }
   }
-  if (!store) return;
+  if (!store) throw new Error("the capture store isn't open");
   const jobId = `capture-${operationName}`;
   await store.open(jobId, "capture", ["json"], true);
   const scrubbed = truncateUtf8(scrubAuth(body), MAX_GRAPHQL_PAYLOAD_BYTES);
@@ -280,6 +281,7 @@ async function persistPayload(
     }
   ]);
   void ctx.auditLog.record("capture.payload", { jobId, operation: operationName });
+  return true;
 }
 
 function truncateUtf8(value: string, maxBytes: number): string {

@@ -46,6 +46,9 @@
 - **A backup is never missing data without telling you.** While your library can't be read, Aviary says so and doesn't make one. Before, it saved an empty backup and called it done.
 - **Two open tabs share one capture.** A tab opened earlier could clear what another tab had already captured.
 - **Capture and video downloads now include the first posts on the page.** X's rebuilt site writes those posts into the page itself, and Aviary was listening in the wrong place, so Home, profiles and Bookmarks started a few posts short. Posts that arrive while Aviary is still starting are kept too.
+- **A save that didn't work says so.** With no room left in the browser, "Save locally" still turned into "Saved locally", notes and lists looked saved, and all of it was gone after a reload. Now the button goes back, you get a message, and what you had before stays put. Capture tells you once, then saves the posts it's holding as soon as it can.
+- **Imports count what was kept.** The total used to be what the file held, even when nothing had been stored. Trying a failed import again works now too. It used to report success and store nothing.
+- **An export still downloads when your library is full.** Only the job list falls behind.
 
 ## 1.54.3 (2026-12-22)
 

@@ -109,36 +109,34 @@ export class BookmarkStore {
     this.#loaded = true;
   }
 
+  /** Rejects when the post didn't reach storage, and then nothing here says it was saved. */
   async upsert(input: BookmarkInput): Promise<BookmarkRecord> {
     await this.load();
     const now = new Date().toISOString();
     const tweetId = normalizeId(input.tweetId);
-    const existing = tweetId
-      ? this.#state.entries.find((entry) => entry.tweetId === tweetId)
-      : undefined;
-
-    if (existing) {
-      applyInput(existing, input);
-      existing.updatedAt = now;
-      await this.#persist({ added: [existing], removed: [] });
-      return existing;
-    }
-
-    const entry = this.#newManualEntry(input, now);
-
-    this.#state.entries.push(entry);
-    this.#state.entries = trimToLimit(this.#state.entries, this.#limit, new Set([entry.id]));
-    await this.#persist({ added: [entry], removed: [] });
-    return entry;
+    let saved: BookmarkRecord | undefined;
+    // Looked up in what is stored, under the lock, so a double press or a second tab can't save the
+    // same post twice.
+    await this.#mutate((entries) => {
+      const existing = tweetId ? entries.find((entry) => entry.tweetId === tweetId) : undefined;
+      if (existing) {
+        applyInput(existing, input);
+        existing.updatedAt = now;
+        saved = existing;
+        return entries;
+      }
+      saved = this.#newManualEntry(input, now);
+      entries.push(saved);
+      return trimToLimit(entries, this.#limit, new Set([saved.id]));
+    });
+    return cloneBookmark(saved!);
   }
 
   /**
    * Keeps the copy of a post that is about to be deleted, and says whether it really landed.
    *
-   * Every other write here is best effort, which is right for a bookmark the user can save again
-   * and wrong for this one: a swallowed write failure left the post in memory only, the caller
-   * saw it there, and the original was deleted with nothing on disk. This one reports the failure
-   * and never makes room by dropping something else the user saved.
+   * A failure is a result here rather than an exception, because the caller has to decide whether
+   * the original may go. It also never makes room by dropping something else the user saved.
    */
   async saveCleanupCopy(input: BookmarkInput): Promise<CleanupCopyResult> {
     await this.load();
@@ -175,14 +173,15 @@ export class BookmarkStore {
 
   async update(id: string, input: BookmarkInput): Promise<BookmarkRecord | null> {
     await this.load();
-    const entry = this.#state.entries.find((candidate) => candidate.id === id);
-    if (!entry) {
+    const held = this.#state.entries.find((candidate) => candidate.id === id);
+    if (!held) {
       return null;
     }
+    const entry = cloneBookmark(held);
     applyInput(entry, input);
     entry.updatedAt = new Date().toISOString();
     await this.#persist({ added: [entry], removed: [] });
-    return entry;
+    return cloneBookmark(entry);
   }
 
   /**
@@ -194,64 +193,53 @@ export class BookmarkStore {
     const normalized = dedupeCaptured(inputs);
     if (normalized.length === 0) return 0;
     const now = new Date().toISOString();
-    try {
-      const merged = await mutateStored<BookmarksState>(
-        this.#storage,
-        BOOKMARKS_KEY,
-        { entries: [] },
-        (stored) => {
-          const entries = readBookmarks(stored);
-          const byTweetId = new Map<string, BookmarkRecord>();
-          for (const entry of entries) {
-            if (entry.tweetId) byTweetId.set(entry.tweetId, entry);
-          }
-          for (const input of normalized) {
-            const existing = byTweetId.get(input.tweetId);
-            if (existing) {
-              // A delayed response must not move a record backwards in time. Keep the user's
-              // tags, folder, reminder, and notes exactly as they were.
-              if (existing.source === "captured" && Date.parse(existing.capturedAt) > Date.parse(input.capturedAt)) continue;
-              const handle = normalizeHandle(input.handle);
-              const text = normalizeText(input.text);
-              const url = normalizeUrl(input.url);
-              if (handle) existing.handle = handle;
-              if (text) existing.text = text;
-              if (url) existing.url = url;
-              existing.capturedAt = input.capturedAt;
-              existing.updatedAt = now;
-              existing.source = "captured";
-              existing.sourceOperation = normalizeOperation(input.sourceOperation);
-              existing.lastSeenUnavailableAt = null;
-              continue;
-            }
-            const entry: BookmarkRecord = {
-              id: newBookmarkId(this.#sequence += 1),
-              tweetId: input.tweetId,
-              handle: normalizeHandle(input.handle),
-              text: normalizeText(input.text),
-              url: normalizeUrl(input.url),
-              tags: [],
-              folder: null,
-              remindAt: null,
-              notes: "",
-              capturedAt: input.capturedAt,
-              updatedAt: now,
-              source: "captured",
-              sourceOperation: normalizeOperation(input.sourceOperation),
-              lastSeenUnavailableAt: null
-            };
-            entries.push(entry);
-            byTweetId.set(entry.tweetId!, entry);
-          }
-          entries.sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
-          return { entries: trimToLimit(entries, this.#limit) };
+    await this.#mutate((entries) => {
+      const byTweetId = new Map<string, BookmarkRecord>();
+      for (const entry of entries) {
+        if (entry.tweetId) byTweetId.set(entry.tweetId, entry);
+      }
+      for (const input of normalized) {
+        const existing = byTweetId.get(input.tweetId);
+        if (existing) {
+          // A delayed response must not move a record backwards in time. Keep the user's
+          // tags, folder, reminder, and notes exactly as they were.
+          if (existing.source === "captured" && Date.parse(existing.capturedAt) > Date.parse(input.capturedAt)) continue;
+          const handle = normalizeHandle(input.handle);
+          const text = normalizeText(input.text);
+          const url = normalizeUrl(input.url);
+          if (handle) existing.handle = handle;
+          if (text) existing.text = text;
+          if (url) existing.url = url;
+          existing.capturedAt = input.capturedAt;
+          existing.updatedAt = now;
+          existing.source = "captured";
+          existing.sourceOperation = normalizeOperation(input.sourceOperation);
+          existing.lastSeenUnavailableAt = null;
+          continue;
         }
-      );
-      this.#state = { entries: readBookmarks(merged) };
-      return normalized.length;
-    } catch {
-      return 0;
-    }
+        const entry: BookmarkRecord = {
+          id: newBookmarkId(this.#sequence += 1),
+          tweetId: input.tweetId,
+          handle: normalizeHandle(input.handle),
+          text: normalizeText(input.text),
+          url: normalizeUrl(input.url),
+          tags: [],
+          folder: null,
+          remindAt: null,
+          notes: "",
+          capturedAt: input.capturedAt,
+          updatedAt: now,
+          source: "captured",
+          sourceOperation: normalizeOperation(input.sourceOperation),
+          lastSeenUnavailableAt: null
+        };
+        entries.push(entry);
+        byTweetId.set(entry.tweetId!, entry);
+      }
+      entries.sort((left, right) => left.capturedAt.localeCompare(right.capturedAt));
+      return trimToLimit(entries, this.#limit);
+    });
+    return normalized.length;
   }
 
   async markUnavailable(tweetId: string, observedAt = new Date().toISOString()): Promise<boolean> {
@@ -328,7 +316,6 @@ export class BookmarkStore {
 
   async remove(id: string): Promise<void> {
     await this.load();
-    this.#state.entries = this.#state.entries.filter((entry) => entry.id !== id);
     // Named explicitly, or the merge would find it still present in another tab's copy and put
     // the bookmark the user just deleted straight back.
     await this.#persist({ added: [], removed: [id] });
@@ -338,14 +325,8 @@ export class BookmarkStore {
     await this.load();
     const targets = new Set(ids.filter((id) => typeof id === "string" && id.length > 0));
     if (targets.size === 0) return 0;
-    const removed: string[] = [];
-    const remaining: BookmarkRecord[] = [];
-    for (const entry of this.#state.entries) {
-      if (targets.has(entry.id)) removed.push(entry.id);
-      else remaining.push(entry);
-    }
+    const removed = this.#state.entries.filter((entry) => targets.has(entry.id)).map((entry) => entry.id);
     if (removed.length === 0) return 0;
-    this.#state.entries = remaining;
     await this.#persist({ added: [], removed });
     return removed.length;
   }
@@ -400,14 +381,10 @@ export class BookmarkStore {
   }
 
   async clear(): Promise<void> {
-    this.#state = { entries: [] };
+    // A replace: emptying the library means emptying it, not re-merging another tab's copy.
+    await replaceStored(this.#storage, BOOKMARKS_KEY, emptyState());
+    this.#state = emptyState();
     this.#loaded = true;
-    try {
-      // A replace: emptying the library means emptying it, not re-merging another tab's copy.
-      await replaceStored(this.#storage, BOOKMARKS_KEY, this.#state);
-    } catch {
-      // best effort
-    }
   }
 
   #newManualEntry(input: BookmarkInput, now: string): BookmarkRecord {
@@ -438,39 +415,35 @@ export class BookmarkStore {
    * still held its stale copy.
    */
   async #persist(delta: { added: BookmarkRecord[]; removed: string[] }): Promise<void> {
-    try {
-      const merged = await mutateStored<BookmarksState>(
-        this.#storage,
-        BOOKMARKS_KEY,
-        { entries: [] },
-        (stored) => {
-          const byId = new Map<string, BookmarkRecord>();
-          for (const entry of readBookmarks(stored)) {
-            byId.set(entry.id, entry);
-          }
-          // Only what *this call* changed. Folding the whole local list in would resurrect a
-          // bookmark another tab deleted while this one still held it in memory.
-          for (const entry of delta.added) {
-            const existing = byId.get(entry.id);
-            if (!existing || existing.updatedAt <= entry.updatedAt) {
-              byId.set(entry.id, entry);
-            }
-          }
-          for (const id of delta.removed) {
-            byId.delete(id);
-          }
-          const ordered = [...byId.values()].sort((left, right) =>
-            left.capturedAt < right.capturedAt ? -1 : left.capturedAt > right.capturedAt ? 1 : 0
-          );
-          return {
-            entries: trimToLimit(ordered, this.#limit, new Set(delta.added.map((entry) => entry.id)))
-          };
+    await this.#mutate((entries) => {
+      const byId = new Map(entries.map((entry) => [entry.id, entry] as [string, BookmarkRecord]));
+      // Only what *this call* changed. Folding the whole local list in would resurrect a
+      // bookmark another tab deleted while this one still held it in memory.
+      for (const entry of delta.added) {
+        const existing = byId.get(entry.id);
+        if (!existing || existing.updatedAt <= entry.updatedAt) {
+          byId.set(entry.id, entry);
         }
+      }
+      for (const id of delta.removed) {
+        byId.delete(id);
+      }
+      const ordered = [...byId.values()].sort((left, right) =>
+        left.capturedAt < right.capturedAt ? -1 : left.capturedAt > right.capturedAt ? 1 : 0
       );
-      this.#state = { entries: readBookmarks(merged) };
-    } catch {
-      // best effort
-    }
+      return trimToLimit(ordered, this.#limit, new Set(delta.added.map((entry) => entry.id)));
+    });
+  }
+
+  /** Changes what is stored under the lock. Memory follows only once the write has landed. */
+  async #mutate(change: (entries: BookmarkRecord[]) => BookmarkRecord[]): Promise<void> {
+    const merged = await mutateStored<BookmarksState>(
+      this.#storage,
+      BOOKMARKS_KEY,
+      emptyState(),
+      (stored) => ({ entries: change(readBookmarks(stored)) })
+    );
+    this.#state = { entries: readBookmarks(merged) };
   }
 }
 

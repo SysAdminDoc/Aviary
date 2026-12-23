@@ -113,10 +113,6 @@ export class SnapshotStore {
       capturedAt: new Date().toISOString(),
       accounts: Array.from(new Set(entry.accounts.map((handle) => normalizeHandle(handle)).filter((value): value is string => value !== null))).sort()
     };
-    this.#state.entries.push(stored);
-    while (this.#state.entries.length > this.#limit) {
-      this.#state.entries.shift();
-    }
     await this.#persist([stored]);
     return stored;
   }
@@ -140,11 +136,11 @@ export class SnapshotStore {
   }
 
   async clear(): Promise<void> {
-    this.#state = { entries: [] };
-    this.#loaded = true;
     // Replaced, not merged. Clearing is an explicit "drop all of this", and folding it into
     // another tab's copy would bring straight back what the reader just asked to be rid of.
-    await replaceStored(this.#storage, SNAPSHOTS_KEY, this.#state);
+    await replaceStored(this.#storage, SNAPSHOTS_KEY, { entries: [] });
+    this.#state = { entries: [] };
+    this.#loaded = true;
   }
 
   size(): number {
@@ -160,26 +156,22 @@ export class SnapshotStore {
    * told to clear, which is the same defect pointed the other way.
    */
   async #persist(added: readonly SnapshotEntry[]): Promise<void> {
-    try {
-      this.#state = await mutateStored<SnapshotsStore>(
-        this.#storage,
-        SNAPSHOTS_KEY,
-        EMPTY,
-        (stored) => {
-          const existing = Array.isArray(stored?.entries) ? stored.entries.filter(isSnapshotEntry) : [];
-          const merged = mergeKeyed(
-            existing.map((entry) => [snapshotKey(entry), entry] as [string, SnapshotEntry]),
-            added.map((entry) => [snapshotKey(entry), entry] as [string, SnapshotEntry])
-          );
-          const entries = [...merged.values()].sort(
-            (a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt)
-          );
-          return { entries: entries.slice(-this.#limit) };
-        }
-      );
-    } catch {
-      // best effort
-    }
+    this.#state = await mutateStored<SnapshotsStore>(
+      this.#storage,
+      SNAPSHOTS_KEY,
+      EMPTY,
+      (stored) => {
+        const existing = Array.isArray(stored?.entries) ? stored.entries.filter(isSnapshotEntry) : [];
+        const merged = mergeKeyed(
+          existing.map((entry) => [snapshotKey(entry), entry] as [string, SnapshotEntry]),
+          added.map((entry) => [snapshotKey(entry), entry] as [string, SnapshotEntry])
+        );
+        const entries = [...merged.values()].sort(
+          (a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt)
+        );
+        return { entries: entries.slice(-this.#limit) };
+      }
+    );
   }
 }
 
