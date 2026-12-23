@@ -173,7 +173,9 @@ export class BookmarkStore {
           if (full) return state;
           state.entries.push(this.#newManualEntry(input, now));
           return state;
-        }
+        },
+        // The post on X goes as soon as this resolves.
+        { strict: true }
       );
       this.#state = readState(merged);
     } catch {

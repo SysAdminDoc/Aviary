@@ -17,6 +17,7 @@ import {
   type DurableStorageEstimate,
   type DurableStorageMeta
 } from "../platform/durable-storage.ts";
+import type { StorageWriteOptions } from "../platform/storage.ts";
 import { hashStorageValue } from "../platform/storage-value-hash.ts";
 import {
   isStorageLockFence,
@@ -41,6 +42,7 @@ type DurableStorageRequest =
       value: unknown;
       fence?: StorageLockFence;
       durableOperation?: DurableOperation;
+      strict?: true;
     }
   | {
       type: typeof DURABLE_STORAGE_MESSAGE;
@@ -138,7 +140,8 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
     key: string,
     value: unknown,
     fence?: StorageLockFence,
-    operation?: DurableOperation
+    operation?: DurableOperation,
+    options?: StorageWriteOptions
   ): Promise<void> {
     await this.#call({
       type: DURABLE_STORAGE_MESSAGE,
@@ -146,7 +149,8 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
       key,
       value,
       ...(fence ? { fence } : {}),
-      ...(operation ? { durableOperation: operation } : {})
+      ...(operation ? { durableOperation: operation } : {}),
+      ...(options?.strict ? { strict: true } : {})
     });
   }
 
@@ -398,7 +402,8 @@ export function isDurableStorageRequest(message: unknown): message is DurableSto
       validKey(request.key) &&
       (request.operation !== "put" || "value" in request) &&
       (request.fence === undefined || isStorageLockFence(request.fence)) &&
-      (request.durableOperation === undefined || isDurableOperation(request.durableOperation))
+      (request.durableOperation === undefined || isDurableOperation(request.durableOperation)) &&
+      (!("strict" in request) || (request.operation === "put" && request.strict === true))
     );
   }
   if (request.operation === "put-many") {
@@ -443,7 +448,13 @@ export async function handleDurableStorageRequest(
       case "put":
         await enqueueMigrationMutation(() =>
           runFencedMutation(authority, request.fence, () =>
-            backend.put(request.key, request.value, request.fence, request.durableOperation)
+            backend.put(
+              request.key,
+              request.value,
+              request.fence,
+              request.durableOperation,
+              request.strict ? { strict: true } : undefined
+            )
           )
         );
         return { ok: true, result: null };

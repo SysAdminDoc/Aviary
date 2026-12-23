@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F478: Confirm the saved copy is on disk before cleanup deletes a post
-  Why: A power cut just after the save could lose the only copy of something already deleted on X.
-  Evidence: No storage call in `src/` asks for strict durability, and cleanup deletes right after the save resolves. How likely a loss is remains an assumption.
-  Touches: `src/platform/durable-storage.ts`, the cleanup save path, tests.
-  Acceptance: The save before a deletion uses strict durability and the deletion waits for it. Other writes are unchanged.
-  Complexity: S
-
 - [ ] P2 — F479: Stop a second copy of Aviary from running on the same page
   Why: With the userscript and an extension both on, each keeps its own library and they fight over the same buttons.
   Evidence: The guard in `src/main.ts` is a variable that the other build can't see, and the second panel removes the first (`src/ui/control-center.ts:788`). Needs live validation.

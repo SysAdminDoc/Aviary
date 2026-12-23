@@ -32,6 +32,7 @@
 - **Buttons rest when there's nothing to do.** Clear, retry, resume and undo buttons are off until they'd change something, so an empty list doesn't offer to clear itself.
 - **A shorter extension options page.** Each permission says what it's for in a sentence, and the troubleshooting tools sit apart from the permissions.
 - Large counts in the panel use your language's number format, so 12345 reads as 12,345. The same goes for the lists an X archive fills, which now say when they're full.
+- **Cleanup waits for the disk before it deletes a post.** The copy Aviary keeps is now confirmed as written before the post goes, so a power cut can't cost you both. If your library can't take the copy just then, the post is skipped and stays on X. The userscript still relies on its manager to store the copy.
 
 ### Fixed
 

@@ -593,13 +593,14 @@ export async function mutateStored<T>(
   key: string,
   fallback: T,
   mutate: (stored: T) => T | Promise<T>,
-  options: { restoreGate?: boolean } = {}
+  options: { restoreGate?: boolean; strict?: boolean } = {}
 ): Promise<T> {
   return withStorageLock(key, async (fence) => {
     // Throws when the read fails. Changing `fallback` and writing it back would replace a whole
     // library with the one entry being added.
     const next = await mutate(await readStored(storage, key, fallback, "write"));
-    await storage.set(key, next, fence);
+    if (options.strict) await storage.set(key, next, fence, { strict: true });
+    else await storage.set(key, next, fence);
     return next;
   }, options);
 }

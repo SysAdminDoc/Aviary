@@ -1,4 +1,10 @@
-import { tryRead, unreadable, type StorageGateway, type StoredRead } from "./storage.ts";
+import {
+  tryRead,
+  unreadable,
+  type StorageGateway,
+  type StorageWriteOptions,
+  type StoredRead
+} from "./storage.ts";
 import { inferStorageFence, type StorageLockFence } from "./storage-fence.ts";
 import { mutateStored, withStorageLock } from "./storage-lock.ts";
 import { hashStorageValue } from "./storage-value-hash.ts";
@@ -586,8 +592,13 @@ export function createProfileStorageGateway(base: StorageGateway, profileId: str
     get<T>(key: string, fallback: T): Promise<T> {
       return base.get(scoped(key), fallback);
     },
-    set<T>(key: string, value: T, fence?: StorageLockFence): Promise<void> {
-      return base.set(scoped(key), value, fence ?? inferStorageFence(key));
+    set<T>(
+      key: string,
+      value: T,
+      fence?: StorageLockFence,
+      options?: StorageWriteOptions
+    ): Promise<void> {
+      return base.set(scoped(key), value, fence ?? inferStorageFence(key), options);
     },
     remove(key: string, fence?: StorageLockFence): Promise<void> {
       return base.remove(scoped(key), fence ?? inferStorageFence(key));

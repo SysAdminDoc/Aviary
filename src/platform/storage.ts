@@ -23,7 +23,12 @@ import {
 
 export interface StorageGateway {
   get<T>(key: string, fallback: T): Promise<T>;
-  set<T>(key: string, value: T, fence?: StorageLockFence): Promise<void>;
+  set<T>(
+    key: string,
+    value: T,
+    fence?: StorageLockFence,
+    options?: StorageWriteOptions
+  ): Promise<void>;
   remove(key: string, fence?: StorageLockFence): Promise<void>;
   keys?(): Promise<string[]>;
   getStatus?(): StorageStatus;
@@ -41,6 +46,15 @@ export interface StorageGateway {
    * is really stored. Read through `readStored` or `mutateStored`, which refuse to.
    */
   read?<T>(key: string, fallback: T): Promise<StoredRead<T>>;
+}
+
+export interface StorageWriteOptions {
+  /**
+   * Resolve only once Aviary's database has the value on disk, and fail rather than keep it
+   * anywhere else. Slower, so it's for a copy whose original is about to be deleted. A userscript
+   * manager has no such setting and stores the value as usual.
+   */
+  strict?: boolean;
 }
 
 export interface StoredRead<T> {

@@ -2,6 +2,7 @@ import {
   reportStorageError,
   unreadable,
   type StorageGateway,
+  type StorageWriteOptions,
   type StorageStatus,
   type StoredRead
 } from "./storage.ts";
@@ -166,7 +167,8 @@ export interface DurableStorageBackend {
     key: string,
     value: unknown,
     fence?: StorageLockFence,
-    operation?: DurableOperation
+    operation?: DurableOperation,
+    options?: StorageWriteOptions
   ): Promise<void>;
   remove(key: string, fence?: StorageLockFence, operation?: DurableOperation): Promise<void>;
   getMeta(): Promise<DurableStorageMeta | undefined>;
@@ -447,11 +449,20 @@ export class DurableStorageGateway implements StorageGateway {
     return { value: value === undefined ? fallback : value as T, ok };
   }
 
-  async set<T>(key: string, value: T, fence?: StorageLockFence): Promise<void> {
+  async set<T>(
+    key: string,
+    value: T,
+    fence?: StorageLockFence,
+    options?: StorageWriteOptions
+  ): Promise<void> {
     const scopedKey = this.#scope(key);
     const effectiveFence = fence ?? inferStorageFence(scopedKey);
-    if (isSplitKey(scopedKey)) await this.#split.write(scopedKey, value, effectiveFence);
-    else await this.#set(key, value, effectiveFence);
+    if (isSplitKey(scopedKey)) {
+      if (options?.strict) throw new Error(`${key} is kept in parts, which can't be written strictly.`);
+      await this.#split.write(scopedKey, value, effectiveFence);
+    } else {
+      await this.#set(key, value, effectiveFence, options);
+    }
   }
 
   async remove(key: string, fence?: StorageLockFence): Promise<void> {
@@ -503,7 +514,12 @@ export class DurableStorageGateway implements StorageGateway {
     }
   }
 
-  async #set(key: string, value: unknown, effectiveFence: StorageLockFence | undefined): Promise<void> {
+  async #set(
+    key: string,
+    value: unknown,
+    effectiveFence: StorageLockFence | undefined,
+    options?: StorageWriteOptions
+  ): Promise<void> {
     if (!this.#isDurable(key)) {
       await this.#legacy.set(key, value, effectiveFence);
       return;
@@ -514,6 +530,7 @@ export class DurableStorageGateway implements StorageGateway {
     const operation = createDurableOperation();
     if (!this.#backend || !this.#usable) {
       if (this.#backend) {
+        if (options?.strict) throw new Error(`${key} can't be confirmed on disk right now.`);
         await this.#markPending(key, "put", value, effectiveFence, operation);
       } else {
         await this.#legacy.set(key, value, effectiveFence);
@@ -523,10 +540,11 @@ export class DurableStorageGateway implements StorageGateway {
 
     const scopedKey = this.#scope(key);
     try {
-      await this.#backend.put(scopedKey, value, effectiveFence, operation);
+      await this.#backend.put(scopedKey, value, effectiveFence, operation, options);
     } catch (error) {
       if (effectiveFence && isStorageFenceError(error)) throw error;
       this.#fallback(error);
+      if (options?.strict) throw error;
       await this.#markPending(key, "put", value, effectiveFence, operation);
       return;
     }
@@ -973,7 +991,8 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
     key: string,
     value: unknown,
     fence?: StorageLockFence,
-    operation?: DurableOperation
+    operation?: DurableOperation,
+    options?: StorageWriteOptions
   ): Promise<void> {
     const database = await this.#open();
     const requestedOperation = operation ?? createDurableOperation();
@@ -985,7 +1004,7 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
         ...(fence ? { fence } : {}),
         ...(appliedOperation ?? {})
       } satisfies DurableIndexedValue);
-    });
+    }, options?.strict);
   }
 
   async remove(
@@ -1293,10 +1312,16 @@ function fencedIndexedDbMutation(
   key: string,
   fence: StorageLockFence | undefined,
   operation: DurableOperation | undefined,
-  write: (store: IDBObjectStore, operation?: DurableOperation) => void
+  write: (store: IDBObjectStore, operation?: DurableOperation) => void,
+  strict = false
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const transaction = database.transaction(DURABLE_OBJECT_STORE, "readwrite");
+    // Browsers report a normal write done once the system has it, which a power cut can still lose.
+    const transaction = database.transaction(
+      DURABLE_OBJECT_STORE,
+      "readwrite",
+      strict ? { durability: "strict" } : undefined
+    );
     const store = transaction.objectStore(DURABLE_OBJECT_STORE);
     const request = store.get(key);
     let failure: Error | undefined;
