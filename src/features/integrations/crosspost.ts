@@ -1,5 +1,7 @@
 import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
+import { imageFilename, smallerImageUrls } from "../media/urls.ts";
+import { blueskyFacets, mentionedHandles } from "./bluesky-facets.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
 
 export type CrosspostTarget = "bluesky" | "mastodon";
@@ -15,6 +17,8 @@ export interface CrosspostAttachment {
   url: string;
   filename: string;
   kind?: "photo" | "video" | "thumbnail";
+  /** The description its author gave the photo. */
+  altText?: string;
 }
 
 export interface CrosspostResult {
@@ -25,17 +29,38 @@ export interface CrosspostResult {
   posts?: number;
 }
 
-/** Post length limits, counted in graphemes because that is what both platforms count. */
+/**
+ * Post length limits, counted in graphemes because that is what both platforms count. Mastodon's is
+ * its default: a server can set its own, and `readMastodonLimits` asks.
+ */
 export const TARGET_LIMITS: Record<CrosspostTarget, number> = {
   bluesky: 300,
   mastodon: 500
 };
 
-export const ATTACHMENT_LIMITS = {
-  photo: 10 * 1024 * 1024,
-  thumbnail: 10 * 1024 * 1024,
-  video: 50 * 1024 * 1024
-} as const;
+/**
+ * The largest file each service takes, in bytes. Bluesky's are in its published post format
+ * (`app.bsky.embed.images` and `app.bsky.embed.video`, read 2026-12-23). Mastodon's stand in for a
+ * server that doesn't state its own.
+ */
+export const ATTACHMENT_LIMITS: Record<CrosspostTarget, AttachmentLimits> = {
+  bluesky: { image: 2_000_000, video: 300_000_000 },
+  mastodon: { image: 10 * 1024 * 1024, video: 50 * 1024 * 1024 }
+};
+
+interface AttachmentLimits {
+  image: number;
+  video: number;
+}
+
+/** Bluesky counts a post's bytes as well as its characters. Only emoji-heavy text gets there. */
+const BLUESKY_MAX_BYTES = 3_000;
+
+interface LengthRules {
+  /** What the service charges for a link, when that isn't the link's own length. */
+  linkCost?: number;
+  maxBytes?: number;
+}
 
 export function splitForThread(text: string): string[] {
   const blocks = text
@@ -57,60 +82,106 @@ function graphemes(text: string): string[] {
   return Array.from(text);
 }
 
+/** The smallest pieces a post can be split into, with what each one costs. A link is one piece. */
+function postUnits(text: string, limit: number, linkCost?: number): { text: string; cost: number }[] {
+  const plain = (part: string): { text: string; cost: number }[] =>
+    graphemes(part).map((unit) => ({ text: unit, cost: 1 }));
+  const units: { text: string; cost: number }[] = [];
+  let from = 0;
+  for (const match of text.matchAll(/https?:\/\/[!-~]*[\w/#=&-]/gi)) {
+    const cost = linkCost ?? match[0].length;
+    if (cost > limit) continue;
+    units.push(...plain(text.slice(from, match.index)), { text: match[0], cost });
+    from = match.index + match[0].length;
+  }
+  return units.concat(plain(text.slice(from)));
+}
+
 /**
- * Splits a block that is over the limit, preferring a word boundary.
+ * Splits a block that is over the limit, preferring a word boundary and never cutting a link.
  *
  * The old code sliced Bluesky segments to 300 UTF-16 units and posted the rest nowhere -- silent
  * content loss -- while Mastodon got no chunking at all and simply returned HTTP 422. The comment
  * on splitForThread had promised this since the feature shipped.
  */
-export function chunkToLimit(text: string, limit: number): string[] {
-  const units = graphemes(text);
-  if (units.length <= limit) {
-    return [text];
-  }
+export function chunkToLimit(text: string, limit: number, rules: LengthRules = {}): string[] {
+  const units = postUnits(text, limit, rules.linkCost);
+  const maxBytes = rules.maxBytes ?? Number.POSITIVE_INFINITY;
+  const encoder = new TextEncoder();
 
   const chunks: string[] = [];
-  let index = 0;
-  while (index < units.length) {
-    let take = Math.min(limit, units.length - index);
-    if (index + take < units.length) {
-      // Back up to the last space in this window so words are not cut in half. If there is none
-      // (a long URL, or a script written without spaces), take the whole window.
-      const window = units.slice(index, index + take);
-      const lastSpace = window.lastIndexOf(" ");
-      if (lastSpace > limit * 0.5) {
-        take = lastSpace;
-      }
+  let start = 0;
+  while (start < units.length) {
+    let end = start;
+    let cost = 0;
+    let bytes = 0;
+    let space = { at: start, cost: 0 };
+    while (end < units.length) {
+      const unit = units[end]!;
+      const size = encoder.encode(unit.text).length;
+      if (end > start && (cost + unit.cost > limit || bytes + size > maxBytes)) break;
+      if (/^\s+$/.test(unit.text)) space = { at: end, cost };
+      cost += unit.cost;
+      bytes += size;
+      end += 1;
     }
-    chunks.push(units.slice(index, index + take).join("").trim());
-    index += take;
+    if (start === 0 && end === units.length) return [text];
+    // Back up to the last space in this window so words are not cut in half. If there is none
+    // (a script written without spaces), take the whole window.
+    if (end < units.length && !/^\s+$/.test(units[end]!.text) && space.cost > cost * 0.5) {
+      end = space.at;
+    }
+    chunks.push(units.slice(start, end).map((unit) => unit.text).join("").trim());
+    start = end;
   }
   return chunks.filter((chunk) => chunk.length > 0);
+}
+
+/**
+ * Bluesky's composer shows a long link short and keeps the whole address behind it. Here only a link
+ * that can't fit one post gets that, since cutting it would leave a link that leads somewhere else.
+ */
+function shortenLongLinks(text: string, limit: number): { text: string; fullLinks: Map<string, string> } {
+  const fullLinks = new Map<string, string>();
+  const shortened = text.replace(/https?:\/\/[!-~]*[\w/#=&-]/gi, (link) => {
+    if (link.length <= limit) return link;
+    let shown = `${link.slice(0, 60)}…`;
+    for (let copy = 2; (fullLinks.get(shown) ?? link) !== link; copy += 1) {
+      shown = `${link.slice(0, 60)}…${copy}`;
+    }
+    fullLinks.set(shown, link);
+    return shown;
+  });
+  return { text: shortened, fullLinks };
 }
 
 export function segmentsForTarget(
   text: string,
   target: CrosspostTarget,
-  asThread: boolean
+  asThread: boolean,
+  limit = TARGET_LIMITS[target],
+  rules: LengthRules = target === "bluesky" ? { maxBytes: BLUESKY_MAX_BYTES } : {}
 ): string[] {
   const blocks = asThread ? splitForThread(text) : [text];
-  return blocks.flatMap((block) => chunkToLimit(block, TARGET_LIMITS[target]));
+  return blocks.flatMap((block) => chunkToLimit(block, limit, rules));
 }
 
 export interface CrosspostOptions {
-  /** Override poll interval (ms) for Bluesky video job status checks. */
+  /** Override poll interval (ms) while a service processes an upload. */
   videoPollIntervalMs?: number;
-  /** Override maximum poll attempts for Bluesky video processing. */
+  /** Override maximum poll attempts while a service processes an upload. */
   videoMaxPolls?: number;
-  /** Override maximum total wait budget (ms) for Bluesky video processing. */
+  /** Override maximum total wait budget (ms) while a service processes an upload. */
   videoMaxWaitMs?: number;
 }
 
 const BLUESKY_VIDEO_SERVICE = "https://video.bsky.app";
-const BLUESKY_VIDEO_POLL_INTERVAL_MS = 1_500;
-const BLUESKY_VIDEO_MAX_POLLS = 30;
-const BLUESKY_VIDEO_MAX_WAIT_MS = 60_000;
+const PROCESSING_POLL_INTERVAL_MS = 1_500;
+/** Five minutes. The wait ends as soon as the file is ready, and a 300 MB video needs a while. */
+const PROCESSING_MAX_WAIT_MS = 300_000;
+const PROCESSING_MAX_POLLS = PROCESSING_MAX_WAIT_MS / PROCESSING_POLL_INTERVAL_MS;
+/** Slower than this (about 4 Mbit/s) and an upload is taken for stuck. */
+const UPLOAD_MIN_BYTES_PER_SECOND = 500_000;
 
 export async function crosspost(
   integrations: IntegrationSettings,
@@ -121,21 +192,16 @@ export async function crosspost(
   if (request.text.trim().length === 0) {
     return { ok: false, target: request.target, error: "Empty post body" };
   }
-  const segments = segmentsForTarget(request.text, request.target, request.asThread === true);
-  if (segments.length === 0) {
-    return { ok: false, target: request.target, error: "Empty post body" };
-  }
   if (request.target === "bluesky") {
-    return postToBluesky(integrations.bluesky, segments, request.attachment, options);
+    return postToBluesky(integrations.bluesky, request, options);
   }
-  return postToMastodon(integrations.mastodon, segments, request.attachment);
+  return postToMastodon(integrations.mastodon, request, options);
 }
 
 async function postToBluesky(
   config: IntegrationSettings["bluesky"],
-  segments: readonly string[],
-  attachment?: CrosspostAttachment,
-  options: CrosspostOptions = {}
+  request: CrosspostRequest,
+  options: CrosspostOptions
 ): Promise<CrosspostResult> {
   if (!config.enabled) return { ok: false, target: "bluesky", error: "Bluesky integration disabled" };
   if (!config.service || !config.handle || !config.appPassword) {
@@ -144,6 +210,9 @@ async function postToBluesky(
   if (!isSafeCredentialedUrl(config.service)) {
     return { ok: false, target: "bluesky", error: "Bluesky service must use HTTPS (or loopback HTTP)." };
   }
+  const { text, fullLinks } = shortenLongLinks(request.text, TARGET_LIMITS.bluesky);
+  const segments = segmentsForTarget(text, "bluesky", request.asThread === true);
+  const { attachment } = request;
   // Declared outside the try: a throw mid-thread has still published everything before it, and
   // the catch has to be able to say so.
   let firstUri: string | null = null;
@@ -159,6 +228,7 @@ async function postToBluesky(
     const uploadedEmbed = attachment
       ? await uploadBlueskyAttachment(config.service, session, attachment, options)
       : null;
+    const dids = await resolveHandles(config.service, mentionedHandles(text));
     let rootRef: { uri: string; cid: string } | null = null;
     let parentRef: { uri: string; cid: string } | null = null;
     for (const segment of segments) {
@@ -167,6 +237,8 @@ async function postToBluesky(
         createdAt: new Date().toISOString(),
         $type: "app.bsky.feed.post"
       };
+      const facets = blueskyFacets(segment, dids, fullLinks);
+      if (facets.length > 0) record.facets = facets;
       if (rootRef && parentRef) {
         record.reply = {
           root: rootRef,
@@ -235,10 +307,68 @@ function partialFailure(
   return result;
 }
 
+/** Looks up who a post mentions. A handle nobody has stays plain text, as it does on Bluesky. */
+async function resolveHandles(service: string, handles: readonly string[]): Promise<Map<string, string>> {
+  const dids = new Map<string, string>();
+  await Promise.all(
+    handles.map(async (handle) => {
+      try {
+        const payload = await withNetworkTimeout(async (signal) => {
+          const response = await fetch(
+            `${service}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`,
+            { credentials: "omit", redirect: "error", signal }
+          );
+          return response.ok ? ((await response.json()) as unknown) : null;
+        }, NETWORK_TIMEOUTS.crosspost);
+        const did = isRecord(payload) ? payload.did : null;
+        if (typeof did === "string" && /^did:[a-z]+:[\w.:%-]+$/.test(did)) dids.set(handle, did);
+      } catch {
+        // The post is worth sending without this mention being a link.
+      }
+    })
+  );
+  return dids;
+}
+
+interface MastodonLimits extends AttachmentLimits {
+  characters: number;
+  linkCost: number;
+  description: number;
+}
+
+/** Every Mastodon server sets its own limits and publishes them (`GET /api/v2/instance`). */
+async function readMastodonLimits(config: IntegrationSettings["mastodon"]): Promise<MastodonLimits> {
+  let configuration: Record<string, unknown> = {};
+  try {
+    const payload = await withNetworkTimeout(async (signal) => {
+      const response = await fetch(`${config.instance}/api/v2/instance`, {
+        headers: { authorization: `Bearer ${config.token}` },
+        signal
+      });
+      return response.ok ? ((await response.json()) as unknown) : null;
+    }, NETWORK_TIMEOUTS.crosspost);
+    if (isRecord(payload) && isRecord(payload.configuration)) configuration = payload.configuration;
+  } catch {
+    // A server that won't say gets Mastodon's defaults. If it's really down, the post itself says so.
+  }
+  const read = (group: string, name: string, otherwise: number): number => {
+    const values = configuration[group];
+    const value = isRecord(values) ? values[name] : null;
+    return Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : otherwise;
+  };
+  return {
+    characters: read("statuses", "max_characters", TARGET_LIMITS.mastodon),
+    linkCost: read("statuses", "characters_reserved_per_url", 23),
+    image: read("media_attachments", "image_size_limit", ATTACHMENT_LIMITS.mastodon.image),
+    video: read("media_attachments", "video_size_limit", ATTACHMENT_LIMITS.mastodon.video),
+    description: read("media_attachments", "description_limit", 1_500)
+  };
+}
+
 async function postToMastodon(
   config: IntegrationSettings["mastodon"],
-  segments: readonly string[],
-  attachment?: CrosspostAttachment
+  request: CrosspostRequest,
+  options: CrosspostOptions
 ): Promise<CrosspostResult> {
   if (!config.enabled) return { ok: false, target: "mastodon", error: "Mastodon integration disabled" };
   if (!config.instance || !config.token) {
@@ -250,7 +380,13 @@ async function postToMastodon(
   let firstUrl: string | null = null;
   let posted = 0;
   try {
-    const mediaId = attachment ? await uploadMastodonMedia(config.instance, config.token, attachment) : null;
+    const limits = await readMastodonLimits(config);
+    const segments = segmentsForTarget(request.text, "mastodon", request.asThread === true, limits.characters, {
+      linkCost: limits.linkCost
+    });
+    const mediaId = request.attachment
+      ? await uploadMastodonMedia(config, request.attachment, limits, options)
+      : null;
     let inReplyTo: string | null = null;
     for (const segment of segments) {
       const body: Record<string, unknown> = {
@@ -304,12 +440,13 @@ async function uploadBlueskyAttachment(
 ): Promise<Record<string, unknown>> {
   const accessJwt = session.accessJwt as string;
   const did = session.did as string;
-  const media = await fetchAttachment(attachment);
+  const media = await fetchAttachment(attachment, ATTACHMENT_LIMITS.bluesky);
+  const alt = attachment.altText ?? "";
   if (media.contentType.startsWith("image/")) {
     const blob = await uploadBlueskyImageBlob(service, accessJwt, media);
     return {
       $type: "app.bsky.embed.images",
-      images: [{ alt: "", image: blob }]
+      images: [{ alt, image: blob }]
     };
   }
   if (media.contentType === "video/mp4") {
@@ -317,7 +454,7 @@ async function uploadBlueskyAttachment(
     return {
       $type: "app.bsky.embed.video",
       video: videoBlob,
-      alt: ""
+      alt
     };
   }
   if (media.contentType.startsWith("video/")) {
@@ -391,7 +528,7 @@ async function uploadBlueskyVideoBlob(
       throw new Error(`Bluesky video upload HTTP ${response.status}`);
     }
     return { status: response.status, payload };
-  }, NETWORK_TIMEOUTS.mediaTransfer);
+  }, uploadTimeout(blob));
 
   const initialStatus = unwrapBlueskyJobStatus(initial.payload);
   if (initialStatus.state === "JOB_STATE_COMPLETED" && isRecord(initialStatus.blob)) {
@@ -408,22 +545,7 @@ async function uploadBlueskyVideoBlob(
     throw new Error("Bluesky video upload response missing jobId");
   }
 
-  const maxPolls = Math.max(1, Math.min(60, Math.trunc(options.videoMaxPolls ?? BLUESKY_VIDEO_MAX_POLLS)));
-  const pollIntervalMs = Math.max(5, Math.min(10_000, Math.trunc(options.videoPollIntervalMs ?? BLUESKY_VIDEO_POLL_INTERVAL_MS)));
-  const maxWaitMs = Math.max(50, Math.min(BLUESKY_VIDEO_MAX_WAIT_MS, Math.trunc(options.videoMaxWaitMs ?? BLUESKY_VIDEO_MAX_WAIT_MS)));
-  const deadline = Date.now() + maxWaitMs;
-
-  for (let attempt = 0; attempt < maxPolls; attempt += 1) {
-    if (attempt > 0) {
-      const remainingBeforeSleep = deadline - Date.now();
-      if (remainingBeforeSleep <= pollIntervalMs) break;
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, pollIntervalMs);
-      });
-    }
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) break;
-
+  const ready = await waitUntilProcessed(options, async (remainingMs) => {
     const statusPayload = await withNetworkTimeout(async (signal) => {
       const response = await fetch(
         `${BLUESKY_VIDEO_SERVICE}/xrpc/app.bsky.video.getJobStatus?jobId=${encodeURIComponent(jobId)}`,
@@ -451,8 +573,40 @@ async function uploadBlueskyVideoBlob(
     if (status.state === "JOB_STATE_FAILED") {
       throw new Error(status.error ?? status.message ?? "Bluesky video processing failed");
     }
+    return null;
+  });
+  if (!ready) throw new Error("Bluesky video processing timed out");
+  return ready;
+}
+
+function uploadTimeout(blob: Blob): number {
+  return Math.max(NETWORK_TIMEOUTS.mediaTransfer, (blob.size / UPLOAD_MIN_BYTES_PER_SECOND) * 1_000);
+}
+
+/** Asks until `check` has an answer, and gives null when the wait runs out first. */
+async function waitUntilProcessed<T>(
+  options: CrosspostOptions,
+  check: (remainingMs: number) => Promise<T | null>
+): Promise<T | null> {
+  const maxPolls = Math.max(1, Math.min(PROCESSING_MAX_POLLS, Math.trunc(options.videoMaxPolls ?? PROCESSING_MAX_POLLS)));
+  const pollIntervalMs = Math.max(5, Math.min(10_000, Math.trunc(options.videoPollIntervalMs ?? PROCESSING_POLL_INTERVAL_MS)));
+  const maxWaitMs = Math.max(50, Math.min(PROCESSING_MAX_WAIT_MS, Math.trunc(options.videoMaxWaitMs ?? PROCESSING_MAX_WAIT_MS)));
+  const deadline = Date.now() + maxWaitMs;
+
+  for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+    if (attempt > 0) {
+      const remainingBeforeSleep = deadline - Date.now();
+      if (remainingBeforeSleep <= pollIntervalMs) break;
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, pollIntervalMs);
+      });
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    const answer = await check(remainingMs);
+    if (answer !== null) return answer;
   }
-  throw new Error("Bluesky video processing timed out");
+  return null;
 }
 
 function deriveBlueskyPdsAudience(service: string, didDoc: unknown): string {
@@ -531,18 +685,22 @@ function safeMp4Filename(value: string): string {
 }
 
 async function uploadMastodonMedia(
-  instance: string,
-  token: string,
-  attachment: CrosspostAttachment
+  { instance, token }: IntegrationSettings["mastodon"],
+  attachment: CrosspostAttachment,
+  limits: MastodonLimits,
+  options: CrosspostOptions
 ): Promise<string> {
-  const media = await fetchAttachment(attachment);
+  const media = await fetchAttachment(attachment, limits);
   if (!media.contentType.startsWith("image/") && !media.contentType.startsWith("video/")) {
     throw new Error(`Mastodon attachment must be an image or video (received ${media.contentType})`);
   }
   const form = new FormData();
-  form.append("file", media.blob, safeFilename(attachment.filename));
-  const uploaded = await withNetworkTimeout(async (signal) => {
-    const response = await fetch(`${instance}/api/v1/media`, {
+  form.append("file", media.blob, safeFilename(imageFilename(attachment.filename, media.contentType)));
+  if (attachment.altText) {
+    form.append("description", Array.from(attachment.altText).slice(0, limits.description).join(""));
+  }
+  const { uploaded, processing } = await withNetworkTimeout(async (signal) => {
+    const response = await fetch(`${instance}/api/v2/media`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
       body: form,
@@ -551,12 +709,29 @@ async function uploadMastodonMedia(
     if (!response.ok) {
       throw new Error(`Mastodon media upload HTTP ${response.status}`);
     }
-    return (await response.json()) as { id?: unknown };
-  }, NETWORK_TIMEOUTS.mediaTransfer);
-  if (typeof uploaded.id !== "string" || uploaded.id.length === 0) {
+    return { uploaded: (await response.json()) as { id?: unknown }, processing: response.status === 202 };
+  }, uploadTimeout(media.blob));
+  const { id } = uploaded;
+  if (typeof id !== "string" || id.length === 0) {
     throw new Error("Mastodon media response missing id");
   }
-  return uploaded.id;
+  // A video is accepted before it's been processed, and a post that names it too early is refused.
+  if (processing) {
+    const ready = await waitUntilProcessed(options, (remainingMs) =>
+      withNetworkTimeout(async (signal) => {
+        const response = await fetch(`${instance}/api/v1/media/${encodeURIComponent(id)}`, {
+          headers: { authorization: `Bearer ${token}` },
+          signal
+        });
+        if (!response.ok) {
+          throw new Error(`Mastodon media processing failed (${response.status})`);
+        }
+        return response.status === 206 ? null : true;
+      }, Math.min(NETWORK_TIMEOUTS.crosspost, remainingMs))
+    );
+    if (!ready) throw new Error("Mastodon media processing timed out");
+  }
+  return id;
 }
 
 function isPrivateOrDisallowedHost(host: string): boolean {
@@ -615,78 +790,84 @@ function assertSafeAttachmentUrl(rawUrl: string): string {
   return parsed.href;
 }
 
-async function fetchAttachment(
-  attachment: CrosspostAttachment
-): Promise<{ blob: Blob; contentType: string }> {
-  const safeUrl = assertSafeAttachmentUrl(attachment.url);
-  return withNetworkTimeout(async (signal) => {
-    const response = await fetch(safeUrl, {
-      signal,
-      credentials: "omit",
-      redirect: "error"
-    });
-    if (!response.ok) {
-      throw new Error(`Media attachment HTTP ${response.status}`);
-    }
-    const contentType = normalizeContentType(response.headers.get("content-type"));
-    if (!contentType || (!contentType.startsWith("image/") && !contentType.startsWith("video/"))) {
-      throw new Error("Media attachment must return an image or video content type");
-    }
-    const maxBytes = contentType.startsWith("video/")
-      ? ATTACHMENT_LIMITS.video
-      : ATTACHMENT_LIMITS.photo;
-    const declaredLength = Number.parseInt(response.headers.get("content-length") ?? "", 10);
-    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-      throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
-    }
-    const bytes = await readBoundedResponse(response, maxBytes);
-    if (bytes.byteLength === 0) {
-      throw new Error("Media attachment was empty");
-    }
-    return { blob: new Blob([bytes.buffer as ArrayBuffer], { type: contentType }), contentType };
-  }, NETWORK_TIMEOUTS.mediaTransfer);
+interface AttachmentFile {
+  blob: Blob;
+  contentType: string;
 }
 
-async function readBoundedResponse(response: Response, maxBytes: number): Promise<Uint8Array> {
-  if (!response.body) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) {
-      throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
+/**
+ * Reads the attachment, or X's largest smaller copy of it. The original can be more than the service
+ * takes, and it's missing when the photo wasn't uploaded in the format this address asks for.
+ */
+async function fetchAttachment(attachment: CrosspostAttachment, limits: AttachmentLimits): Promise<AttachmentFile> {
+  const url = assertSafeAttachmentUrl(attachment.url);
+  try {
+    return await readAttachment(url, limits);
+  } catch (error) {
+    for (const smaller of smallerImageUrls(url)) {
+      const copy = await readAttachment(smaller, limits).catch(() => null);
+      if (copy) return copy;
     }
-    return bytes;
+    throw error;
+  }
+}
+
+async function readAttachment(url: string, limits: AttachmentLimits): Promise<AttachmentFile> {
+  const response = await withNetworkTimeout(
+    (signal) => fetch(url, { signal, credentials: "omit", redirect: "error" }),
+    NETWORK_TIMEOUTS.mediaTransfer
+  );
+  if (!response.ok) {
+    throw new Error(`Media attachment HTTP ${response.status}`);
+  }
+  const contentType = normalizeContentType(response.headers.get("content-type"));
+  if (!contentType || (!contentType.startsWith("image/") && !contentType.startsWith("video/"))) {
+    throw new Error("Media attachment must return an image or video content type");
+  }
+  const maxBytes = contentType.startsWith("video/") ? limits.video : limits.image;
+  const declaredLength = Number.parseInt(response.headers.get("content-length") ?? "", 10);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    void response.body?.cancel().catch(() => undefined);
+    throw overLimit(maxBytes);
+  }
+  const blob = new Blob(await readBoundedResponse(response, maxBytes), { type: contentType });
+  if (blob.size === 0) {
+    throw new Error("Media attachment was empty");
+  }
+  return { blob, contentType };
+}
+
+function overLimit(maxBytes: number): Error {
+  const binary = maxBytes / (1024 * 1024);
+  const size = Number.isInteger(binary) ? binary : Math.round(maxBytes / 100_000) / 10;
+  return new Error(`Media attachment exceeds the ${size} MB limit`);
+}
+
+/** The deadline is for each piece, so a long download runs on and one that stops arriving doesn't. */
+async function readBoundedResponse(response: Response, maxBytes: number): Promise<BlobPart[]> {
+  if (!response.body) {
+    const bytes = await withNetworkTimeout(() => response.arrayBuffer(), NETWORK_TIMEOUTS.mediaTransfer);
+    if (bytes.byteLength > maxBytes) throw overLimit(maxBytes);
+    return [bytes];
   }
 
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: BlobPart[] = [];
   let total = 0;
   try {
     while (true) {
-      const next = await reader.read();
-      if (next.done) break;
-      const chunk = next.value as Uint8Array;
-      total += chunk.byteLength;
-      if (total > maxBytes) {
-        throw new Error(`Media attachment exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit`);
-      }
-      chunks.push(chunk);
+      const next = await withNetworkTimeout(() => reader.read(), NETWORK_TIMEOUTS.mediaTransfer);
+      if (next.done) return chunks;
+      total += next.value.byteLength;
+      if (total > maxBytes) throw overLimit(maxBytes);
+      chunks.push(next.value as BlobPart);
     }
   } catch (error) {
-    try {
-      await reader.cancel();
-    } catch {
-      // The response may already be closed; preserve the size/error result.
-    }
+    void reader.cancel().catch(() => undefined);
     throw error;
   } finally {
     reader.releaseLock();
   }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 }
 
 function normalizeContentType(value: string | null): string | null {

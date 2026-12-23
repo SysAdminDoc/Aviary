@@ -274,7 +274,7 @@ async function startProviderServer() {
       sendJson(response, { uri: `at://did:plc:fixture/app.bsky.feed.post/${rkey}`, cid: `cid-${rkey}` });
       return;
     }
-    if (url.pathname === "/mastodon/api/v1/media") {
+    if (url.pathname === "/mastodon/api/v2/media") {
       sendJson(response, { id: "fixture-media-1" });
       return;
     }

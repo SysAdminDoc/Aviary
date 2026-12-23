@@ -143,7 +143,7 @@ test("F446: Bluesky video crossposting requests service auth, uploads MP4 to vid
   }
 });
 
-test("F446: Bluesky video handles 409 already-processed blobs, job failures, poll timeouts, and SSRF/MIME/50 MiB guards", async () => {
+test("F446: Bluesky video handles 409 already-processed blobs, job failures, poll timeouts, and SSRF/MIME/300 MB guards", async () => {
   const { crosspost } = await importSourceModule("src/features/integrations/crosspost.ts");
   const { setLocalOnlyPolicy, resetLocalOnlyPolicy } = await importSourceModule(
     "src/features/integrations/network-policy.ts"
@@ -190,7 +190,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
     assert.equal(mimeRes.ok, false);
     assert.match(mimeRes.error ?? "", /MP4/i);
 
-    // 3. >50 MiB declared Content-Length rejected
+    // 3. A declared size over the 300,000,000 bytes Bluesky takes is rejected
     globalThis.fetch = async (url) => {
       const href = String(url);
       if (href.endsWith("/xrpc/com.atproto.server.createSession")) {
@@ -199,7 +199,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
       if (href.startsWith("https://video.twimg.com/")) {
         return new Response(new Uint8Array([1, 2]), {
           status: 200,
-          headers: { "content-type": "video/mp4", "content-length": String(51 * 1024 * 1024) }
+          headers: { "content-type": "video/mp4", "content-length": "300000001" }
         });
       }
       throw new Error(`Unexpected fetch: ${href}`);
@@ -210,7 +210,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
       attachment: { url: "https://video.twimg.com/big.mp4", filename: "big.mp4", kind: "video" }
     });
     assert.equal(sizeRes.ok, false);
-    assert.match(sizeRes.error ?? "", /50 MB/i);
+    assert.match(sizeRes.error ?? "", /300 MB/i);
 
     // 4. HTTP 409 already-processed duplicate video succeeds immediately without polling
     let polledOn409 = false;
@@ -347,7 +347,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
     assert.match(conflictRes.error ?? "", /UploadLimitExceeded|Daily video quota/i);
     assert.doesNotMatch(conflictRes.error ?? "", /missing jobId/i);
 
-    // 8. Image response with attachment.kind === "video" still enforces 10 MiB photo cap
+    // 8. Image response with attachment.kind === "video" still enforces the 2,000,000-byte photo cap
     globalThis.fetch = async (url) => {
       const href = String(url);
       if (href.endsWith("/xrpc/com.atproto.server.createSession")) {
@@ -356,7 +356,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
       if (href.startsWith("https://pbs.twimg.com/")) {
         return new Response(new Uint8Array([1, 2]), {
           status: 200,
-          headers: { "content-type": "image/jpeg", "content-length": String(11 * 1024 * 1024) }
+          headers: { "content-type": "image/jpeg", "content-length": "2000001" }
         });
       }
       throw new Error(`Unexpected: ${href}`);
@@ -367,7 +367,7 @@ test("F446: Bluesky video handles 409 already-processed blobs, job failures, pol
       attachment: { url: "https://pbs.twimg.com/media/big.jpg", filename: "big.jpg", kind: "video" }
     });
     assert.equal(oversizedImgRes.ok, false);
-    assert.match(oversizedImgRes.error ?? "", /10 MB/i);
+    assert.match(oversizedImgRes.error ?? "", /2 MB limit/i);
 
     // 9. videoMaxWaitMs clamps hanging getJobStatus request instead of hanging for 30s
     globalThis.fetch = async (url, init) => {

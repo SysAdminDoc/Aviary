@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F481: Fix links, alt text and limits when crossposting
-  Why: Links in Bluesky posts aren't clickable, alt text is dropped, and allowed sizes don't match either service.
-  Evidence: `src/features/integrations/crosspost.ts` sends no `facets`, sends empty alt text (`:312`, `:320`) and allows 10 MB photos. Bluesky's schema stops at 2,000,000 bytes, and its video limit rose to 300 MB on 2026-08-11. Mastodon is fixed at 500 characters, while infosec.exchange allows 11,000. `/api/v1/media` is deprecated.
-  Touches: `crosspost.ts`, its tests.
-  Acceptance: Links, mentions and hashtags carry correct byte ranges, including after emoji. Alt text is passed on when known. A photo over the limit is resized or refused before upload with the limit named. Mastodon's limits come from the server.
-  Complexity: M
-
 - [ ] P2 — F482: Translate a post on the device
   Why: Translating needs a paid key today, and people object to X's automatic Grok translations.
   Evidence: Chrome's Translator API has worked on desktop since version 138 and runs on the device. `insin/control-panel-for-twitter#869` has 7 reactions. Whether it works from Aviary on x.com needs live validation.

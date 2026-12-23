@@ -319,3 +319,36 @@ test("an export record says whose the quoted media is instead of listing it as i
   // they used to use different selectors, and this fixture matched only one of them.
   assert.deepEqual(record.quote, { handle: "quoted", text: "what the quoted account said" });
 });
+
+test("a photo's description is kept with its record and its save, and X's stand-in word isn't", async () => {
+  const observed = await page.evaluate(async (fixture) => {
+    document.body.innerHTML = fixture;
+    const [outer, quoted] = document.querySelectorAll('[data-testid="tweetPhoto"] img');
+    outer.alt = "Bild";
+    quoted.alt = "A chart of the harbor";
+    const described = AviaryAttribution.collectExportRecords(document, "home")[0].media.map((media) => media.altText ?? null);
+
+    window.GM_download = (options) => options.onload?.();
+    const ctx = window.mediaCtx();
+    const remembered = [];
+    const set = ctx.storage.set.bind(ctx.storage);
+    ctx.storage.set = async (key, value, ...rest) => {
+      if (key === "aviary.media.last-download.v1") remembered.push(value.altText ?? null);
+      return set(key, value, ...rest);
+    };
+    await AviaryAttribution.mediaButtonsFeature.init(ctx);
+    await AviaryAttribution.mediaButtonsFeature.apply(ctx, document);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    for (const [index, image] of [quoted, outer].entries()) {
+      image.closest('[data-testid="tweetPhoto"]').querySelector("[data-av-media-button]").click();
+      for (let tries = 0; remembered.length <= index && tries < 100; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    await AviaryAttribution.mediaButtonsFeature.destroy(ctx);
+    delete window.GM_download;
+    return { described, remembered };
+  }, QUOTE_FIXTURE);
+  assert.deepEqual(observed.described, [null, "A chart of the harbor"]);
+  assert.deepEqual(observed.remembered, ["A chart of the harbor", null]);
+});

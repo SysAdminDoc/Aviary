@@ -236,7 +236,10 @@ test("crosspost uploads the last media to Mastodon and attaches it to the first 
         headers: { "content-type": "image/png" }
       });
     }
-    if (typeof url === "string" && url.endsWith("/api/v1/media")) {
+    if (typeof url === "string" && url.endsWith("/api/v2/instance")) {
+      return new Response(JSON.stringify({}), { status: 200 });
+    }
+    if (typeof url === "string" && url.endsWith("/api/v2/media")) {
       assert.equal(init.headers.authorization, "Bearer token");
       assert.ok(init.body instanceof FormData);
       assert.equal(init.body.get("file").name, "source.png");
@@ -286,7 +289,7 @@ test("crosspost rejects an attachment over the bounded download limit", async ()
         status: 200,
         headers: {
           "content-type": "image/jpeg",
-          "content-length": String(ATTACHMENT_LIMITS.photo + 1)
+          "content-length": String(ATTACHMENT_LIMITS.bluesky.image + 1)
         }
       });
     }

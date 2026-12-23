@@ -1,5 +1,6 @@
 import { CARD_BOUNDARY_SELECTOR, extractTweet, quotedPost, type ExtractTweetOptions } from "../media/extract.ts";
 import { isSaveableVariantUrl } from "../media/video-extract.ts";
+import { describedAlt } from "../media/alt-text.ts";
 import { tweetIdFromHref } from "../media/urls.ts";
 import type {
   ExportArticleSummary,
@@ -81,9 +82,8 @@ export function collectExportRecords(
           url: item.image.url,
           type: item.image.format
         };
-        if (item.source instanceof HTMLImageElement && item.source.alt) {
-          entry.altText = item.source.alt;
-        }
+        const altText = item.source instanceof HTMLImageElement ? describedAlt(item.source.alt) : "";
+        if (altText) entry.altText = altText;
         media.push(entry);
       } else {
         continue;

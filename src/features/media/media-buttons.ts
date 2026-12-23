@@ -54,6 +54,7 @@ import { MediaHistory, type MediaMatchKind } from "./history.ts";
 import { rememberLastDownload } from "./last-download.ts";
 import { DownloadQueue } from "./queue.ts";
 import { renderFilename } from "./template.ts";
+import { describedAlt } from "./alt-text.ts";
 import { imageFilename, isOriginalImageUrl } from "./urls.ts";
 import { mediaSidecarRequest, saveMediaSidecar } from "./sidecar.ts";
 import {
@@ -1545,10 +1546,12 @@ async function performMediaDownload(
     ): Promise<void> => {
       activeQueue.mark(activeJob.id, "completed");
       activeQueue.setQuality(activeJob.id, quality);
+      const altText = media.source instanceof HTMLImageElement ? describedAlt(media.source.alt) : "";
       await rememberLastDownload(ctx.storage, {
         url: target.url,
         filename,
-        kind: media.kind
+        kind: media.kind,
+        ...(altText ? { altText } : {})
       });
       if (ctx.settings.media.downloadHistory) {
         if (reservationToken) {

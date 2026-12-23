@@ -5,6 +5,7 @@ import {
   snowflakeTime
 } from "../../platform/x-dom-adapter.ts";
 import { safeExternalHref, safeFileSlug } from "../export/text-safety.ts";
+import { describedAlt } from "./alt-text.ts";
 
 export type PostCardMediaOwnership = "own" | "quote" | "card";
 
@@ -31,15 +32,6 @@ export interface PostCardCopyResult {
   copied: boolean;
   withPermalink: boolean;
   reason?: "unsupported" | "clipboard_error";
-}
-
-const GENERIC_ALT = new Set(["image", "embedded video", "video", "gif", "photo"]);
-
-function cleanAltText(raw: string | null | undefined): string {
-  const trimmed = String(raw ?? "").trim();
-  if (!trimmed) return "";
-  if (GENERIC_ALT.has(trimmed.toLowerCase())) return "";
-  return trimmed;
 }
 
 function parseHandleFromStatusPath(pathValue: string | null): { handle: string | null; tweetId: string | null } {
@@ -222,7 +214,7 @@ export function extractPostCardFromArticle(
       kind: "photo",
       ownership,
       ownerHandle,
-      altText: cleanAltText(photo.getAttribute("alt"))
+      altText: describedAlt(photo.getAttribute("alt"))
     });
   }
 
@@ -233,7 +225,7 @@ export function extractPostCardFromArticle(
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
     const { ownership, ownerHandle } = mediaOwnershipForNode(video, article, handle || null);
-    const aria = cleanAltText(video.getAttribute("aria-label"));
+    const aria = describedAlt(video.getAttribute("aria-label"));
     media.push({
       kind: "video",
       ownership,

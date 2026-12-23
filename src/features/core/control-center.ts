@@ -1196,7 +1196,8 @@ export const controlCenterFeature: FeatureModule = {
             request.attachment = {
               url: lastDownload.url,
               filename: lastDownload.filename,
-              kind: lastDownload.kind
+              kind: lastDownload.kind,
+              ...(lastDownload.altText ? { altText: lastDownload.altText } : {})
             };
           }
         }

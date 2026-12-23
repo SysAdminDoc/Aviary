@@ -199,7 +199,9 @@ test("an empty composer is told so before anything is sent", async () => {
 
 test("a thread that stopped halfway still warns that part of it is already out", async () => {
   let calls = 0;
-  globalThis.fetch = async () => {
+  globalThis.fetch = async (url) => {
+    // The server is asked for its limits first, and this one doesn't say.
+    if (String(url).endsWith("/api/v2/instance")) return new Response("{}", { status: 404 });
     calls += 1;
     return calls === 1
       ? new Response(JSON.stringify({ id: "1", url: "https://social.example/@me/1" }), { status: 200 })

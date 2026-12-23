@@ -7,6 +7,8 @@ export interface LastDownload {
   url: string;
   filename: string;
   kind: "photo" | "video" | "thumbnail" | "audio" | "subtitle";
+  /** The description its author gave the photo. */
+  altText?: string;
   downloadedAt: string;
 }
 
@@ -40,6 +42,7 @@ function isLastDownload(value: unknown): value is LastDownload {
     typeof candidate.filename === "string" &&
     candidate.filename.length > 0 &&
     (candidate.kind === "photo" || candidate.kind === "video" || candidate.kind === "thumbnail" || candidate.kind === "audio" || candidate.kind === "subtitle") &&
+    (candidate.altText === undefined || typeof candidate.altText === "string") &&
     typeof candidate.downloadedAt === "string"
   );
 }

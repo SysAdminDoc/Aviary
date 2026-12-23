@@ -81,6 +81,17 @@ export function isOriginalImageUrl(url: string): boolean {
   return /[?&]name=orig(?:&|$)/.test(url);
 }
 
+/** X's own smaller JPEG copies of a photo, largest first, for a service that won't take the original. */
+export function smallerImageUrls(url: string): string[] {
+  const parsed = new URL(url);
+  if (parsed.hostname !== IMAGE_HOST || !parsed.searchParams.has("name")) return [];
+  return ["4096x4096", "large", "medium"].map((name) => {
+    parsed.searchParams.set("format", "jpg");
+    parsed.searchParams.set("name", name);
+    return parsed.href;
+  });
+}
+
 /** Names an image after what was really fetched, for a PNG that turned up on the second try. */
 export function imageFilename(filename: string, fetched: string | null | undefined): string {
   const format = /(?:[?&]format=|^image\/)(jpe?g|png|webp)(?:&|$)/i.exec(fetched ?? "")?.[1]?.toLowerCase();

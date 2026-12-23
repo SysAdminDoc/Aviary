@@ -81,9 +81,9 @@ function explainCause(translate: Translate, text: string): string {
   if (/timed out/i.test(text)) return ft(translate, "The service took too long to answer. Try again.");
   if (UNREACHABLE.test(text)) return ft(translate, "Couldn't reach the service. Check the address and your connection.");
 
-  const limit = /exceeds the (\d+) MB limit/i.exec(text)?.[1];
+  const limit = /exceeds the ([\d.]+) MB limit/i.exec(text)?.[1];
   if (limit) return ft(translate, "A photo or video is over the {size} MB limit.").replace("{size}", limit);
-  if (/attachments? (?:must|URL)/i.test(text)) {
+  if (/attachments? (?:must|URL)|processing failed/i.test(text)) {
     return ft(translate, "This service can't take one of the photos or videos.");
   }
 

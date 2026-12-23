@@ -83,6 +83,8 @@
 - **Large libraries keep saving.** Every new post used to rewrite everything you'd captured, which got slower as your library grew. In the userscript, saving stopped for good at 16 MB. Now only the newest piece is written. Your existing library moves over by itself the first time a post is saved, and nothing is lost if you close the browser halfway.
 - **Big archives import, and big libraries open in search.** Both failed somewhere past 120,000 posts.
 - **The userscript and the extension no longer run on top of each other.** With both on, they fought over the same buttons and split your saved posts between two libraries. Now the first to start gets the page. The other stays off and shows a message saying which one is running.
+- **Crossposts arrive whole.** Links, hashtags and mentions of Bluesky accounts are clickable on Bluesky, and splitting a long post no longer cuts a link in half. The description on your last downloaded photo goes with it. If a photo's too big for the service, a smaller copy is used, or you're told the limit before anything is posted. Mastodon posts can be as long as your own server allows, and a video finishes processing before the post goes out.
+- **Photos nobody described aren't captioned "Image".** X fills in that word itself, and exports and the media gallery took it for the author's description.
 
 ## 1.54.3 (2026-12-22)
 
