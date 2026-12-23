@@ -6,6 +6,7 @@ import {
   hasPostDetails,
   readPostDate,
   readPostText,
+  readPostTextState,
   readReplyParentId
 } from "../../platform/post-fields.ts";
 
@@ -72,6 +73,7 @@ function readTweet(
   const legacy = asRecord(value.legacy);
   const tweetId = cleanId(value.rest_id) ?? cleanId(legacy?.id_str) ?? cleanId(value.id_str);
   const text = cleanText(readPostText(value)) ?? "";
+  const textState = readPostTextState(value);
   if (!tweetId || !looksLikeTweet(value, legacy)) return null;
 
   const user = findUser(value, legacy);
@@ -107,6 +109,7 @@ function readTweet(
     handle,
     displayName,
     text,
+    ...(textState === "whole" ? {} : { textState }),
     capturedAt,
     surface: `graphql:${safeOperation(operationName)}`,
     media: [],

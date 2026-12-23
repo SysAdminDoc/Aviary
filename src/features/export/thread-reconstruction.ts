@@ -1,4 +1,5 @@
 import type { ExportRecord } from "./types.ts";
+import { fullerState } from "./capture-health.ts";
 
 export interface ThreadParticipant {
   authorId: string | null;
@@ -195,7 +196,16 @@ function mergeNode(existing: ThreadNode, incoming: ExportRecord): ThreadNode {
     if (field === "surface" && existing.record.surface) continue;
     (merged as unknown as Record<string, unknown>)[field] = value;
   }
-  if (incoming.text.trim().length > existing.record.text.trim().length) merged.text = incoming.text;
+  const fuller = fullerState(existing.record.textState, incoming.textState);
+  const sameState = existing.record.textState === incoming.textState;
+  // A complete text wins over a longer one the page cut off. Length settles it between equals.
+  if (sameState
+    ? incoming.text.trim().length > existing.record.text.trim().length
+    : fuller === incoming.textState && incoming.text.trim().length > 0) {
+    merged.text = incoming.text;
+  }
+  if (fuller) merged.textState = fuller;
+  else delete merged.textState;
   if (incoming.media.length > existing.record.media.length) merged.media = incoming.media;
   // Fail-closed privacy precedence: once any copy is marked "protected", never downgrade it to
   // "public" or "unknown"; prefer "public" over "unknown" when neither is protected.

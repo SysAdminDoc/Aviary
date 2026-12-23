@@ -200,6 +200,7 @@ export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<Exp
       const stored = jobs.records(jobId);
       if (stored.length > 0) records = stored;
     });
+    records = jobs.fillText(records);
     let packageRecords = reconstructExportOrder(records);
     if (ctx.settings.export.captureMediaBytes) {
       await warnIfCaptureCrossesCap(ctx, records);

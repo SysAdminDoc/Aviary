@@ -28,6 +28,7 @@ export type AuditAction =
   | "export.complete"
   | "export.failed"
   | "capture.payload"
+  | "capture.textMissing"
   | "settings.reset"
   | "settings.import"
   | "settings.export"

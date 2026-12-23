@@ -28,6 +28,12 @@ export interface ExportRecord {
   handle: string | null;
   displayName: string | null;
   text: string;
+  /**
+   * Set when `text` isn't the whole post: `shortened` holds only the opening, because the page still
+   * had a "Show more" or X left the rest out, and `missing` means no text could be read. Absent means
+   * the text is complete, which includes a post that never had any.
+   */
+  textState?: "shortened" | "missing";
   capturedAt: string;
   surface: string;
   media: ExportMedia[];

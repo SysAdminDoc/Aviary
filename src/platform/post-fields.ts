@@ -42,6 +42,31 @@ export function readPostText(post: Fields): string {
   return escaped ? unescapeText(escaped) : "";
 }
 
+/**
+ * Whether the text above is all of it, only the opening, or not there at all.
+ *
+ * An empty string X sent is a complete answer: plenty of posts are only a photo. What matters is a
+ * response where no known text field exists, because that's how the next change of shape will look.
+ */
+export function readPostTextState(post: Fields): "whole" | "shortened" | "missing" {
+  const legacy = asFields(post.legacy);
+  const longPost = asFields(post.note_tweet);
+  if (longPost && !nonEmpty(asFields(asFields(longPost.note_tweet_results)?.result)?.text)) {
+    return "shortened";
+  }
+  const sent = [asFields(post.details)?.full_text, legacy?.full_text, legacy?.text, post.full_text, post.text];
+  if (longPost || sent.some((value) => typeof value === "string")) {
+    return "whole";
+  }
+  const media = [
+    asFields(legacy?.extended_entities)?.media,
+    asFields(legacy?.entities)?.media,
+    post.media_entities2,
+    post.media_entities
+  ];
+  return media.some((value) => Array.isArray(value) && value.length > 0) ? "whole" : "missing";
+}
+
 /** True when the response says this is a post and not a user, a card or a wrapper. */
 export function hasPostDetails(post: Fields): boolean {
   const details = asFields(post.details);

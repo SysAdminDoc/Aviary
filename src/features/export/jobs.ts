@@ -112,6 +112,24 @@ export class CheckpointStore {
     return this.#state.records[jobId] ?? [];
   }
 
+  /** Swaps a cut-off or blank text for the full one, when any job on this device has read it. */
+  fillText(records: readonly ExportRecord[]): ExportRecord[] {
+    const wanted = new Set(records.filter((record) => record.textState && record.tweetId).map((record) => record.tweetId));
+    if (wanted.size === 0) return [...records];
+    const full = new Map<string, string>();
+    for (const held of Object.values(this.#state.records)) {
+      for (const { tweetId, text, textState } of held) {
+        if (tweetId && !textState && wanted.has(tweetId) && text.trim()) full.set(tweetId, text);
+      }
+    }
+    return records.map((record) => {
+      const text = record.textState && record.tweetId ? full.get(record.tweetId) : undefined;
+      if (text === undefined) return record;
+      const { textState: _cutOff, ...rest } = record;
+      return { ...rest, text };
+    });
+  }
+
   hasTweetId(tweetId: string): boolean {
     const clean = tweetId.trim();
     if (!clean) return false;
@@ -646,18 +664,42 @@ function mergeRecords(records: ExportRecord[], batch: readonly ExportRecord[]): 
   for (const record of batch) {
     if (seen.has(recordKey(record))) continue;
     const copies = record.tweetId ? byPost.get(record.tweetId) ?? [] : [];
-    if (copies.some((position) => isPartOf(record.text, records[position]!.text))) continue;
-    const partial = copies.find((position) => isPartOf(records[position]!.text, record.text));
+    if (copies.some((position) => completes(records[position]!, record))) continue;
+    const partial = copies.find((position) => completes(record, records[position]!));
     if (partial === undefined) {
       index(record, records.length);
       records.push(record);
     } else {
-      seen.add(recordKey(record));
-      records[partial] = record;
+      const whole = withCapturedParts(record, records[partial]!);
+      seen.add(recordKey(whole));
+      records[partial] = whole;
     }
     added.push(record);
   }
   return added;
+}
+
+/**
+ * True when `whole` holds everything `part` does and more. A copy marked as cut off is taken at its
+ * word: the page expands links that X's own data leaves short, so its opening may not match letter
+ * for letter.
+ */
+function completes(whole: ExportRecord, part: ExportRecord): boolean {
+  if (whole.text.trim().length > 0 && !whole.textState && part.textState) return true;
+  if (part.textState && whole.textState) return whole.text.length > part.text.length;
+  return !(whole.textState && !part.textState) && isPartOf(part.text, whole.text);
+}
+
+/** X's own data carries no media list, so a fuller text keeps the photos the page copy had. */
+function withCapturedParts(whole: ExportRecord, part: ExportRecord): ExportRecord {
+  return {
+    ...whole,
+    media: whole.media.length > 0 ? whole.media : part.media,
+    ...(whole.poll || !part.poll ? {} : { poll: part.poll }),
+    ...(whole.quote || !part.quote ? {} : { quote: part.quote }),
+    ...(whole.article || !part.article ? {} : { article: part.article }),
+    ...(whole.birdwatch || !part.birdwatch ? {} : { birdwatch: part.birdwatch })
+  };
 }
 
 /** True for a blank text, or an opening that ends in "…" with or without X's own link after it. */

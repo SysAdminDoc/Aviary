@@ -1,5 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { openStore } from "../../platform/storage.ts";
+import { errorDetails } from "../../platform/errors.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
 import {
@@ -21,6 +22,8 @@ import {
   type TrimmedBookmarks
 } from "./bookmarks.ts";
 import { extractTweet } from "../media/extract.ts";
+import { collectArticles } from "../../platform/article-dom.ts";
+import { isPostShortened } from "../../platform/post-expansion.ts";
 import { postActionBar, postPermalink } from "../../platform/x-dom-adapter.ts";
 import { subscribeVanishedPostUpdates } from "./vanished-post-feature.ts";
 
@@ -55,9 +58,12 @@ export const bookmarksFeature: FeatureModule = {
       scan(ctx, root);
       return;
     }
+    // X opens a long post by swapping its text in place, so the post around a new node counts too.
+    const articles = new Set<Element>();
     for (const node of addedNodes) {
-      scan(ctx, node);
+      for (const article of collectArticles(node, { includeClosest: true })) articles.add(article);
     }
+    for (const article of articles) reconcileArticle(ctx, article);
   },
 
   destroy(ctx) {
@@ -140,6 +146,13 @@ export async function mirrorBookmarks(inputs: readonly CapturedBookmarkInput[]):
   return (await store?.mirror(inputs)) ?? 0;
 }
 
+/** Finishes saves that hold only a post's opening. Returns how many were completed. */
+export async function completeBookmarks(
+  posts: ReadonlyArray<{ tweetId: string | null; text: string }>
+): Promise<number> {
+  return (await store?.completeText(posts)) ?? 0;
+}
+
 export function exportBookmarkArtifacts(): ReturnType<typeof buildBookmarkExportArtifacts> {
   return buildBookmarkExportArtifacts(getBookmarks());
 }
@@ -174,11 +187,7 @@ function scan(ctx: FeatureContext, root: ParentNode | Element): void {
   if (!store) {
     return;
   }
-  const articles =
-    root instanceof Element && root.matches('article[data-testid="tweet"]')
-      ? [root]
-      : Array.from(root.querySelectorAll<Element>('article[data-testid="tweet"]'));
-  for (const article of articles) {
+  for (const article of collectArticles(root)) {
     reconcileArticle(ctx, article);
   }
 }
@@ -212,6 +221,10 @@ function reconcileArticle(ctx: FeatureContext, article: Element): void {
   }
   updateButton(button, Boolean(saved), ctx);
   article.setAttribute(ARTICLE_ATTR, "1");
+  if (saved?.shortened && !isPostShortened(article)) {
+    completeBookmarks([{ tweetId: tweet.tweetId, text: tweet.text }])
+      .catch((error: unknown) => ctx.diagnostics.warn("A saved post's full text couldn't be stored", errorDetails(error)));
+  }
 }
 
 function findActionAnchor(article: Element): Element | null {
@@ -253,14 +266,22 @@ async function toggleBookmark(
       void ctx.auditLog.record("bookmark.remove", { tweetId: tweet.tweetId });
       ctx.diagnostics.info("Local bookmark removed", { tweetId: tweet.tweetId });
     } else {
+      const shortened = isPostShortened(article);
       const entry = await store.upsert({
         tweetId: tweet.tweetId,
         handle: tweet.handle,
         text: tweet.text,
+        shortened,
         url: permalink(article, tweet.tweetId)
       });
       void ctx.auditLog.record("bookmark.save", { id: entry.id, tweetId: tweet.tweetId });
       ctx.diagnostics.info("Local bookmark saved", { tweetId: tweet.tweetId });
+      if (shortened) {
+        showFeatureToast(
+          ft(ctx, "Saved the part you can see. Press Show more on the post and Aviary adds the rest."),
+          { owner: FEATURE_ID, timeoutMs: 6000, ctx }
+        );
+      }
     }
     reconcileArticle(ctx, article);
     ctx.requestApply();

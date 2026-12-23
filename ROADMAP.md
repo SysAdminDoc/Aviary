@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F459: Mark captures that arrive empty, undated or cut off
-  Why: Blank posts were stored for weeks with no sign that X had changed its data, and posts saved from the page stop at "Show more" without saying so.
-  Evidence: All 63 new-client sample posts were stored blank and no counter changed. `src/features/media/extract.ts:454` saves the visible text with no check for a "Show more" control.
-  Touches: `thread-capture.ts`, `bookmark-capture.ts`, `extract.ts`, export types, the capture health rows, tests.
-  Acceptance: The capture status shows how many of the last 100 posts had no text, no date or shortened text. If more than half of 20 or more posts lack text, one notice says X's data may have changed. A shortened save is labelled and is replaced when the full text is seen. Nothing leaves the device.
-  Complexity: M
-
 - [ ] P1 — F460: Recognize reposts that hold one article inside another
   Why: Save, media buttons, cleanup and absolute times depend on a post's ID and link, which are lost when articles nest.
   Evidence: `EltonChou/TwitterMediaHarvest#418` and commit `cb4252b`. In a local browser test both possible shapes lost either the ID, link and time or the menu and photo through `postWrapper()` and `ownedBy()` in `src/platform/x-dom-adapter.ts`. X's real shape needs live validation.

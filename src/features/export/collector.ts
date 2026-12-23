@@ -1,4 +1,4 @@
-import { extractTweet, quotedPost, type ExtractTweetOptions } from "../media/extract.ts";
+import { CARD_BOUNDARY_SELECTOR, extractTweet, quotedPost, type ExtractTweetOptions } from "../media/extract.ts";
 import { isSaveableVariantUrl } from "../media/video-extract.ts";
 import { tweetIdFromHref } from "../media/urls.ts";
 import type {
@@ -9,6 +9,7 @@ import type {
   ExportRecord
 } from "./types.ts";
 import { normalizePostLanguage } from "./language.ts";
+import { isPostShortened } from "../../platform/post-expansion.ts";
 
 export interface CollectExportOptions {
   mediaMetadata?: ExtractTweetOptions["mediaMetadata"];
@@ -122,6 +123,12 @@ export function collectExportRecords(
     if (quote) record.quote = quote;
     if (articleSummary) record.article = articleSummary;
     if (birdwatch) record.birdwatch = birdwatch;
+    if (tweet.postDate) record.createdAt = tweet.postDate;
+    if (isPostShortened(article)) {
+      record.textState = "shortened";
+    } else if (!tweet.text && media.length === 0 && !poll && !quote && !articleSummary && !article.querySelector(CARD_BOUNDARY_SELECTOR)) {
+      record.textState = "missing";
+    }
     records.push(record);
   }
 

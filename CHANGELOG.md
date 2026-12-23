@@ -53,6 +53,8 @@
 - **X archives with photos and videos import.** One video over 25 MB, or a few thousand photos, was enough to turn the whole archive away with only "Archive import failed." Aviary now reads just the data files, so size doesn't matter much, even past 4 GB. When something is too big, the message names the file, its size and the limit. A cancelled import says it was cancelled, and the summary names the kind of archive it read.
 - **Saved posts with your own notes stay.** Once the library reached 5,000 posts, scrolling through your bookmarks pushed out the oldest ones, notes and all. A post with a note, tag, folder or reminder is never removed now, and posts you saved by hand outlast the ones copied from X. When something does go, the library says how many and when. The FAQ lists what every local list can hold.
 - Japanese, Portuguese, French and German used two different words for a post in some places. They use one now.
+- **Long posts no longer save half their text without telling you.** If you save a post before pressing Show more, Aviary marks the copy and fills it in once the full text appears. Exported pages label those posts too.
+- **You'll know if X stops sending readable posts.** The Export section shows how many of the last 100 captured posts came without text, without a date or cut off, and a message appears if most of them have no text.
 
 ## 1.54.3 (2026-12-22)
 

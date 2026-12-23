@@ -4,6 +4,7 @@ import {
   asFields as asRecord,
   hasPostDetails,
   readPostText,
+  readPostTextState,
   readRepostedPost
 } from "../../platform/post-fields.ts";
 
@@ -114,6 +115,7 @@ function readTweet(
     tweetId,
     handle,
     text,
+    ...(readPostTextState(value) === "shortened" ? { shortened: true } : {}),
     url: `https://x.com/${handle ?? "i"}/status/${tweetId}`,
     capturedAt,
     sourceOperation: operationName

@@ -281,6 +281,16 @@ the bookmark feed, replay missing pages, or fetch media to fill gaps. The mirror
 X sent while you scrolled past it, so it is not a complete account backup unless you have visited
 the full feed. **Library → Export local bookmarks** downloads the stored set as JSON and CSV.
 
+## Why does a saved post say only the opening was saved?
+
+X shows long posts with a Show more button, and until you press it the page holds only the start.
+Aviary saves what's there and marks it. Press **Show more** on that post and the saved copy fills
+itself in. **Page cleanup → Expand long posts automatically** opens them for you before you save.
+
+The Export section also has a **Latest captures** line. It counts how many of the last 100 posts
+Aviary read from X had no text, no date or a cut-off text, so a change on X's side is easy to spot.
+Exported CSV and Excel files carry the same mark in their last column, `textState`.
+
 ## What's the audit log?
 
 It is a capped local ring buffer of actions such as downloads, exports, settings round-trips, and

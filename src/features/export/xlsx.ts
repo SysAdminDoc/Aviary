@@ -19,7 +19,8 @@ export function formatXlsx(records: readonly ExportRecord[]): ExportArtifact {
       "text",
       "mediaUrls",
       "mediaStatus",
-      "mediaManifest"
+      "mediaManifest",
+      "textState"
     ]
   ];
   for (const record of records) {
@@ -35,7 +36,8 @@ export function formatXlsx(records: readonly ExportRecord[]): ExportArtifact {
       record.text,
       captures.map((media) => media.sourceUrl).filter(Boolean).join("|"),
       captures.map((media) => media.status).join("|"),
-      JSON.stringify(captures)
+      JSON.stringify(captures),
+      record.textState ?? ""
     ]);
   }
 

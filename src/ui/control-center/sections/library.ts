@@ -646,6 +646,11 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           badge.dataset.avUnavailable = "true";
           item.append(badge);
         }
+        if (entry.shortened) {
+          const badge = ctx.el("span", "av-pill", ctx.t("Only the opening saved"));
+          badge.dataset.avShortened = "true";
+          item.append(badge);
+        }
         item.append(body);
 
         const editor = ctx.el("div", "av-bookmark-editor");

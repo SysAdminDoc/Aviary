@@ -255,6 +255,23 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
         )
       );
     }
+    const captures = status.captures;
+    if (captures && captures.checked > 0) {
+      const { checked, noText, noDate, shortened } = captures;
+      rows.push(
+        ctx.dataRow(
+          "Latest captures",
+          noText + noDate + shortened === 0
+            ? ctx.localizedCopy("{count} posts checked · all complete", { count: checked })
+            : ctx.localizedCopy("{count} posts checked · {text} without text · {date} without a date · {cut} cut off", {
+              count: checked,
+              text: noText,
+              date: noDate,
+              cut: shortened
+            })
+        )
+      );
+    }
     if (status.jobCount === 0) {
       rows.push(
         ctx.emptyRow(

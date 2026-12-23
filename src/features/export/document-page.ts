@@ -22,6 +22,7 @@ const DOCUMENT_COPY = {
   savedAt: "Saved {at}",
   exportedAt: "Exported {at}",
   fileNotSaved: "{kind}: this file wasn't saved.",
+  textShortened: "Only the opening was saved. Open the post on X for the rest.",
   postCountSingular: "{count} post",
   postCountPlural: "{count} posts",
   heldBackByAudience: "{count} held back by the audience setting"

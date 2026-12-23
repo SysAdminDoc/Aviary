@@ -162,7 +162,8 @@ function csvArtifact(records: ExportRecord[]): ExportArtifact {
     "text",
     "mediaUrls",
     "mediaStatus",
-    "mediaManifest"
+    "mediaManifest",
+    "textState"
   ];
   const lines = [headers.join(",")];
   for (const record of records) {
@@ -182,7 +183,8 @@ function csvArtifact(records: ExportRecord[]): ExportArtifact {
         record.text,
         mediaUrls,
         mediaStatus,
-        JSON.stringify(captures)
+        JSON.stringify(captures),
+        record.textState ?? ""
       ]
         .map(csvCell)
         .join(",")
@@ -275,6 +277,7 @@ function postArticle(record: ExportRecord, media: string, locale: string, copy: 
     record.text.trim()
       ? `  <p class="post-text"${languageAttribute(record.language)} dir="auto"><bdi dir="auto">${escapeHtml(record.text)}</bdi></p>`
       : "",
+    record.textState === "shortened" ? `  <p class="media-note">${escapeHtml(copy.textShortened)}</p>` : "",
     media ? `  ${media}` : "",
     permalink
       ? `  <footer><a href="${escapeHtml(permalink)}" rel="noopener noreferrer">${escapeHtml(copy.viewOnX)}</a></footer>`
@@ -326,6 +329,7 @@ function markdownArtifact(records: ExportRecord[], locale: string, generatedAt: 
       byline,
       facts,
       body,
+      record.textState === "shortened" ? `_${copy.textShortened}_` : "",
       ...record.media.map((entry) => markdownMedia(entry, record, copy))
     ].filter(Boolean).join("\n\n");
   });

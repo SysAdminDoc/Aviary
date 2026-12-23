@@ -69,6 +69,7 @@ import type { LegacyAdoptionResult, ProfileStatus } from "../platform/profile.ts
 import type { LibraryBackupPreview, LibraryBackupRestoreResult } from "../features/core/library-backup.ts";
 import type { IntegrationUsageStatus } from "../features/integrations/usage.ts";
 import type { ExportAudienceSummary } from "../features/export/audience.ts";
+import type { CaptureHealth } from "../features/export/capture-health.ts";
 import type { BisectStatus, BisectVerdict } from "../features/core/feature-bisect.ts";
 import {
   defaultAccountCleanupCategories,
@@ -117,6 +118,8 @@ export interface ExportStatus {
   jobCount: number;
   knownQueries: number;
   audience?: ExportAudienceSummary;
+  /** How complete the latest posts read from X are, leaving imported archives out. */
+  captures?: CaptureHealth;
   jobs?: Array<{
     jobId: string;
     status: "queued" | "running" | "paused" | "cancelled" | "failed" | "completed";

@@ -1,26 +1,9 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { collectArticles } from "../../platform/article-dom.ts";
 import { errorDetails } from "../../platform/errors.ts";
+import { postExpansionControls } from "../../platform/post-expansion.ts";
 
-const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
-const CONTROL_SELECTOR = 'button, a[role="link"], [role="button"]';
-const TEXT_SELECTOR = '[data-testid="tweetText"]';
 const SCROLL_IDLE_MS = 180;
-
-/** Exact labels X currently uses for a post body's expansion control. */
-const SHOW_MORE_LABELS = new Set([
-  "Show more",
-  "Mostrar más",
-  "Mostrar mais",
-  "Afficher plus",
-  "Mehr anzeigen",
-  "さらに表示",
-  "더 보기",
-  "عرض المزيد",
-  "הצג עוד",
-  "显示更多",
-  "顯示更多"
-]);
 
 let activeContext: FeatureContext | undefined;
 let expandedControls = new WeakSet<Element>();
@@ -131,8 +114,8 @@ function flushScan(): void {
 
 function expandIn(root: ParentNode): void {
   for (const article of collectArticles(root, { includeClosest: true })) {
-    for (const control of Array.from(article.querySelectorAll<Element>(CONTROL_SELECTOR))) {
-      if (expandedControls.has(control) || !isOwnPostExpansion(article, control)) continue;
+    for (const control of postExpansionControls(article)) {
+      if (expandedControls.has(control)) continue;
       expandedControls.add(control);
       try {
         (control as HTMLElement).click();
@@ -142,34 +125,6 @@ function expandIn(root: ParentNode): void {
       }
     }
   }
-}
-
-function isOwnPostExpansion(article: Element, control: Element): boolean {
-  if (control.closest(ARTICLE_SELECTOR) !== article) return false;
-  if (control.closest('[role="group"]')) return false;
-  const label = normalizedLabel(control);
-  if (!SHOW_MORE_LABELS.has(label)) return false;
-
-  // A quote card is inside the outer article and may have its own collapsed body. Its author owns
-  // that control, so the outer post must not click it as a side effect of expanding itself.
-  const nestedCard = control.closest('[data-testid="card.wrapper"], [role="link"][tabindex="0"]');
-  if (nestedCard && nestedCard !== article && nestedCard.querySelector(TEXT_SELECTOR)) return false;
-
-  const ownText = Array.from(article.querySelectorAll<Element>(TEXT_SELECTOR)).find((text) => {
-    if (text.closest(ARTICLE_SELECTOR) !== article) return false;
-    const card = text.closest('[data-testid="card.wrapper"], [role="link"][tabindex="0"]');
-    return !card || card === article;
-  });
-  if (!ownText) return false;
-  return ownText.contains(control) ||
-    Boolean(ownText.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING);
-}
-
-function normalizedLabel(control: Element): string {
-  const html = control as HTMLElement;
-  return (control.textContent || control.getAttribute("aria-label") || html.innerText || "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function teardown(resetCount: boolean): void {

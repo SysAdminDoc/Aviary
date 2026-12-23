@@ -37,6 +37,8 @@ export interface BookmarkRecord {
   tweetId: string | null;
   handle: string | null;
   text: string;
+  /** Present when only the opening was saved, because the page still had a "Show more". */
+  shortened?: true;
   url: string | null;
   tags: string[];
   folder: string | null;
@@ -70,6 +72,8 @@ export interface BookmarkInput {
   tweetId?: string | null;
   handle?: string | null;
   text?: string;
+  /** Whether `text` is only the opening. Read together with `text`, so leaving it out means whole. */
+  shortened?: boolean;
   url?: string | null;
   tags?: string[];
   folder?: string | null;
@@ -81,6 +85,7 @@ export interface CapturedBookmarkInput {
   tweetId: string;
   handle?: string | null;
   text?: string;
+  shortened?: boolean;
   url?: string | null;
   capturedAt: string;
   sourceOperation?: string | null;
@@ -217,7 +222,9 @@ export class BookmarkStore {
           const text = normalizeText(input.text);
           const url = normalizeUrl(input.url);
           if (handle) existing.handle = handle;
-          if (text) existing.text = text;
+          if (text && !(input.shortened && existing.text && !existing.shortened)) {
+            setText(existing, text, input.shortened === true);
+          }
           if (url) existing.url = url;
           existing.capturedAt = input.capturedAt;
           existing.updatedAt = now;
@@ -231,6 +238,7 @@ export class BookmarkStore {
           tweetId: input.tweetId,
           handle: normalizeHandle(input.handle),
           text: normalizeText(input.text),
+          ...(input.shortened ? { shortened: true as const } : {}),
           url: normalizeUrl(input.url),
           tags: [],
           folder: null,
@@ -250,6 +258,35 @@ export class BookmarkStore {
     });
     const held = new Set(this.#state.entries.map((entry) => entry.tweetId));
     return normalized.filter((input) => held.has(input.tweetId)).length;
+  }
+
+  /**
+   * Fills in saves that hold only the opening, from full texts seen since. A save that's already
+   * whole is left alone. Returns how many were completed.
+   */
+  async completeText(posts: ReadonlyArray<{ tweetId: string | null; text: string }>): Promise<number> {
+    await this.load();
+    const waiting = new Set(this.#state.entries.filter((entry) => entry.shortened).map((entry) => entry.tweetId));
+    const full = new Map<string, string>();
+    for (const post of posts) {
+      const text = normalizeText(post.text);
+      if (post.tweetId && text && waiting.has(post.tweetId)) full.set(post.tweetId, text);
+    }
+    if (full.size === 0) return 0;
+    const now = new Date().toISOString();
+    let completed = 0;
+    await this.#mutate((entries) => {
+      completed = 0;
+      for (const entry of entries) {
+        const text = entry.shortened && entry.tweetId ? full.get(entry.tweetId) : undefined;
+        if (text === undefined) continue;
+        setText(entry, text, false);
+        entry.updatedAt = now;
+        completed += 1;
+      }
+      return entries;
+    });
+    return completed;
   }
 
   async markUnavailable(tweetId: string, observedAt = new Date().toISOString()): Promise<boolean> {
@@ -413,6 +450,7 @@ export class BookmarkStore {
       tweetId: normalizeId(input.tweetId),
       handle: normalizeHandle(input.handle),
       text: normalizeText(input.text),
+      ...(input.shortened ? { shortened: true as const } : {}),
       url: normalizeUrl(input.url),
       tags: dedupeTags(input.tags ?? []),
       folder: normalizeFolder(input.folder),
@@ -548,6 +586,7 @@ function normalizeBookmark(entry: BookmarkRecord): BookmarkRecord {
     tweetId: normalizeId(entry.tweetId),
     handle: normalizeHandle(entry.handle),
     text: normalizeText(entry.text),
+    ...(entry.shortened === true ? { shortened: true as const } : {}),
     url: normalizeUrl(entry.url),
     tags: dedupeTags(Array.isArray(entry.tags) ? entry.tags : []),
     folder: normalizeFolder(entry.folder),
@@ -566,12 +605,18 @@ function normalizeBookmark(entry: BookmarkRecord): BookmarkRecord {
 function applyInput(entry: BookmarkRecord, input: BookmarkInput): void {
   if ("tweetId" in input) entry.tweetId = normalizeId(input.tweetId);
   if ("handle" in input) entry.handle = normalizeHandle(input.handle);
-  if ("text" in input) entry.text = normalizeText(input.text);
+  if ("text" in input) setText(entry, normalizeText(input.text), input.shortened === true);
   if ("url" in input) entry.url = normalizeUrl(input.url);
   if ("tags" in input) entry.tags = dedupeTags(input.tags ?? []);
   if ("folder" in input) entry.folder = normalizeFolder(input.folder);
   if ("remindAt" in input) entry.remindAt = normalizeReminder(input.remindAt);
   if ("notes" in input) entry.notes = normalizeNotes(input.notes);
+}
+
+function setText(entry: BookmarkRecord, text: string, shortened: boolean): void {
+  entry.text = text;
+  if (shortened) entry.shortened = true;
+  else delete entry.shortened;
 }
 
 function normalizeOperation(value: string | null | undefined): string | null {
@@ -589,6 +634,7 @@ function dedupeCaptured(inputs: readonly CapturedBookmarkInput[]): CapturedBookm
       tweetId,
       handle: input.handle ?? null,
       text: input.text ?? "",
+      ...(input.shortened ? { shortened: true } : {}),
       url: input.url ?? null,
       capturedAt,
       sourceOperation: input.sourceOperation ?? null
@@ -673,7 +719,8 @@ export function buildBookmarkExportArtifacts(entries: readonly BookmarkRecord[])
     "folder",
     "remindAt",
     "notes",
-    "lastSeenUnavailableAt"
+    "lastSeenUnavailableAt",
+    "shortened"
   ];
   const lines = [headers.join(",")];
   for (const entry of entries) {
@@ -691,7 +738,8 @@ export function buildBookmarkExportArtifacts(entries: readonly BookmarkRecord[])
       entry.folder ?? "",
       entry.remindAt ?? "",
       entry.notes,
-      entry.lastSeenUnavailableAt ?? ""
+      entry.lastSeenUnavailableAt ?? "",
+      entry.shortened ? "true" : ""
     ].map(csvCell).join(","));
   }
   const encoder = new TextEncoder();

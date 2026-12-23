@@ -54,6 +54,7 @@ import {
 } from "../export/jobs.ts";
 import { renderForExternalTarget } from "../export/external-targets.ts";
 import { summarizeAudience, type ExportAudienceSelection } from "../export/audience.ts";
+import { captureHealth } from "../export/capture-health.ts";
 import { filterExpiredRules } from "../filtering/filter-engine.ts";
 import { regexLineProblems } from "../filtering/predicates.ts";
 import { applyFilterRuleImportAtomic } from "../filtering/rule-import.ts";
@@ -370,6 +371,7 @@ export const controlCenterFeature: FeatureModule = {
           jobCount: store?.list().length ?? 0,
           knownQueries: queries ? Object.keys(queries.queries).length : 0,
           audience: summarizeAudience(collectAllRecords(store), exportAudienceSelection(ctx)),
+          captures: captureHealth(collectAllRecords(store)),
           jobs: (store?.list() ?? []).map((job) => ({
             jobId: job.jobId,
             status: job.status,

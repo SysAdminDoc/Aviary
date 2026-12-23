@@ -7,14 +7,21 @@ import {
   type SanitizedCapturedGraphqlPayload
 } from "../../page/page-agent.ts";
 import type { PageBridge } from "../../platform/page-bridge.ts";
-import { mirrorBookmarks } from "../library/bookmarks-feature.ts";
+import { completeBookmarks, mirrorBookmarks } from "../library/bookmarks-feature.ts";
 import { parseCapturedBookmarks } from "../library/bookmark-capture.ts";
 import { parseCapturedThreadRecords } from "./thread-capture.ts";
+import { MissingTextWatch } from "./capture-health.ts";
+import { ft } from "../core/feature-i18n.ts";
+import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
+import type { ExportRecord } from "./types.ts";
 
+const TOAST_OWNER = "export.networkCapture";
 const MAX_PAYLOADS = 50;
 const MAX_SESSION_PAYLOADS = 500;
 const MAX_SESSION_BYTES = 50_000_000;
 const MAX_PENDING_PAYLOADS = 32;
+/** Every page load on X starts over, so the notice also looks back this far before repeating. */
+const TEXT_NOTICE_QUIET_MS = 7 * 86_400_000;
 
 let subscribedBridge: PageBridge | undefined;
 /** Held so `destroy` can unsubscribe the exact closure `init` registered. */
@@ -28,6 +35,8 @@ let pendingPayloads = 0;
 let rejectedPayloads = 0;
 let lastRejectionWarningAt = 0;
 let lastCaptureEnabled = false;
+const missingText = new MissingTextWatch();
+let missingTextNoted = false;
 const recentPayloads: Array<{ url: string; status: number; at: string; bytes: number }> = [];
 
 /**
@@ -97,6 +106,7 @@ export const networkCaptureFeature: FeatureModule = {
     await pending;
     lastCaptureEnabled = false;
     recentPayloads.length = 0;
+    removeFeatureToast(TOAST_OWNER);
     ctx.diagnostics.info("Network capture destroyed");
   },
 
@@ -218,6 +228,8 @@ function resetCaptureSession(): void {
   pendingPayloads = 0;
   rejectedPayloads = 0;
   lastRejectionWarningAt = 0;
+  missingText.reset();
+  missingTextNoted = false;
 }
 
 function pageOrigin(ctx: FeatureContext): string | undefined {
@@ -281,7 +293,25 @@ async function persistPayload(
     }
   ]);
   void ctx.auditLog.record("capture.payload", { jobId, operation: operationName });
+  await completeBookmarks(threadRecords.filter((record) => !record.textState));
+  noteMissingText(ctx, threadRecords);
   return true;
+}
+
+/** Says once that posts are arriving without text, which is how a change in X's data shows up. */
+function noteMissingText(ctx: FeatureContext, records: readonly ExportRecord[]): void {
+  if (!missingText.add(records) || missingTextNoted) return;
+  missingTextNoted = true;
+  const since = Date.now() - TEXT_NOTICE_QUIET_MS;
+  if (ctx.auditLog.snapshot().entries.some((entry) => entry.action === "capture.textMissing" && Date.parse(entry.at) >= since)) {
+    return;
+  }
+  void ctx.auditLog.record("capture.textMissing", {});
+  ctx.diagnostics.warn("Most captured posts have no readable text");
+  showFeatureToast(
+    ft(ctx, "Most posts X just sent have no text Aviary can read. X may have changed its data. Export visible posts still reads them from the page."),
+    { owner: TOAST_OWNER, tone: "error", timeoutMs: 12_000, ctx }
+  );
 }
 
 function truncateUtf8(value: string, maxBytes: number): string {
