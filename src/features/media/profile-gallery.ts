@@ -1,7 +1,21 @@
 import type { FeatureContext } from "../registry.ts";
 import type { ExportMedia, ExportRecord } from "../export/types.ts";
 import { safeExternalHref } from "../export/text-safety.ts";
-import { localeDirection } from "../../platform/i18n-runtime.ts";
+import {
+  atHandle,
+  deepActiveElement,
+  dialogButton,
+  dialogCheck,
+  dialogDirection,
+  dialogEmpty,
+  dialogHeader,
+  dialogLink,
+  dialogSelect,
+  openModal,
+  releaseDialogStyle,
+  useDialogStyle
+} from "../core/dialog-kit.ts";
+import { isolateQuote } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { isSaveableVariantUrl } from "./video-extract.ts";
 
@@ -250,14 +264,61 @@ export function buildProfileMediaGallery(
   };
 }
 
-function ownershipLabel(ctx: FeatureContext, item: ProfileGalleryItem): string {
+/** Whose picture it is: the quoted account for a quote, nobody in particular for a link's preview. */
+function ownerLabel(ctx: FeatureContext, item: ProfileGalleryItem): string {
+  if (item.ownership === "card") return ft(ctx, "Link preview");
+  return atHandle(ctx, item.ownerHandle, ft(ctx, "Unknown account"));
+}
+
+function kindLabel(ctx: FeatureContext, item: ProfileGalleryItem): string {
+  return item.kind === "video" ? ft(ctx, "Video") : ft(ctx, "Photo");
+}
+
+/** The rest of a tile's caption. A plain photo of someone's own, captured once, has nothing to add. */
+function tileFacts(ctx: FeatureContext, item: ProfileGalleryItem): string[] {
+  const facts: string[] = [];
+  if (item.kind === "video") facts.push(ft(ctx, "Video"));
   if (item.ownership === "quote") {
-    return item.ownerHandle ? `${ft(ctx, "Quoted")} @${item.ownerHandle}` : ft(ctx, "Quoted");
+    facts.push(
+      item.handle
+        ? ft(ctx, "Quoted by {handle}").replace("{handle}", () => atHandle(ctx, item.handle, ""))
+        : ft(ctx, "Quoted")
+    );
   }
+  if (item.ownership === "card" && item.handle) facts.push(atHandle(ctx, item.handle, ""));
+  if (item.duplicateCount > 1) {
+    facts.push(ft(ctx, "{count} copies").replace("{count}", String(item.duplicateCount)));
+  }
+  return facts;
+}
+
+function missingMedia(ctx: FeatureContext, item: ProfileGalleryItem): HTMLElement {
+  const note = document.createElement("span");
+  note.className = "av-gallery-placeholder";
+  note.textContent =
+    item.kind === "video" ? ft(ctx, "This video isn't available.") : ft(ctx, "This photo isn't available.");
+  return note;
+}
+
+/** Cut by character, not by code unit, so an emoji at the edge is never left as half of itself. */
+function excerptOf(text: string): string {
+  const characters = Array.from(text);
+  return characters.length > 280 ? `${characters.slice(0, 280).join("").trimEnd()}…` : text;
+}
+
+/** The same three cases in a sentence, for the full view. */
+function sourceSentence(ctx: FeatureContext, item: ProfileGalleryItem): string {
+  const unknown = ft(ctx, "Unknown account");
+  const poster = atHandle(ctx, item.handle, unknown);
   if (item.ownership === "card") {
-    return ft(ctx, "Link preview");
+    return ft(ctx, "Preview of a link posted by {handle}").replace("{handle}", () => poster);
   }
-  return item.ownerHandle ? `${ft(ctx, "Original")} @${item.ownerHandle}` : ft(ctx, "Original");
+  if (item.ownership === "quote") {
+    return ft(ctx, "Posted by {owner}, quoted by {handle}")
+      .replace("{owner}", () => ownerLabel(ctx, item))
+      .replace("{handle}", () => poster);
+  }
+  return ft(ctx, "Posted by {handle}").replace("{handle}", () => ownerLabel(ctx, item));
 }
 
 function createTypedBlobUrl(bytes: Uint8Array, type: string, bucket: string[]): string | null {
@@ -314,14 +375,7 @@ export function closeProfileMediaGallery(): void {
   activeGalleryTeardown = undefined;
   document.getElementById(DIALOG_ID)?.remove();
   document.getElementById(STYLE_ID)?.remove();
-}
-
-function deepActiveElement(): HTMLElement | null {
-  let active: Element | null = document.activeElement;
-  while (active?.shadowRoot?.activeElement) {
-    active = active.shadowRoot.activeElement;
-  }
-  return active instanceof HTMLElement ? active : null;
+  releaseDialogStyle(DIALOG_ID);
 }
 
 export function openProfileMediaGallery(
@@ -335,15 +389,9 @@ export function openProfileMediaGallery(
   const opener = deepActiveElement();
   const dialog = document.createElement("dialog");
   dialog.id = DIALOG_ID;
-  dialog.className = "av-gallery-dialog";
+  dialog.className = "av-dialog av-gallery-dialog";
   dialog.setAttribute("data-av-ui", "1");
-  const locale = ctx.settings?.i18n?.locale;
-  dialog.dir =
-    locale && locale !== "auto"
-      ? localeDirection(locale)
-      : document.documentElement.dir === "rtl"
-        ? "rtl"
-        : "ltr";
+  dialog.dir = dialogDirection(ctx);
   dialog.setAttribute("aria-labelledby", "av-gallery-title");
 
   const state: Required<Pick<ProfileGalleryBuildOptions, "kind" | "ownership" | "hideDuplicates">> & {
@@ -374,14 +422,13 @@ export function openProfileMediaGallery(
     revokeBucket(gridBlobUrls);
   };
   let tornDown = false;
-  const inertedSiblings: Element[] = [];
+  let restoreInert: () => void = () => undefined;
   const cleanupDialog = (restoreOpener: boolean): void => {
     if (tornDown) return;
     tornDown = true;
     revokeAllBlobs();
     activeGalleryTeardown = undefined;
-    for (const sibling of inertedSiblings) sibling.removeAttribute("inert");
-    inertedSiblings.length = 0;
+    restoreInert();
     try {
       if (dialog.open && typeof dialog.close === "function") dialog.close();
     } catch {
@@ -390,6 +437,7 @@ export function openProfileMediaGallery(
     dialog.removeAttribute("open");
     dialog.remove();
     document.getElementById(STYLE_ID)?.remove();
+    releaseDialogStyle(DIALOG_ID);
     if (restoreOpener && opener?.isConnected) {
       opener.focus({ preventScroll: true });
     }
@@ -409,27 +457,15 @@ export function openProfileMediaGallery(
     cleanupDialog(false);
   };
 
-  const header = document.createElement("header");
-  header.className = "av-gallery-header";
-  const titleWrap = document.createElement("div");
-  const title = document.createElement("h2");
-  title.id = "av-gallery-title";
-  title.textContent = ft(ctx, "Profile media gallery");
-  const subtitle = document.createElement("p");
-  subtitle.className = "av-gallery-subtitle";
-  subtitle.setAttribute("role", "status");
-  subtitle.setAttribute("aria-live", "polite");
-  titleWrap.append(title, subtitle);
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "av-gallery-btn";
-  closeBtn.textContent = ft(ctx, "Close");
-  closeBtn.addEventListener("click", () => closeDialog());
-  header.append(titleWrap, closeBtn);
+  const header = dialogHeader(
+    { id: "av-gallery-title", title: ft(ctx, "Profile media gallery"), close: ft(ctx, "Close") },
+    () => closeDialog()
+  );
+  header.summary.classList.add("av-gallery-subtitle");
 
   const toolbar = document.createElement("div");
-  toolbar.className = "av-gallery-toolbar";
-  toolbar.setAttribute("role", "region");
+  toolbar.className = "av-dialog-toolbar";
+  toolbar.setAttribute("role", "group");
   toolbar.setAttribute("aria-label", ft(ctx, "Gallery filters"));
 
   const initialBuild = buildProfileMediaGallery(records, {
@@ -439,93 +475,51 @@ export function openProfileMediaGallery(
     hideDuplicates: state.hideDuplicates
   });
 
-  const handleSelect = document.createElement("select");
-  handleSelect.className = "av-gallery-select";
-  handleSelect.setAttribute("aria-label", ft(ctx, "Account"));
-  const allHandlesOpt = document.createElement("option");
-  allHandlesOpt.value = "";
-  allHandlesOpt.textContent = ft(ctx, "All accounts");
-  handleSelect.append(allHandlesOpt);
-  let matchedHandleOption = state.handle === "";
-  for (const h of initialBuild.handles) {
-    const opt = document.createElement("option");
-    opt.value = h;
-    opt.textContent = `@${h}`;
-    if (h.toLowerCase() === state.handle.toLowerCase()) {
-      opt.selected = true;
-      matchedHandleOption = true;
+  const known = initialBuild.handles.find((handle) => handle.toLowerCase() === state.handle.toLowerCase());
+  const handles = known || !state.handle ? initialBuild.handles : [...initialBuild.handles, state.handle];
+  const account = dialogSelect(
+    ft(ctx, "Account"),
+    [["", ft(ctx, "All accounts")], ...handles.map((handle) => [handle, atHandle(ctx, handle, handle)] as const)],
+    known ?? state.handle,
+    (value) => {
+      state.handle = value;
+      showGrid();
     }
-    handleSelect.append(opt);
-  }
-  if (!matchedHandleOption && state.handle) {
-    const missingOpt = document.createElement("option");
-    missingOpt.value = state.handle;
-    missingOpt.textContent = `@${state.handle}`;
-    missingOpt.selected = true;
-    handleSelect.append(missingOpt);
-  }
-  handleSelect.addEventListener("change", () => {
-    state.handle = handleSelect.value;
-    state.selectedIndex = null;
-    render();
+  );
+  const kind = dialogSelect(
+    ft(ctx, "Type"),
+    [
+      ["all", ft(ctx, "Photos and videos")],
+      ["photo", ft(ctx, "Photos")],
+      ["video", ft(ctx, "Videos")]
+    ],
+    state.kind,
+    (value) => {
+      state.kind = value as typeof state.kind;
+      showGrid();
+    }
+  );
+  const source = dialogSelect(
+    ft(ctx, "Source"),
+    [
+      ["all", ft(ctx, "Any source")],
+      ["own", ft(ctx, "Their own posts")],
+      ["quote", ft(ctx, "Posts they quoted")],
+      ["card", ft(ctx, "Link previews")]
+    ],
+    state.ownership,
+    (value) => {
+      state.ownership = value as typeof state.ownership;
+      showGrid();
+    }
+  );
+  for (const { select } of [account, kind, source]) select.classList.add("av-gallery-select");
+  const dedupe = dialogCheck(ft(ctx, "Hide duplicates"), state.hideDuplicates, (checked) => {
+    state.hideDuplicates = checked;
+    showGrid();
   });
-
-  const kindSelect = document.createElement("select");
-  kindSelect.className = "av-gallery-select";
-  kindSelect.setAttribute("aria-label", ft(ctx, "Media kind"));
-  for (const [val, lbl] of [
-    ["all", ft(ctx, "All")],
-    ["photo", ft(ctx, "Photos")],
-    ["video", ft(ctx, "Videos")]
-  ] as const) {
-    const opt = document.createElement("option");
-    opt.value = val;
-    opt.textContent = lbl;
-    if (val === state.kind) opt.selected = true;
-    kindSelect.append(opt);
-  }
-  kindSelect.addEventListener("change", () => {
-    state.kind = kindSelect.value as typeof state.kind;
-    state.selectedIndex = null;
-    render();
-  });
-
-  const ownerSelect = document.createElement("select");
-  ownerSelect.className = "av-gallery-select";
-  ownerSelect.setAttribute("aria-label", ft(ctx, "Media ownership"));
-  for (const [val, lbl] of [
-    ["all", ft(ctx, "All")],
-    ["own", ft(ctx, "Original")],
-    ["quote", ft(ctx, "Quoted")],
-    ["card", ft(ctx, "Link preview")]
-  ] as const) {
-    const opt = document.createElement("option");
-    opt.value = val;
-    opt.textContent = lbl;
-    if (val === state.ownership) opt.selected = true;
-    ownerSelect.append(opt);
-  }
-  ownerSelect.addEventListener("change", () => {
-    state.ownership = ownerSelect.value as typeof state.ownership;
-    state.selectedIndex = null;
-    render();
-  });
-
-  const dedupeLabel = document.createElement("label");
-  dedupeLabel.className = "av-gallery-toggle";
-  const dedupeBox = document.createElement("input");
-  dedupeBox.type = "checkbox";
-  dedupeBox.checked = state.hideDuplicates;
-  dedupeBox.addEventListener("change", () => {
-    state.hideDuplicates = dedupeBox.checked;
-    state.selectedIndex = null;
-    render();
-  });
-  const dedupeText = document.createElement("span");
-  dedupeText.textContent = ft(ctx, "Hide duplicates");
-  dedupeLabel.append(dedupeBox, dedupeText);
-
-  toolbar.append(handleSelect, kindSelect, ownerSelect, dedupeLabel);
+  dedupe.classList.add("av-gallery-toggle");
+  toolbar.append(account.field, kind.field, source.field, dedupe);
 
   const detailRegion = document.createElement("section");
   detailRegion.className = "av-gallery-detail";
@@ -538,10 +532,10 @@ export function openProfileMediaGallery(
   grid.setAttribute("aria-label", ft(ctx, "Captured media items"));
 
   const body = document.createElement("div");
-  body.className = "av-gallery-body";
+  body.className = "av-dialog-body av-gallery-body";
   body.append(detailRegion, grid);
 
-  dialog.append(header, toolbar, body);
+  dialog.append(header.root, toolbar, body);
   dialog.addEventListener("close", () => {
     cleanupDialog(true);
   });
@@ -559,38 +553,27 @@ export function openProfileMediaGallery(
   ): void => {
     revokeBucket(detailBlobUrls);
     detailRegion.replaceChildren();
-    if (state.selectedIndex === null || !items[state.selectedIndex]) {
-      detailRegion.hidden = true;
-      return;
-    }
+    const selected = state.selectedIndex === null ? undefined : items[state.selectedIndex];
+    // One or the other: the full view used to sit on top of the grid, which "Back to gallery" denied.
+    detailRegion.hidden = !selected;
+    grid.hidden = Boolean(selected);
+    if (state.selectedIndex === null || !selected) return;
     const index = state.selectedIndex;
-    const item = items[index]!;
-    detailRegion.hidden = false;
+    const item = selected;
 
     const nav = document.createElement("div");
     nav.className = "av-gallery-detail-nav";
-    const prevBtn = document.createElement("button");
-    prevBtn.type = "button";
-    prevBtn.className = "av-gallery-btn";
-    prevBtn.textContent = ft(ctx, "Previous");
+    const step = (to: number, focus: "prev" | "next"): void => {
+      state.selectedIndex = Math.max(0, Math.min(items.length - 1, to));
+      renderDetail(items, focus);
+    };
+    const prevBtn = dialogButton(ft(ctx, "Previous"));
     prevBtn.disabled = index <= 0;
-    prevBtn.addEventListener("click", () => {
-      state.selectedIndex = Math.max(0, index - 1);
-      renderDetail(items, "prev");
-    });
-    const nextBtn = document.createElement("button");
-    nextBtn.type = "button";
-    nextBtn.className = "av-gallery-btn";
-    nextBtn.textContent = ft(ctx, "Next");
+    prevBtn.addEventListener("click", () => step(index - 1, "prev"));
+    const nextBtn = dialogButton(ft(ctx, "Next"));
     nextBtn.disabled = index >= items.length - 1;
-    nextBtn.addEventListener("click", () => {
-      state.selectedIndex = Math.min(items.length - 1, index + 1);
-      renderDetail(items, "next");
-    });
-    const backBtn = document.createElement("button");
-    backBtn.type = "button";
-    backBtn.className = "av-gallery-btn";
-    backBtn.textContent = ft(ctx, "Back to gallery");
+    nextBtn.addEventListener("click", () => step(index + 1, "next"));
+    const backBtn = dialogButton(ft(ctx, "Back to gallery"), "av-gallery-back");
     backBtn.addEventListener("click", () => {
       state.selectedIndex = null;
       renderDetail(items);
@@ -600,19 +583,17 @@ export function openProfileMediaGallery(
     });
     const pos = document.createElement("span");
     pos.className = "av-gallery-pos";
-    pos.textContent = `${index + 1} / ${items.length}`;
-    nav.append(prevBtn, pos, nextBtn, backBtn);
+    pos.textContent = ft(ctx, "{position} of {total}")
+      .replace("{position}", String(index + 1))
+      .replace("{total}", String(items.length));
+    const steps = document.createElement("div");
+    steps.className = "av-gallery-steps";
+    steps.append(prevBtn, pos, nextBtn);
+    nav.append(backBtn, steps);
 
     const stage = document.createElement("div");
     stage.className = "av-gallery-stage";
     const resolved = resolveDetailMedia(item.media, detailBlobUrls);
-    const kindLabel = ft(ctx, item.kind === "video" ? "Video" : "Photo");
-    const makePlaceholder = (): HTMLSpanElement => {
-      const fallback = document.createElement("span");
-      fallback.className = "av-gallery-placeholder";
-      fallback.textContent = kindLabel;
-      return fallback;
-    };
     if (resolved.asVideo && resolved.src) {
       const video = document.createElement("video");
       video.controls = true;
@@ -620,53 +601,44 @@ export function openProfileMediaGallery(
       video.playsInline = true;
       video.src = resolved.src;
       if (resolved.poster) video.poster = resolved.poster;
+      video.addEventListener("error", () => {
+        if (video.isConnected) video.replaceWith(missingMedia(ctx, item));
+      }, { once: true });
       stage.append(video);
     } else if (resolved.src) {
       const img = document.createElement("img");
       img.src = resolved.src;
-      img.alt = item.altText || `${ownershipLabel(ctx, item)} ${kindLabel}`;
+      img.alt = item.altText || `${kindLabel(ctx, item)}, ${ownerLabel(ctx, item)}`;
       img.addEventListener("error", () => {
-        if (img.isConnected) img.replaceWith(makePlaceholder());
+        if (img.isConnected) img.replaceWith(missingMedia(ctx, item));
       }, { once: true });
       stage.append(img);
     } else {
-      stage.append(makePlaceholder());
+      stage.append(missingMedia(ctx, item));
     }
 
     const meta = document.createElement("div");
     meta.className = "av-gallery-detail-meta";
-    const owner = document.createElement("p");
-    owner.className = "av-gallery-owner";
-    owner.textContent = `${ft(ctx, "Media ownership")}: ${ownershipLabel(ctx, item)}`;
-    meta.append(owner);
-    if (item.duplicateCount > 1) {
-      const dup = document.createElement("p");
-      dup.className = "av-gallery-meta-line";
-      dup.textContent = `${ft(ctx, "Duplicates")}: ${item.duplicateCount}`;
-      meta.append(dup);
-    }
+    const line = (text: string, className: string): void => {
+      const paragraph = document.createElement("p");
+      paragraph.className = className;
+      paragraph.textContent = text;
+      meta.append(paragraph);
+    };
+    line(sourceSentence(ctx, item), "av-gallery-owner");
+    if (item.text) line(excerptOf(item.text), "av-gallery-excerpt");
     if (item.altText) {
-      const alt = document.createElement("p");
-      alt.className = "av-gallery-alt";
-      alt.textContent = `ALT: ${item.altText}`;
-      meta.append(alt);
+      const alt = isolateQuote(item.altText, dialogDirection(ctx));
+      line(ft(ctx, "Description: {text}").replace("{text}", () => alt), "av-gallery-alt");
     }
-    if (item.text) {
-      const excerpt = document.createElement("p");
-      excerpt.className = "av-gallery-excerpt";
-      excerpt.textContent = item.text.slice(0, 280);
-      meta.append(excerpt);
+    if (item.duplicateCount > 1) {
+      line(
+        ft(ctx, "Captured {count} times").replace("{count}", String(item.duplicateCount)),
+        "av-gallery-meta-line"
+      );
     }
     const safeLink = item.permalink ? safeExternalHref(item.permalink) : "";
-    if (safeLink) {
-      const link = document.createElement("a");
-      link.href = safeLink;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.className = "av-gallery-link";
-      link.textContent = ft(ctx, "Open source URL");
-      meta.append(link);
-    }
+    if (safeLink) meta.append(dialogLink(ft(ctx, "Open post"), safeLink));
 
     detailRegion.append(nav, stage, meta);
     const focusCandidate =
@@ -682,6 +654,49 @@ export function openProfileMediaGallery(
     focusCandidate.focus({ preventScroll: true });
   };
 
+  /** Any change to the filters starts over from the grid, since the open item may no longer be in it. */
+  const showGrid = (): void => {
+    state.selectedIndex = null;
+    render();
+  };
+
+  const summarize = (result: ProfileGalleryResult): string => {
+    const count = result.items.length;
+    const items = count === 1 ? ft(ctx, "1 item") : ft(ctx, "{count} items").replace("{count}", String(count));
+    if (!state.hideDuplicates || result.duplicateCount === 0) return items;
+    const hidden =
+      result.duplicateCount === 1
+        ? ft(ctx, "1 duplicate hidden")
+        : ft(ctx, "{count} duplicates hidden").replace("{count}", String(result.duplicateCount));
+    return `${items} · ${hidden}`;
+  };
+
+  /** Nothing captured and nothing matching need different advice, and only one of them has a way out. */
+  const emptyState = (): HTMLElement => {
+    if (currentResult.handles.length === 0) {
+      return dialogEmpty(
+        ft(ctx, "No photos or videos yet."),
+        ft(ctx, "Turn on Capture visible posts in Import & export, then scroll through some posts.")
+      );
+    }
+    const reset = dialogButton(ft(ctx, "Clear filters"));
+    reset.addEventListener("click", () => {
+      state.handle = "";
+      state.kind = "all";
+      state.ownership = "all";
+      account.select.value = "";
+      kind.select.value = "all";
+      source.select.value = "all";
+      showGrid();
+      account.select.focus({ preventScroll: true });
+    });
+    return dialogEmpty(
+      ft(ctx, "Nothing matches these filters."),
+      ft(ctx, "Try another account, type or source."),
+      reset
+    );
+  };
+
   const render = (): void => {
     revokeAllBlobs();
     currentResult = buildProfileMediaGallery(records, {
@@ -690,14 +705,13 @@ export function openProfileMediaGallery(
       ownership: state.ownership,
       hideDuplicates: state.hideDuplicates
     });
-    subtitle.textContent = `${currentResult.items.length} ${ft(ctx, "Media")} · ${currentResult.duplicateCount} ${ft(ctx, "Duplicates")}`;
+    header.summary.textContent = summarize(currentResult);
     grid.replaceChildren();
+    body.querySelector(".av-dialog-empty")?.remove();
     if (currentResult.items.length === 0) {
-      const empty = document.createElement("li");
-      empty.className = "av-gallery-empty";
-      empty.textContent = ft(ctx, "No matching records.");
-      grid.append(empty);
       renderDetail(currentResult.items);
+      grid.hidden = true;
+      body.append(emptyState());
       return;
     }
 
@@ -708,22 +722,14 @@ export function openProfileMediaGallery(
       btn.type = "button";
       btn.className = "av-gallery-tile-btn";
       btn.dataset.avGalleryIndex = String(index);
-      const selected = state.selectedIndex === index;
-      btn.classList.toggle("is-selected", selected);
-      if (selected) btn.setAttribute("aria-current", "true");
-      const ownerText = ownershipLabel(ctx, item);
-      const kindLabel = ft(ctx, item.kind === "video" ? "Video" : "Photo");
-      const dupSuffix = item.duplicateCount > 1 ? `, ${item.duplicateCount} ${ft(ctx, "Duplicates")}` : "";
-      const altSuffix = item.altText ? `, ALT: ${item.altText}` : "";
-      btn.setAttribute("aria-label", `${ownerText}, ${kindLabel}${dupSuffix}${altSuffix}`);
+      const owner = ownerLabel(ctx, item);
+      const facts = tileFacts(ctx, item);
+      btn.setAttribute(
+        "aria-label",
+        [item.kind === "video" ? "" : ft(ctx, "Photo"), owner, ...facts, item.altText].filter(Boolean).join(", ")
+      );
       btn.addEventListener("click", () => {
         state.selectedIndex = index;
-        for (const tile of Array.from(grid.querySelectorAll<HTMLButtonElement>(".av-gallery-tile-btn"))) {
-          const isCurrent = tile.dataset.avGalleryIndex === String(index);
-          tile.classList.toggle("is-selected", isCurrent);
-          if (isCurrent) tile.setAttribute("aria-current", "true");
-          else tile.removeAttribute("aria-current");
-        }
         renderDetail(currentResult.items);
         body.scrollTop = 0;
       });
@@ -731,51 +737,33 @@ export function openProfileMediaGallery(
       const thumb = document.createElement("div");
       thumb.className = "av-gallery-thumb";
       const src = resolveTileImageSrc(item.media, gridBlobUrls);
-      const makeTilePlaceholder = (): HTMLSpanElement => {
-        const fallback = document.createElement("span");
-        fallback.className = "av-gallery-placeholder";
-        fallback.textContent = kindLabel;
-        return fallback;
-      };
       if (src) {
         const img = document.createElement("img");
         img.src = src;
         img.alt = "";
         img.loading = "lazy";
         img.addEventListener("error", () => {
-          if (img.isConnected) img.replaceWith(makeTilePlaceholder());
+          if (img.isConnected) img.replaceWith(missingMedia(ctx, item));
         }, { once: true });
         thumb.append(img);
       } else {
-        thumb.append(makeTilePlaceholder());
+        thumb.append(missingMedia(ctx, item));
       }
 
-      const badges = document.createElement("div");
-      badges.className = "av-gallery-badges";
-      const ownerBadge = document.createElement("span");
-      ownerBadge.className = `av-gallery-badge av-gallery-badge-${item.ownership}`;
-      ownerBadge.textContent = ownerText;
-      badges.append(ownerBadge);
-      if (item.kind === "video") {
-        const vidBadge = document.createElement("span");
-        vidBadge.className = "av-gallery-badge";
-        vidBadge.textContent = ft(ctx, "Video");
-        badges.append(vidBadge);
-      }
-      if (item.duplicateCount > 1) {
-        const dupBadge = document.createElement("span");
-        dupBadge.className = "av-gallery-badge";
-        dupBadge.textContent = `×${item.duplicateCount}`;
-        badges.append(dupBadge);
-      }
-      if (item.altText) {
-        const altBadge = document.createElement("span");
-        altBadge.className = "av-gallery-badge";
-        altBadge.textContent = "ALT";
-        badges.append(altBadge);
+      const caption = document.createElement("div");
+      caption.className = "av-gallery-caption";
+      const name = document.createElement("span");
+      name.className = "av-gallery-name";
+      name.textContent = owner;
+      caption.append(name);
+      if (facts.length > 0) {
+        const rest = document.createElement("span");
+        rest.className = "av-gallery-facts";
+        rest.textContent = facts.join(" · ");
+        caption.append(rest);
       }
 
-      btn.append(thumb, badges);
+      btn.append(thumb, caption);
       li.append(btn);
       grid.append(li);
     });
@@ -784,252 +772,173 @@ export function openProfileMediaGallery(
 
   render();
   (document.body ?? document.documentElement).append(dialog);
-  if (typeof dialog.showModal === "function") {
-    dialog.showModal();
-  } else {
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-    dialog.setAttribute("open", "");
-    for (const sibling of Array.from(document.body?.children ?? [])) {
-      if (sibling === dialog || sibling.hasAttribute("inert")) continue;
-      sibling.setAttribute("inert", "");
-      inertedSiblings.push(sibling);
-    }
-  }
-  closeBtn.focus({ preventScroll: true });
+  restoreInert = openModal(dialog, header.close);
 
   return { count: currentResult.items.length, duplicates: currentResult.duplicateCount };
 }
 
 function ensureGalleryStyle(): void {
+  useDialogStyle(DIALOG_ID);
   if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement("style");
   style.id = STYLE_ID;
   style.textContent = `
-    .av-gallery-dialog {
-      width: min(1040px, calc(100vw - 32px));
-      max-height: calc(100vh - 32px);
-      padding: 0;
-      border: 1px solid var(--av-border, #2f3336);
-      border-radius: 12px;
-      background: var(--av-bg, #0d1117);
-      color: var(--av-text, #e7e9ea);
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    html[data-av-page-tone="light"] .av-gallery-dialog {
-      box-shadow: 0 20px 52px rgba(15, 20, 25, 0.22);
-    }
-    .av-gallery-dialog:not([open]) { display: none; }
-    .av-gallery-dialog::backdrop { background: rgba(0, 0, 0, 0.72); }
-    html[data-av-page-tone="light"] .av-gallery-dialog::backdrop { background: rgba(15, 20, 25, 0.42); }
-    .av-gallery-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 14px 18px;
-      border-bottom: 1px solid var(--av-border, #2f3336);
-      background: var(--av-surface, #16181c);
-    }
-    .av-gallery-header h2 { margin: 0; font-size: 16px; }
-    .av-gallery-subtitle { margin: 2px 0 0; font-size: 12px; color: var(--av-muted, #8b949e); }
-    .av-gallery-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 18px;
-      border-bottom: 1px solid var(--av-border, #2f3336);
-      background: var(--av-surface, #16181c);
-    }
-    .av-gallery-select, .av-gallery-btn {
-      min-height: 36px;
-      padding: 6px 12px;
-      border: 1px solid var(--av-border, #2f3336);
-      border-radius: 8px;
-      background: var(--av-bg, #0d1117);
-      color: var(--av-text, #e7e9ea);
-      font-family: inherit;
-      font-size: 13px;
-      cursor: pointer;
-      transition: border-color 150ms ease, background-color 150ms ease;
-    }
-    .av-gallery-select:hover:not(:disabled), .av-gallery-btn:hover:not(:disabled) {
-      border-color: var(--av-accent, #4dd3d0);
-      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 10%, var(--av-bg, #0d1117));
-    }
-    .av-gallery-btn:active:not(:disabled) {
-      background: color-mix(in srgb, var(--av-accent, #4dd3d0) 18%, var(--av-bg, #0d1117));
-    }
-    .av-gallery-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .av-gallery-select:focus-visible, .av-gallery-btn:focus-visible, .av-gallery-tile-btn:focus-visible, .av-gallery-link:focus-visible, .av-gallery-toggle input:focus-visible {
-      outline: 2px solid var(--av-accent, #4dd3d0);
-      outline-offset: 2px;
-    }
-    .av-gallery-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      min-height: 36px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .av-gallery-toggle input {
-      accent-color: var(--av-accent, #4dd3d0);
-    }
-    .av-gallery-body {
-      flex: 1 1 auto;
-      overflow-y: auto;
-      padding: 16px 18px;
-    }
-    .av-gallery-grid {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      columns: 3 220px;
-      column-gap: 12px;
-    }
-    .av-gallery-item {
-      break-inside: avoid;
-      margin-bottom: 12px;
-    }
-    .av-gallery-tile-btn {
-      width: 100%;
-      padding: 0;
-      border: 1px solid var(--av-border, #2f3336);
-      border-radius: 10px;
-      background: var(--av-surface, #16181c);
-      color: inherit;
-      font-family: inherit;
-      text-align: start;
-      overflow: hidden;
-      cursor: pointer;
-      display: block;
-      transition: border-color 150ms ease, box-shadow 150ms ease;
-    }
-    .av-gallery-tile-btn:hover {
-      border-color: var(--av-accent, #4dd3d0);
-    }
-    .av-gallery-tile-btn.is-selected {
-      border-color: var(--av-accent, #4dd3d0);
-      box-shadow: 0 0 0 1px var(--av-accent, #4dd3d0);
-    }
-    .av-gallery-thumb img {
-      display: block;
-      width: 100%;
-      height: auto;
-      max-height: 340px;
-      object-fit: cover;
-    }
-    .av-gallery-placeholder {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 120px;
-      font-size: 12px;
-      color: var(--av-muted, #8b949e);
-    }
-    .av-gallery-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      padding: 8px 10px;
-      font-size: 11px;
-    }
-    .av-gallery-badge {
-      padding: 2px 7px;
-      border-radius: 6px;
-      border: 1px solid var(--av-border, #2f3336);
-      background: var(--av-bg, #0d1117);
-      color: var(--av-text, #e7e9ea);
-    }
-    .av-gallery-detail {
-      margin-bottom: 16px;
-      padding: 14px;
-      border: 1px solid var(--av-border, #2f3336);
-      border-radius: 12px;
-      background: var(--av-surface, #16181c);
-    }
-    .av-gallery-detail-nav {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-    .av-gallery-pos { font-size: 12px; color: var(--av-muted, #8b949e); }
-    .av-gallery-stage img, .av-gallery-stage video {
-      max-width: 100%;
-      max-height: 460px;
-      border-radius: 8px;
-      display: block;
-    }
-    .av-gallery-detail-meta { margin-top: 10px; font-size: 13px; }
-    .av-gallery-detail-meta p { margin: 4px 0; }
-    .av-gallery-alt { color: var(--av-muted, #8b949e); }
-    .av-gallery-link { color: var(--av-accent, #4dd3d0); }
-    .av-gallery-empty {
-      list-style: none;
-      column-span: all;
-      padding: 36px 12px;
-      text-align: center;
-      color: var(--av-muted, #8b949e);
-    }
-    html.av-reduce-motion .av-gallery-select,
-    html.av-reduce-motion .av-gallery-btn,
-    html.av-reduce-motion .av-gallery-tile-btn {
-      transition: none;
-    }
-    @media (pointer: coarse) {
-      .av-gallery-select, .av-gallery-btn, .av-gallery-toggle {
-        min-height: 44px;
-      }
-    }
-    @media (max-width: 640px) {
-      .av-gallery-dialog {
-        width: 100vw;
-        max-height: 100vh;
-        height: 100vh;
-        border: 0;
-        border-radius: 0;
-      }
-      .av-gallery-header, .av-gallery-toolbar, .av-gallery-body {
-        padding-inline: 14px;
-      }
-    }
-    @media (forced-colors: active) {
-      .av-gallery-dialog, .av-gallery-header, .av-gallery-toolbar, .av-gallery-detail, .av-gallery-tile-btn, .av-gallery-badge {
-        background: Canvas;
-        color: CanvasText;
-        border: 1px solid CanvasText;
-      }
-      .av-gallery-tile-btn:hover, .av-gallery-tile-btn.is-selected {
-        border: 2px solid Highlight;
-      }
-      .av-gallery-select, .av-gallery-btn {
-        background: ButtonFace;
-        color: ButtonText;
-        border: 1px solid ButtonBorder;
-      }
-      .av-gallery-btn:disabled {
-        color: GrayText;
-        border-color: GrayText;
-        opacity: 1;
-      }
-      .av-gallery-subtitle, .av-gallery-pos, .av-gallery-alt, .av-gallery-empty, .av-gallery-placeholder {
-        color: CanvasText;
-      }
-      .av-gallery-link {
-        color: LinkText;
-      }
-      .av-gallery-select:focus-visible, .av-gallery-btn:focus-visible, .av-gallery-tile-btn:focus-visible, .av-gallery-link:focus-visible, .av-gallery-toggle input:focus-visible {
-        outline: 2px solid Highlight;
-      }
-    }
-  `;
+.av-gallery-dialog {
+  --av-dialog-width: 1040px;
+}
+
+.av-gallery-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 3 220px;
+  column-gap: 12px;
+}
+
+.av-gallery-item {
+  break-inside: avoid;
+  margin-bottom: 12px;
+}
+
+.av-gallery-tile-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--av-border, rgb(47, 51, 54));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.av-gallery-tile-btn:hover {
+  border-color: var(--av-accent, rgb(77, 211, 208));
+  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 8%, transparent);
+}
+
+.av-gallery-thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 340px;
+  object-fit: cover;
+}
+
+.av-gallery-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  margin: 0;
+  padding: 16px;
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-size: 13px;
+}
+
+.av-gallery-caption {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.av-gallery-name {
+  font-weight: 600;
+}
+
+.av-gallery-facts,
+.av-gallery-pos {
+  color: var(--av-muted, rgb(132, 139, 145));
+}
+
+.av-gallery-detail {
+  display: grid;
+  gap: 16px;
+}
+
+.av-gallery-detail[hidden],
+.av-gallery-grid[hidden] {
+  display: none;
+}
+
+.av-gallery-detail-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Stays on one line, so a narrow screen moves the whole group down instead of just Next. */
+.av-gallery-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.av-gallery-pos {
+  padding-inline: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.av-gallery-stage {
+  display: grid;
+  place-items: center;
+}
+
+.av-gallery-stage :is(img, video) {
+  display: block;
+  max-width: 100%;
+  max-height: min(560px, calc(100vh - 440px));
+  min-height: 160px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.av-gallery-detail-meta {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: 72ch;
+}
+
+.av-gallery-detail-meta p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.av-gallery-owner {
+  font-weight: 700;
+}
+
+/* A post keeps its own reading order, whichever way the dialog runs. */
+.av-gallery-excerpt {
+  unicode-bidi: plaintext;
+}
+
+.av-gallery-alt,
+.av-gallery-meta-line {
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-size: 13px;
+}
+
+@media (forced-colors: active) {
+  .av-gallery-tile-btn {
+    border: 1px solid ButtonBorder;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+  .av-gallery-tile-btn:hover {
+    border-color: Highlight;
+  }
+}
+`;
   (document.head ?? document.documentElement).append(style);
 }

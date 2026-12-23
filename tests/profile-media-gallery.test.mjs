@@ -279,10 +279,10 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
     assert.equal(out.tileCount, 2);
     assert.equal(out.gridRole, "list");
     assert.equal(out.liveRole, "status");
-    assert.ok(out.ariaLabels.some((l) => l.includes("Quoted @bob") && l.includes("Quoted chart")));
-    assert.ok(out.ariaLabels.some((l) => l.includes("Original @alice") && l.includes("2 Duplicates")));
+    assert.ok(out.ariaLabels.some((l) => l.includes("@bob") && l.includes("Quoted by @alice") && l.includes("Quoted chart")));
+    assert.ok(out.ariaLabels.some((l) => l.startsWith("Photo, @alice") && l.includes("2 copies")));
     assert.equal(out.detailVisible, true);
-    assert.ok(out.detailText1.includes("Quoted @bob") || out.detailText2.includes("Quoted @bob"));
+    assert.ok([out.detailText1, out.detailText2].some((text) => text.includes("Posted by @bob, quoted by @alice")));
     assert.equal(out.focusNotBackAfterNext, true, "stepping Next must not steal focus onto Back to gallery");
     assert.equal(out.detailHiddenAfterBack, true);
     assert.equal(out.tileCountUngrouped, 3);
