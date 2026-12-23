@@ -30,6 +30,24 @@ export function localeDirection(locale: string): "ltr" | "rtl" {
   return LOCALES.find((entry) => entry.code === locale)?.direction ?? "ltr";
 }
 
+const LEFT_TO_RIGHT_ISOLATE = String.fromCharCode(0x2066);
+const FIRST_STRONG_ISOLATE = String.fromCharCode(0x2068);
+const POP_ISOLATE = String.fromCharCode(0x2069);
+
+/**
+ * Keeps "@name" whole inside right-to-left text. The sign has no direction of its own, so it takes
+ * the line's and the reader sees "name@". Left-to-right text comes back untouched.
+ */
+export function isolateHandles(text: string, direction: "ltr" | "rtl"): string {
+  if (direction !== "rtl") return text;
+  return text.replace(/(?<![\w.@\u2066])@\w+/g, (handle) => `${LEFT_TO_RIGHT_ISOLATE}${handle}${POP_ISOLATE}`);
+}
+
+/** Someone else's words quoted inside a right-to-left sentence keep their own reading order. */
+export function isolateQuote(text: string, direction: "ltr" | "rtl"): string {
+  return direction === "rtl" ? `${FIRST_STRONG_ISOLATE}${text}${POP_ISOLATE}` : text;
+}
+
 export function supportedLocales(): LocaleEntry[] {
   return LOCALES.map((entry) => ({ ...entry }));
 }

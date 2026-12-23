@@ -6,6 +6,8 @@
 
 export {
   LOCALES,
+  isolateHandles,
+  isolateQuote,
   localeDirection,
   supportedLocales,
   type LocaleCode,
