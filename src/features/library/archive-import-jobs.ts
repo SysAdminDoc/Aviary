@@ -1,5 +1,5 @@
 import { readStored, type StorageGateway } from "../../platform/storage.ts";
-import { replaceStored } from "../../platform/storage-lock.ts";
+import { mutateStored } from "../../platform/storage-lock.ts";
 import { ArchiveRefusal } from "./archive-refusal.ts";
 
 export const ARCHIVE_IMPORT_JOBS_KEY = "aviary.archive.imports.v1";
@@ -99,20 +99,9 @@ export class ArchiveImportJobStore {
     if (this.#loaded) return;
     const raw = await readStored<ArchiveImportState>(this.#storage, ARCHIVE_IMPORT_JOBS_KEY, EMPTY);
     this.#state = normalizeState(raw);
-    let interrupted = false;
-    for (const job of Object.values(this.#state.jobs)) {
-      if (job.status === "running" || (job.status === "queued" && job.resumeOnBoot)) {
-        job.status = "paused";
-        job.resumeOnBoot = true;
-        job.error = "Interrupted before import completed; resume when ready.";
-        job.updatedAt = new Date().toISOString();
-        interrupted = true;
-      }
-    }
+    const interrupted = pauseInterrupted(this.#state);
     this.#loaded = true;
-    if (interrupted) {
-      await this.#persist();
-    }
+    if (interrupted) await this.#change(pauseInterrupted);
   }
 
   list(): ArchiveImportJob[] {
@@ -208,18 +197,14 @@ export class ArchiveImportJobStore {
         }
         await this.#storage.set(archiveSourceChunkKey(job.jobId, index), encodeBase64(chunk));
       }
-      const nextJobs: Record<string, ArchiveImportJob> = { ...this.#state.jobs, [job.jobId]: job };
-      const sorted = Object.values(nextJobs).sort(compareJobs);
-      const evicted = sorted.slice(0, Math.max(0, sorted.length - MAX_RETAINED_JOBS));
-      for (const old of evicted) {
-        delete nextJobs[old.jobId];
-      }
-      const nextState: ArchiveImportState = {
-        sequence: this.#state.sequence,
-        jobs: nextJobs
-      };
-      await replaceStored(this.#storage, ARCHIVE_IMPORT_JOBS_KEY, nextState);
-      this.#state = nextState;
+      let evicted: ArchiveImportJob[] = [];
+      await this.#change((state) => {
+        state.sequence = Math.max(state.sequence, this.#state.sequence);
+        state.jobs[job.jobId] = job;
+        const sorted = Object.values(state.jobs).sort(compareJobs);
+        evicted = sorted.slice(0, Math.max(0, sorted.length - MAX_RETAINED_JOBS));
+        for (const old of evicted) delete state.jobs[old.jobId];
+      });
       for (const old of evicted) {
         await this.#releaseSource(old.jobId);
       }
@@ -355,6 +340,11 @@ export class ArchiveImportJobStore {
   ): Promise<boolean> {
     return this.#set(jobId, (job) => {
       if (isTerminal(job.status)) return false;
+      // A tab that opens takes every running import for one that was cut off. This one wasn't.
+      if (job.status === "paused" && job.resumeOnBoot) {
+        job.status = "running";
+        delete job.error;
+      }
       job.filesParsed = nonNegative(update.filesParsed, job.filesParsed);
       job.recordCount = nonNegative(update.recordCount, job.recordCount);
       job.warningCount = nonNegative(update.warningCount, job.warningCount);
@@ -458,7 +448,8 @@ export class ArchiveImportJobStore {
 
   async fail(jobId: string, error: unknown): Promise<boolean> {
     return this.#set(jobId, (job) => {
-      if (job.status === "cancelled") return false;
+      // Finished counts too: another tab may have got there first and let go of the file.
+      if (job.status === "cancelled" || job.status === "completed") return false;
       job.status = "failed";
       job.resumeOnBoot = false;
       job.error = error instanceof Error ? error.message : String(error);
@@ -467,12 +458,7 @@ export class ArchiveImportJobStore {
   }
 
   async #set(jobId: string, mutate: (job: ArchiveImportJob) => boolean): Promise<boolean> {
-    await this.load();
-    const job = this.#state.jobs[jobId];
-    if (!job || !mutate(job)) return false;
-    job.updatedAt = new Date().toISOString();
-    await this.#persist();
-    return true;
+    return (await this.#action(jobId, (job) => mutate(job) ? null : "refused")).ok;
   }
 
   async #action(
@@ -480,26 +466,49 @@ export class ArchiveImportJobStore {
     mutate: (job: ArchiveImportJob) => string | null
   ): Promise<ArchiveImportJobActionResult> {
     await this.load();
-    const job = this.#state.jobs[jobId];
-    if (!job) return { ok: false, error: "Archive import job was not found" };
-    const error = mutate(job);
-    if (error) return { ok: false, error };
-    job.updatedAt = new Date().toISOString();
-    await this.#persist();
-    return { ok: true };
+    let result: ArchiveImportJobActionResult = { ok: true };
+    const change = ({ jobs }: ArchiveImportState): void => {
+      const job = jobs[jobId];
+      const error = job ? mutate(job) : "Archive import job was not found";
+      result = error ? { ok: false, error } : { ok: true };
+      if (job && !error) job.updatedAt = new Date().toISOString();
+    };
+    try {
+      await this.#change(change);
+    } catch (error) {
+      // This page still goes by it, so an import that failed on a full disk doesn't look alive.
+      change(this.#state);
+      throw error;
+    }
+    return result;
   }
 
   /**
-   * Written under the lock, and deliberately not merged.
-   *
-   * A job belongs to the tab running it -- its payload, its cursor, its pause state -- and two
-   * tabs importing the same archive is not a thing the flow allows. Merging would recreate jobs
-   * `#trim` has already retired along with the payloads it released. The lock still matters: the
-   * trim is a read-modify-write, and a second tab writing inside it would undo the release.
+   * Applies a change to what's stored now, and takes that over. Another tab may have started,
+   * finished or retired imports since this one last looked, and writing an old copy would undo it.
    */
-  async #persist(): Promise<void> {
-    await replaceStored(this.#storage, ARCHIVE_IMPORT_JOBS_KEY, this.#state);
+  async #change(change: (state: ArchiveImportState) => unknown): Promise<void> {
+    this.#state = await mutateStored(this.#storage, ARCHIVE_IMPORT_JOBS_KEY, EMPTY, (stored) => {
+      const state = normalizeState(stored);
+      change(state);
+      return state;
+    });
   }
+}
+
+/** True when an import had been cut off. */
+function pauseInterrupted(state: ArchiveImportState): boolean {
+  let interrupted = false;
+  for (const job of Object.values(state.jobs)) {
+    if (job.status === "running" || (job.status === "queued" && job.resumeOnBoot)) {
+      job.status = "paused";
+      job.resumeOnBoot = true;
+      job.error = "Interrupted before import completed; resume when ready.";
+      job.updatedAt = new Date().toISOString();
+      interrupted = true;
+    }
+  }
+  return interrupted;
 }
 
 function normalizeState(value: unknown): ArchiveImportState {

@@ -1729,16 +1729,17 @@ async function processArchiveImport(
         }
       }
     );
+    await jobs.updateProgress(jobId, {
+      filesParsed: result.filesParsed.length,
+      recordCount: 0,
+      warningCount: result.warnings.length,
+      errorCount: result.errors.length
+    });
     const state = jobs.get(jobId);
     // Pause/cancel is checked after parsing because ZIP inflation is a single asynchronous
-    // operation. No records are committed when the user changes the job state while it runs.
+    // operation. No records are committed when the user changes the job state while it runs, in
+    // this tab or another.
     if (state?.status === "cancelled" || state?.status === "paused") {
-      await jobs.updateProgress(jobId, {
-        filesParsed: result.filesParsed.length,
-        recordCount: 0,
-        warningCount: result.warnings.length,
-        errorCount: result.errors.length
-      });
       // Said out loud, because a well-formed archive reports zero errors here and the panel then
       // rendered the ordinary completion sentence with zeros in it -- which reads as "the archive
       // was empty", not "your cancel took effect". The file counts describe files that were parsed
@@ -1761,12 +1762,6 @@ async function processArchiveImport(
     }
 
     if (result.errors.length > 0) {
-      await jobs.updateProgress(jobId, {
-        filesParsed: result.filesParsed.length,
-        recordCount: 0,
-        warningCount: result.warnings.length,
-        errorCount: result.errors.length
-      });
       await jobs.fail(jobId, result.errors.join("; "));
       return {
         records: 0,

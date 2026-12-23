@@ -315,6 +315,26 @@ test("an archive import reports what was stored, and trying again after a failur
     document.getElementById("av-control-center").shadowRoot.querySelector(".av-status")?.textContent ?? ""
   ));
   assert.equal(await jobs(), before);
+
+  // Another tab's Cancel counts too, as long as nothing has been stored yet.
+  await page.evaluate(() => {
+    const { storage, values } = window.importCtx;
+    const { set } = storage;
+    storage.set = async (key, value) => {
+      await set.call(storage, key, value);
+      const job = key === "aviary.archive.imports.v1" && Object.values(values.get(key).jobs).at(-1);
+      if (job?.status !== "running") return;
+      storage.set = set;
+      job.status = "cancelled";
+    };
+  });
+  await page.locator("#av-import-archive").setInputFiles({ name: "again.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
+  await page.waitForFunction(() => /Import cancelled|Imported/.test(
+    document.getElementById("av-control-center").shadowRoot.querySelector(".av-status")?.textContent ?? ""
+  ));
+  const cancelled = await status();
+  assert.match(cancelled.text, /Import cancelled\. No records were saved\./);
+  assert.deepEqual([cancelled.status, cancelled.stored], ["cancelled", 0]);
   await page.evaluate(async () => {
     await Aviary.controlCenterFeature.destroy(window.importCtx);
     await Aviary.exportFeature.destroy(window.importCtx);

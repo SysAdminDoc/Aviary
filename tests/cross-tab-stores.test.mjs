@@ -78,6 +78,7 @@ async function load() {
       `export { SnapshotStore, SNAPSHOTS_KEY } from ${JSON.stringify(abs("src/features/library/snapshots.ts"))};`,
       `export { CleanupQueue, CLEANUP_QUEUE_KEY } from ${JSON.stringify(abs("src/features/library/cleanup-queue.ts"))};`,
       `export { ArchiveLibraryStore, ARCHIVE_LIBRARY_KEY, ARCHIVE_COLLECTION_LIMIT } from ${JSON.stringify(abs("src/features/library/archive-library.ts"))};`,
+      `export { ArchiveImportJobStore, ARCHIVE_IMPORT_JOBS_KEY, archiveSourceKey } from ${JSON.stringify(abs("src/features/library/archive-import-jobs.ts"))};`,
       `export { DownloadQueue, MEDIA_QUEUE_KEY } from ${JSON.stringify(abs("src/features/media/queue.ts"))};`,
       `export { heldJobIds, holdJobs } from ${JSON.stringify(abs("src/features/media/job-locks.ts"))};`,
       `export { CheckpointStore, CHECKPOINT_KEY } from ${JSON.stringify(abs("src/features/export/jobs.ts"))};`,
@@ -1137,6 +1138,86 @@ test("a capture another tab ended says so, and one it only took for cut off goes
   await a.open("fixed", "capture", ["json"], true);
   assert.equal(await a.append("fixed", [post("4")]), 1);
   assert.deepEqual([job("fixed").status, job("fixed").done], ["running", false]);
+});
+
+test("archive imports in two tabs leave each other's alone", async () => {
+  const mod = await load();
+  mod.setSettleDelay(2);
+  const stored = () => mod.readShared(mod.ARCHIVE_IMPORT_JOBS_KEY).jobs;
+  const zip = new Uint8Array([80, 75, 3, 4]);
+  const done = { filesParsed: 3, recordCount: 7, warningCount: 0, errorCount: 0 };
+  const a = new mod.ArchiveImportJobStore(mod.tab());
+  const b = new mod.ArchiveImportJobStore(mod.tab());
+  await a.load();
+  await b.load();
+
+  const { jobId: first } = await a.start("first.zip", zip);
+  const { jobId: second } = await b.start("second.zip", zip);
+  assert.deepEqual(Object.keys(stored()).sort(), [first, second].sort());
+
+  // A tab that opens now takes both for cut off.
+  await a.markRunning(first);
+  const late = new mod.ArchiveImportJobStore(mod.tab());
+  await late.load();
+  assert.equal(stored()[first].status, "paused", "the test needs a tab that took it for cut off");
+  assert.equal(await a.updateProgress(first, { ...done, recordCount: 0 }), true);
+  assert.deepEqual([stored()[first].status, stored()[first].error, a.get(first).status], ["running", undefined, "running"]);
+
+  assert.equal(await a.complete(first, done), true);
+  assert.equal((await late.pause(first)).ok, false);
+  assert.equal(late.get(first).status, "completed", "it has looked again");
+  assert.equal(await late.fail(first, "the file is gone"), false);
+  assert.deepEqual([stored()[first].status, stored()[first].recordCount], ["completed", 7]);
+
+  // One that finishes in the moment another tab opens stays finished.
+  const { jobId: quick } = await a.start("quick.zip", zip);
+  await a.markRunning(quick);
+  const opening = mod.tab();
+  const { get } = opening;
+  opening.get = async (key, fallback) => {
+    const value = await get.call(opening, key, fallback);
+    if (key === mod.ARCHIVE_IMPORT_JOBS_KEY) {
+      opening.get = get;
+      await a.complete(quick, done);
+    }
+    return value;
+  };
+  const opened = new mod.ArchiveImportJobStore(opening);
+  await opened.load();
+  assert.deepEqual([stored()[quick].status, opened.get(quick).status], ["completed", "completed"]);
+
+  await b.markRunning(second);
+  await late.cancel(second);
+  assert.equal(await b.updateProgress(second, done), false);
+  assert.equal(b.get(second).status, "cancelled", "the tab at work must hear of it");
+  await b.retry(second);
+  await b.markRunning(second);
+  await late.pause(second);
+  await b.updateProgress(second, done);
+  assert.equal(b.get(second).status, "paused", "the reader's own pause stands");
+
+  // The oldest makes room, whichever tab started it.
+  for (let index = 0; index < 10; index += 1) await a.start(`${index}.zip`, zip);
+  assert.equal(Object.keys(stored()).length, 12);
+  assert.equal(stored()[first], undefined);
+  assert.ok(mod.readShared(mod.archiveSourceKey(second)), "a paused import keeps its file");
+  await late.start("last.zip", zip);
+  assert.equal(stored()[second], undefined);
+  assert.ok(!mod.readShared(mod.archiveSourceKey(second)), "one that made room doesn't");
+});
+
+test("an import that failed on a full disk doesn't look alive", async () => {
+  const mod = await load();
+  mod.setSettleDelay(2);
+  const storage = mod.tab();
+  const jobs = new mod.ArchiveImportJobStore(storage);
+  const { jobId } = await jobs.start("first.zip", new Uint8Array([80, 75, 3, 4]));
+  await jobs.markRunning(jobId);
+  storage.set = async () => {
+    throw new Error("The disk is full");
+  };
+  await assert.rejects(jobs.fail(jobId, "The disk is full"), /The disk is full/);
+  assert.equal(jobs.get(jobId).status, "failed");
 });
 
 test("export checkpoints merge jobs and records while a stale append stays deleted", async () => {
