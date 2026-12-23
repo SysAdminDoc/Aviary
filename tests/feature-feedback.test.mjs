@@ -99,6 +99,54 @@ test("an error toast is distinguished by more than colour", async () => {
   assert.match(result.text, /failed/i);
 });
 
+test("a long message gets the whole width and a short one keeps its button beside it", async () => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  try {
+    const measure = (text, tone) =>
+      page.evaluate(async ({ text, tone }) => {
+        const reduced = { settings: { accessibility: { reduceMotion: "always" } } };
+        const action = { label: "Sichtbare Beiträge exportieren", onClick() {} };
+        AviaryFeedback.showFeatureToast(text, { ctx: reduced, tone, action });
+        await document.fonts.ready;
+        const card = document.getElementById("av-feature-toast").shadowRoot.querySelector(".av-ftoast");
+        await Promise.all(card.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {})));
+        const box = (node) => {
+          const { left, right, top, bottom, width } = node.getBoundingClientRect();
+          return { left, right, top, bottom, width };
+        };
+        const words = document.createRange();
+        words.selectNodeContents(card.querySelector(".av-ftoast-text"));
+        const mark = getComputedStyle(card.querySelector(".av-ftoast-text"), "::before");
+        return {
+          card: box(card),
+          words: box(words),
+          action: box(card.querySelector(".av-ftoast-action")),
+          mark: { shown: mark.content !== "none", width: Number.parseFloat(mark.width) }
+        };
+      }, { text, tone });
+
+    const long = "Bei den meisten Beiträgen, die X gerade gesendet hat, kann Aviary keinen Text lesen. Vielleicht hat X seine Daten geändert.";
+    const plain = await measure(long, "info");
+    assert.ok(plain.action.top >= plain.words.bottom, "the button sits under a long message");
+    assert.ok(plain.words.width > plain.card.width * 0.8, `the text uses the width: ${plain.words.width} of ${plain.card.width}`);
+    assert.ok(plain.action.right <= plain.card.right && plain.action.left >= plain.card.left, "the button stays inside");
+    assert.equal(plain.mark.shown, false);
+
+    const failed = await measure(long, "error");
+    assert.equal(failed.mark.shown, true);
+    // The mark stands beside the first line, so the words have to start after it.
+    assert.ok(failed.words.left >= failed.card.left + 14 + failed.mark.width, "the words clear the error mark");
+    assert.ok(failed.action.top >= failed.words.bottom);
+
+    const short = await measure("Ausgeblendet", "info");
+    assert.ok(short.action.left >= short.words.right, "a short message keeps its button beside it");
+    assert.ok(short.action.top < short.words.bottom && short.action.bottom > short.words.top, "on the same line");
+  } finally {
+    await page.evaluate(() => AviaryFeedback.removeFeatureToast());
+    await page.setViewportSize({ width: 1000, height: 700 });
+  }
+});
+
 test("removeFeatureToast takes the host with it", async () => {
   const remaining = await page.evaluate((ctx) => {
     AviaryFeedback.showFeatureToast("still here", { ctx });

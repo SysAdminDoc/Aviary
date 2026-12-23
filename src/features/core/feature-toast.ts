@@ -233,8 +233,11 @@ const TOAST_CSS = `
   bottom: 88px;
   margin: 0;
   display: flex;
+  /* A short message keeps its button beside it. A long one takes the whole width instead. */
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 2px 12px;
   max-width: min(360px, calc(100vw - 32px));
   min-height: 48px;
   padding: 8px 14px;
@@ -258,10 +261,12 @@ const TOAST_CSS = `
 }
 
 /* The wording says what failed. The mark only makes it quicker to spot. */
-.av-ftoast[data-tone="error"]::before {
+.av-ftoast[data-tone="error"] .av-ftoast-text::before {
   content: "!";
   content: "!" / "";
-  flex: 0 0 auto;
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
   display: grid;
   place-items: center;
   width: 20px;
@@ -288,9 +293,14 @@ const TOAST_CSS = `
 }
 
 .av-ftoast-text {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.av-ftoast[data-tone="error"] .av-ftoast-text {
+  padding-inline-start: 30px;
 }
 
 .av-ftoast-action {
@@ -356,7 +366,7 @@ const TOAST_CSS = `
     color: CanvasText;
     border: 1px solid CanvasText;
   }
-  .av-ftoast[data-tone="error"]::before {
+  .av-ftoast[data-tone="error"] .av-ftoast-text::before {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;

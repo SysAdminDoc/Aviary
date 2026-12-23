@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- **Long messages are easier to read.** A message with a button beside it was squeezed into a narrow column, up to nine lines tall in German. The button now moves under a long message, and a short one still keeps it on the same line.
 - **X's tabs keep their place on a phone.** Where X puts its tabs in a bar along the bottom, the Aviary button took over that bar and squeezed them out. It now floats just above it. The welcome notice doesn't cover the button any more either.
 - The permissions page no longer tells you to grant helper access after you already have, and its header lines up with the page when there's a scrollbar.
 - **The extension speaks your language from the first page.** With another language chosen, its buttons and messages on X stayed in English until you opened the settings once. Picking another language now also changes the buttons that are already on the page, in the userscript too.
