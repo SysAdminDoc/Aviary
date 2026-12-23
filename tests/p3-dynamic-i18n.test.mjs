@@ -100,7 +100,7 @@ test("P3 i18n: Control Center dynamic status templates translate cleanly across 
     "{period} · {posts} eligible posts · {labeled} labeled posts · {days} account label-days"
   ];
 
-  for (const locale of ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"]) {
+  for (const locale of ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "zh-TW", "ar", "he"]) {
     for (const source of samples) {
       const translated = translateText(locale, source);
       assert.notEqual(translated, source, `expected ${locale} translation for: ${source}`);

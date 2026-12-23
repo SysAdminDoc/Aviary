@@ -214,16 +214,13 @@ function viewerScript(labels: string, locales: readonly string[], rtl: readonly 
     ? "tweet:" + record.tweetId
     : ["record", record.surface || "", record.permalink || "", record.capturedAt || "", String(record.text || "").slice(0, 160)].join("|");
   function localeFromBrowser() {
-    const raw = (navigator.language || "en").trim();
-    const lower = raw.toLowerCase().replace(/_/g, "-");
-    const exact = LOCALES.find((code) => code.toLowerCase() === lower);
-    if (exact) return exact;
-    if (lower === "zh" || lower.startsWith("zh-hans") || lower === "zh-sg") {
-      const zh = LOCALES.find((code) => code.toLowerCase() === "zh-cn");
-      if (zh) return zh;
+    // The same choice as matchLocale() in the app, which this page can't reach.
+    const [language, ...parts] = (navigator.language || "en").trim().toLowerCase().split(/[-_]/);
+    if (language === "zh") {
+      const traditional = parts.some((part) => part === "hant" || part === "tw" || part === "hk" || part === "mo");
+      return traditional && !parts.includes("hans") ? "zh-TW" : "zh-CN";
     }
-    const primary = lower.split("-")[0];
-    return LOCALES.includes(primary) ? primary : "en";
+    return LOCALES.includes(language) ? language : "en";
   }
   function populateSelect(select, options, selected) {
     clear(select);

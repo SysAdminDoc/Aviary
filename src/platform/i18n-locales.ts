@@ -5,7 +5,7 @@
  * translation catalog (`i18n.ts`) so locale additions never drift across two tables.
  */
 
-export type LocaleCode = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ko" | "zh-CN" | "ar" | "he";
+export type LocaleCode = "en" | "es" | "pt" | "fr" | "de" | "ja" | "ko" | "zh-CN" | "zh-TW" | "ar" | "he";
 
 export interface LocaleEntry {
   code: LocaleCode;
@@ -22,9 +22,28 @@ export const LOCALES: LocaleEntry[] = [
   { code: "ja", label: "日本語", direction: "ltr" },
   { code: "ko", label: "한국어", direction: "ltr" },
   { code: "zh-CN", label: "简体中文", direction: "ltr" },
+  { code: "zh-TW", label: "繁體中文", direction: "ltr" },
   { code: "ar", label: "العربية", direction: "rtl" },
   { code: "he", label: "עברית", direction: "rtl" }
 ];
+
+/**
+ * The language Aviary has for a tag a page or a browser gives, such as "es-MX" or "zh-Hant-HK".
+ * Chinese goes by its script, which the tag names or the place implies.
+ */
+export function matchLocale(tag: string | null | undefined): LocaleCode | undefined {
+  const [language, ...parts] = (tag ?? "").trim().toLowerCase().split(/[-_]/);
+  if (language === "zh") {
+    if (parts.includes("hans")) return "zh-CN";
+    return parts.some((part) => part === "hant" || part === "tw" || part === "hk" || part === "mo") ? "zh-TW" : "zh-CN";
+  }
+  return LOCALES.find((entry) => entry.code === language)?.code;
+}
+
+/** The language X shows the reader, or else the browser's, when Aviary has it. */
+export function readerLocale(): LocaleCode {
+  return matchLocale(document.documentElement?.lang) ?? matchLocale(navigator.language) ?? "en";
+}
 
 export function localeDirection(locale: string): "ltr" | "rtl" {
   return LOCALES.find((entry) => entry.code === locale)?.direction ?? "ltr";
@@ -53,7 +72,7 @@ export function isolateQuote(text: string, direction: "ltr" | "rtl"): string {
 export function asQuestion(text: string, locale: string): string {
   if (locale === "es") return `\u00bf${text}?`;
   if (locale === "ar") return `${text}\u061f`;
-  if (locale === "ja" || locale === "zh-CN") return `${text}\uff1f`;
+  if (locale === "ja" || locale === "zh-CN" || locale === "zh-TW") return `${text}\uff1f`;
   if (locale === "fr") return `${text}\u202f?`;
   return `${text}?`;
 }

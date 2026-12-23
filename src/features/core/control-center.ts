@@ -5,10 +5,9 @@ import { AVIARY_VERSION } from "../../platform/build-version.ts";
 import { redactDiagnosticEvent, type DiagnosticEvent } from "../../platform/diagnostics.ts";
 import type { ProfileStatus } from "../../platform/profile.ts";
 import {
-  DEFAULT_SETTINGS,
-  cloneSettings,
   normalizeSettings,
   SETTINGS_KEY,
+  startingSettings,
   type AviarySettings
 } from "../../platform/settings.ts";
 import {
@@ -564,7 +563,7 @@ export const controlCenterFeature: FeatureModule = {
         for (const key of Object.keys(live)) {
           delete live[key];
         }
-        Object.assign(ctx.settings, cloneSettings(DEFAULT_SETTINGS));
+        Object.assign(ctx.settings, startingSettings());
         await ctx.saveSettings();
         ctx.requestApply();
         void ctx.auditLog.record("settings.reset");

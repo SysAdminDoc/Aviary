@@ -5,6 +5,7 @@ import { POST_CONTROL_CLASS } from "../core/post-control.ts";
 import { normalizePostLanguage } from "../export/language.ts";
 import { readInlineDisplayRaw } from "../media/post-card.ts";
 import { errorDetails } from "../../platform/errors.ts";
+import { matchLocale } from "../../platform/i18n-locales.ts";
 
 /**
  * Translating a post with the browser's own translator (Chrome 138 and later on a computer).
@@ -56,7 +57,7 @@ function translatorApi(): TranslatorApi | undefined {
 const baseLanguage = (tag: string): string => tag.split("-")[0] ?? tag;
 
 function languageName(ctx: FeatureContext, tag: string): string {
-  const base = baseLanguage(tag);
+  const base = tag === "zh-Hant" ? tag : baseLanguage(tag);
   try {
     return new Intl.DisplayNames([ctx.settings.i18n.locale], { type: "language" }).of(base) ?? base;
   } catch {
@@ -75,7 +76,9 @@ export function planTranslation(article: Element, ctx: FeatureContext): Promise<
   if (!api || !textElement || !sourceLanguage) return undefined;
   // English is what Aviary starts in, so it says less about the reader than the browser does.
   const locale = ctx.settings.i18n.locale;
-  const targetLanguage = normalizePostLanguage(locale === "en" ? globalThis.navigator?.language : locale) ?? "en";
+  const reader = locale === "en" ? globalThis.navigator?.language : locale;
+  // Chrome takes "zh-TW" and answers in Simplified Chinese. Only the script's own tag gets Traditional.
+  const targetLanguage = matchLocale(reader) === "zh-TW" ? "zh-Hant" : (normalizePostLanguage(reader) ?? "en");
   if (baseLanguage(sourceLanguage) === baseLanguage(targetLanguage)) return undefined;
   const pair = { sourceLanguage, targetLanguage };
   const answer = (async () => {

@@ -12,19 +12,17 @@ import { translateText as runtimeTranslate } from "../src/platform/i18n-runtime.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const abs = (file) => path.resolve(root, file).replace(/\\/g, "/");
 
-test("i18n-runtime bridges through globalThis.__aviaryTranslateText when panel chunk loads", () => {
-  const prev = globalThis.__aviaryTranslateText;
+test("text outside the panel is translated as soon as the translation chunk is there", () => {
+  const prev = globalThis.AviaryExtensionI18nChunk;
   try {
-    delete globalThis.__aviaryTranslateText;
+    delete globalThis.AviaryExtensionI18nChunk;
     assert.equal(runtimeTranslate("es", "New posts above"), "New posts above");
-    globalThis.__aviaryTranslateText = (locale, english) =>
-      locale === "es" && english === "New posts above"
-        ? "Publicaciones nuevas arriba"
-        : english;
+    globalThis.AviaryExtensionI18nChunk = { panelCatalog: () => ({ es: { "New posts above": "Publicaciones nuevas arriba" } }) };
     assert.equal(runtimeTranslate("es", "New posts above"), "Publicaciones nuevas arriba");
+    assert.equal(runtimeTranslate("en", "New posts above"), "New posts above");
   } finally {
-    if (prev === undefined) delete globalThis.__aviaryTranslateText;
-    else globalThis.__aviaryTranslateText = prev;
+    if (prev === undefined) delete globalThis.AviaryExtensionI18nChunk;
+    else globalThis.AviaryExtensionI18nChunk = prev;
   }
 });
 

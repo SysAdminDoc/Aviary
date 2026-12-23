@@ -269,7 +269,7 @@ test("a browser that can't translate this post keeps the menu it has today", asy
 test("the reader's language is the one Aviary is set to, or the browser's while it's in English", async () => {
   const targets = await page.evaluate(async () => {
     const out = [];
-    for (const locale of ["de", "zh-CN", "en"]) {
+    for (const locale of ["de", "zh-CN", "en", "zh-TW"]) {
       const seen = fakeTranslator();
       const post = setUp({ locale, lang: "ja" });
       const [first] = await openMenuOn(post.article);
@@ -278,9 +278,10 @@ test("the reader's language is the one Aviary is set to, or the browser's while 
     }
     return out;
   });
-  assert.deepEqual(targets.map(([target]) => target), ["de", "zh-CN", "en-US"]);
+  assert.deepEqual(targets.map(([target]) => target), ["de", "zh-CN", "en-US", "zh-Hant"]);
   assert.match(targets[0][1], /^Zielsprache: Deutsch\./);
   assert.match(targets[2][1], /^Into English\./);
+  assert.match(targets[3][1], /繁體中文/, "Chrome's Chinese is Simplified unless the script is named");
 });
 
 test("only the newest press opens a menu, and none opens for a post that's gone", async () => {

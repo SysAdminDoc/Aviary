@@ -143,7 +143,7 @@ the Aviary options link). The page reports live grant state and never writes set
 network request.
 
 The extension package includes browser-native message bundles for English, Spanish, Portuguese,
-French, German, Japanese, Korean, Simplified Chinese, Arabic, and Hebrew. The manifest, toolbar title, native media
+French, German, Japanese, Korean, Simplified and Traditional Chinese, Arabic, and Hebrew. The manifest, toolbar title, native media
 context menu, and Options page follow the browser or Aviary locale without adding network access.
 
 The release matrix also runs a deterministic 50,000-record library fixture. It measures a 128 MB

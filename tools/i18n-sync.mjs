@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const LOCALES = ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"];
+const LOCALES = ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "zh-TW", "ar", "he"];
 const builtInAdditions = path.join(root, "tools/i18n-native-additions.json");
 const additionFiles = [
   ...(existsSync(builtInAdditions) ? [builtInAdditions] : []),

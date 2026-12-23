@@ -174,7 +174,7 @@ test("the generated viewer knows exactly the locales the registry lists", async 
   }
 });
 
-test("the generated viewer resolves Simplified Chinese browser locales accurately", async () => {
+test("the generated viewer opens in the browser's kind of Chinese", async () => {
   const { chromium } = await import("playwright");
   const html = new TextDecoder().decode(mod.buildExportViewer([]));
   const browser = await chromium.launch({ headless: true });
@@ -182,7 +182,11 @@ test("the generated viewer resolves Simplified Chinese browser locales accuratel
     const cases = [
       { browserLocale: "zh-CN", expected: "zh-CN" },
       { browserLocale: "zh-Hans-CN", expected: "zh-CN" },
-      { browserLocale: "zh-TW", expected: "en" },
+      { browserLocale: "zh-SG", expected: "zh-CN" },
+      { browserLocale: "zh-TW", expected: "zh-TW" },
+      { browserLocale: "zh-HK", expected: "zh-TW" },
+      { browserLocale: "zh-Hant-HK", expected: "zh-TW" },
+      { browserLocale: "zh-Hans-HK", expected: "zh-CN" },
       { browserLocale: "ja-JP", expected: "ja" }
     ];
     for (const { browserLocale, expected } of cases) {

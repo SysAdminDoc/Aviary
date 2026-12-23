@@ -18,7 +18,7 @@ import { createDurableStorageGateway } from "../platform/durable-storage.ts";
 import { ACTIVE_PROFILE_KEY, DEFAULT_PROFILE_ID, createProfileStorageGateway } from "../platform/profile.ts";
 import { SETTINGS_KEY } from "../platform/settings.ts";
 import { createExtensionDurableStorageBackend } from "../extension/durable-storage-api.ts";
-import { localeDirection, supportedLocales } from "../platform/i18n-runtime.ts";
+import { localeDirection, matchLocale, supportedLocales } from "../platform/i18n-runtime.ts";
 import { queryLoopbackNetworkPermission } from "../platform/loopback-permission.ts";
 
 export const MEDIA_ORIGINS = ["https://pbs.twimg.com/*", "https://video.twimg.com/*"];
@@ -33,16 +33,23 @@ export const HELPER_ORIGINS = ["http://127.0.0.1/*", "http://localhost/*"];
  * KB and is opened rarely, so tools/build.mjs reads the `data-i18n` keys out of options.html and
  * defines just those. One source of truth, and the page stays small.
  */
-declare const __AVIARY_OPTIONS_I18N__: Record<string, Record<string, string>>;
+interface OptionsCopy {
+  strings: string[];
+  /** One list per language, in the order of `strings`. */
+  translations: Record<string, string[]>;
+}
 
-const CATALOG: Record<string, Record<string, string>> =
-  typeof __AVIARY_OPTIONS_I18N__ === "undefined" ? {} : __AVIARY_OPTIONS_I18N__;
+declare const __AVIARY_OPTIONS_I18N__: OptionsCopy;
 
-let locale = "en";
+const COPY: OptionsCopy =
+  typeof __AVIARY_OPTIONS_I18N__ === "undefined" ? { strings: [], translations: {} } : __AVIARY_OPTIONS_I18N__;
+
+/** Until something is saved there's only the browser to go by. The page isn't on X. */
+let locale: string = matchLocale(navigator.language) ?? "en";
 const SUPPORTED_LOCALE_CODES = new Set<string>(supportedLocales().map((entry) => entry.code));
 
 function translate(english: string): string {
-  return CATALOG[locale]?.[english] ?? english;
+  return COPY.translations[locale]?.[COPY.strings.indexOf(english)] ?? english;
 }
 
 /**
@@ -51,17 +58,16 @@ function translate(english: string): string {
  * This used to read `chrome.storage.local` for a bare `aviary.settings.v1`. Nothing has ever
  * written that key: settings go through the profile gateway as `aviary.profile.<id>.settings.v1`,
  * and any `aviary.*.vN` key is routed to the durable IndexedDB backend. The lookup therefore missed
- * every time and this page fell back to English no matter what the user had chosen — in a build
- * that ships a nine-locale catalog and tests it for drift.
+ * every time and this page fell back to English no matter what the user had chosen.
  */
 async function readLocale(): Promise<string> {
   try {
     const scoped = await activeProfileStorage();
     const settings = await scoped.get<{ i18n?: { locale?: unknown } } | null>(SETTINGS_KEY, null);
     const code = settings?.i18n?.locale;
-    return typeof code === "string" && SUPPORTED_LOCALE_CODES.has(code) ? code : "en";
+    return typeof code === "string" && SUPPORTED_LOCALE_CODES.has(code) ? code : locale;
   } catch {
-    return "en";
+    return locale;
   }
 }
 

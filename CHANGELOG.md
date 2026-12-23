@@ -17,11 +17,13 @@
 - **Hide or dim posts X labels as made with AI.** A new choice under Content filters covers posts marked "Made with AI" or "Made with Grok Imagine", and filter rules can ask for the label with `ai is true`. It's off by default and only ever goes by X's label, never by the words or the picture.
 - **Read posts in their author's own words.** "Show the original of translated posts" switches a post back whenever X shows you a translation of it. If you choose "Show translation" on a post, that one stays translated. It's under Layout and off by default.
 - **Open a profile's media on photos.** X shows videos first when you press Media on a profile, with photos behind a menu. Turn on "Open profile media on Photos" under Layout and Aviary picks Photos in that menu for you. If you switch to Videos, that profile stays on videos. X's new site already starts with photos, so nothing changes there. Thanks to HassakuTb and App-Grove, whose public notes describe that menu.
+- **Traditional Chinese.** Every setting, button and message is available in Traditional Chinese, with the words people use in Taiwan. Aviary picks it when X or your browser is set to Taiwan, Hong Kong or Macau, and it's under Language in Quick setup too.
 
 ### Changed
 
+- **A new copy starts in your language.** Aviary used to start in English until you picked something else. Now it starts in the language X is set to, or in your browser's if Aviary doesn't have that one. A copy you already use keeps the language it has.
 - **A calmer settings panel.** Related settings sit under a heading, and anything that depends on a switch sits right below it and fades while that switch is off. Rows line up, buttons carry one short word, and an empty page tells you how to fill it instead of listing zeros.
-- **Settings text you can read once.** Every description, status line and error was rewritten in plain words, in all ten languages. The filter rule grammar moved into a fold-out with examples beside the box where you type.
+- **Settings text you can read once.** Every description, status line and error was rewritten in plain words, in every language. The filter rule grammar moved into a fold-out with examples beside the box where you type.
 - **Pick from choices instead of typing codes.** "Hide navigation items" and "Export formats" are tick boxes, and reading hours use a time picker.
 - **The settings panel opens lighter in the extension.** About a megabyte of translations used to load with every panel. Now they only load when you pick a language other than English, which cuts the panel's main file from 2.35 MB to 1.38 MB.
 - **Exported pages you'd want to keep.** The HTML copy, snapshot, archive and offline viewer share one design now. Saved pictures show in place, posts carry the author's name and the date they were written, and missing files say so in a sentence. The pages come out in your language, print cleanly and fit a phone.
@@ -42,6 +44,8 @@
 
 ### Fixed
 
+- **The extension speaks your language from the first page.** With another language chosen, its buttons and messages on X stayed in English until you opened the settings once.
+- The button that fetches a photo again in original quality was labeled as if it meant original posts in seven languages.
 - **"Clean tracking from links" cleans what X's Copy link copies.** It only cleaned the links on the page, so X's share menu still put its tracking tag on your clipboard. A copied post link is now the plain address. Anything else you copy is left exactly as it was.
 - **Scrolling the offline viewer no longer jumps or leaves gaps.** Long and short posts used to throw off the list, and printing only caught the posts on screen. Now it prints them all.
 - **Messages stay up long enough to read.** Switching one feature off could wipe a message another one had just shown, Undo included.

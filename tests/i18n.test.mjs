@@ -10,7 +10,7 @@ import { build } from "esbuild";
 import { readI18nManifest } from "./helpers/i18n-manifest.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const LOCALES = ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"];
+const LOCALES = ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "zh-TW", "ar", "he"];
 
 test("every locale covers the whole panel manifest", async () => {
   const { panelCatalog, PANEL_STRINGS } = await importSourceModule("src/platform/i18n-catalog.ts");
@@ -96,10 +96,10 @@ test("translations are not just the English string echoed back", async () => {
   // echoes per locale, which any six untranslated rows could spend without a word said. Naming
   // each one leaves no slack: a new match has to be translated or listed here on purpose.
   const sameWord = {
-    es: ["Chat", "error", "Audio"],
-    pt: ["Downloads", "Chat", "Reposts", "1 item"],
-    fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "source"],
-    de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Thread", "News", "Trends"]
+    es: ["Chat", "error", "Audio", "Original"],
+    pt: ["Downloads", "Chat", "Reposts", "1 item", "Original"],
+    fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "source", "Original"],
+    de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Thread", "News", "Trends", "Original"]
   };
 
   // Two rows are built only from placeholders and punctuation, so an identical translation is the
@@ -161,7 +161,7 @@ test("RTL locales are declared right-to-left and LTR ones are not", async () => 
 
   assert.equal(localeDirection("ar"), "rtl");
   assert.equal(localeDirection("he"), "rtl");
-  for (const locale of ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN"]) {
+  for (const locale of ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN", "zh-TW"]) {
     assert.equal(localeDirection(locale), "ltr", `${locale} should be left-to-right`);
   }
 });

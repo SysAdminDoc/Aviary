@@ -71,13 +71,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F487: Offer Aviary in Traditional Chinese
-  Why: Readers who use X in Traditional Chinese get English or Simplified text.
-  Evidence: `insin/control-panel-for-twitter#1024` (3 comments). X publishes a Traditional Chinese catalog, and Aviary has `zh-CN` only.
-  Touches: `src/platform/i18n-catalog.ts`, `i18n-locales.ts`, language settings, size budgets, tests.
-  Acceptance: Every string has a `zh-TW` translation. Browsers and X pages set to `zh-TW` or `zh-HK` select it. The bundles stay within their size limits.
-  Complexity: M
-
 - [ ] P3 — F488: Save GIFs as GIF files
   Why: X stores GIFs as MP4, which many chat apps and forums won't show as an image.
   Evidence: `nyaadesu/x-giffer` exists only for this. Demand beyond that is an assumption.

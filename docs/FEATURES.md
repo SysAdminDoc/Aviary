@@ -600,10 +600,12 @@ later working tree.
 - **Quick setup**, four task cards explain where to quiet X, filter posts, download media and delete
   account activity. Six ready-made setups apply a group of settings in one click and report the
   exact changes in the status line.
-- **i18n + RTL**, 9-locale translation table with English fallback, browser-native `_locales`
+- **i18n + RTL**, ten translations with English fallback, browser-native `_locales`
   bundles for Chrome and Firefox, localized manifest and media context-menu copy, shared direction
   metadata on the Options page, `av-rtl`/`av-ltr` HTML classes, canonical post-language fields, and
-  Arabic/Hebrew bidi-safe tweet text in exports, replay pages, and the offline viewer.
+  Arabic/Hebrew bidi-safe tweet text in exports, replay pages, and the offline viewer. A new copy
+  starts in the language X is set to, or the browser's when Aviary doesn't have X's. Both Chinese
+  scripts are there, and a page or browser set to Taiwan, Hong Kong or Macau gets the Traditional one.
 - **Large-library matrix**, a deterministic 50,000-row release fixture with tombstones, malformed
   rows, duplicate ids, unknown media, and missing bytes. Search, backup/restore, ZIP, WARC/WACZ,
   media selection, and content or service-worker restart recovery either complete or return a

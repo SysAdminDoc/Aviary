@@ -65,6 +65,7 @@ import { DiagnosticsStore } from "./platform/diagnostics-store.ts";
 import { showAlreadyRunningNotice, showBootFailureNotice } from "./platform/boot-notice.ts";
 import { claimPage } from "./platform/page-claim.ts";
 import { createPageBridge, type PageBridge } from "./platform/page-bridge.ts";
+import { loadTranslations } from "./platform/i18n-load.ts";
 import { observeAddedElements } from "./platform/observer.ts";
 import { TokenBucket } from "./platform/rate-limit.ts";
 import { readRoute, watchRoute } from "./platform/route.ts";
@@ -77,7 +78,8 @@ import {
   normalizeSettings,
   readSettingsEnvelope,
   SETTINGS_KEY,
-  SETTINGS_SCHEMA_VERSION
+  SETTINGS_SCHEMA_VERSION,
+  startingSettings
 } from "./platform/settings.ts";
 import { createStorageGateway, readStored, setStorageErrorSink, tryRead } from "./platform/storage.ts";
 import { createDurableStorageGateway, DURABLE_STORAGE_KEYS } from "./platform/durable-storage.ts";
@@ -96,6 +98,7 @@ declare const __AVIARY_EXTENSION_LAZY__: boolean;
 const EXTENSION_LAZY =
   typeof __AVIARY_EXTENSION_LAZY__ === "boolean" && __AVIARY_EXTENSION_LAZY__;
 const EXTENSION_PANEL_RESOURCE = "chunks/extension-panel.js";
+const TRANSLATIONS_WAIT_MS = 2000;
 
 interface ExtensionPanelModule {
   optionalFeatureModules: typeof optionalFeatureModules;
@@ -353,7 +356,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   // install from an upgrade, and an upgrade must not be shown a "here is what changed" first run.
   const { value: storedSettings, ok: settingsRead } = await tryRead<unknown>(storage, SETTINGS_KEY, undefined);
   const freshInstall = settingsRead && storedSettings === undefined;
-  const settingsEnvelope = readSettingsEnvelope(storedSettings ?? DEFAULT_SETTINGS);
+  const settingsEnvelope = readSettingsEnvelope(storedSettings ?? startingSettings());
   const settings = settingsEnvelope.settings;
   const resumeAccountCleanup = EXTENSION_LAZY && accountCleanupNeedsResume(
     await storage.get<unknown>(ACCOUNT_CLEANUP_KEY, null)
@@ -604,7 +607,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
             // A missing key can mean another tab explicitly cleared settings. Rebuild from defaults
             // and apply only this tab's changed leaves, so a stale snapshot cannot resurrect the
             // cleared values or unrelated settings that were edited elsewhere.
-            return normalizeSettings(applyKnownSettingsPatch(cloneSettings(DEFAULT_SETTINGS), patch));
+            return normalizeSettings(applyKnownSettingsPatch(startingSettings(), patch));
           }
           const envelope = readSettingsEnvelope(current);
           if (envelope.fromFuture && envelope.future) {
@@ -640,7 +643,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
           const current = await readStored<unknown>(storage, SETTINGS_KEY, undefined, "write");
           const envelope =
             current === undefined
-              ? { settings: cloneSettings(DEFAULT_SETTINGS), fromFuture: false, future: undefined }
+              ? { settings: startingSettings(), fromFuture: false, future: undefined }
               : readSettingsEnvelope(current);
           const decision = mutator(cloneSettings(envelope.settings));
           outcome = decision.result;
@@ -689,6 +692,20 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   context.getAdProtectionCounters = adProtectionCounters;
   context.getSelectorHealth = getSelectorHealthSnapshot;
   context.clearSelectorAdObservations = () => clearSelectorAdObservations(context.storage);
+
+  // Before the first button is drawn, so it's already in the reader's language. English and the
+  // userscript have nothing to wait for, and a slow or missing catalog only costs the translation.
+  await Promise.race([
+    loadTranslations(settings.i18n.locale).catch((error: unknown) => {
+      diagnostics.warn("Translations did not load", {
+        locale: settings.i18n.locale,
+        error: error instanceof Error ? error.message : String(error)
+      });
+    }),
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, TRANSLATIONS_WAIT_MS);
+    })
+  ]);
 
   // An explicitly enabled export or integration feature must begin observing the page before its
   // first response arrives. The default path leaves the panel, archive, WACZ worker, and catalog

@@ -8,7 +8,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const locales = ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"];
+const locales = ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN", "zh-TW", "ar", "he"];
 const sectionIds = ["snapshots", "integrations", "export", "library"];
 let browser;
 let page;

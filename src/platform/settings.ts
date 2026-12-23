@@ -1,3 +1,5 @@
+import { readerLocale } from "./i18n-locales.ts";
+
 export const SETTINGS_KEY = "aviary.settings.v1";
 
 /**
@@ -1332,6 +1334,13 @@ export function normalizeSettings(input: unknown): AviarySettings {
 
 export function cloneSettings(settings: AviarySettings): AviarySettings {
   return JSON.parse(JSON.stringify(settings)) as AviarySettings;
+}
+
+/** What a copy with nothing saved starts from: the defaults, in the reader's language. */
+export function startingSettings(): AviarySettings {
+  const settings = cloneSettings(DEFAULT_SETTINGS);
+  settings.i18n.locale = readerLocale();
+  return settings;
 }
 
 export function isThemeId(value: unknown): value is ThemeId {

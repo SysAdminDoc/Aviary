@@ -692,7 +692,7 @@ await build({
 });
 const { panelCatalog } = await import(pathToFileURL(catOut).href);
 const missing = {};
-for (const loc of ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"]) {
+for (const loc of ["es", "pt", "fr", "de", "ja", "ko", "zh-CN", "zh-TW", "ar", "he"]) {
   const bundle = panelCatalog()[loc] ?? {};
   missing[loc] = manifest.filter((s) => bundle[s] === undefined);
   console.log(`  ${loc}: missing ${missing[loc].length}/${manifest.length}`);

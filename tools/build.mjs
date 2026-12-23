@@ -47,7 +47,7 @@ const extensionDeferredSectionsPlugin = {
   }
 };
 
-/** Keeps the megabyte of translations out of the panel chunk; English never loads it. */
+/** Keeps the megabyte of translations in a chunk of its own; English never loads it. */
 const extensionCatalogChunkPlugin = {
   name: "aviary-extension-catalog-chunk",
   setup(build) {
@@ -140,24 +140,21 @@ async function optionsCatalogSubset() {
 
   const catalog = await loadPanelCatalog();
 
-  const subset = {};
+  // The English strings once, and each language's translations in the same order.
+  const strings = [...keys];
+  const translations = {};
   const missing = [];
   for (const [locale, entries] of Object.entries(catalog)) {
-    subset[locale] = {};
-    for (const key of keys) {
-      const translated = entries[key];
-      if (translated === undefined) {
-        missing.push(`${locale}: ${key}`);
-        continue;
-      }
-      subset[locale][key] = translated;
-    }
+    translations[locale] = strings.map((key) => {
+      if (entries[key] === undefined) missing.push(`${locale}: ${key}`);
+      return entries[key] ?? key;
+    });
   }
   if (missing.length > 0) {
     // Loud rather than silently shipping an English options page in a translated build.
     console.warn(`options page missing ${missing.length} translations:\n  ${missing.slice(0, 5).join("\n  ")}`);
   }
-  return subset;
+  return { strings, translations };
 }
 
 function nativeLocaleMessages(copy, catalog, locale) {
@@ -171,7 +168,7 @@ function nativeLocaleMessages(copy, catalog, locale) {
 }
 
 async function writeNativeLocaleBundles(targetDir, copy, catalog) {
-  const locales = ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN", "ar", "he"];
+  const locales = ["en", "es", "pt", "fr", "de", "ja", "ko", "zh-CN", "zh-TW", "ar", "he"];
   for (const locale of locales) {
     const localeDir = path.join(targetDir, "_locales", locale.replace(/-/g, "_"));
     await mkdir(localeDir, { recursive: true });
@@ -259,7 +256,7 @@ await esbuild.build({
   charset: "utf8",
   minify: false,
   legalComments: "inline",
-  plugins: [extensionI18nRuntimePlugin]
+  plugins: [extensionI18nRuntimePlugin, extensionCatalogChunkPlugin]
 });
 
 await esbuild.build({

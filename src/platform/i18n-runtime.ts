@@ -1,26 +1,25 @@
 /**
- * Small extension-side locale adapter. The full translated panel catalog lives in the panel
- * chunk, so document-start features use English until that chunk is requested. Direction metadata
- * stays here because it is tiny and is needed by page-level controls.
+ * Small extension-side locale adapter for everything outside the panel chunk. The translations are
+ * a megabyte, so they have a chunk of their own that start-up asks for when the reader's language
+ * isn't English. Until it's there, and for English, a string is its own translation.
  */
+
+import { panelCatalog } from "../extension/i18n-catalog-lazy.ts";
+import type { LocaleCode } from "./i18n-locales.ts";
 
 export {
   LOCALES,
   isolateHandles,
   isolateQuote,
   localeDirection,
+  matchLocale,
   supportedLocales,
   type LocaleCode,
   type LocaleEntry
 } from "./i18n-locales.ts";
 
-interface RuntimeI18nBridge {
-  __aviaryTranslateText?: (locale: string, english: string) => string;
-}
-
 export function translateText(locale: string, english: string): string {
-  const bridge = (globalThis as unknown as RuntimeI18nBridge).__aviaryTranslateText;
-  return typeof bridge === "function" ? bridge(locale, english) : english;
+  return panelCatalog()[locale as LocaleCode]?.[english] ?? english;
 }
 
 export function hasTranslation(_locale: string, english: string): boolean {
