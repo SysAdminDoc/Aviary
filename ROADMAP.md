@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F475: Wait before adopting new npm packages
-  Why: The project takes packages the day they're published, which is when poisoned ones do their damage.
-  Evidence: GitHub's 2026-08-04 malware advisories covered `flat-cache` 6.1.24, `file-entry-cache` 11.1.6 and `cacheable` 2.5.1. Aviary's lockfile holds the version just before each. There's no `.npmrc`.
-  Touches: `.npmrc`, the setup steps in `README.md`, the release checklist.
-  Acceptance: `.npmrc` sets `min-release-age` and `ignore-scripts=true`. A clean `npm ci`, build and unit run pass with it. The release steps include `npm audit signatures`.
-  Complexity: S
-
 - [ ] P2 — F476: Run yt-dlp without the user's personal settings
   Why: A personal yt-dlp config can switch on an external downloader that older versions run unsafely.
   Evidence: `GHSA-vx4q-3cr2-7cg2` affects versions before 2026.6.9. `tools/yt-dlp-helper.mjs` starts yt-dlp without `--ignore-config` and accepts any version.

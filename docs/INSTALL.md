@@ -87,7 +87,7 @@ extension, and it compares the secret in constant time. A web page that points i
 
 1. Download the `extension-chrome` ZIP from the [latest release](https://github.com/SysAdminDoc/Aviary/releases/latest)
    and extract it into a folder you'll keep. Source checkout users can instead run
-   `npm ci --ignore-scripts`, then `npm run verify:release` to create `dist/extension-chrome/`.
+   `npm ci`, then `npm run verify:release` to create `dist/extension-chrome/`.
 2. Open `chrome://extensions/` (or the equivalent extensions page), enable **Developer mode**, and
    choose **Load unpacked**. Select the extracted folder containing `manifest.json`, or the built
    `dist/extension-chrome/` directory. Don't select the ZIP itself.
@@ -192,7 +192,7 @@ install so a host image with an older Node release does not produce a misleading
 ```sh
 nvm install 24.24.0
 nvm use 24.24.0
-npm ci --ignore-scripts
+npm ci
 npm run build
 sha256sum dist/aviary-source-v1.54.3.zip
 ```
@@ -207,7 +207,7 @@ the exact X-matched panel chunk is web-accessible only where the manifest declar
 
 Download the `extension-firefox` ZIP from the [latest release](https://github.com/SysAdminDoc/Aviary/releases/latest), extract it, then:
 
-1. Keep the extracted directory. If building from source, use `npm ci --ignore-scripts` and
+1. Keep the extracted directory. If building from source, use `npm ci` and
    `npm run verify:release` first; `dist/extension-firefox/` isn't carried in Git.
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Select **Load Temporary Add-on…**.

@@ -14,6 +14,8 @@ const visualTests = [
   "tests/visual/reflow-visual-regression.test.mjs"
 ];
 const steps = [
+  // Compares each installed package with the signature npm's registry holds for it.
+  [npm, npmCli ? [npmCli, "audit", "signatures"] : ["audit", "signatures"]],
   [npm, npmCli ? [npmCli, "run", "typecheck"] : ["run", "typecheck"]],
   [npm, npmCli ? [npmCli, "run", "lint"] : ["run", "lint"]],
   [npm, npmCli ? [npmCli, "run", "test"] : ["run", "test"]],
@@ -35,7 +37,7 @@ try {
   for (const [command, args] of steps) {
     await run(command, args);
   }
-  console.log("[verify:release] typecheck, lint, tests, build, preflight, visual, and smoke gates passed.");
+  console.log("[verify:release] package signatures, typecheck, lint, tests, build, preflight, visual, and smoke gates passed.");
 } catch (error) {
   await rm(path.join(root, "dist"), { recursive: true, force: true });
   console.error(`[verify:release] rejected artifacts were removed: ${error.message}`);

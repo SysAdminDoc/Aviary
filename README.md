@@ -169,12 +169,16 @@ Don't attach your credentials, account archive or private posts.
 Use the Node version in `.node-version`, then run:
 
 ```sh
-npm ci --ignore-scripts
+npm ci
 npm run verify:fast
 ```
 
+`.npmrc` keeps install scripts off and skips any package version less than a week old, which needs
+npm 11.10 or newer.
+
 This builds `dist/aviary.user.js`, reloadable Chrome and Firefox directories, and the ZIP packages.
-Before releasing, run `npm run verify:release` for the serial visual and browser smoke lanes too.
+Before releasing, run `npm run verify:release`. It adds `npm audit signatures`, which checks each
+package against the registry's signature, and the serial visual and browser smoke lanes.
 The compact `aviary-source-v1.54.3.zip` includes code and runtime icons for a clean build;
 use the full Git checkout for screenshot baselines and repository-level verification.
 [Build and release details](docs/INSTALL.md#reproduce-the-source-archive-on-linux-arm64).
