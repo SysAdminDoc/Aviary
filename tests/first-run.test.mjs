@@ -46,9 +46,9 @@ after(async () => {
   await rm(temp, { recursive: true, force: true });
 });
 
-async function run({ freshInstall = true, stored = undefined, failStorage = false } = {}) {
+async function run({ freshInstall = true, stored = undefined, failStorage = false, library = {}, panel = false, press = "Got it" } = {}) {
   return page.evaluate(
-    async ({ freshInstall, stored, failStorage }) => {
+    async ({ freshInstall, stored, failStorage, library, panel, press }) => {
       document.getElementById("av-first-run")?.remove();
       AviaryFirstRun.resetFirstRunGuard();
       const writes = [];
@@ -59,6 +59,10 @@ async function run({ freshInstall = true, stored = undefined, failStorage = fals
         storage: {
           async get(key, fallback) {
             if (failStorage) throw new Error("storage down");
+            if (key in library) {
+              if (library[key] === "unreadable") throw new Error("one collection is down");
+              return library[key];
+            }
             return key === AviaryFirstRun.FIRST_RUN_KEY && stored !== undefined ? stored : fallback;
           },
           async set(key, value) {
@@ -68,6 +72,8 @@ async function run({ freshInstall = true, stored = undefined, failStorage = fals
         },
         diagnostics: { info() {}, warn: (m) => warnings.push(m), error() {} }
       };
+      const opened = [];
+      if (panel) ctx.loadControlCenter = async (options) => { opened.push(options); };
       await AviaryFirstRun.firstRunFeature.init(ctx);
       const host = document.getElementById("av-first-run");
       const text = host?.shadowRoot?.textContent ?? "";
@@ -76,16 +82,19 @@ async function run({ freshInstall = true, stored = undefined, failStorage = fals
         text,
         role: host?.shadowRoot?.querySelector(".card")?.getAttribute("role") ?? null
       };
-      host?.shadowRoot?.querySelector("button")?.click();
+      const buttons = [...(host?.shadowRoot?.querySelectorAll("button") ?? [])];
+      result.buttons = buttons.map((button) => button.textContent);
+      buttons.find((button) => button.textContent === press)?.click();
       // The write is fire-and-forget; give it a turn to settle.
       await Promise.resolve();
       await Promise.resolve();
       result.dismissed = document.getElementById("av-first-run") === null;
       result.writes = writes;
+      result.opened = opened;
       result.warnings = warnings;
       return result;
     },
-    { freshInstall, stored, failStorage }
+    { freshInstall, stored, failStorage, library, panel, press }
   );
 }
 
@@ -122,3 +131,20 @@ test("a storage failure suppresses the notice instead of repeating it every load
   assert.equal(result.mounted, false, "an unreadable marker must not mean an unskippable notice");
 });
 
+test("a copy that starts empty says where an older library is and opens the restore", async () => {
+  const result = await run({ panel: true, press: "Restore a backup" });
+  assert.deepEqual(result.buttons, ["Restore a backup", "Got it"]);
+  assert.match(result.text, /older extension folder, another browser profile or another userscript manager/);
+  assert.equal(result.dismissed, true);
+  assert.equal(result.writes.length, 1, "it counts as having read the notice");
+  assert.deepEqual(result.opened, [{ section: "backup", row: "Choose a library backup" }]);
+});
+
+test("a copy that already holds something, or can't say, isn't offered a restore", async () => {
+  const entries = [{ id: "1900000000000000001" }];
+  for (const library of [{ ["aviary.library.bookmarks.v1"]: { version: 1, entries } }, { ["aviary.library.bookmarks.v1"]: "unreadable" }]) {
+    const result = await run({ panel: true, library });
+    assert.deepEqual(result.buttons, ["Got it"]);
+    assert.doesNotMatch(result.text, /Used Aviary before/);
+  }
+});

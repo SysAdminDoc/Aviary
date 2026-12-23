@@ -390,6 +390,10 @@ point the update URLs at the decided channel, update `docs/INSTALL.md`'s update 
 public, prepare listing assets and confirm the privacy disclosures match the Chrome Web Store
 policy that took effect 2026-08-01.
 
+A new id, or a `key` added to the Chrome manifest, opens an empty library for everyone who already
+has Aviary installed. The release before that change has to ask people to back up, and the one that
+makes it has to say how to restore. The first-run notice already offers the restore.
+
 Updated 2026-08-15: three constraints to plan for rather than discover at submission. AMO caps the
 manifest `name` at 50 characters and Edge at 45 (Chrome does not enforce one), and AMO now requires
 an explicit `data-collection-permissions` declaration, verify both against MDN before writing the

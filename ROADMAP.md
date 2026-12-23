@@ -59,7 +59,7 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - Hide "More From This Author": Control Panel for Twitter matches the block by its `/i/user/` "See more" link (`#904`).
 - `F374` (ad request matcher): X's code sends signed-in requests to `x.com/i/api/…`, which the matcher covers. Only a live check is left.
 - Detect X's ad-blocker warning: X's code has a "client events are blocked" state and an ad-blocker notice with its own icon. Aviary now looks for it; seeing the real one is still owed.
-- `F439` (Firefox consent): required for new add-ons since 2025-11-03, not yet for updates to existing ones. Changing the add-on ID leaves every current library behind, see `F473`.
+- `F439` (Firefox consent): required for new add-ons since 2025-11-03, not yet for updates to existing ones. Changing the add-on ID leaves every current library behind, so `F125` asks for a backup reminder one release earlier.
 - `F125` (distribution): Greasy Fork's 2 MB limit and OpenUserJS's 1 MB limit rule out the current 3.2 MB script. `awesome-userscripts` accepts one script per pull request.
 - `F375` (missing CRX key): Chrome installs packages hosted outside its store only on Linux or through company policy, so releasing without the CRX affects few people.
 
@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 ### P1
 
 ### P2
-
-- [ ] P2 — F473: Protect the library when an install's identity changes
-  Why: Extracting an update to a new folder, switching build types or changing the Firefox add-on ID opens an empty library that looks like data loss.
-  Evidence: `src/extension/manifest.chrome.json` has no `key`, and the ZIP name includes the version. A small Firefox 162 test add-on kept its data across restarts with a fixed ID and lost it after **Remove**.
-  Touches: `src/features/core/first-run.ts`, `docs/INSTALL.md`, both manifests when the ID is decided, tests.
-  Acceptance: First run with an empty library offers "Restore a backup" and explains where an older library may be. Any release that changes an ID is preceded by one that asks people to back up. Depends on `F125` for the Firefox ID.
-  Complexity: S
 
 - [ ] P2 — F474: Tell people using a ZIP that a new version is out
   Why: Unpacked extensions never update, so people stay on a build that no longer works with X.

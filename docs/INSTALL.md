@@ -236,7 +236,9 @@ id is still a placeholder, which is why Firefox won't keep it installed.
 - Extension: back up the library, close X tabs, then extract the new matching ZIP into the same
   extension folder and use the extension manager's reload button. Chrome ties your library to that
   folder, so a copy loaded from a new one opens empty. If that happens, load the old folder again,
-  back up, and restore the backup in the new copy. Source users can rebuild with
+  back up, and restore the backup in the new copy. The same goes for switching between the
+  userscript and the extension. A copy that starts empty offers **Restore a backup** in its first
+  message. Source users can rebuild with
   `npm run verify:release`. Reload the temporary add-on in Firefox. Refresh X after updating.
   Don't remove and reinstall the extension just to update it; ordinary removal deletes its storage.
 

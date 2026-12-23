@@ -1,5 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
+import { countEveryProfile } from "./backup-reminder.ts";
 import { ft } from "./feature-i18n.ts";
 
 export const FIRST_RUN_KEY = "aviary.firstRun.v1";
@@ -45,7 +46,7 @@ export const firstRunFeature: FeatureModule = {
       return;
     }
     shown = true;
-    mountNotice(ctx);
+    mountNotice(ctx, await libraryIsEmpty(ctx));
   },
 
   destroy() {
@@ -53,7 +54,21 @@ export const firstRunFeature: FeatureModule = {
   }
 };
 
-function mountNotice(ctx: FeatureContext): void {
+/**
+ * A browser keeps the library with one copy of the extension. A new folder, a different build or a
+ * changed add-on ID starts an empty one, which looks exactly like losing everything.
+ */
+async function libraryIsEmpty(ctx: FeatureContext): Promise<boolean> {
+  try {
+    const { items } = await countEveryProfile(ctx);
+    return Object.values(items).every((count) => count === 0);
+  } catch {
+    // Unread isn't empty.
+    return false;
+  }
+}
+
+function mountNotice(ctx: FeatureContext, offerRestore: boolean): void {
   if (document.getElementById(HOST_ID)) {
     return;
   }
@@ -82,7 +97,8 @@ function mountNotice(ctx: FeatureContext): void {
     :host { direction: ltr; }
     :host([dir="rtl"]) { direction: rtl; }
     .card {
-      max-width: min(360px, calc(100vw - 32px));
+      box-sizing: border-box;
+      max-width: min(390px, calc(100vw - 32px));
       padding: 12px 14px;
       border: 1px solid var(--av-border, #2f3336);
       border-radius: 10px;
@@ -102,7 +118,7 @@ function mountNotice(ctx: FeatureContext): void {
     .title { font-weight: 700; font-size: 15px; margin-bottom: 3px; }
     ul { margin: 5px 0 0; padding-inline-start: 18px; }
     li { margin-bottom: 2px; }
-    .actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
     button {
       min-height: 32px;
       padding: 0 14px;
@@ -118,6 +134,12 @@ function mountNotice(ctx: FeatureContext): void {
       transition: background-color 150ms ease, transform 150ms ease;
     }
     button:hover { background: color-mix(in srgb, var(--av-accent, #4dd3d0) 88%, white); }
+    button.secondary {
+      border: 1px solid var(--av-border, #2f3336);
+      background: transparent;
+      color: inherit;
+    }
+    button.secondary:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
     button:active { transform: translateY(1px); }
     button:focus-visible { outline: 2px solid var(--av-accent, #4dd3d0); outline-offset: 2px; }
     :host([data-av-motion="reduce"]) button { transition: none; transform: none; }
@@ -126,7 +148,7 @@ function mountNotice(ctx: FeatureContext): void {
     }
     @media (forced-colors: active) {
       .card { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
-      button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonBorder; }
+      button, button.secondary { background: ButtonFace; color: ButtonText; border: 1px solid ButtonBorder; }
       button:focus-visible { outline: 2px solid Highlight; }
     }
   `;
@@ -166,9 +188,35 @@ function mountNotice(ctx: FeatureContext): void {
     host.remove();
     void acknowledge(ctx);
   });
+  card.append(title, intro, list, where);
+
+  const openPanel = ctx.loadControlCenter;
+  if (offerRestore && openPanel) {
+    const older = document.createElement("div");
+    older.style.marginTop = "8px";
+    older.textContent = ft(
+      ctx,
+      "Used Aviary before? Your library is still in the copy that saved it: an older extension folder, another browser profile or another userscript manager. Back it up there, then restore it here."
+    );
+    card.append(older);
+    const restore = document.createElement("button");
+    restore.type = "button";
+    restore.className = "secondary";
+    restore.textContent = ft(ctx, "Restore a backup");
+    restore.addEventListener("click", () => {
+      host.remove();
+      void acknowledge(ctx);
+      void openPanel({ section: "backup", row: "Choose a library backup" }).catch((error: unknown) => {
+        ctx.diagnostics.error("Could not open the backup section", {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    });
+    actions.append(restore);
+  }
   actions.append(dismiss);
 
-  card.append(title, intro, list, where, actions);
+  card.append(actions);
   shadow.append(style, card);
   parent.append(host);
 }
