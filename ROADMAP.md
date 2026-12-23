@@ -67,13 +67,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F467: Write Obsidian exports Obsidian can read
-  Why: The file has invalid properties, and only the first post in it could have any, so tags and fields don't work.
-  Evidence: `src/features/export/external-targets.ts:61` writes `tags: [#aviary, #x/alice]`, which two YAML parsers reject. All posts go into one file, and Obsidian reads properties only at the top of a file. `tests/search-and-export-data.test.mjs:244` and `:268` expect the invalid form.
-  Touches: `external-targets.ts`, `zip-store.ts` use, those two tests, `docs/FEATURES.md`.
-  Acceptance: Exporting two posts gives a ZIP with two notes. Each note's properties parse as YAML, `tags` is a list without `#`, and author, post date and link are present. File names are unique and valid on Windows.
-  Complexity: S
-
 - [ ] P1 — F468: Put the post's date and context in every export
   Why: Spreadsheets show only when a post was captured, so an imported 2009 archive looks as if it was written today.
   Evidence: The CSV headers in `src/features/export/formatters.ts` and columns in `xlsx.ts:12` have no post date, author ID, reply parent, quote, poll or alt text. Page capture drops the date that `extractTweet` returns (`collector.ts:106`).

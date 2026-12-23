@@ -59,6 +59,26 @@ export function safeFileSlug(value: string): string {
   return isReservedFileName(slug) ? `${slug}-post` : slug;
 }
 
+/**
+ * Two files can render one name; the second gets a suffix rather than overwriting the first.
+ *
+ * `used` holds lower-case names, because `A.md` and `a.md` are one file on Windows.
+ */
+export function uniqueName(base: string, used: Set<string>): string {
+  if (!used.has(base.toLowerCase())) {
+    used.add(base.toLowerCase());
+    return base;
+  }
+  const dot = base.lastIndexOf(".");
+  for (let index = 2; ; index += 1) {
+    const candidate = dot > 0 ? `${base.slice(0, dot)}-${index}${base.slice(dot)}` : `${base}-${index}`;
+    if (!used.has(candidate.toLowerCase())) {
+      used.add(candidate.toLowerCase());
+      return candidate;
+    }
+  }
+}
+
 /** Drops the code points XML 1.0 has no representation for at all. */
 export function stripInvalidXmlChars(value: string): string {
   let output = "";

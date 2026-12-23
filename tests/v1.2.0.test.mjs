@@ -64,13 +64,15 @@ test("renderForExternalTarget produces Obsidian frontmatter and Notion headings"
 
   const obsidian = renderForExternalTarget("obsidian", records);
   assert.ok(obsidian.artifact);
-  const obsidianText = new TextDecoder().decode(obsidian.artifact.data);
+  // A ZIP since F467: Obsidian reads properties only at the top of a file, so each post is a note.
+  const { readStoreZip } = await importSourceModule("src/features/export/zip-reader.ts");
+  const obsidianText = new TextDecoder().decode(readStoreZip(obsidian.artifact.data)[0].data);
   assert.match(obsidianText, /^---/);
   // Quoted since v1.9.0: frontmatter scalars are scraped page text and must not be able to
   // break or extend the block. Quoting also keeps a 19-digit tweet id a string -- YAML would
   // otherwise parse it as a number and lose the low digits.
   assert.match(obsidianText, /tweet_id: "42"/);
-  assert.match(obsidianText, /#aviary/);
+  assert.match(obsidianText, /tags: \["aviary"/);
 
   const notion = renderForExternalTarget("notion", records);
   assert.ok(notion.artifact);

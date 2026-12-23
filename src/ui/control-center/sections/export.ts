@@ -115,7 +115,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
   if (ctx.options.exportToTarget) {
     const targets: Array<{ id: "clipboard-markdown" | "obsidian" | "notion" | "raw-json"; label: string; description: string }> = [
       { id: "clipboard-markdown", label: "Copy as Markdown", description: "Puts the posts on your clipboard as plain Markdown." },
-      { id: "obsidian", label: "Save Obsidian Markdown", description: "Markdown with properties and tags for Obsidian." },
+      { id: "obsidian", label: "Save Obsidian Markdown", description: "A ZIP with one note per post, with properties and tags. Unzip it into your vault." },
       { id: "notion", label: "Save Notion Markdown", description: "Markdown with headings that Notion imports cleanly." },
       { id: "raw-json", label: "Save records JSON", description: "Every captured field in one JSON file, without a ZIP." }
     ];

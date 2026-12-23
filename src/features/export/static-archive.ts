@@ -8,7 +8,8 @@ import {
   safeFileSlug,
   safeMediaExtension,
   safeRelativePath,
-  stripInvalidXmlChars
+  stripInvalidXmlChars,
+  uniqueName
 } from "./text-safety.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { translateText } from "../../platform/i18n.ts";
@@ -200,22 +201,6 @@ function mediaName(tweetId: string, media: ExportMedia): string {
   const rawExt = /\.([A-Za-z0-9]{2,5})(?:[?#]|$)/.exec(source)?.[1] ?? "";
   const extension = safeMediaExtension(rawExt, "bin");
   return `${safeFileSlug(tweetId)}-${media.kind}.${extension}`;
-}
-
-/** Two files can render one name; the second gets a suffix rather than overwriting the first. */
-function uniqueName(base: string, used: Set<string>): string {
-  if (!used.has(base)) {
-    used.add(base);
-    return base;
-  }
-  const dot = base.lastIndexOf(".");
-  for (let index = 2; ; index += 1) {
-    const candidate = dot > 0 ? `${base.slice(0, dot)}-${index}${base.slice(dot)}` : `${base}-${index}`;
-    if (!used.has(candidate)) {
-      used.add(candidate);
-      return candidate;
-    }
-  }
 }
 
 const STYLES = `${DOCUMENT_STYLES}

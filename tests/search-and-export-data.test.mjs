@@ -21,6 +21,90 @@ const record = (overrides = {}) => ({
   ...overrides
 });
 
+/** The notes inside an Obsidian export, with each one's properties read as strictly as YAML allows. */
+async function obsidianNotes(records) {
+  const { renderForExternalTarget } = await importSourceModule("src/features/export/external-targets.ts");
+  const { readStoreZip } = await importSourceModule("src/features/export/zip-reader.ts");
+  const { artifact } = renderForExternalTarget("obsidian", records);
+  assert.equal(artifact.filename, "aviary-obsidian.zip");
+  assert.equal(artifact.contentType, "application/zip");
+  return readStoreZip(artifact.data).map(({ filename, data }) => {
+    const text = new TextDecoder().decode(data);
+    const [, block, body] = /^---\n([^]*?)\n---\n([^]*)$/.exec(text) ?? [];
+    assert.ok(block, `the properties have to open the note:\n${text}`);
+    // `key: <JSON value>` on one line is valid in every YAML version, and nothing else gets through.
+    const properties = Object.fromEntries(block.split("\n").map((line) => {
+      const [, key, value] = /^([a-z_]+): (.+)$/.exec(line) ?? [];
+      assert.ok(key, `not a property: ${line}`);
+      return [key, JSON.parse(value)];
+    }));
+    return { filename, block, properties, body };
+  });
+}
+
+test("an Obsidian export is a ZIP with one readable note per post", async () => {
+  const notes = await obsidianNotes([
+    record({
+      tweetId: "1900000000000000001",
+      handle: "alice",
+      displayName: "Alice",
+      text: "First post",
+      createdAt: "2019-03-04T12:00:00.000Z",
+      permalink: "https://x.com/alice/status/1900000000000000001"
+    }),
+    record({ tweetId: "1900000000000000002", handle: "bob", displayName: "Bob", text: "Second post" })
+  ]);
+  assert.deepEqual(notes.map((note) => note.filename), [
+    "2019-03-04 alice 1900000000000000001.md",
+    "bob 1900000000000000002.md"
+  ]);
+  assert.deepEqual(notes[0].properties, {
+    tweet_id: "1900000000000000001",
+    handle: "alice",
+    display_name: "Alice",
+    posted_at: "2019-03-04T12:00:00.000Z",
+    captured_at: "2026-08-07T00:00:00.000Z",
+    surface: "home",
+    permalink: "https://x.com/alice/status/1900000000000000001",
+    tags: ["aviary", "x/alice"]
+  });
+  assert.equal(notes[1].properties.posted_at, null, "an unknown post date stays empty and never borrows the capture date");
+  assert.match(notes[0].body, /# Alice\n\nFirst post/);
+  assert.doesNotMatch(notes[0].body, /Second post/);
+});
+
+test("Obsidian note names are unique and safe on Windows, whatever an import put in the ids", async () => {
+  const ids = ["CON", "con", "a/b", "a:b", "a?b", "..", "x".repeat(400), null, null];
+  const notes = await obsidianNotes(ids.map((tweetId) => record({ tweetId, handle: "NUL" })));
+  assert.equal(notes.length, ids.length);
+  assert.equal(new Set(notes.map((note) => note.filename.toLowerCase())).size, ids.length);
+  for (const { filename } of notes) {
+    assert.match(filename, /^[A-Za-z0-9_ -]+\.md$/);
+    assert.doesNotMatch(filename, /^(?:CON|NUL)\.|^ | \.md$/i);
+    assert.ok(filename.length < 120, `${filename.length} characters`);
+  }
+});
+
+test("a post saved by two captures gets one Obsidian note, with the text that wasn't cut off", async () => {
+  const notes = await obsidianNotes([
+    record({ tweetId: "7", text: "The opening", textState: "shortened" }),
+    record({ tweetId: "7", text: "The opening and the rest" }),
+    record({ tweetId: "7", text: "", textState: "missing" })
+  ]);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].body, /The opening and the rest/);
+});
+
+test("characters YAML doesn't allow in a name are escaped", async () => {
+  const code = String.fromCharCode;
+  const displayName = `A${code(7)}B${code(0x85)}C${code(0x2028)}D${code(0x9f)}E \\ "F"`;
+  const [note] = await obsidianNotes([record({ displayName })]);
+  assert.equal(note.properties.display_name, displayName);
+  // The one invisible character left is the line break between two properties.
+  const raw = [...note.block].map((char) => char.charCodeAt(0)).filter((at) => at < 0x20 || (at >= 0x7f && at <= 0x9f) || at === 0x2028);
+  assert.deepEqual([...new Set(raw)], [10]);
+});
+
 test("saved-post search finds records in the languages the panel is translated into", async () => {
   const { LocalSearchIndex } = await importSourceModule("src/features/library/local-search.ts");
 
@@ -189,24 +273,11 @@ test("exports never carry a blob: URL that only meant something in the capturing
 });
 
 test("a display name with YAML metacharacters cannot break or extend the frontmatter", async () => {
-  const { renderForExternalTarget } = await importSourceModule(
-    "src/features/export/external-targets.ts"
-  );
-
-  const hostile = record({
-    displayName: 'Someone: "quoted"\ninjected_key: gotcha',
-    handle: "someone"
-  });
-  const markdown = new TextDecoder().decode(
-    renderForExternalTarget("obsidian", [hostile]).artifact.data
-  );
-
-  const frontmatter = markdown.slice(markdown.indexOf("---"), markdown.indexOf("---", 3));
-  assert.ok(
-    !/^injected_key:/m.test(frontmatter),
-    "a newline in a scraped name must not add a frontmatter key"
-  );
-  assert.match(frontmatter, /display_name: "Someone: \\"quoted\\" injected_key: gotcha"/);
+  const [{ properties }] = await obsidianNotes([
+    record({ displayName: 'Someone: "quoted"\ninjected_key: gotcha', handle: "someone" })
+  ]);
+  assert.ok(!("injected_key" in properties), "a newline in a scraped name must not add a frontmatter key");
+  assert.equal(properties.display_name, 'Someone: "quoted" injected_key: gotcha');
 });
 
 /**
@@ -234,14 +305,11 @@ test("a hostile handle cannot break out of the Obsidian frontmatter or the clipb
     audience: "public"
   };
 
-  const note = new TextDecoder().decode(
-    renderForExternalTarget("obsidian", [hostile]).artifact.data
-  );
-  const frontmatterFences = note.split("\n").filter((line) => line === "---").length;
-  assert.equal(frontmatterFences, 2, `the note must have exactly one frontmatter block:\n${note}`);
-  const block = note.slice(note.indexOf("---") + 3, note.indexOf("---", note.indexOf("---") + 3));
-  assert.doesNotMatch(block, /^##/m, "no heading may appear inside the frontmatter");
-  assert.match(block, /tags: \[#aviary, #x\/bob/, "the tag keeps the readable part of the handle");
+  const [note] = await obsidianNotes([hostile]);
+  assert.ok(!note.body.split("\n").includes("---"), `the note must have exactly one frontmatter block:\n${note.body}`);
+  assert.doesNotMatch(note.body, /^## FAKE SECTION/m);
+  // This expected `[#aviary, #x/bob`, which YAML reads as a comment that never closes the list.
+  assert.deepEqual(note.properties.tags, ["aviary", "x/bobFAKESECTIONreal"], "the tag keeps the readable part of the handle");
 
   const clipboard = renderForExternalTarget("clipboard-markdown", [hostile]).payload;
   const headings = clipboard.split("\n").filter((line) => line.startsWith("### "));
@@ -260,11 +328,9 @@ test("a hostile handle cannot break out of the Obsidian frontmatter or the clipb
   );
 
   // The control: an ordinary record still renders normally.
-  const clean = new TextDecoder().decode(
-    renderForExternalTarget("obsidian", [
-      { ...hostile, handle: "bob", displayName: "Bob", permalink: "https://x.com/bob/status/1" }
-    ]).artifact.data
-  );
-  assert.match(clean, /tags: \[#aviary, #x\/bob\]/);
-  assert.match(clean, /# Bob/);
+  const [clean] = await obsidianNotes([
+    { ...hostile, handle: "bob", displayName: "Bob", permalink: "https://x.com/bob/status/1" }
+  ]);
+  assert.deepEqual(clean.properties.tags, ["aviary", "x/bob"]);
+  assert.match(clean.body, /# Bob/);
 });

@@ -1,7 +1,8 @@
 import type { ExportArtifact, ExportRecord } from "./types.ts";
 import { describeMediaCapture, serializeExportRecords } from "./assets.ts";
 import { filterShareRecords, normalizeAudienceSelection, type ExportAudienceSelection } from "./audience.ts";
-import { safeExternalHref, safeRelativePath } from "./text-safety.ts";
+import { parseExportDate, safeExternalHref, safeFileSlug, safeRelativePath, uniqueName } from "./text-safety.ts";
+import { buildStoreZip } from "./zip-store.ts";
 
 const ENCODER = new TextEncoder();
 
@@ -51,23 +52,30 @@ function toPlainMarkdown(records: readonly ExportRecord[]): string {
   return `# Aviary clipboard export\n\n${lines.join("\n\n---\n\n")}\n`;
 }
 
+/** One note per post, since Obsidian reads properties only at the top of a file. */
 function toObsidianArtifact(records: readonly ExportRecord[]): ExportArtifact {
-  const sections = records.map((record) => {
+  // Two captures can hold the same post. Keep one, and prefer a copy with the whole text.
+  const posts = new Map<string | number, ExportRecord>();
+  for (const [index, record] of records.entries()) {
+    const key = record.tweetId ?? index;
+    const kept = posts.get(key);
+    if (!kept || (kept.textState && !record.textState)) posts.set(key, record);
+  }
+  const usedNames = new Set<string>();
+  const notes = [...posts.values()].map((record) => {
     const safeId = record.tweetId ?? "no-id";
     const handle = record.handle ?? "anon";
-    // The handle is escaped for every other frontmatter value but was interpolated raw here, so a
-    // handle carrying newlines terminated the YAML block from inside it and turned the rest of the
-    // note into real Markdown. An imported archive's screen_name is an arbitrary string.
-    const tags = ["#aviary", `#x/${tagToken(handle)}`];
+    const posted = parseExportDate(record.createdAt)?.toISOString();
     const frontmatter = [
       "---",
       `tweet_id: ${yamlScalar(safeId)}`,
       `handle: ${yamlScalar(handle)}`,
       `display_name: ${yamlScalar(record.displayName ?? "")}`,
+      `posted_at: ${posted ? yamlScalar(posted) : "null"}`,
       `captured_at: ${yamlScalar(record.capturedAt)}`,
       `surface: ${yamlScalar(record.surface)}`,
       `permalink: ${yamlScalar(record.permalink ? safeExternalHref(record.permalink) : "")}`,
-      `tags: [${tags.join(", ")}]`,
+      `tags: [${yamlScalar("aviary")}, ${yamlScalar(`x/${tagToken(handle)}`)}]`,
       "---"
     ].join("\n");
     const mediaList =
@@ -81,30 +89,27 @@ function toObsidianArtifact(records: readonly ExportRecord[]): ExportArtifact {
             const label = `${media.kind} · ${capture.status}`;
             return `- ${target ? `[${label}](${markdownUrl(target)})` : label} · captured ${capture.capturedAt ?? "unknown"}; bytes ${capture.byteLength ?? "unknown"}; sha256 ${capture.sha256 ?? "unknown"}`;
           }).join("\n")}`;
-    return `${frontmatter}\n\n# ${markdownText(record.displayName ?? handle)}\n\n${record.text}${mediaList}`;
+    const name = [posted?.slice(0, 10), nameSlug(handle), nameSlug(safeId)].filter(Boolean).join(" ");
+    return {
+      filename: uniqueName(`${name}.md`, usedNames),
+      data: ENCODER.encode(
+        `${frontmatter}\n\n# ${markdownText(record.displayName ?? handle)}\n\n${record.text}${mediaList}\n`
+      )
+    };
   });
-  const document = sections.join("\n\n---\n\n");
   return {
-    filename: "aviary-obsidian.md",
-    contentType: "text/markdown",
-    data: ENCODER.encode(document)
+    filename: "aviary-obsidian.zip",
+    contentType: "application/zip",
+    data: buildStoreZip(notes)
   };
 }
 
-/**
- * Quotes a scraped value so it cannot break — or extend — the frontmatter block.
- *
- * Display names are page text. A colon followed by a space, a leading quote or `#`, or a newline
- * all produce invalid YAML, which Obsidian renders as a broken block; a crafted name could add
- * frontmatter keys of its own.
- */
-/**
- * A YAML tag carries no quoting of its own, so anything that could end the line has to go.
- *
- * Every other frontmatter value goes through `yamlScalar`; a tag cannot, because the `#x/` prefix
- * has to stay a bare token. Reducing it to the characters a handle can legally contain is what
- * keeps the block closed.
- */
+/** Imported archives supply their own handles and ids, and nothing on that path limits their length. */
+function nameSlug(value: string): string {
+  return safeFileSlug(value.slice(0, 40));
+}
+
+/** Obsidian allows letters, digits, `_`, `-` and `/` in a tag, so a handle keeps only those. */
 function tagToken(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) || "anon";
 }
@@ -120,12 +125,16 @@ function markdownText(value: string): string {
   return value.replace(/[\r\n]+/g, " ").replace(/([[\]<>`])/g, "\\$1").trim();
 }
 
+/**
+ * Quotes a scraped value so it cannot break, or extend, the properties block.
+ *
+ * A JSON string is a YAML string, apart from a few invisible characters that YAML wants escaped.
+ */
 function yamlScalar(value: string): string {
-  const escaped = value
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/[\r\n]+/g, " ");
-  return `"${escaped}"`;
+  return JSON.stringify(value.replace(/[\r\n]+/g, " ")).replace(
+    /[\u007f-\u009f\u2028\u2029\ufeff]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
 }
 
 function toNotionArtifact(records: readonly ExportRecord[]): ExportArtifact {
