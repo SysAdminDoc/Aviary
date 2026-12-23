@@ -24,6 +24,36 @@ Passive capture is different from an integration. It listens to bounded response
 requested and does not discover a profile, timeline, or GraphQL endpoint on its own. Using X's
 buttons can still make X fetch data, and Aviary cannot promise account safety or legal compliance.
 
+## Can I use a model that runs on my own computer?
+
+Yes. Ollama and LM Studio both work, and neither needs a key unless you've turned that on. Both refuse
+requests from websites until you allow it, and Aviary's request comes from the X page.
+
+**Ollama**
+
+1. Allow X by setting `OLLAMA_ORIGINS` to `https://x.com`.
+   - Windows: quit Ollama from the taskbar, search Settings for "environment variables", choose "Edit
+     environment variables for your account", add the variable, then start Ollama again.
+   - Mac: run `launchctl setenv OLLAMA_ORIGINS "https://x.com"`, then restart the Ollama app.
+   - Linux: run `systemctl edit ollama.service`, add `Environment="OLLAMA_ORIGINS=https://x.com"`
+     under `[Service]`, then run `systemctl daemon-reload` and `systemctl restart ollama`.
+2. In Aviary's Connections page, turn on "Use an AI provider" and choose "OpenAI-compatible".
+3. Set the endpoint to `http://localhost:11434/v1/chat/completions`.
+4. Set the model to one you've downloaded, such as `llama3.1:8b`, and leave the key empty.
+5. To get the button on posts, turn on "Show the AI button on posts" in Saved posts.
+
+**LM Studio**
+
+1. In the Developer tab, turn on "Enable CORS" in the server settings and start the server. From a
+   terminal, `lms server start --cors` does both. That setting lets any website you visit reach the
+   server, so LM Studio recommends turning on its authentication too. If you do, put the token in
+   Aviary's key field.
+2. Fill in Aviary's Connections page the same way. The endpoint is the address LM Studio shows,
+   followed by `/v1/chat/completions`.
+
+Your browser may ask whether X can reach devices on your local network. Aviary needs that allowed.
+For Semantic search, use the same address with `/v1/embeddings` at the end and an embedding model.
+
 ## How does Library search rank results?
 
 Text search is local and always available. It gives extra weight to exact handles, quoted phrases,
@@ -546,16 +576,16 @@ Every control Aviary offers, by Control Center page. 169 controls across 15 page
 | Attach last download | Adds your most recent Aviary download to the first post. |
 | Crosspost as thread | A blank line starts a new post, and each one replies to the last. |
 | Use an AI provider | Lets the AI button on posts send prompts to the provider below. |
-| AI provider | Choose one: Anthropic Messages API, OpenAI Chat Completions, OpenAI-compatible (LocalAI, Ollama proxy, …). |
-| AI endpoint (optional) | Leave this empty to use the provider's own address. |
+| AI provider | Choose one: Anthropic Messages API, OpenAI Chat Completions, OpenAI-compatible (Ollama, LM Studio, …). |
+| AI endpoint (optional) | Leave this empty to use the provider's own address. Ollama's is http://localhost:11434/v1/chat/completions. |
 | AI model | The model's ID, such as claude-sonnet-5-6 or llama3.1:8b. |
-| AI API key | Stays in this browser. Aviary only sends it to your provider. |
+| AI API key | Stays in this browser. Aviary only sends it to your provider. A server on this computer may not need one. |
 | Largest AI request (KB) | Bigger requests are stopped before they're sent. 0 blocks them all. |
 | AI daily limit (KB) | Once a day's requests reach this, Aviary stops until tomorrow. 0 blocks them all. |
 | Semantic search | Finds captured posts by what they mean. Their text goes to the embedding service below. |
 | Embedding endpoint | The address of an embeddings API in OpenAI's format. |
 | Embedding model | The model's ID, such as text-embedding-3-small. |
-| Embedding API key | Stays in this browser. Aviary only sends it to your provider. |
+| Embedding API key | Stays in this browser. Aviary only sends it to your provider. A server on this computer may not need one. |
 | Largest record to embed (KB) | Longer records are skipped. 0 blocks every embedding request. |
 | Embedding daily limit (KB) | Once a day's records reach this, Aviary stops until tomorrow. 0 blocks every embedding request. |
 | Auto-embed every export | After each export, sends new records to the embedding service in the background. Check the address and limits above first. |

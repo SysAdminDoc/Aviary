@@ -861,7 +861,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       [
         ["anthropic", "Anthropic Messages API"],
         ["openai", "OpenAI Chat Completions"],
-        ["openai-compatible", "OpenAI-compatible (LocalAI, Ollama proxy, …)"]
+        ["openai-compatible", "OpenAI-compatible (Ollama, LM Studio, …)"]
       ],
       async (value) => {
         if (value === "anthropic" || value === "openai" || value === "openai-compatible") {
@@ -874,7 +874,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.textInputRow(
       "AI endpoint (optional)",
-      "Leave this empty to use the provider's own address.",
+      "Leave this empty to use the provider's own address. Ollama's is http://localhost:11434/v1/chat/completions.",
       integrations.ai.endpoint,
       async (value) => {
         integrations.ai.endpoint = value;
@@ -896,7 +896,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "AI API key",
-      "Stays in this browser. Aviary only sends it to your provider.",
+      "Stays in this browser. Aviary only sends it to your provider. A server on this computer may not need one.",
       integrations.ai.apiKey,
       async (value) => {
         integrations.ai.apiKey = value;
@@ -988,7 +988,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.secretInputRow(
       "Embedding API key",
-      "Stays in this browser. Aviary only sends it to your provider.",
+      "Stays in this browser. Aviary only sends it to your provider. A server on this computer may not need one.",
       integrations.semanticSearch.apiKey,
       async (value) => {
         integrations.semanticSearch.apiKey = value;
@@ -1066,6 +1066,13 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                 "Stopped at your limit. {blocked} records weren't sent.",
                 { blocked: result.blocked ?? 0 }
               );
+              return;
+            }
+            if (result.failure) {
+              ctx.setStatusCopy("Posts that couldn't be indexed: {count}. {cause}", {
+                count: result.errors,
+                cause: explainServiceError((text) => ctx.t(text), result.failure)
+              });
               return;
             }
             // The index is capped, so say when the cap actually bit rather than letting the

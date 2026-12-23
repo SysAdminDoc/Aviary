@@ -375,7 +375,9 @@ test("F443: media download button recovers to clickable Retry when browser block
     await AviaryF443Media.mediaButtonsFeature.apply(ctx, document);
     const button = document.querySelector("[data-av-media-button]");
     button.click();
-    await new Promise((r) => setTimeout(r, 120));
+    for (let tries = 0; button.dataset.state !== "error" && tries < 100; tries += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
     const snapshot = {
       label: button.textContent?.trim() ?? "",
       disabled: button.disabled,

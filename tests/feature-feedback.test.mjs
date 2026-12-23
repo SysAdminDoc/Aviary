@@ -229,6 +229,38 @@ test("a local-only AI refusal closes cleanly and restores the command item", asy
   assert.match(result.toast, /local-only mode/i);
 });
 
+test("the AI menu asks a local server without a key, and only copies for a hosted one", async () => {
+  const notes = await page.evaluate(() => {
+    const noteFor = (ai) => {
+      const ctx = {
+        settings: {
+          ai: { commandMenu: true },
+          integrations: { ai: { enabled: true, apiKey: "", model: "model", provider: "openai-compatible", ...ai } },
+          i18n: { locale: "en" }
+        },
+        diagnostics: { info() {}, warn() {}, error() {} },
+        auditLog: { record() {} }
+      };
+      const article = document.createElement("article");
+      article.setAttribute("data-testid", "tweet");
+      article.innerHTML = '<div data-testid="tweetText">Post</div><div role="group" aria-label="actions"></div>';
+      document.body.append(article);
+      AviaryFeedback.aiCommandMenuFeature.apply(ctx, document, [article]);
+      article.querySelector("[data-av-ai-trigger]").click();
+      const note = document.querySelector(".av-ai-menu-note").textContent;
+      AviaryFeedback.aiCommandMenuFeature.destroy(ctx);
+      article.remove();
+      return note;
+    };
+    return {
+      local: noteFor({ endpoint: "http://localhost:11434/v1/chat/completions" }),
+      hosted: noteFor({ endpoint: "https://ai.example.test/v1/chat/completions" })
+    };
+  });
+  assert.equal(notes.local, "Sends the post to localhost:11434 after you confirm.");
+  assert.equal(notes.hosted, "Copies a prompt to paste into your AI assistant.");
+});
+
 test("an external AI request shows its disclosure before the first fetch", async () => {
   const result = await page.evaluate(async () => {
     const ctx = {

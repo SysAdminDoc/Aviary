@@ -1,4 +1,5 @@
 import type { IntegrationSettings } from "../../platform/settings.ts";
+import { isLoopbackUrl } from "../../platform/loopback-permission.ts";
 import { tryRead, type StorageGateway } from "../../platform/storage.ts";
 import { replaceStored, withStorageLock } from "../../platform/storage-lock.ts";
 
@@ -320,6 +321,12 @@ export function buildAiDisclosure(
     dailyUsedBytes: usage?.ai.bytes ?? 0,
     dailyLimitBytes: budget.dailyBytes
   };
+}
+
+/** A model server on this computer needs no key unless its owner set one. A hosted one always does. */
+export function hasRequiredKey(config: { provider?: string; endpoint: string; apiKey: string }): boolean {
+  return config.apiKey.length > 0 ||
+    ((config.provider ?? "openai-compatible") === "openai-compatible" && isLoopbackUrl(config.endpoint));
 }
 
 export function aiEndpoint(config: IntegrationSettings["ai"]): string {

@@ -8,6 +8,7 @@
 - **Right-click a photo or video and get your browser's menu.** X's new site opens its own menu there, so Save image and "Download media with Aviary" were out of reach. There's a switch for it in Downloads. Right-clicking anything else, X Chat included, works as before.
 - **See when you last backed up.** Backup & reset shows the date and how much you've saved since. After a month with 50 or more new items you get one message with a button to the backup page, and there's a switch to turn it off.
 - **Smaller backups.** If a backup is over the 100 MB limit, you can leave out X's raw responses. The message now tells you so, instead of only saying it failed.
+- **Use a model on your own computer without a key.** The AI button and Semantic search now work with Ollama, LM Studio and other local servers that don't ask for one. If the server turns the request away, the message says what to change, and the FAQ has steps for Ollama and LM Studio.
 
 ### Changed
 

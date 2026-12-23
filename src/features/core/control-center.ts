@@ -78,7 +78,7 @@ import { pingAria2Version, removeAria2Download, tellActiveAria2 } from "../integ
 import { crosspost, readComposerText, type CrosspostRequest } from "../integrations/crosspost.ts";
 import { SemanticIndex } from "../integrations/semantic-search.ts";
 import { isLocalOnly } from "../integrations/network-policy.ts";
-import { defaultAiBudget, defaultEmbeddingBudget } from "../integrations/usage.ts";
+import { defaultAiBudget, defaultEmbeddingBudget, hasRequiredKey } from "../integrations/usage.ts";
 import { recentIntegrationErrors } from "./integration-errors.ts";
 import {
   archiveDataFiles,
@@ -1321,13 +1321,13 @@ export const controlCenterFeature: FeatureModule = {
           },
           ai: {
             enabled: integrations.ai.enabled,
-            configured: integrations.ai.apiKey.length > 0 && integrations.ai.model.length > 0
+            configured: hasRequiredKey(integrations.ai) && integrations.ai.model.length > 0
           },
           semanticSearch: {
             enabled: integrations.semanticSearch.enabled,
             configured:
               integrations.semanticSearch.endpoint.length > 0 &&
-              integrations.semanticSearch.apiKey.length > 0 &&
+              hasRequiredKey(integrations.semanticSearch) &&
               integrations.semanticSearch.model.length > 0,
             indexed: semanticIndex?.size() ?? 0
           }

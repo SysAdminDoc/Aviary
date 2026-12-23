@@ -1,9 +1,12 @@
 import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
+import { describeLoopbackFailure, isLoopbackUrl } from "../../platform/loopback-permission.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
+import { isUnreachable, LOCAL_MODEL_UNREACHABLE } from "./service-error.ts";
 import {
   defaultAiBudget,
   estimateAiRequestBytes,
+  hasRequiredKey,
   IntegrationUsageLedger
 } from "./usage.ts";
 
@@ -67,7 +70,7 @@ export async function runAiPrompt(
   options: AiProviderOptions = {}
 ): Promise<AiProviderResponse> {
   if (!config.enabled) return { ok: false, error: "AI provider integration disabled" };
-  if (!config.apiKey) return { ok: false, error: "AI provider API key missing" };
+  if (!hasRequiredKey(config)) return { ok: false, error: "AI provider API key missing" };
   if (!config.model) return { ok: false, error: "AI provider model missing" };
   const resolvedEndpoint =
     config.endpoint ||
@@ -102,8 +105,19 @@ export async function runAiPrompt(
         return await callOpenAiCompatible(config, request);
     }
   } catch (error) {
-    return { ok: false, error: String((error as Error)?.message ?? error) };
+    return { ok: false, error: await describeModelFailure(resolvedEndpoint, error) };
   }
+}
+
+/**
+ * A model server on this computer that isn't running and one that refuses requests from x.com look
+ * the same to the page. The browser's own block on local addresses is told apart when it can be.
+ */
+export async function describeModelFailure(endpoint: string, error: unknown): Promise<string> {
+  const message = String((error as Error)?.message ?? error);
+  if (!isLoopbackUrl(endpoint) || !isUnreachable(message)) return message;
+  const described = await describeLoopbackFailure(endpoint, message);
+  return described === message ? LOCAL_MODEL_UNREACHABLE : described;
 }
 
 async function callAnthropic(
@@ -161,7 +175,7 @@ async function callOpenAiCompatible(
   }
   const headers: Record<string, string> = {
     "content-type": "application/json",
-    authorization: `Bearer ${config.apiKey}`
+    ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {})
   };
   const key = completionEndpointKey(endpoint);
   const remembered = completionLimitByEndpoint.get(key);

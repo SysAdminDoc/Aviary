@@ -67,13 +67,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F471: Let the AI buttons work with a local server that has no key
-  Why: Ollama and LM Studio don't need a key by default, and Aviary refuses to call them until something is typed in the field.
-  Evidence: Checks in `src/features/integrations/ai-provider.ts:70`, `src/features/ai/command-menu.ts:225` and `src/features/integrations/semantic-search.ts:98`. Ollama also accepts requests only from allowed addresses, set with `OLLAMA_ORIGINS`, and Aviary's request comes from `https://x.com`. Neither fact is in Aviary's docs.
-  Touches: those three files, the Connections section, `docs/FAQ.md`, nine translations, tests.
-  Acceptance: With the "OpenAI-compatible" provider, a local address and an empty key, a request is sent without an authorization header. Hosted providers still require a key. A refused local connection explains the origin setting. The FAQ has steps for both programs.
-  Complexity: S
-
 - [ ] P1 — F472: Say when an AI answer was cut off or a model is gone
   Why: Current models think first and can use the whole limit, so people pay for an empty answer and are told to try again. A retired model reports a wrong address.
   Evidence: `ai-provider.ts:131` and `:178` stop at 1,024 tokens and never read the stop reason. Anthropic says thinking counts toward `max_tokens`. OpenAI retires `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on 2027-01-14.

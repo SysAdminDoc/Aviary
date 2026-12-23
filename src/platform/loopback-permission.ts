@@ -24,7 +24,7 @@ export async function queryLoopbackNetworkPermission(): Promise<LoopbackPermissi
   }
 }
 
-function isLoopbackUrl(url: string): boolean {
+export function isLoopbackUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {

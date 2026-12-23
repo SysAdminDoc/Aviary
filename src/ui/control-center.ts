@@ -420,6 +420,7 @@ export interface ControlCenterOptions {
     total: number;
     dropped: number;
     blocked?: number;
+    failure?: string;
   }>;
   semanticSearchQuery?: (
     query: string

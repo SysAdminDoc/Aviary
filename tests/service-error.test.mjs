@@ -3,6 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { runAiPrompt } from "../src/features/integrations/ai-provider.ts";
 import { pingAria2Version } from "../src/features/integrations/aria2.ts";
 import { crosspost } from "../src/features/integrations/crosspost.ts";
+import { SemanticIndex } from "../src/features/integrations/semantic-search.ts";
 import { resetLocalOnlyPolicy, setLocalOnlyPolicy } from "../src/features/integrations/network-policy.ts";
 import { explainServiceError, isUnreachable } from "../src/features/integrations/service-error.ts";
 import { cloneSettings, DEFAULT_SETTINGS } from "../src/platform/settings.ts";
@@ -37,6 +38,76 @@ test("an AI provider that isn't set up says what to add and where", async () => 
     await ask({ enabled: true, apiKey: "k", model: "m", endpoint: "http://ai.example/v1" }),
     "The address has to start with https:// unless it's on this computer."
   );
+});
+
+test("a model server on this computer is asked without a key, and a hosted one still needs it", async () => {
+  const ai = { ...integrations().ai, enabled: true, apiKey: "", model: "llama3.1:8b" };
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url: String(url), headers: init.headers });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "hello" } }] }), { status: 200 });
+  };
+  const local = "http://localhost:11434/v1/chat/completions";
+  const answer = await runAiPrompt({ ...ai, provider: "openai-compatible", endpoint: local }, { prompt: "hi" });
+  assert.equal(answer.text, "hello");
+  assert.deepEqual(sent, [{ url: local, headers: { "content-type": "application/json" } }]);
+
+  const keyed = await runAiPrompt({ ...ai, provider: "openai-compatible", endpoint: local, apiKey: "k" }, { prompt: "hi" });
+  assert.equal(keyed.ok, true);
+  assert.equal(sent[1].headers.authorization, "Bearer k", "a server that was given a key still gets it");
+
+  for (const hosted of [
+    { provider: "openai-compatible", endpoint: "https://ai.example/v1/chat/completions" },
+    { provider: "openai-compatible", endpoint: "" },
+    { provider: "openai", endpoint: "" },
+    { provider: "anthropic", endpoint: "" }
+  ]) {
+    const refused = await runAiPrompt({ ...ai, ...hosted }, { prompt: "hi" });
+    assert.equal(explain(refused.error), "Your key or password is missing. Add it in Connections.");
+  }
+  assert.equal(sent.length, 2, "nothing goes to a hosted provider without a key");
+});
+
+test("semantic search works with a local server that has no key, and says why when it doesn't answer", async () => {
+  const config = {
+    ...integrations().semanticSearch,
+    enabled: true,
+    endpoint: "http://127.0.0.1:1234/v1/embeddings",
+    apiKey: "",
+    model: "embed"
+  };
+  const record = { tweetId: "1900000000000000921", handle: "a", text: "hello" };
+  const index = () => new SemanticIndex({ get: async (_key, fallback) => fallback, set: async () => {}, remove: async () => {} });
+  let headers;
+  globalThis.fetch = async (_url, init) => {
+    headers = init.headers;
+    return new Response(JSON.stringify({ data: [{ embedding: [0.1, 0.2] }] }), { status: 200 });
+  };
+  assert.equal((await index().embedAndIndex(config, [record])).added, 1);
+  assert.deepEqual(headers, { "content-type": "application/json" });
+  const hosted = await index().embedAndIndex({ ...config, endpoint: "https://embed.example/v1/embeddings" }, [record]);
+  assert.equal(hosted.skipped, 1, "a hosted service still needs its key");
+
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+  const refused = await index().embedAndIndex(config, [record]);
+  assert.equal(refused.errors, 1);
+  assert.match(explain(refused.failure), /allows requests from https:\/\/x\.com/);
+});
+
+test("a local model server that refuses the page names the setting, and a hosted one doesn't", async () => {
+  const ai = { ...integrations().ai, enabled: true, provider: "openai-compatible", apiKey: "", model: "m" };
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch");
+  };
+  const local = await runAiPrompt({ ...ai, endpoint: "http://localhost:11434/v1/chat/completions" }, { prompt: "hi" });
+  assert.equal(
+    explain(local.error),
+    "Couldn't reach the model server on this computer. Make sure it's running and allows requests from https://x.com. Aviary's FAQ shows how for Ollama and LM Studio."
+  );
+  const hosted = await runAiPrompt({ ...ai, apiKey: "k", endpoint: "https://ai.example/v1" }, { prompt: "hi" });
+  assert.equal(explain(hosted.error), "Couldn't reach the service. Check the address and your connection.");
 });
 
 test("a refused key, a wrong address, a rate limit and an outage each get their own advice", async () => {

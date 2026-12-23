@@ -3,9 +3,11 @@ import { replaceStored } from "../../platform/storage-lock.ts";
 import { isSafeCredentialedUrl, type IntegrationSettings } from "../../platform/settings.ts";
 import type { ExportRecord } from "../export/types.ts";
 import { NETWORK_TIMEOUTS, withNetworkTimeout } from "../../platform/network.ts";
+import { describeModelFailure } from "./ai-provider.ts";
 import { assertOutboundAllowed } from "./network-policy.ts";
 import {
   defaultEmbeddingBudget,
+  hasRequiredKey,
   IntegrationUsageLedger,
   utf8Bytes
 } from "./usage.ts";
@@ -94,8 +96,8 @@ export class SemanticIndex {
   async embedAndIndex(
     config: IntegrationSettings["semanticSearch"],
     records: readonly ExportRecord[]
-  ): Promise<{ added: number; skipped: number; errors: number; dropped: number; blocked: number }> {
-    if (!config.enabled || !config.endpoint || !config.apiKey || !config.model) {
+  ): Promise<{ added: number; skipped: number; errors: number; dropped: number; blocked: number; failure?: string }> {
+    if (!config.enabled || !config.endpoint || !hasRequiredKey(config) || !config.model) {
       return { added: 0, skipped: records.length, errors: 0, dropped: 0, blocked: 0 };
     }
     if (!isSafeCredentialedUrl(config.endpoint)) {
@@ -116,6 +118,7 @@ export class SemanticIndex {
       let skipped = 0;
       let errors = 0;
       let blocked = 0;
+      let failure: string | undefined;
       for (let index = 0; index < records.length; index += 1) {
         const record = records[index]!;
         const id = `${record.tweetId ?? "no-id"}:${(record.text || "").slice(0, 80)}`;
@@ -135,7 +138,9 @@ export class SemanticIndex {
           }
         }
         const expectedDimension = this.#state.entries[0]?.vector.length;
-        const vector = await fetchEmbedding(config, record.text, expectedDimension);
+        const vector = await fetchEmbedding(config, record.text, expectedDimension, (reason) => {
+          failure ??= reason;
+        });
         if (!vector) {
           errors += 1;
           continue;
@@ -153,7 +158,7 @@ export class SemanticIndex {
       }
       const dropped = this.#trimToBudget();
       await this.#persist();
-      return { added, skipped, errors, dropped, blocked };
+      return { added, skipped, errors, dropped, blocked, ...(failure ? { failure } : {}) };
     } catch (error) {
       this.#state = before;
       throw error;
@@ -166,7 +171,7 @@ export class SemanticIndex {
     limit = 10,
     options: SemanticQueryOptions = {}
   ): Promise<SemanticHit[]> {
-    if (!config.enabled || !config.endpoint || !config.apiKey || !config.model || query.trim().length === 0) {
+    if (!config.enabled || !config.endpoint || !hasRequiredKey(config) || !config.model || query.trim().length === 0) {
       return [];
     }
     if (options.allowProviderRequest === false) return [];
@@ -230,7 +235,8 @@ export class SemanticIndex {
 async function fetchEmbedding(
   config: IntegrationSettings["semanticSearch"],
   text: string,
-  expectedDimension?: number
+  expectedDimension?: number,
+  onFailure?: (reason: string) => void
 ): Promise<number[] | null> {
   assertOutboundAllowed("Embedding");
   if (!isSafeCredentialedUrl(config.endpoint)) return null;
@@ -240,12 +246,15 @@ async function fetchEmbedding(
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${config.apiKey}`
+          ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {})
         },
         body: JSON.stringify({ model: config.model, input: text }),
         signal
       });
-      if (!response.ok) return null;
+      if (!response.ok) {
+        onFailure?.(`Embedding HTTP ${response.status}`);
+        return null;
+      }
       return (await response.json()) as {
         data?: Array<{ embedding?: number[] }>;
         embedding?: number[];
@@ -257,7 +266,8 @@ async function fetchEmbedding(
     }
     const vector = payload?.data?.[0]?.embedding;
     return Array.isArray(vector) && validEmbedding(vector, expectedDimension) ? vector : null;
-  } catch {
+  } catch (error) {
+    onFailure?.(await describeModelFailure(config.endpoint, error));
     return null;
   }
 }

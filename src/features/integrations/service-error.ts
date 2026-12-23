@@ -6,6 +6,9 @@ type Translate = (english: string) => string;
  */
 const ft = (translate: Translate, english: string): string => translate(english);
 
+/** What the AI and embedding calls report when a model server on this computer doesn't answer. */
+export const LOCAL_MODEL_UNREACHABLE = "Local model server unreachable";
+
 const UNREACHABLE = /^(?:Failed to fetch|Load failed|fetch failed|NetworkError\b)/i;
 
 /** True when nothing answered at all, for a caller that knows better what to suggest. */
@@ -49,6 +52,9 @@ function explainCause(translate: Translate, text: string): string {
   }
   if (text.includes("loopback-network")) {
     return ft(translate, "Your browser is blocking access to this computer. Allow local network access for x.com, then try again.");
+  }
+  if (text === LOCAL_MODEL_UNREACHABLE) {
+    return ft(translate, "Couldn't reach the model server on this computer. Make sure it's running and allows requests from https://x.com. Aviary's FAQ shows how for Ollama and LM Studio.");
   }
   if (/integration disabled$/i.test(text)) return ft(translate, "This connection is off. Turn it on in Connections.");
   if (/(?:API key|credentials) missing$/i.test(text)) {

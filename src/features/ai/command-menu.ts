@@ -1,6 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { runAiPrompt, type AiProviderResponse } from "../integrations/ai-provider.ts";
-import { aiEndpoint, buildAiDisclosure } from "../integrations/usage.ts";
+import { aiEndpoint, buildAiDisclosure, hasRequiredKey } from "../integrations/usage.ts";
 import { isLocalOnly } from "../integrations/network-policy.ts";
 import { explainServiceError } from "../integrations/service-error.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
@@ -222,7 +222,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
   trigger.setAttribute("aria-expanded", "true");
   openMenuTrigger = trigger;
   const text = (article.querySelector('[data-testid="tweetText"]')?.textContent ?? article.textContent ?? "").trim();
-  const aiEnabled = ctx.settings.integrations.ai.enabled && ctx.settings.integrations.ai.apiKey.length > 0;
+  const aiEnabled = ctx.settings.integrations.ai.enabled && hasRequiredKey(ctx.settings.integrations.ai);
   // The same four commands either ask a provider or only copy a prompt, so say which before a click.
   const note = document.createElement("p");
   note.className = "av-ai-menu-note";
