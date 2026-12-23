@@ -4,9 +4,9 @@ import { ft } from "../features/core/feature-i18n.ts";
 import { localeDirection } from "../platform/i18n-runtime.ts";
 import { selectorHealthHasBreak } from "../features/core/selector-health.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
+import { findTabMenu, floatAboveBar, isBottomBar } from "../platform/x-menu.ts";
 
 const HOST_ID = "av-control-center";
-const NAV_SELECTOR = '[data-testid^="AppTabBar_"]';
 
 /**
  * Small document-start shell for extension builds.
@@ -202,7 +202,20 @@ export const controlCenterLauncherFeature: FeatureModule = {
     const state: LauncherState = {
       host,
       destroyed: false,
+      bar: null,
       observer: undefined,
+      sizes: new ResizeObserver(() => {
+        const nav = state.bar ?? host.closest("nav");
+        if (!nav?.isConnected) return;
+        if (isBottomBar(nav) === (nav === state.bar)) {
+          floatAboveBar(host, state.bar);
+          return;
+        }
+        // X turned the menu into a bar or back, when the phone was turned or its styles arrived.
+        state.bar = null;
+        host.remove();
+        scheduleMount();
+      }),
       rafId: undefined,
       scheduled: false
     };
@@ -214,8 +227,13 @@ export const controlCenterLauncherFeature: FeatureModule = {
       if (host.isConnected && host.parentElement?.tagName === "NAV") {
         return;
       }
-      const nav = document.querySelector<HTMLElement>(NAV_SELECTOR)?.closest<HTMLElement>("nav");
-      if (nav) {
+      const nav = findTabMenu();
+      if (nav && nav === state.bar && host.isConnected) return;
+      state.bar = nav && isBottomBar(nav) ? nav : null;
+      floatAboveBar(host, state.bar);
+      state.sizes.disconnect();
+      if (nav) state.sizes.observe(nav);
+      if (nav && !state.bar) {
         host.dataset.avNavMounted = "true";
         if (host.parentElement !== nav) nav.append(host);
       } else {
@@ -276,6 +294,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
         state.rafId = undefined;
       }
       state.observer?.disconnect();
+      state.sizes.disconnect();
       state.host.remove();
     }
     document.getElementById(HOST_ID)?.remove();
@@ -285,7 +304,10 @@ export const controlCenterLauncherFeature: FeatureModule = {
 interface LauncherState {
   host: HTMLElement;
   destroyed: boolean;
+  /** X's bottom bar while the button floats above it, so each page change needn't measure it again. */
+  bar: HTMLElement | null;
   observer: MutationObserver | undefined;
+  sizes: ResizeObserver;
   rafId: number | undefined;
   scheduled: boolean;
 }

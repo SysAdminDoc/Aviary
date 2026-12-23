@@ -113,3 +113,47 @@ test("controlCenterLauncherFeature detects light/dark mode, reflects selector he
     await page.close();
   }
 });
+
+test("on a phone the button floats above X's bottom bar and leaves the tabs their room", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.setContent(`<!doctype html><html><body>
+      <style>
+        nav { position: fixed; inset: auto 0 0; display: flex; }
+        nav a { flex: 1 1 0; min-width: 0; height: 53px; }
+        body.turned nav { inset: 0 auto 0 0; flex-direction: column; width: 259px; }
+        body.turned nav a { flex: none; }
+      </style>
+      <nav><a data-testid="AppTabBar_Home_Link">Home</a><a data-testid="AppTabBar_Explore_Link">Explore</a><a data-testid="AppTabBar_DirectMessage_Link">Chat</a></nav>
+    </body></html>`);
+    await page.addScriptTag({ content: bundleCode });
+    const look = () => page.evaluate(() => {
+      const host = document.getElementById("av-control-center");
+      const button = host.shadowRoot.querySelector(".av-launcher").getBoundingClientRect();
+      return {
+        inMenu: host.closest("nav") !== null,
+        tabs: [...document.querySelectorAll("nav a")].map((tab) => Math.round(tab.getBoundingClientRect().width)),
+        left: button.left,
+        gap: Math.round(document.querySelector("nav").getBoundingClientRect().top - button.bottom)
+      };
+    });
+    await page.evaluate(() => {
+      const { controlCenterLauncherFeature, DEFAULT_SETTINGS, cloneSettings } = window.LauncherTest;
+      controlCenterLauncherFeature.init({ settings: cloneSettings(DEFAULT_SETTINGS) });
+    });
+    const bar = { inMenu: false, tabs: [130, 130, 130], left: 12, gap: 12 };
+    assert.deepEqual(await look(), bar);
+
+    // Turned sideways, X shows the same tabs as a menu again.
+    const inMenu = (wanted) => page.waitForFunction((want) => (document.querySelector("nav > #av-control-center") !== null) === want, wanted);
+    await page.evaluate(() => document.body.classList.add("turned"));
+    await inMenu(true);
+    assert.deepEqual((await look()).tabs, [259, 259, 259]);
+    await page.evaluate(() => document.body.classList.remove("turned"));
+    await inMenu(false);
+    await page.waitForFunction(() => document.getElementById("av-control-center") !== null);
+    assert.deepEqual(await look(), bar);
+  } finally {
+    await page.close();
+  }
+});

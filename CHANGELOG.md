@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- **X's tabs keep their place on a phone.** Where X puts its tabs in a bar along the bottom, the Aviary button took over that bar and squeezed them out. It now floats just above it. The welcome notice doesn't cover the button any more either.
 - **The extension speaks your language from the first page.** With another language chosen, its buttons and messages on X stayed in English until you opened the settings once. Picking another language now also changes the buttons that are already on the page, in the userscript too.
 - The button that fetches a photo again in original quality was labeled as if it meant original posts in seven languages.
 - **"Clean tracking from links" cleans what X's Copy link copies.** It only cleaned the links on the page, so X's share menu still put its tracking tag on your clipboard. A copied post link is now the plain address. Anything else you copy is left exactly as it was.

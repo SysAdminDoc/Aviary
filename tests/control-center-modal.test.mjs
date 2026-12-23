@@ -264,6 +264,60 @@ test("the launcher joins X's navigation, adapts to compact rails, and survives S
   );
 });
 
+test("the launcher floats above X's bottom bar on a phone and joins the menu when it's one again", async () => {
+  await page.setContent(`
+    <!doctype html>
+    <style>
+      nav { position: fixed; inset: auto 0 0; display: flex; }
+      nav a { flex: 1 1 0; min-width: 0; height: 53px; }
+      body.turned nav { inset: 0 auto 0 0; flex-direction: column; width: 259px; }
+      body.turned nav a { flex: none; }
+    </style>
+    <nav>
+      <a data-testid="AppTabBar_Home_Link" href="/home">Home</a>
+      <a data-testid="AppTabBar_Explore_Link" href="/explore">Explore</a>
+    </nav>
+  `);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    globalThis.__modalHandle = AviaryModal.mountControlCenter({
+      settings: AviaryModal.cloneSettings(AviaryModal.DEFAULT_SETTINGS),
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {}
+    });
+  });
+  const look = () => page.evaluate(() => {
+    const button = document.querySelector("#av-control-center").shadowRoot.querySelector(".av-launcher");
+    const box = button.getBoundingClientRect();
+    return {
+      inMenu: document.querySelector("nav > #av-control-center-nav") !== null,
+      hidden: button.hidden,
+      tabs: [...document.querySelectorAll("nav a")].map((tab) => Math.round(tab.getBoundingClientRect().width)),
+      left: box.left,
+      gap: Math.round(document.querySelector("nav").getBoundingClientRect().top - box.bottom)
+    };
+  });
+  const inMenu = (wanted) => page.waitForFunction((want) => (document.querySelector("nav > #av-control-center-nav") !== null) === want, wanted);
+  const bar = { inMenu: false, hidden: false, tabs: [195, 195], left: 12, gap: 12 };
+  assert.deepEqual(await look(), bar);
+
+  await page.evaluate(() => document.body.classList.add("turned"));
+  await inMenu(true);
+  const menu = await look();
+  assert.deepEqual([menu.hidden, menu.tabs], [true, [259, 259]]);
+  await page.evaluate(() => document.body.classList.remove("turned"));
+  await inMenu(false);
+  assert.deepEqual(await look(), bar);
+
+  await page.evaluate(() => {
+    globalThis.__modalHandle.destroy();
+    delete globalThis.__modalHandle;
+  });
+  await page.setViewportSize(size);
+});
+
 /**
  * A closed panel must not be on screen.
  *

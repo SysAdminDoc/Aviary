@@ -5,6 +5,9 @@ import { ft } from "./feature-i18n.ts";
 
 export const FIRST_RUN_KEY = "aviary.firstRun.v1";
 const HOST_ID = "av-first-run";
+const WIDTH = 390;
+const NARROWEST = 280;
+const GAP = 16;
 
 interface FirstRunState {
   version: 1;
@@ -13,6 +16,7 @@ interface FirstRunState {
 
 let shown = false;
 let offerRestore = false;
+let place: (() => void) | undefined;
 
 /**
  * A one-time explanation of what a fresh install already changed.
@@ -53,14 +57,18 @@ export const firstRunFeature: FeatureModule = {
 
   apply(ctx) {
     const host = document.getElementById(HOST_ID);
-    if (!host || host.shadowRoot?.querySelector(".title")?.textContent === ft(ctx, "Aviary is on")) return;
+    if (!host) return;
+    if (host.shadowRoot?.querySelector(".title")?.textContent === ft(ctx, "Aviary is on")) {
+      place?.();
+      return;
+    }
     // Its translations arrived, or the reader picked another language.
-    host.remove();
+    closeNotice();
     mountNotice(ctx);
   },
 
   destroy() {
-    document.getElementById(HOST_ID)?.remove();
+    closeNotice();
   }
 };
 
@@ -76,6 +84,19 @@ async function libraryIsEmpty(ctx: FeatureContext): Promise<boolean> {
     // Unread isn't empty.
     return false;
   }
+}
+
+function closeNotice(): void {
+  document.getElementById(HOST_ID)?.remove();
+  if (place) window.removeEventListener("resize", place);
+  place = undefined;
+}
+
+/** Where the Aviary button is: in X's menu, or floating when there's no menu to put it in. */
+function findButton(): { box: DOMRect; inMenu: boolean } | undefined {
+  const host = document.getElementById("av-control-center-nav") ?? document.getElementById("av-control-center");
+  const box = host?.shadowRoot?.querySelector(".av-nav-launcher, .av-launcher")?.getBoundingClientRect();
+  return host && box && box.width > 0 ? { box, inMenu: host.closest("nav") !== null } : undefined;
 }
 
 function mountNotice(ctx: FeatureContext): void {
@@ -98,8 +119,6 @@ function mountNotice(ctx: FeatureContext): void {
       : document.documentElement.dir || "ltr";
   host.style.position = "fixed";
   host.style.zIndex = "2147483000";
-  host.style.insetInlineStart = "16px";
-  host.style.insetBlockEnd = "16px";
   const shadow = host.attachShadow({ mode: "open" });
 
   const style = document.createElement("style");
@@ -108,7 +127,7 @@ function mountNotice(ctx: FeatureContext): void {
     :host([dir="rtl"]) { direction: rtl; }
     .card {
       box-sizing: border-box;
-      max-width: min(390px, calc(100vw - 32px));
+      max-width: min(${WIDTH}px, calc(100vw - 16px - var(--start)));
       padding: 12px 14px;
       border: 1px solid var(--av-border, #2f3336);
       border-radius: 10px;
@@ -187,7 +206,29 @@ function mountNotice(ctx: FeatureContext): void {
 
   const where = document.createElement("div");
   where.style.marginTop = "8px";
-  where.textContent = ft(ctx, "Change any of it from Aviary, at the bottom of X's left menu.");
+  // The notice names the Aviary button, so it mustn't lie on top of it.
+  place = () => {
+    const button = findButton();
+    where.textContent = button && !button.inMenu
+      ? ft(ctx, "Change any of it from the Aviary button at the bottom of the page.")
+      : ft(ctx, "Change any of it from Aviary, at the bottom of X's left menu.");
+    let start = GAP;
+    let bottom = GAP;
+    if (button) {
+      const page = document.documentElement.clientWidth;
+      const [near, far] = host.dir === "rtl"
+        ? [page - button.box.right, page - button.box.left]
+        : [button.box.left, button.box.right];
+      if (near < GAP + WIDTH) {
+        if (far + GAP + NARROWEST <= page) start = far + GAP;
+        else bottom = window.innerHeight - button.box.top + GAP;
+      }
+    }
+    host.style.setProperty("--start", `${Math.round(start)}px`);
+    host.style.insetInlineStart = `${Math.round(start)}px`;
+    host.style.insetBlockEnd = `${Math.round(bottom)}px`;
+  };
+  window.addEventListener("resize", place, { passive: true });
 
   const actions = document.createElement("div");
   actions.className = "actions";
@@ -195,7 +236,7 @@ function mountNotice(ctx: FeatureContext): void {
   dismiss.type = "button";
   dismiss.textContent = ft(ctx, "Got it");
   dismiss.addEventListener("click", () => {
-    host.remove();
+    closeNotice();
     void acknowledge(ctx);
   });
   card.append(title, intro, list, where);
@@ -214,7 +255,7 @@ function mountNotice(ctx: FeatureContext): void {
     restore.className = "secondary";
     restore.textContent = ft(ctx, "Restore a backup");
     restore.addEventListener("click", () => {
-      host.remove();
+      closeNotice();
       void acknowledge(ctx);
       void openPanel({ section: "backup", row: "Choose a library backup" }).catch((error: unknown) => {
         ctx.diagnostics.error("Could not open the backup section", {
@@ -229,6 +270,7 @@ function mountNotice(ctx: FeatureContext): void {
   card.append(actions);
   shadow.append(style, card);
   parent.append(host);
+  place();
 }
 
 async function acknowledge(ctx: FeatureContext): Promise<void> {

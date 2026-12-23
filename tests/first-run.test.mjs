@@ -148,3 +148,56 @@ test("a copy that already holds something, or can't say, isn't offered a restore
     assert.doesNotMatch(result.text, /Used Aviary before/);
   }
 });
+
+test("the notice stays clear of the Aviary button it names", async () => {
+  const size = page.viewportSize();
+  // It rises into place, and this measures where it ends up.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [name, view, dir, markup, says] of [
+    ["left menu", { width: 1280, height: 900 }, "ltr", `<nav style="position:fixed;inset:0 auto 0 0;width:259px"><div id="av-control-center-nav" style="position:absolute;top:620px;width:259px"></div></nav>`, /bottom of X's left menu/],
+    ["menu on the right", { width: 1280, height: 900 }, "rtl", `<nav style="position:fixed;inset:0 0 0 auto;width:259px"><div id="av-control-center-nav" style="position:absolute;top:620px;width:259px"></div></nav>`, /Aviary/],
+    ["narrow rail", { width: 390, height: 844 }, "ltr", `<nav style="position:fixed;inset:0 auto 0 0;width:60px"><div id="av-control-center-nav" style="position:absolute;top:620px;width:60px"></div></nav>`, /bottom of X's left menu/],
+    ["phone", { width: 390, height: 844 }, "ltr", `<div id="av-control-center" style="position:fixed;left:12px;bottom:65px;width:92px"></div>`, /Aviary button at the bottom of the page/],
+    ["no room beside the rail", { width: 330, height: 844 }, "ltr", `<nav style="position:fixed;inset:0 auto 0 0;width:60px"><div id="av-control-center-nav" style="position:absolute;top:620px;width:60px"></div></nav>`, /bottom of X's left menu/],
+    ["button far off", { width: 1280, height: 900 }, "ltr", `<div id="av-control-center" style="position:fixed;right:18px;bottom:18px;width:92px"></div>`, /Aviary button at the bottom of the page/]
+  ]) {
+    await page.setViewportSize(view);
+    const result = await page.evaluate(async ({ dir, markup }) => {
+      document.documentElement.dir = dir;
+      AviaryFirstRun.resetFirstRunGuard();
+      const holder = document.createElement("div");
+      holder.innerHTML = markup;
+      document.body.append(holder);
+      const host = holder.querySelector("[id^=av-control-center]");
+      const button = document.createElement("button");
+      button.className = host.id.endsWith("-nav") ? "av-nav-launcher" : "av-launcher";
+      button.style.cssText = "width: 100%; height: 48px";
+      host.attachShadow({ mode: "open" }).append(button);
+      const ctx = {
+        freshInstall: true,
+        settings: AviaryFirstRun.normalizeSettings({ i18n: { locale: dir === "rtl" ? "ar" : "en" } }),
+        storage: { get: async (_key, fallback) => fallback, set: async () => {} },
+        diagnostics: { info() {}, warn() {}, error() {} }
+      };
+      await AviaryFirstRun.firstRunFeature.init(ctx);
+      const card = document.getElementById("av-first-run").shadowRoot.querySelector(".card");
+      const [a, b] = [card.getBoundingClientRect(), button.getBoundingClientRect()];
+      const out = {
+        overlap: a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
+        inside: a.left >= 16 && a.right <= innerWidth - 16 && a.top >= 0 && a.bottom <= innerHeight - 16,
+        inCorner: innerHeight - a.bottom === 16 && a.left === 16,
+        text: card.textContent
+      };
+      AviaryFirstRun.firstRunFeature.destroy(ctx);
+      holder.remove();
+      document.documentElement.dir = "";
+      return out;
+    }, { dir, markup });
+    assert.equal(result.overlap, false, `${name}: the notice covers the button`);
+    assert.equal(result.inside, true, `${name}: the notice reaches the edge of the window`);
+    assert.equal(result.inCorner, name === "button far off", `${name}: it only leaves its corner to make room`);
+    assert.match(result.text, says, name);
+  }
+  await page.setViewportSize(size);
+  await page.emulateMedia({ reducedMotion: null });
+});

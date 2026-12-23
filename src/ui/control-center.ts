@@ -9,6 +9,7 @@ import {
 } from "../platform/settings.ts";
 import { formatCount, formatSize } from "../platform/size.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
+import { findTabMenu, floatAboveBar, isBottomBar } from "../platform/x-menu.ts";
 import { CONTROL_CENTER_CSS, NAV_LAUNCHER_CSS } from "./control-center/styles.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
 import { AFFECTED_FEATURE_NAMES, PAGE_PART_NAMES, ROUTE_NAMES } from "./control-center/page-part-names.ts";
@@ -983,13 +984,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   let bodyWasInert = false;
   let focusTrapAttached = false;
   let mountedPrimaryNav: HTMLElement | null = null;
+  /** X's bottom bar while the button floats above it, so each page change needn't measure it again. */
+  let bottomBar: HTMLElement | null = null;
   let launcherMountDestroyed = false;
   let launcherReconcileQueued = false;
-
-  const findPrimaryNav = (): HTMLElement | null => {
-    const tab = document.querySelector<HTMLElement>('[data-testid^="AppTabBar_"]');
-    return tab?.closest<HTMLElement>("nav") ?? null;
-  };
 
   const syncNavLauncherLayout = (nav: HTMLElement): void => {
     const width = nav.getBoundingClientRect().width;
@@ -999,7 +997,17 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const navResizeObserver = typeof ResizeObserver === "undefined"
     ? undefined
     : new ResizeObserver(() => {
-      if (mountedPrimaryNav?.isConnected) syncNavLauncherLayout(mountedPrimaryNav);
+      const nav = bottomBar ?? mountedPrimaryNav;
+      if (!nav?.isConnected) return;
+      if (isBottomBar(nav) !== (nav === bottomBar)) {
+        // X turned the menu into a bar or back, when the phone was turned or its styles arrived.
+        bottomBar = null;
+        reconcileLauncherMount();
+      } else if (bottomBar) {
+        floatAboveBar(launcher, bottomBar);
+      } else {
+        syncNavLauncherLayout(nav);
+      }
     });
 
   const destroyLauncherMount = (): void => {
@@ -1013,12 +1021,16 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
 
   const reconcileLauncherMount = (): void => {
     if (launcherMountDestroyed || !host.isConnected) return;
-    const nav = findPrimaryNav();
-    if (!nav) {
+    const nav = findTabMenu();
+    if (nav && nav === bottomBar) return;
+    bottomBar = nav && isBottomBar(nav) ? nav : null;
+    floatAboveBar(launcher, bottomBar);
+    if (!nav || bottomBar) {
       navResizeObserver?.disconnect();
       navLauncherHost.remove();
       mountedPrimaryNav = null;
       launcher.hidden = false;
+      if (bottomBar) navResizeObserver?.observe(bottomBar);
       return;
     }
 
