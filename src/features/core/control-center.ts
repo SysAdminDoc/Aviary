@@ -926,7 +926,7 @@ export const controlCenterFeature: FeatureModule = {
           cancelled: result.cancelled
         };
       },
-      async offlineSemanticSearch(query) {
+      async offlineSemanticSearch(query, ask) {
         const lexicalHits = searchOfflineLibrary(query, 60);
         const parsed = parseOfflineQuery(query);
         if (
@@ -943,7 +943,7 @@ export const controlCenterFeature: FeatureModule = {
           ctx.settings.integrations.semanticSearch,
           parsed.text,
           60,
-          { allowProviderRequest: true }
+          { allowProviderRequest: ask }
         );
         if (hits.length === 0) return lexicalHits.slice(0, 30);
         const semanticHits = hits.map((hit) => ({

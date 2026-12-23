@@ -61,17 +61,21 @@ export const sortOrderFeature: FeatureModule = {
   title: "Search, reply and media order",
   category: "layout",
 
-  init() {
+  init(ctx: FeatureContext) {
     stop();
+    if (!isOn(ctx)) return;
     hops = storedHops();
     const [load] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-    // An entry that was passed over is a page the reader hasn't seen, so it's opened like a new one.
-    if (load?.type === "reload" || (load?.type === "back_forward" && !passedOver())) returnedTo = location.href;
+    if (load?.type !== "reload" && load?.type !== "back_forward") return;
+    returnedTo = location.href;
+    // Reached from another site, an entry that's passed over is loaded like any page. Pressing the
+    // tab again would drop the pages Forward still has after it.
+    if (load.type === "back_forward" && passedOver()) history.forward();
   },
 
   apply(ctx: FeatureContext) {
     const { searchLatest, replyOrder, mediaPhotos } = ctx.settings.layout;
-    if (!searchLatest && replyOrder === "default" && !mediaPhotos) {
+    if (!isOn(ctx)) {
       stop();
       forgetHops();
       return;
@@ -88,6 +92,10 @@ export const sortOrderFeature: FeatureModule = {
     forgetHops();
   }
 };
+
+function isOn({ settings: { layout } }: FeatureContext): boolean {
+  return layout.searchLatest || layout.replyOrder !== "default" || layout.mediaPhotos;
+}
 
 function stop(): void {
   if (listening) {

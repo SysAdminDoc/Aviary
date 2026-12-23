@@ -67,6 +67,13 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
+- [ ] P1 — F495: Keep working when the reader stays on the page
+  Why: Aviary shuts itself down on `beforeunload` and `pagehide`. `beforeunload` also fires when X asks "Leave site?" over an unsent draft and the reader stays, and `pagehide` fires for pages the browser keeps and brings back. Aviary is then gone until a reload.
+  Evidence: `src/main.ts` registers one shared handler for both events with `{ once: true }` and no way back. Found by reading, not yet reproduced.
+  Touches: `src/main.ts`, tests.
+  Acceptance: After a cancelled "Leave site?", and after a page comes back from the browser's page cache, Aviary's launcher, features and saving still work without a reload. A real leave still saves waiting captures and frees its storage locks.
+  Complexity: S
+
 ### P2
 
 ### P3

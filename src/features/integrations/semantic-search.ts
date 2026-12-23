@@ -24,6 +24,7 @@ export const SEMANTIC_INDEX_KEY = "aviary.semanticIndex.v1";
 export const SEMANTIC_INDEX_LIMIT = 400;
 export const SEMANTIC_INDEX_MAX_BYTES = 8 * 1024 * 1024;
 const MAX_VECTOR_DIMENSIONS = 4096;
+const REMEMBERED_QUESTIONS = 20;
 
 /** Embeddings are unit-ish floats; five decimals keeps cosine similarity stable at ~1/3 the bytes. */
 const VECTOR_PRECISION = 1e5;
@@ -54,6 +55,7 @@ export interface SemanticHit {
 }
 
 export interface SemanticQueryOptions {
+  /** `false` answers only a question the service has just been asked. Anything else finds nothing. */
   allowProviderRequest?: boolean;
 }
 
@@ -62,6 +64,8 @@ export class SemanticIndex {
   readonly #usage: IntegrationUsageLedger | undefined;
   #state: SemanticIndexState = EMPTY;
   #loaded = false;
+  /** The latest questions' vectors. Asking again would cost money and bring back the same ones. */
+  readonly #asked = new Map<string, number[]>();
 
   constructor(storage: StorageGateway, usage?: IntegrationUsageLedger) {
     this.#storage = storage;
@@ -175,25 +179,33 @@ export class SemanticIndex {
     if (!config.enabled || !config.endpoint || !hasRequiredKey(config) || !config.model || query.trim().length === 0) {
       return [];
     }
-    if (options.allowProviderRequest === false) return [];
     if (!isSafeCredentialedUrl(config.endpoint)) return [];
     await this.load();
-    if (this.#state.entries.length === 0) return [];
-    assertOutboundAllowed("Embedding");
-    if (this.#usage) {
-      const decision = await this.#usage.reserveEmbedding(
-        utf8Bytes(query),
-        defaultEmbeddingBudget(config)
-      );
-      if (!decision.allowed) throw new Error(decision.reason ?? "Embedding request blocked by usage budget");
+    const dimension = this.#state.entries[0]?.vector.length;
+    if (dimension === undefined) return [];
+    const question = JSON.stringify([config.endpoint, config.model, query]);
+    let queryVector = this.#asked.get(question) ?? null;
+    if (queryVector?.length !== dimension) {
+      if (options.allowProviderRequest === false) return [];
+      assertOutboundAllowed("Embedding");
+      if (this.#usage) {
+        const decision = await this.#usage.reserveEmbedding(
+          utf8Bytes(query),
+          defaultEmbeddingBudget(config)
+        );
+        if (!decision.allowed) throw new Error(decision.reason ?? "Embedding request blocked by usage budget");
+      }
+      let failure: string | undefined;
+      queryVector = await fetchEmbedding(config, query, dimension, (reason) => {
+        failure = reason;
+      });
+      if (!queryVector) throw new Error(failure ?? "Embedding service returned an invalid vector");
+      if (this.#asked.size === REMEMBERED_QUESTIONS) this.#asked.delete(this.#asked.keys().next().value!);
+      this.#asked.set(question, queryVector);
     }
-    let failure: string | undefined;
-    const queryVector = await fetchEmbedding(config, query, this.#state.entries[0]?.vector.length, (reason) => {
-      failure = reason;
-    });
-    if (!queryVector) throw new Error(failure ?? "Embedding service returned an invalid vector");
+    const vector = queryVector;
     const hits = this.#state.entries
-      .map((entry) => ({ entry, score: cosineSimilarity(queryVector, entry.vector) }))
+      .map((entry) => ({ entry, score: cosineSimilarity(vector, entry.vector) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
     return hits;

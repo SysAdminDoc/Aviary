@@ -108,7 +108,7 @@ test("a search by meaning that got no answer says so, and isn't an empty result"
   const index = new SemanticIndex({ get: async (_key, fallback) => fallback, set: async () => {}, remove: async () => {} });
   await index.embedAndIndex(config, [{ tweetId: "1900000000000000922", handle: "a", text: "hello" }]);
   assert.equal((await index.search(config, "hi")).length, 1);
-  const why = () => index.search(config, "hi").then(() => "answered", (error) => explain(error.message));
+  const why = () => index.search(config, "hello?").then(() => "answered", (error) => explain(error.message));
 
   answering(500);
   assert.equal(await why(), "The service is having trouble (HTTP 500). Try again later.");
@@ -118,6 +118,15 @@ test("a search by meaning that got no answer says so, and isn't an empty result"
     throw new TypeError("Failed to fetch");
   };
   assert.match(await why(), /^Couldn't reach the model server on this computer\./);
+
+  // What it answered before is still known, so it isn't asked (and paid for) again.
+  for (const options of [{}, { allowProviderRequest: false }]) assert.equal((await index.search(config, "hi", 10, options)).length, 1);
+  for (const [name, other] of [["another question", ["hi there"]], ["another model", ["hi", { model: "embed-2" }]]]) {
+    const [query, change] = other;
+    assert.deepEqual(await index.search({ ...config, ...change }, query, 10, { allowProviderRequest: false }), [], name);
+  }
+  await index.clear();
+  assert.deepEqual(await index.search(config, "hi"), []);
 });
 
 test("a local model server that refuses the page names the setting, and a hosted one doesn't", async () => {

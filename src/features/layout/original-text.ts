@@ -1,7 +1,8 @@
 import type { FeatureModule } from "../registry.ts";
 import { collectArticles } from "../../platform/article-dom.ts";
 import { postExpansionControls } from "../../platform/post-expansion.ts";
-import { postOf, postStatusId } from "../../platform/x-dom-adapter.ts";
+import { postStatusId } from "../../platform/x-dom-adapter.ts";
+import { quotedPost } from "../media/extract.ts";
 
 /**
  * "Show original", the button X puts on a post it has translated, copied from the translation files
@@ -111,16 +112,23 @@ const TRANSLATE = new Set(
 );
 const CONTROL = 'button, [role="button"]';
 const POST_WORDS = '[data-testid="tweetText"]';
+const NOTE = '[data-testid="birdwatch-pivot"]';
 const TRANSLATION_ICON = '[data-icon="icon-logo-grok"]';
 /** X draws the button before it listens to it, so a press that changed nothing is made again. */
 const PRESS_AGAIN_MS = 500;
 const MOST_PRESSES = 4;
 
+/** A post holds up to three texts X translates, each with its own button. */
+type PostText = "own" | "quote" | "note";
+
 let listening = false;
-let presses = new WeakMap<Element, number>();
+/** How often each text was pressed back, in a post as it is on the page now. */
+let presses = new WeakMap<Element, Map<string, number>>();
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
-/** Posts whose translation the reader asked for. */
-const keptTranslated = new Set<string>();
+/** The texts whose translation the reader asked for, by post. */
+const keptTranslated = new Map<string, Set<PostText>>();
+/** The same for posts without an id, as some ads are. */
+let keptWithoutId = new WeakMap<Element, Set<PostText>>();
 
 /**
  * Shows what a post's author wrote when X shows a translation of it, by pressing X's own "Show
@@ -157,23 +165,28 @@ function stop(): void {
   retryTimer = undefined;
   presses = new WeakMap();
   keptTranslated.clear();
+  keptWithoutId = new WeakMap();
 }
 
 function showOriginals(roots: readonly ParentNode[]): void {
   // A translation arrives as several new nodes in one post, and each leads to the same button.
-  const buttons = new Set<HTMLElement>();
+  const buttons = new Map<HTMLElement, Element>();
   for (const root of roots) {
     for (const article of collectArticles(root, { includeClosest: true })) {
-      const found = originalButtons(article);
-      if (found.length === 0) continue;
-      if (!keptTranslated.has(postKey(article))) found.forEach((button) => buttons.add(button));
+      for (const button of originalButtons(article)) {
+        if (!keptTexts(article)?.has(textOf(button, article))) buttons.set(button, article);
+      }
     }
   }
   let pressed = false;
-  for (const button of buttons) {
-    const made = presses.get(button) ?? 0;
-    if (made >= MOST_PRESSES) continue;
-    presses.set(button, made + 1);
+  for (const [button, article] of buttons) {
+    // X can draw the button anew after each press, or use one again for the next post.
+    const key = `${postStatusId(article) ?? ""}:${textOf(button, article)}`;
+    const made = presses.get(article) ?? new Map<string, number>();
+    presses.set(article, made);
+    const times = made.get(key) ?? 0;
+    if (times >= MOST_PRESSES) continue;
+    made.set(key, times + 1);
     button.click();
     pressed = true;
   }
@@ -195,11 +208,17 @@ function originalButtons(article: Element): HTMLElement[] {
 function onReaderClick(event: MouseEvent): void {
   if (!event.isTrusted || !(event.target instanceof Element)) return;
   const control = event.target.closest(CONTROL);
-  const article = control && postOf(control);
-  if (!article || control.closest("[data-av-ui]")) return;
-  const key = postKey(article);
-  if (SHOW_ORIGINAL.has(plain(control.textContent ?? ""))) keptTranslated.delete(key);
-  else if (key && asksForTranslation(control, article)) keptTranslated.add(key);
+  const [article] = control ? collectArticles(control, { includeClosest: true }) : [];
+  if (!control || !article || control.closest("[data-av-ui]")) return;
+  const text = textOf(control, article);
+  if (SHOW_ORIGINAL.has(plain(control.textContent ?? ""))) keptTexts(article)?.delete(text);
+  else if (asksForTranslation(control, article)) {
+    const kept = keptTexts(article) ?? new Set();
+    const id = postStatusId(article);
+    if (id) keptTranslated.set(id, kept);
+    else keptWithoutId.set(article, kept);
+    kept.add(text);
+  }
 }
 
 /**
@@ -216,8 +235,14 @@ function asksForTranslation(control: Element, article: Element): boolean {
   return beside || control.previousElementSibling?.matches(POST_WORDS) === true;
 }
 
-function postKey(article: Element): string {
-  return postStatusId(article) ?? "";
+function keptTexts(article: Element): Set<PostText> | undefined {
+  const id = postStatusId(article);
+  return id ? keptTranslated.get(id) : keptWithoutId.get(article);
+}
+
+function textOf(control: Element, article: Element): PostText {
+  if (quotedPost(article)?.contains(control)) return "quote";
+  return control.closest(NOTE) ? "note" : "own";
 }
 
 function plain(text: string): string {

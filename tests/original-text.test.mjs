@@ -100,7 +100,13 @@ function installX({ client, words }) {
       : `<div data-testid="cellInnerDiv"><article data-testid="tweet"><div data-testid="User-Name"><a href="/alice">@alice</a></div>
           <a href="${status}"><time datetime="2025-03-13T01:44:34.000Z">2h</time></a><div class="own"></div>${bar}</article></div>`;
     item.querySelector(".own").append(box(id, state));
-    if (note) item.querySelector(".own").after(box(`${id}-note`, note));
+    if (note) {
+      const frame = document.createElement("div");
+      if (rebuilt) frame.innerHTML = '<a aria-label="Community note" href="/i/birdwatch/n/1900000000000000098"></a>';
+      else frame.dataset.testid = "birdwatch-pivot";
+      frame.append(box(`${id}-note`, note));
+      item.querySelector(".own").after(frame);
+    }
     if (quote) {
       const frame = document.createElement("div");
       frame.innerHTML = rebuilt
@@ -166,8 +172,8 @@ async function open(client, { on = true, words = ENGLISH, posts = [] } = {}) {
     requests,
     read: (fn, arg) => page.evaluate(fn, arg),
     shown: () => page.evaluate(() => x.shown()),
-    /** A real press by the reader, on a post's own translation button. */
-    press: (id) => page.locator(`#item-${id} .own button`).click()
+    /** A real press by the reader, on a post's own translation button or one inside it. */
+    press: (id, text) => page.locator(`#item-${id} .words`).and(page.locator(text ? `.words:has-text("${id}-${text}")` : ".own .words")).locator("button").click()
   };
 }
 
@@ -204,6 +210,74 @@ for (const client of ["rebuilt", "older"]) {
     await read(() => x.redraw("10"));
     await settle(page);
     assert.equal((await shown())[10], "original");
+    await page.close();
+  });
+
+  test(`${client} client: a post, the one it quotes and its note are each the reader's to translate`, async () => {
+    const { page, read, shown, press } = await open(client, { posts: [["10", "translated", { quote: "translated", note: "translated" }]] });
+    const state = async () => Object.values(await shown()).map((text) => text[0]).join("");
+    await settle(page);
+    const all = ["10", "10-quote", "10-note"];
+    const texts = Object.keys(await shown()).map((key) => all.indexOf(key));
+    // o is the original and t the translation, in the order post, quote, note.
+    const now = async () => {
+      await settleFully(page);
+      const found = await state();
+      return texts.map((_, index) => found[texts.indexOf(index)]).join("");
+    };
+    assert.equal(await now(), "ooo");
+    await press("10");
+    assert.equal(await now(), "too");
+    await press("10", "quote");
+    await press("10", "note");
+    assert.equal(await now(), "ttt");
+    await press("10", "quote");
+    assert.equal(await now(), "tot");
+    await read(() => x.redraw("10"));
+    assert.equal(await now(), "tot", "drawn again");
+    await press("10");
+    await press("10", "note");
+    await read(() => x.redraw("10"));
+    assert.equal(await now(), "ooo");
+    await page.close();
+  });
+
+  test(`${client} client: a translation stays on a post without a link of its own`, async () => {
+    const { page, read, shown, press } = await open(client, { on: false, posts: [["10"], ["11"]] });
+    await read(() => {
+      // As on an ad.
+      for (const node of document.querySelectorAll('a[href*="/status/"]')) node.remove();
+      for (const node of document.querySelectorAll("[data-href]")) node.removeAttribute("data-href");
+      aviary.settings.layout.showOriginalText = true;
+      aviary.pass();
+    });
+    await settle(page);
+    assert.deepEqual(await shown(), { 10: "original", 11: "original" });
+    await press("10");
+    await settleFully(page);
+    assert.deepEqual(await shown(), { 10: "translated", 11: "original" });
+    await press("10");
+    await read(() => x.arrive("10"));
+    await settleFully(page);
+    assert.deepEqual(await shown(), { 10: "original", 11: "original" });
+    await page.close();
+  });
+
+  test(`${client} client: a translation X keeps putting back isn't fought over for ever`, async () => {
+    const { page, read } = await open(client, { posts: [["10"]] });
+    await read(() => {
+      const box = document.querySelector("#item-10 .words");
+      new MutationObserver(() => {
+        if (x.shown()[10] !== "original") return;
+        x.original.set("10", false);
+        x.arrive("10");
+      }).observe(box, { childList: true });
+      x.original.set("10", false);
+      x.arrive("10");
+    });
+    await settleFully(page);
+    await settleFully(page);
+    assert.equal(await read(() => x.presses.length), 4);
     await page.close();
   });
 

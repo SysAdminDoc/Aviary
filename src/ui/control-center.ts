@@ -324,7 +324,8 @@ export interface ControlCenterOptions {
   searchBookmarks?: (query: string) => BookmarkRecord[];
   searchUnavailableCapturedPosts?: (query: string) => ExportRecord[];
   offlineSearch?: (query: string) => OfflineQueryHit[];
-  offlineSemanticSearch?: (query: string) => Promise<OfflineQueryHit[]>;
+  /** Without `ask`, nothing is sent: it answers from the last question, or by words alone. */
+  offlineSemanticSearch?: (query: string, ask: boolean) => Promise<OfflineQueryHit[]>;
   getCapturedMediaCount?: (query: string, filterKind?: "all" | "photo" | "video" | "thumbnail" | "audio" | "subtitle") => number;
   previewCapturedMediaBatch?: (
     query: string,
@@ -950,6 +951,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     bookmarkFilterUnavailable: false,
     libraryQuery: "",
     unifiedSemantic: false,
+    meaningQuestion: null,
     updateCheckTookLocalOnly: false,
     pendingFilterRuleImport: "",
     pendingFilterRulePreview: null,

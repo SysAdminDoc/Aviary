@@ -506,6 +506,112 @@ test("a ranking service that fails leaves the words' matches and says why", asyn
   assert.deepEqual(result.emptied, { results: "Try source:bookmarks, tag:reading, or has:media.", note: "" });
 });
 
+test("a search by meaning is sent once, for a question the reader typed and is looking at", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const hit = (text) => ({
+      document: { id: text, collection: "posts", account: "alice", text, tags: [], folder: null, capturedAt: "2026-08-21T00:00:00.000Z", mediaCount: 0 },
+      score: 1, matchedTerms: [], snippet: text, mode: "lexical"
+    });
+    let sent = [];
+    const known = new Set();
+    const panel = AviaryActions.mountControlCenter({
+      settings: AviaryActions.cloneSettings(AviaryActions.DEFAULT_SETTINGS),
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {},
+      offlineSearch: (query) => [hit(`words for ${query}`)],
+      offlineSemanticSearch: async (query, ask) => {
+        if (ask !== false) {
+          sent.push(query);
+          if (query === "refused") throw new Error("Embedding HTTP 401");
+          known.add(query);
+        }
+        return [hit(`${known.has(query) ? "meaning" : "words"} for ${query}`)];
+      }
+    });
+    const shadow = document.querySelector("#av-control-center").shadowRoot;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const nav = (id) => shadow.querySelector(`[data-av-section="${id}"]`).click();
+    const field = (start) => [...shadow.querySelectorAll('input[type="search"]')].find((input) => input.placeholder.startsWith(start));
+    const box = () => field("Search local library");
+    const type = (input, text) => {
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const shown = () => {
+      const row = box().closest(".av-row");
+      const note = row.querySelector('[role="status"]');
+      return `${/(words|meaning) for \w+/.exec(row.querySelector(".av-search-results").textContent)?.[0]}${note.hidden ? "" : ` (${note.textContent.slice(0, 32)})`}`;
+    };
+    // Longer than the pause it waits for the typing to stop.
+    const settled = async () => {
+      await wait(550);
+      const all = sent;
+      sent = [];
+      return [all, box() ? shown() : null];
+    };
+    const seen = {};
+    shadow.querySelector(".av-launcher").click();
+    nav("library");
+    shadow.querySelector('input[aria-label="Rank by meaning"]').click();
+    type(box(), "cats");
+    seen.typed = await settled();
+
+    // X adds posts behind the panel, and it's redrawn for each.
+    const flashed = new Set();
+    for (let pass = 0; pass < 5; pass += 1) {
+      panel.refresh();
+      await wait(0);
+      flashed.add(shown());
+    }
+    seen.redrawn = [...flashed, ...await settled()];
+    type(box(), "dogs");
+    panel.refresh();
+    seen.redrawnWhileTyping = await settled();
+    for (const word of ["z", "zo", "zoom"]) type(field("Search ads"), word);
+    type(field("Search ads"), "");
+    seen.settingsSearch = await settled();
+
+    // Gone before it was sent, so it waits until the reader is back.
+    nav("library");
+    type(box(), "birds");
+    nav("media");
+    seen.left = await settled();
+    nav("library");
+    seen.back = await settled();
+    type(box(), "fish");
+    panel.close();
+    seen.closed = (await settled())[0];
+    shadow.querySelector(".av-launcher").click();
+    seen.reopened = await settled();
+
+    type(box(), "refused");
+    seen.refused = await settled();
+    panel.refresh();
+    seen.refusedRedrawn = await settled();
+    // Trying again is the reader's to do.
+    for (let press = 0; press < 2; press += 1) shadow.querySelector('input[aria-label="Rank by meaning"]').click();
+    seen.retried = await settled();
+    panel.destroy();
+    return seen;
+  });
+  const failed = "words for refused (Searching by meaning didn't work)";
+  assert.deepEqual(result, {
+    typed: [["cats"], "meaning for cats"],
+    redrawn: ["meaning for cats", [], "meaning for cats"],
+    redrawnWhileTyping: [["dogs"], "meaning for dogs"],
+    settingsSearch: [[], "meaning for dogs"],
+    left: [[], null],
+    back: [["birds"], "meaning for birds"],
+    closed: [],
+    reopened: [["fish"], "meaning for fish"],
+    refused: [["refused"], failed],
+    refusedRedrawn: [[], failed],
+    retried: [["refused"], failed]
+  });
+});
+
 test("Library downloads use the visible query and keep it when the page is revisited", async () => {
   const result = await page.evaluate(async () => {
     document.body.replaceChildren();

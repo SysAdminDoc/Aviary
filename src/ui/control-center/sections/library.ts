@@ -3,9 +3,32 @@ import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../p
 import { explainServiceError } from "../../../features/integrations/service-error.ts";
 import { isHandlelessMirroredBookmark, isUnavailableBookmark } from "../../../features/library/bookmarks.ts";
 import { lineLimits } from "../line-limits.ts";
-import type { PanelContext } from "../panel-context.ts";
+import type { MeaningQuestion, PanelContext } from "../panel-context.ts";
 
 const TYPING_PAUSE_MS = 400;
+
+/** Sends one question when the typing stops, or keeps it until the reader is back at the search. */
+async function askByMeaning(ctx: PanelContext, question: MeaningQuestion, pause: number): Promise<void> {
+  question.stage = "asking";
+  if (pause > 0) {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, pause);
+    });
+  }
+  if (ctx.state.meaningQuestion !== question) return;
+  if (!question.redraw) {
+    question.stage = "held";
+    return;
+  }
+  try {
+    await ctx.options.offlineSemanticSearch!(question.query, true);
+  } catch (error) {
+    ctx.options.onError("Search by meaning failed", error);
+    question.failure = error instanceof Error ? error.message : String(error);
+  }
+  question.stage = "answered";
+  if (ctx.state.meaningQuestion === question) question.redraw?.();
+}
 
 export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   const rows: HTMLElement[] = [];
@@ -451,10 +474,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       note.hidden = text.length === 0;
     };
 
-    const renderUnified = async (pause = 0): Promise<void> => {
+    /** Runs each time X's page has the panel redrawn, so it only shows what's known already. */
+    const showResults = async (): Promise<void> => {
       const sequence = ++searchSequence;
       const query = input.value.trim();
-      ctx.state.libraryQuery = input.value;
       updateMediaCount();
       say("");
       if (query.length === 0) {
@@ -464,40 +487,43 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         return;
       }
       showMatches(ctx.options.offlineSearch!(query));
-      if (!ctx.state.unifiedSemantic || !ctx.options.offlineSemanticSearch) return;
-      say(ctx.t("Searching…"));
-      // Each question to the service can cost money, so it waits until the typing stops.
-      if (pause > 0) {
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, pause);
-        });
-        if (sequence !== searchSequence) return;
-      }
-      try {
-        const matches = await ctx.options.offlineSemanticSearch(query);
-        if (sequence !== searchSequence) return;
-        showMatches(matches);
-        say("");
-      } catch (error) {
-        ctx.options.onError("Search by meaning failed", error);
-        if (sequence !== searchSequence) return;
+      const question = ctx.state.meaningQuestion;
+      if (!question) return;
+      if (question.stage !== "answered") {
+        say(ctx.t("Searching…"));
+      } else if (question.failure !== undefined) {
         say(ctx.formatCopy(ctx.t("Searching by meaning didn't work, so only words were matched. {error}"), {
-          error: explainServiceError(ctx.t, error instanceof Error ? error.message : String(error))
+          error: explainServiceError(ctx.t, question.failure)
         }));
+      } else {
+        const matches = await ctx.options.offlineSemanticSearch!(question.query, false);
+        if (sequence === searchSequence) showMatches(matches);
       }
     };
+    const search = (pause = 0): void => {
+      ctx.state.libraryQuery = input.value;
+      const query = input.value.trim();
+      const byMeaning = query.length > 0 && ctx.state.unifiedSemantic && ctx.options.offlineSemanticSearch;
+      const question: MeaningQuestion | null = byMeaning ? { query, stage: "asking", redraw: showResults } : null;
+      ctx.state.meaningQuestion = question;
+      void showResults();
+      if (question) void askByMeaning(ctx, question, pause);
+    };
 
-    input.addEventListener("input", () => void renderUnified(TYPING_PAUSE_MS));
+    input.addEventListener("input", () => search(TYPING_PAUSE_MS));
     semanticToggle.addEventListener("change", () => {
       ctx.state.unifiedSemantic = semanticToggle.checked;
-      void renderUnified();
+      search();
     });
-    updateMediaCount();
-    if (ctx.state.libraryQuery.trim().length > 0) {
-      void renderUnified();
-    } else {
-      results.append(ctx.el("div", "av-row-description", ctx.t("Try source:bookmarks, tag:reading, or has:media.")));
+    const unanswered = ctx.state.meaningQuestion;
+    if (unanswered) {
+      unanswered.redraw = showResults;
+      if (unanswered.stage === "held") void askByMeaning(ctx, unanswered, TYPING_PAUSE_MS);
     }
+    ctx.registerCleanup(() => {
+      if (ctx.state.meaningQuestion?.redraw === showResults) ctx.state.meaningQuestion.redraw = null;
+    });
+    void showResults();
     row.append(copy, input, libraryTools, note, results);
     rows.push(row);
     if (mediaReviewPanel) rows.push(mediaReviewPanel);

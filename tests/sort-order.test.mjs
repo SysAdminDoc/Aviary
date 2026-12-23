@@ -519,6 +519,34 @@ test("a search opened from another site is on Latest again after Back and Forwar
   await page.close();
 });
 
+test("Forward from another site keeps the pages the reader had opened after the search", async () => {
+  const { page, read, go, start } = await open("rebuilt", "/home", { searchLatest: true, replyOrder: "recent" });
+  await page.goto("https://example.com/");
+  await page.goto("https://x.com/search?q=dogs");
+  await start();
+  await onTab(page, "Latest");
+  await go(POST);
+  await inOrder(page, "recent");
+  await settle(page);
+  for (const where of [/f=live/, /^https:\/\/example\.com\/$/]) {
+    await page.goBack();
+    await page.waitForURL(where);
+    await settle(page);
+  }
+  await page.goForward();
+  await page.waitForURL(/x\.com/);
+  await start();
+  await onTab(page, "Latest");
+  await settle(page);
+  assert.equal(await read(() => navigation.currentEntry.index + 3), await read(() => navigation.entries().length), "the post and its order are still ahead");
+  await page.goForward();
+  await inOrder(page, "recent");
+  await settle(page);
+  assert.equal(await read(() => location.pathname), POST);
+  assert.equal(await read(() => navigation.currentEntry.index + 1), await read(() => navigation.entries().length));
+  await page.close();
+});
+
 for (const [name, to, layout, where] of [
   ["a search", "/search?q=cats", { searchLatest: true }, () => x.selected()],
   ["a post", POST, { replyOrder: "recent" }, () => x.shownOrder()]

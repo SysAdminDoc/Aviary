@@ -33,12 +33,23 @@ export interface LineProblem {
   text: string;
 }
 
+/** A library search the reader typed for the ranking service, which can charge for each one. */
+export interface MeaningQuestion {
+  query: string;
+  /** "held" when the reader left before it was sent. */
+  stage: "asking" | "held" | "answered";
+  failure?: string;
+  /** Draws it in the search row that's on the page now, if there is one. */
+  redraw: (() => void) | null;
+}
+
 export interface PanelState {
   bookmarkQuery: string;
   bookmarkReviewHandleless: boolean;
   bookmarkFilterUnavailable: boolean;
   libraryQuery: string;
   unifiedSemantic: boolean;
+  meaningQuestion: MeaningQuestion | null;
   /** "Tell me about new versions" is what turned Local-only mode off, so undoing it puts that back. */
   updateCheckTookLocalOnly: boolean;
   pendingFilterRuleImport: string;
