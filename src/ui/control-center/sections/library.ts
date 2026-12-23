@@ -803,16 +803,19 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
     if (ctx.options.clearBookmarks) {
       rows.push(
-        ctx.confirmActionRow("Clear local bookmarks", "Deletes every saved post in this profile.", async () => {
-          try {
-            await ctx.options.clearBookmarks!();
-            ctx.setStatus("Bookmarks cleared.");
-            ctx.render();
-          } catch (error) {
-            ctx.options.onError("Could not clear bookmarks", error);
-            ctx.setStatus("Couldn't clear bookmarks.");
-          }
-        })
+        ctx.restWhenEmpty(
+          ctx.confirmActionRow("Clear local bookmarks", "Deletes every saved post in this profile.", async () => {
+            try {
+              await ctx.options.clearBookmarks!();
+              ctx.setStatus("Bookmarks cleared.");
+              ctx.render();
+            } catch (error) {
+              ctx.options.onError("Could not clear bookmarks", error);
+              ctx.setStatus("Couldn't clear bookmarks.");
+            }
+          }),
+          status.total === 0
+        )
       );
     }
   }
@@ -992,15 +995,18 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearUserNotes) {
     rows.push(
-      ctx.confirmActionRow("Clear all account notes", "Deletes every account note.", async () => {
-        try {
-          await ctx.options.clearUserNotes!();
-          await ctx.save("Account notes cleared.");
-        } catch (error) {
-          ctx.options.onError("Could not clear account notes", error);
-          ctx.setStatus("Couldn't clear notes.");
-        }
-      })
+      ctx.restWhenEmpty(
+        ctx.confirmActionRow("Clear all account notes", "Deletes every account note.", async () => {
+          try {
+            await ctx.options.clearUserNotes!();
+            await ctx.save("Account notes cleared.");
+          } catch (error) {
+            ctx.options.onError("Could not clear account notes", error);
+            ctx.setStatus("Couldn't clear notes.");
+          }
+        }),
+        ctx.options.getUserNotes !== undefined && Object.keys(ctx.options.getUserNotes()).length === 0
+      )
     );
   }
 

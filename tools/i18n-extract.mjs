@@ -38,7 +38,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const write = process.argv.includes("--write");
 const check = process.argv.includes("--check");
-const LITERAL_RE = /^\s+\w+: "((?:[^"\\]|\\.)*)",?$/gm;
+const LITERAL_RE = /^\s+(?:\w+|"(?:[^"\\]|\\.)*"): "((?:[^"\\]|\\.)*)",?$/gm;
 const abs = (p) => path.resolve(root, p).replace(/\\/g, "/");
 
 const temp = await mkdtemp(path.join(tmpdir(), "aviary-i18n-"));
@@ -351,7 +351,16 @@ const dropped = a.strings.filter((s) => !inB.has(s) || endonyms.has(s));
 const src = (await readUiSources()).join("\n");
 const statusLiterals = harvestStatusLiterals(src);
 // Copy inside rows a render cannot reach (see harvestPanelLiterals).
-const panelLiterals = harvestPanelLiterals(src);
+const panelLiterals = [
+  ...harvestPanelLiterals(src),
+  // The short word on each action button is looked up by its row's label, so no literal scan sees
+  // it, and a row the stub never draws left "Open" and "Forget" in English everywhere.
+  ...harvestCopyMap(src, "const ACTION_BUTTON_LABELS: Record<string, string> = {", "\n};"),
+  // Selector health only names what's missing, so the panel the extractor mounts shows none of these.
+  ...harvestCopyMap(src, "const PAGE_PART_NAMES: Record<string, string> = {", "\n};"),
+  ...harvestCopyMap(src, "const AFFECTED_FEATURE_NAMES: Record<string, string> = {", "\n};"),
+  ...harvestCopyMap(src, "const ROUTE_NAMES: Record<RouteSurface, string> = {", "\n};")
+];
 
 // Features that inject into the timeline translate through `ft(ctx, "…")`. They never render
 // inside the panel, so no amount of mounting finds them -- they are harvested from source, like
@@ -395,12 +404,12 @@ const viewerLiterals = [
  * catalog string like any other; without this harvest the sync step, which rewrites the catalog in
  * manifest order, would silently drop every one of them.
  */
-function harvestCopyMap(source, marker) {
+function harvestCopyMap(source, marker, end = "} as const;") {
   const start = source.indexOf(marker);
   if (start === -1) {
     throw new Error(`${marker} was not found; the export i18n harvest is broken`);
   }
-  const block = source.slice(start, source.indexOf("} as const;", start));
+  const block = source.slice(start, source.indexOf(end, start));
   const literals = [];
   for (const match of block.matchAll(LITERAL_RE)) {
     literals.push(JSON.parse('"' + match[1] + '"'));
@@ -744,6 +753,10 @@ function harvestPanelLiterals(source) {
   // reach -- Pause, Resume and Stop during a running cleanup -- was invisible to both the render and
   // the literal scan, and a renamed one shipped in English with the check still passing.
   for (const match of source.matchAll(/\bbutton\(\s*"((?:[^"\\]|\\.)*)"/g)) {
+    found.push(JSON.parse(`"${match[1]}"`));
+  }
+  // A text field's own button is named in its last argument, after the callback and the mode.
+  for (const match of source.matchAll(/"action",\s*"((?:[^"\\]|\\.)*)"\s*\)/g)) {
     found.push(JSON.parse(`"${match[1]}"`));
   }
   // And the sentence under the label, for every helper whose second argument *is* the

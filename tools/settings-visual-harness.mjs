@@ -600,9 +600,9 @@ async function normalizeDynamicText(page) {
     const shadow = document.querySelector("#av-control-center")?.shadowRoot;
     if (!shadow) return;
     const fixedRows = new Map([
-      ["Storage", "IndexedDB · 0 B used · 9.8 GiB available\nKept: the browser won't clear this library to reclaim space."],
-      ["Last selector transition", "healthy · home · Aug 13, 2026, 12:00 PM"],
-      ["Ad observations", "home · Aug 13, 2026, 12:00 PM"],
+      ["Storage", "IndexedDB · 0 B used · 9.8 GB available\nKept: the browser won't clear this library to reclaim space."],
+      ["Last selector transition", "Healthy · Home · Aug 13, 2026, 12:00 PM"],
+      ["Ad observations", "Home · Aug 13, 2026, 12:00 PM"],
       ["Saved ad observations", "1"]
     ]);
     for (const row of Array.from(shadow.querySelectorAll(".av-row"))) {

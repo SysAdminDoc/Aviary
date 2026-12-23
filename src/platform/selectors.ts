@@ -236,7 +236,7 @@ export const SURFACE_SELECTORS: SurfaceSelector[] = [
     fallback: 'article[data-testid="tweet"] a[role="link"] time',
     churnRisk: "Medium",
     note: "Handle extraction for notes, colours, whitelists and filter rules.",
-    feature: "Account notes, colours, handle rules"
+    feature: "Account notes, colors, handle rules"
   },
   {
     surface: "Video component",
@@ -385,7 +385,7 @@ const SELECTOR_FEATURE_IDS: Record<string, readonly string[]> = {
     "composer.snippets"
   ],
   "Hide engagement counts": ["appearance.theme"],
-  "Account notes, colours, handle rules": ["library.userNotes", "filtering.engine"],
+  "Account notes, colors, handle rules": ["library.userNotes", "filtering.engine"],
   "Video playback preferences": ["performance.videoPlayback", "performance.pauseOffscreenVideo"],
   "Hide trends": ["layout.declutter"],
   "Sidebar declutter": ["layout.declutter"],

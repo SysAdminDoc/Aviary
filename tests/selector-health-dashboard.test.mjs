@@ -134,22 +134,22 @@ test("Trust shows current selector matches and clears a required-surface warning
   assert.equal(result.initial.snapshot.state, "healthy");
   assert.equal(result.initial.snapshot.requiredMatched, result.initial.snapshot.required);
   assert.equal(result.initial.snapshot.surfaces.find((item) => item.surface === "Grok").relevance, "optional");
-  assert.match(result.initial.summary, /Healthy · home/);
+  assert.match(result.initial.summary, /Healthy · Home/);
   const matched = result.initial.snapshot.surfaces.filter((item) => item.relevance !== "inapplicable" && item.matched === "stable").length;
   assert.ok(matched > 0);
   assert.match(result.initial.matches, new RegExp(`^${matched} as expected · `));
 
   assert.equal(result.degraded.snapshot.state, "degraded");
   assert.deepEqual(result.degraded.snapshot.missingRequired, ["Primary column"]);
-  assert.match(result.degraded.summary, /Degraded · home/);
-  assert.equal(result.degraded.missing, "Primary column");
-  assert.match(result.degraded.affected, /Boot and timeline scope/);
+  assert.match(result.degraded.summary, /Degraded · Home/);
+  assert.equal(result.degraded.missing, "Main column");
+  assert.match(result.degraded.affected, /Startup and timeline/);
   assert.equal(result.degraded.snapshot.lastTransition.from, "healthy");
   assert.equal(result.degraded.snapshot.lastTransition.to, "degraded");
 
   assert.equal(result.restored.snapshot.state, "healthy");
   assert.equal(result.restored.missing, "None");
-  assert.match(result.restored.summary, /Healthy · home/);
+  assert.match(result.restored.summary, /Healthy · Home/);
   assert.equal(result.restored.snapshot.lastTransition.from, "degraded");
   assert.equal(result.restored.snapshot.lastTransition.to, "healthy");
 });
@@ -291,8 +291,8 @@ test("a renamed post action bar signals once, opens Trust, and copies a content-
   assert.equal(result.firstDegraded.launcherState, "degraded");
   assert.match(result.firstDegraded.toast, /Selector health/);
   assert.equal(result.secondDegraded.toastHosts, 1);
-  assert.equal(result.secondDegraded.missing, "Post actions");
-  assert.match(result.secondDegraded.affected, /Media buttons, AI menu, composer snippets/);
+  assert.equal(result.secondDegraded.missing, "Post buttons");
+  assert.match(result.secondDegraded.affected, /Download buttons, AI button and snippets/);
   assert.equal(result.secondDegraded.copyButtons, 1);
   assert.match(result.report, new RegExp(`^Build: ${PACKAGE_VERSION.replace(/\./g, "\\.")}$`, "m"));
   assert.match(result.report, /^Aviary selector break report$/m);

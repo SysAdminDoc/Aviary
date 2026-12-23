@@ -1269,6 +1269,12 @@ label.av-row:hover {
   color-scheme: dark;
 }
 
+/* A template, a rule or an address reads left to right even in an Arabic panel. Each line takes its
+   direction from its own text. */
+:host([dir="rtl"]) :is(.av-textarea, .av-text-input) {
+  unicode-bidi: plaintext;
+}
+
 .av-textarea:hover:not(:disabled),
 .av-text-input:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--av-page-accent, var(--av-accent)) 44%, var(--av-border));
@@ -2076,6 +2082,7 @@ input[type="checkbox"]:disabled {
 
 .av-status::before {
   content: "";
+  flex: 0 0 7px;
   width: 7px;
   height: 7px;
   border-radius: 0;
@@ -2299,11 +2306,18 @@ input[type="checkbox"]:disabled {
 
   .av-preset-card {
     grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 14px;
   }
 
+  .av-preset-card > .av-button {
+    grid-area: 1 / 2;
+  }
+
+  /* Under the description, past the icon. */
   .av-preset-highlights {
     grid-column: 1 / -1;
     justify-content: flex-start;
+    padding-inline-start: 38px;
   }
 
 }
@@ -2316,8 +2330,23 @@ input[type="checkbox"]:disabled {
   .av-row-stack:has(> .av-file-input),
   .av-row-stack:has(> .av-text-input):has(> .av-button, > .av-inline-controls),
   .av-row-stack:has(> .av-file-input):has(> .av-button, > .av-inline-controls),
-  .av-row-stack:has(> .av-textarea):has(> .av-button) {
+  .av-row-stack:has(> .av-textarea):has(> .av-button),
+  .av-row-stack.av-bookmark-search:has(> .av-text-input),
+  .av-rule-set-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A field and its one button share a line. A list's button goes under the box. */
+  .av-row-stack:has(> :is(.av-text-input, .av-file-input)):has(> .av-button, > .av-field-actions) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .av-row-stack:has(> :is(.av-text-input, .av-file-input)):has(> .av-button, > .av-field-actions) > .av-row-copy {
+    grid-column: 1 / -1;
+  }
+
+  .av-row-stack:has(> .av-textarea) > .av-button {
+    justify-self: start;
   }
 
   .av-text-input[type="number"] {
@@ -2354,9 +2383,11 @@ input[type="checkbox"]:disabled {
     min-height: 48px;
   }
 
+  /* Sized by its insets, not by viewport units: 100vw counts the page's scrollbar. */
   .av-panel {
-    width: min(420px, calc(100vw - 16px));
-    height: min(86vh, calc(100vh - 60px));
+    width: auto;
+    height: auto;
+    margin: 8px;
   }
 
   .av-panel-header {
@@ -2471,13 +2502,9 @@ input[type="checkbox"]:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .av-preset-card,
   .av-row-readonly {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .av-preset-highlights {
-    grid-column: auto;
+    row-gap: 2px;
   }
 
   .av-library-media-actions {
@@ -2489,34 +2516,79 @@ input[type="checkbox"]:disabled {
     text-align: start;
   }
 
-  .av-row,
-  .av-preset-card {
-    min-height: 76px;
-  }
 }
 
-@media (max-width: 420px) {
+/* A phone, or a window about as narrow. The panel fills it like the dialogs do at the same width. */
+@media (max-width: 640px) {
+  .av-panel {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  /* Text on one side, its switch or button on the other, as on a wide panel. Only a field that
+     needs the width goes under its text. */
   .av-row {
+    column-gap: 14px;
+  }
+
+  .av-row:not(.av-row-stack) > .av-row-copy {
+    flex: 1 1 0;
+  }
+
+  .av-row:not(.av-row-stack):has(> .av-select, > .av-text-input) {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
-  .av-row > .av-button,
+  .av-row:not(.av-row-stack):has(> .av-select, > .av-text-input) > .av-row-copy {
+    flex: 0 0 auto;
+  }
+
   .av-row > .av-select,
-  .av-row > .av-text-input,
-  .av-row > .av-toggle-control {
-    align-self: flex-start;
+  .av-row > .av-text-input:not([type="number"]) {
+    width: 100%;
     max-width: 100%;
   }
 
-  .av-row > .av-select {
-    width: 100%;
+  .av-row-stack {
+    gap: 10px;
+  }
+
+  .av-row-stack > .av-row-copy {
+    padding-inline-end: 0;
+  }
+
+  .av-row:not(.av-row-stack) > :is(.av-button, .av-inline-controls) {
+    flex: 0 1 auto;
+    max-width: 48%;
+  }
+
+  /* Asking to confirm shows two buttons, one of them carrying the whole action name. */
+  .av-row[data-av-confirm-armed] {
+    flex-wrap: wrap;
+  }
+
+  .av-row[data-av-confirm-armed] > .av-row-copy {
+    flex-basis: 100%;
+  }
+
+  .av-row[data-av-confirm-armed] > .av-inline-controls {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  .av-row[data-av-confirm-armed] > .av-inline-controls > .av-confirm-button {
+    flex: 1 1 auto;
   }
 
   .av-inline-controls {
-    width: 100%;
     flex-wrap: wrap;
+  }
+
+  .av-row-stack > .av-inline-controls:not(.av-field-actions) {
+    width: 100%;
   }
 
   .av-inline-controls .av-text-input {
@@ -2524,8 +2596,8 @@ input[type="checkbox"]:disabled {
     min-width: 0;
   }
 
-  .av-inline-controls .av-button {
-    flex: 1 1 100%;
+  .av-row-stack > .av-inline-controls > .av-button {
+    flex: 1 1 auto;
   }
 
   .av-cleanup-buttons {
@@ -2542,12 +2614,19 @@ input[type="checkbox"]:disabled {
   }
 
   .av-transaction-bar {
-    flex-direction: column;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    padding-block-end: max(9px, env(safe-area-inset-bottom, 0px));
   }
 
-  .av-transaction-actions {
-    justify-content: flex-end;
+  .av-transaction-status {
+    display: contents;
+  }
+
+  .av-transaction-hint {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 

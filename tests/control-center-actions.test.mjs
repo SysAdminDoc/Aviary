@@ -59,6 +59,7 @@ test("rejected Control Center actions report failure and re-enable their buttons
     };
     const integrationStatus = {
       aria2: { enabled: true, configured: true },
+      ytDlp: { enabled: true, configured: true },
       bluesky: { enabled: true, configured: true },
       mastodon: { enabled: true, configured: true },
       ai: { enabled: true, configured: true },
@@ -684,7 +685,8 @@ test("snapshot capture and clear refresh the count while preserving action focus
     const afterClear = {
       count: readCount() ?? null,
       empty: [...shadow.querySelectorAll(".av-row")].some((row) => row.dataset.avLabel === "No snapshots yet"),
-      focus: shadow.activeElement?.getAttribute("aria-label"),
+      clearOff: shadow.querySelector('[data-av-action="Clear all snapshots"]').disabled,
+      focus: shadow.activeElement?.className,
       status: shadow.querySelector(".av-status").textContent
     };
     panel.destroy();
@@ -696,7 +698,9 @@ test("snapshot capture and clear refresh the count while preserving action focus
   assert.match(result.afterCapture.status, /Captured 3 followers/);
   assert.equal(result.afterClear.count, null, "an empty store has no count to show");
   assert.equal(result.afterClear.empty, true, "and says how to make the first snapshot instead");
-  assert.equal(result.afterClear.focus, "Clear all snapshots");
+  // Nothing is left to clear, so the button is off and the page's heading takes focus.
+  assert.equal(result.afterClear.clearOff, true);
+  assert.equal(result.afterClear.focus, "av-section-title");
   assert.equal(result.afterClear.status, "Snapshots cleared.");
 });
 

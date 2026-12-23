@@ -254,34 +254,14 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.resumePendingMediaJobs) {
     rows.push(
-      ctx.actionRow("Resume queued media", "Picks up downloads left over from last time.", async () => {
-        const result = await ctx.options.resumePendingMediaJobs!();
-        ctx.render();
-        ctx.setStatusCopy(
-          result.cancelled
-            ? "Queued media recovery cancelled after {downloaded} saved, {started} still running, and {opened} opened."
-            : "Queued media recovery finished: {downloaded} saved · {started} running · {opened} opened · {failed} failed.",
-          {
-            downloaded: result.downloaded,
-            started: result.started,
-            opened: result.opened,
-            failed: result.failed
-          }
-        );
-      },
-      "The queued downloads couldn't be resumed. Grant download access on the Aviary permissions page, then try again.")
-    );
-  }
-  if (ctx.options.retryFailedMediaJobs) {
-    rows.push(
-      ctx.actionRow("Retry failed media", "Tries every failed or cancelled download again.", async () => {
-        const result = await ctx.options.retryFailedMediaJobs!();
-        ctx.render();
-        if (result.total === 0) {
-          ctx.setStatus("No failed downloads to retry.");
-        } else {
+      ctx.restWhenEmpty(
+        ctx.actionRow("Resume queued media", "Picks up downloads left over from last time.", async () => {
+          const result = await ctx.options.resumePendingMediaJobs!();
+          ctx.render();
           ctx.setStatusCopy(
-            "Media retry finished: {downloaded} saved · {started} running · {opened} opened · {failed} failed.",
+            result.cancelled
+              ? "Queued media recovery cancelled after {downloaded} saved, {started} still running, and {opened} opened."
+              : "Queued media recovery finished: {downloaded} saved · {started} running · {opened} opened · {failed} failed.",
             {
               downloaded: result.downloaded,
               started: result.started,
@@ -289,9 +269,35 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
               failed: result.failed
             }
           );
-        }
-      },
-      "The failed downloads couldn't be retried. Grant download access on the Aviary permissions page, then try again.")
+        },
+        "The queued downloads couldn't be resumed. Grant download access on the Aviary permissions page, then try again."),
+        status !== undefined && (status.queued ?? 0) + (status.paused ?? 0) === 0
+      )
+    );
+  }
+  if (ctx.options.retryFailedMediaJobs) {
+    rows.push(
+      ctx.restWhenEmpty(
+        ctx.actionRow("Retry failed media", "Tries every failed or cancelled download again.", async () => {
+          const result = await ctx.options.retryFailedMediaJobs!();
+          ctx.render();
+          if (result.total === 0) {
+            ctx.setStatus("No failed downloads to retry.");
+          } else {
+            ctx.setStatusCopy(
+              "Media retry finished: {downloaded} saved · {started} running · {opened} opened · {failed} failed.",
+              {
+                downloaded: result.downloaded,
+                started: result.started,
+                opened: result.opened,
+                failed: result.failed
+              }
+            );
+          }
+        },
+        "The failed downloads couldn't be retried. Grant download access on the Aviary permissions page, then try again."),
+        status !== undefined && status.failed + (status.cancelled ?? 0) === 0
+      )
     );
   }
 
@@ -342,15 +348,18 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearMediaHistory) {
     rows.push(
-      ctx.confirmActionRow("Clear download history", "Forgets what you've downloaded, so the same file can be saved again.", async () => {
-        try {
-          await ctx.options.clearMediaHistory?.();
-          await ctx.save("History cleared.");
-        } catch (error) {
-          ctx.options.onError("Could not clear download history", error);
-          ctx.setStatus("Couldn't clear history.");
-        }
-      })
+      ctx.restWhenEmpty(
+        ctx.confirmActionRow("Clear download history", "Forgets what you've downloaded, so the same file can be saved again.", async () => {
+          try {
+            await ctx.options.clearMediaHistory?.();
+            await ctx.save("History cleared.");
+          } catch (error) {
+            ctx.options.onError("Could not clear download history", error);
+            ctx.setStatus("Couldn't clear history.");
+          }
+        }),
+        status?.historySize === 0
+      )
     );
   }
 

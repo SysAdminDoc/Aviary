@@ -168,14 +168,16 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   }
   const profile = ctx.options.getProfileStatus?.();
   if (profile) {
+    // Only the starter profile has a name of ours to translate. The rest were typed by someone.
+    const profileName = (label: string): string => (label === "Offline library" ? ctx.t("Offline library") : label);
     rows.splice(
       2,
       0,
-      ctx.dataRow("Active profile", `${profile.activeLabel} · ${profile.activeId}`),
+      ctx.dataRow("Active profile", profileName(profile.activeLabel)),
       ctx.selectRow(
         "Switch profile",
         profile.activeId,
-        profile.profiles.map((entry) => [entry.id, `${entry.label} (${entry.kind})`] as [string, string]),
+        profile.profiles.map((entry) => [entry.id, profileName(entry.label)] as [string, string]),
         async (profileId) => {
           if (!ctx.options.switchProfile) return;
           try {
@@ -1191,15 +1193,18 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearSemanticIndex) {
     rows.push(
-      ctx.confirmActionRow("Clear semantic index", "Deletes the index. Your captured posts stay.", async () => {
-        try {
-          await ctx.options.clearSemanticIndex!();
-          await ctx.save("Semantic index cleared.");
-        } catch (error) {
-          ctx.options.onError("Could not clear semantic index", error);
-          ctx.setStatus("Couldn't clear semantic index.");
-        }
-      })
+      ctx.restWhenEmpty(
+        ctx.confirmActionRow("Clear semantic index", "Deletes the index. Your captured posts stay.", async () => {
+          try {
+            await ctx.options.clearSemanticIndex!();
+            await ctx.save("Semantic index cleared.");
+          } catch (error) {
+            ctx.options.onError("Could not clear semantic index", error);
+            ctx.setStatus("Couldn't clear semantic index.");
+          }
+        }),
+        status?.semanticSearch.indexed === 0
+      )
     );
   }
 
@@ -1237,6 +1242,12 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       });
     const lines = [
       integrationLine("Aria2", status.aria2.enabled, status.aria2.configured, missingEndpoint),
+      integrationLine(
+        "yt-dlp",
+        status.ytDlp.enabled,
+        status.ytDlp.configured,
+        integrations.ytDlp.endpoint.length === 0 ? missingEndpoint : missingCredentials
+      ),
       integrationLine("Bluesky", status.bluesky.enabled, status.bluesky.configured, missingCredentials),
       integrationLine("Mastodon", status.mastodon.enabled, status.mastodon.configured, missingCredentials),
       integrationLine("AI", status.ai.enabled, status.ai.configured, missingKeyModel),
@@ -1584,15 +1595,18 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearAuditLog) {
     rows.push(
-      ctx.confirmActionRow("Clear action log", "Deletes every entry in the action log.", async () => {
-        try {
-          await ctx.options.clearAuditLog!();
-          await ctx.save("Action log cleared.");
-        } catch (error) {
-          ctx.options.onError("Could not clear audit log", error);
-          ctx.setStatus("Couldn't clear the action log.");
-        }
-      })
+      ctx.restWhenEmpty(
+        ctx.confirmActionRow("Clear action log", "Deletes every entry in the action log.", async () => {
+          try {
+            await ctx.options.clearAuditLog!();
+            await ctx.save("Action log cleared.");
+          } catch (error) {
+            ctx.options.onError("Could not clear audit log", error);
+            ctx.setStatus("Couldn't clear the action log.");
+          }
+        }),
+        ctx.options.getAuditSize?.() === 0
+      )
     );
   }
 

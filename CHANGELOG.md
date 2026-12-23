@@ -18,6 +18,8 @@
 - **"Copy links" is now "Copy media links".** In Japanese, Korean and Chinese it had the same name as the separate "Copy link" button beside it.
 - **Connection errors tell you what to do.** When your AI provider, Bluesky, Mastodon or Aria2 turns a request down, you get a sentence in your language, like "Your key or password was refused. Check it in Connections." It used to be "HTTP 401". If a thread stopped partway, it says how much already went out.
 - **A filter rule with a mistake says so.** The line number and a fix show right under the box, in your language, even while filters are off. It used to say "saved" and then never match anything.
+- **Settings fit a phone.** The panel fills a small screen, each switch stays beside its label, and long lists of buttons wrap instead of squeezing the text. Between a phone and a full window, fields keep their button on the same line.
+- **Buttons rest when there's nothing to do.** Clear, retry, resume and undo buttons are off until they'd change something, so an empty list doesn't offer to clear itself.
 - **A shorter extension options page.** Each permission says what it's for in a sentence, and the troubleshooting tools sit apart from the permissions.
 
 ### Fixed
@@ -29,6 +31,8 @@
 - **Catch up's time choices are translated.** They stayed in English in every language.
 - **The "Aviary didn't start" notice follows light mode.** It was always a dark box, even on a white page.
 - **A typo in Account notes can't delete a note.** A line that lost its colon was skipped when you saved, and the note it held went with it. Now the save waits and tells you which line to fix. Lists also say when they're too long to save in full, where the extra lines used to disappear quietly.
+- **A settings page opens at its top.** Switching pages kept the old scroll position, so a long page could open halfway down. Changing a setting still leaves you where you were.
+- **The other nine languages caught up.** About 270 descriptions still translated the older, more technical text, and a handful of buttons and status rows were in English everywhere.
 - **Counts and sizes read properly.** One item is "1 entry", not "1 entries", dates show in your language, and a large storage limit shows in GB instead of a six-digit MB figure. AI limits are set in KB now, not raw bytes.
 - **"Reset all preferences" says what it clears.** It has always removed saved API keys and passwords, but the text didn't mention that.
 - **Delete X activity won't delete a post it couldn't save first.** When "Keep a copy before deleting" was on and the copy failed to save, the post was deleted anyway. The run now skips that post and tells you. If Saved posts is full, the run pauses so you can export or clear some room, and trimming the library never drops a copy of a post you've already deleted from X.

@@ -14,8 +14,7 @@ import type { PanelContext } from "../panel-context.ts";
 const ARCHIVE_LAYOUT_LABELS: Record<string, string> = {
   current: "tweets.js",
   "tweet-js": "tweet.js",
-  grailbird: "Grailbird",
-  unknown: "unrecognised"
+  grailbird: "Grailbird"
 };
 
 export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
@@ -114,15 +113,18 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearSnapshots) {
     rows.push(
-      ctx.confirmActionRow("Clear all snapshots", "Deletes every saved snapshot.", async () => {
-        try {
-          await ctx.options.clearSnapshots!();
-          await ctx.save("Snapshots cleared.");
-        } catch (error) {
-          ctx.options.onError("Could not clear snapshots", error);
-          ctx.setStatus("Couldn't clear snapshots.");
-        }
-      })
+      ctx.restWhenEmpty(
+        ctx.confirmActionRow("Clear all snapshots", "Deletes every saved snapshot.", async () => {
+          try {
+            await ctx.options.clearSnapshots!();
+            await ctx.save("Snapshots cleared.");
+          } catch (error) {
+            ctx.options.onError("Could not clear snapshots", error);
+            ctx.setStatus("Couldn't clear snapshots.");
+          }
+        }),
+        ctx.options.getSnapshotStatus?.().total === 0
+      )
     );
   }
 
@@ -254,7 +256,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
           // Name the layout, and name what that layout has no place for. Reporting "0 direct
           // messages" for an archive that never had a file for them is how three other importers
           // told people their history was empty when it was only absent from that export.
-          const layout = ARCHIVE_LAYOUT_LABELS[result.vintage ?? "unknown"] ?? "unrecognised";
+          const layout = ARCHIVE_LAYOUT_LABELS[result.vintage ?? ""] ?? ctx.t("unknown");
           const absent = (result.collectionsAbsent ?? []).length > 0
             ? ` ${ctx.t("Not in this layout:")} ${(result.collectionsAbsent ?? []).join(", ")}.`
             : "";
@@ -371,12 +373,14 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     rows.push(
       ctx.dataRow(
         "Cleanup review queue",
-        ctx.localizedCopy("{total} items · queued {queued} · approved {approved} · skipped {skipped}", {
-          total: queueStatus.total,
-          queued: queueStatus.queued,
-          approved: queueStatus.approved,
-          skipped: queueStatus.skipped
-        })
+        queueStatus.total === 0
+          ? ctx.t("Nothing in the queue.")
+          : ctx.localizedCopy("{total} items · queued {queued} · approved {approved} · skipped {skipped}", {
+              total: queueStatus.total,
+              queued: queueStatus.queued,
+              approved: queueStatus.approved,
+              skipped: queueStatus.skipped
+            })
       )
     );
   }
@@ -406,15 +410,18 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.clearCleanupQueue) {
     rows.push(
-      ctx.confirmActionRow("Clear cleanup queue", "Empties the list. Your X account isn't touched.", async () => {
-        try {
-          await ctx.options.clearCleanupQueue!();
-          await ctx.save("Cleanup queue cleared.");
-        } catch (error) {
-          ctx.options.onError("Could not clear cleanup queue", error);
-          ctx.setStatus("Couldn't clear queue.");
-        }
-      })
+      ctx.restWhenEmpty(
+        ctx.confirmActionRow("Clear cleanup queue", "Empties the list. Your X account isn't touched.", async () => {
+          try {
+            await ctx.options.clearCleanupQueue!();
+            await ctx.save("Cleanup queue cleared.");
+          } catch (error) {
+            ctx.options.onError("Could not clear cleanup queue", error);
+            ctx.setStatus("Couldn't clear queue.");
+          }
+        }),
+        ctx.options.getCleanupQueueSize?.().total === 0
+      )
     );
   }
 

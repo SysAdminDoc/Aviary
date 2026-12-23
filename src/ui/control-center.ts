@@ -11,6 +11,7 @@ import { formatSize } from "../platform/size.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
 import { CONTROL_CENTER_CSS, NAV_LAUNCHER_CSS } from "./control-center/styles.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
+import { AFFECTED_FEATURE_NAMES, PAGE_PART_NAMES, ROUTE_NAMES } from "./control-center/page-part-names.ts";
 import { buildAppearanceRows, buildFilterRows, buildLayoutRows } from "./control-center/sections/reading.ts";
 import { buildPresetRows } from "./control-center/sections/presets.ts";
 import {
@@ -29,7 +30,7 @@ import type {
   PanelState,
   RowCommitMode
 } from "./control-center/panel-context.ts";
-import { hasTranslation, isolateHandles, localeDirection, translateText } from "../platform/i18n.ts";
+import { asQuestion, hasTranslation, isolateHandles, localeDirection, translateText } from "../platform/i18n.ts";
 import { loadTranslations, translationsReady } from "../platform/i18n-load.ts";
 import {
   CONTROL_CENTER_SECTION_MANIFEST,
@@ -712,7 +713,7 @@ const PRIMARY_ACTIONS = new Set(["Download all visible media", "Export visible p
  * missing here is short enough to be its own button.
  */
 const ACTION_BUTTON_LABELS: Record<string, string> = {
-  "Move older data here": "Assign",
+  "Move older data here": "Move",
   "Cancel archive import": "Cancel",
   "Cancel export job": "Cancel",
   "Cancel restore": "Cancel",
@@ -1326,6 +1327,33 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     );
   };
 
+  const rememberActionFocus = (label: string, button: HTMLButtonElement): void => {
+    pendingActionFocus = focusIdentity(button);
+    pendingActionLabel = label;
+  };
+
+  /**
+   * Hands focus back to the button that ran. Clearing a list leaves that button with nothing to do,
+   * so it comes back disabled and can't take focus; the page's heading takes it instead of the page
+   * behind the panel.
+   */
+  const settleActionFocus = (label: string, button: HTMLButtonElement): void => {
+    if (pendingActionFocus && (!shadow.activeElement || shadow.activeElement === panel)) {
+      const target = button.isConnected
+        ? button
+        : findByIdentity(pendingActionFocus) ?? (pendingActionLabel ? findActionButton(pendingActionLabel) : null);
+      if (target && !(target as HTMLButtonElement).disabled) {
+        target.focus({ preventScroll: true });
+      } else {
+        body.querySelector<HTMLElement>(".av-section-title")?.focus({ preventScroll: true });
+      }
+    }
+    if (pendingActionLabel === label) {
+      pendingActionFocus = null;
+      pendingActionLabel = null;
+    }
+  };
+
   /**
    * All action rows share one rejection boundary. A handler may still catch an expected failure
    * itself when it has more useful copy, but a new action cannot leak an unhandled rejection or
@@ -1352,24 +1380,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         }
         setStatus(failureMessage);
       },
-      (button) => {
-        pendingActionFocus = focusIdentity(button);
-        pendingActionLabel = label;
-      },
-      (button) => {
-        if (pendingActionFocus && (!shadow.activeElement || shadow.activeElement === panel)) {
-          const target = button.isConnected
-            ? button
-            : findByIdentity(pendingActionFocus) ?? (pendingActionLabel ? findActionButton(pendingActionLabel) : null);
-          if (target) {
-            target.focus({ preventScroll: true });
-          }
-        }
-        if (pendingActionLabel === label) {
-          pendingActionFocus = null;
-          pendingActionLabel = null;
-        }
-      }
+      (button) => rememberActionFocus(label, button),
+      (button) => settleActionFocus(label, button)
     );
 
   const activeRenderCleanups = new Set<() => void>();
@@ -1409,24 +1421,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         }
         setStatus(failureMessage);
       },
-      (button) => {
-        pendingActionFocus = focusIdentity(button);
-        pendingActionLabel = label;
-      },
-      (button) => {
-        if (pendingActionFocus && (!shadow.activeElement || shadow.activeElement === panel)) {
-          const target = button.isConnected
-            ? button
-            : findByIdentity(pendingActionFocus) ?? (pendingActionLabel ? findActionButton(pendingActionLabel) : null);
-          if (target) {
-            target.focus({ preventScroll: true });
-          }
-        }
-        if (pendingActionLabel === label) {
-          pendingActionFocus = null;
-          pendingActionLabel = null;
-        }
-      },
+      (button) => rememberActionFocus(label, button),
+      (button) => settleActionFocus(label, button),
       registerCleanup
     );
 
@@ -1447,6 +1443,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       }
     );
   };
+
+  let renderedPage = "";
 
   const render = (): void => {
     runRenderCleanups();
@@ -1472,7 +1470,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     // never scrolls, so reading its scrollTop restored nothing. Both children scroll, and both
     // are replaced below, so both have to be measured here and put back afterwards.
     const contentScrollTop = body.querySelector(".av-content")?.scrollTop ?? 0;
-    const navScrollTop = body.querySelector(".av-nav")?.scrollTop ?? 0;
+    const navScroll = body.querySelector(".av-nav");
+    const navScrollTop = navScroll?.scrollTop ?? 0;
+    const navScrollLeft = navScroll?.scrollLeft ?? 0;
     // Every dirty control is carried across the rebuild on the same row identity the focus restore
     // below already relies on, because the rebuild replaces the nodes `dirtyControls` points at.
     //
@@ -1556,11 +1556,19 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     }
 
     // Restored onto the freshly built panes, not the container: saving a setting halfway down a
-    // long section used to throw the reader back to its first row.
+    // long section used to throw the reader back to its first row. Another section or another
+    // search is a new page, so it starts at its top.
+    const pageShown = `${activeSectionId}|${searchQuery.trim()}`;
+    const samePage = pageShown === renderedPage;
+    renderedPage = pageShown;
     const content = body.querySelector(".av-content");
-    if (content) content.scrollTop = contentScrollTop;
-    const rail = body.querySelector(".av-nav");
-    if (rail) rail.scrollTop = navScrollTop;
+    if (content && samePage) content.scrollTop = contentScrollTop;
+    const rail = body.querySelector<HTMLElement>(".av-nav");
+    if (rail) {
+      rail.scrollTop = navScrollTop;
+      rail.scrollLeft = navScrollLeft;
+      if (!samePage) revealActiveNavItem(rail);
+    }
     for (const pending of pendingDrafts) {
       const control = findByIdentity(pending.identity) as DraftControl | null;
       if (!control) continue;
@@ -1575,7 +1583,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     }
     if (identity || pendingActionLabel) {
       const target = (identity ? findByIdentity(identity) : null) ?? (pendingActionLabel ? findActionButton(pendingActionLabel) : null);
-      if (target) {
+      if (target && !(target as HTMLButtonElement).disabled) {
         target.focus({ preventScroll: true });
         restoreSelection(target, selection);
         pendingActionFocus = null;
@@ -1613,6 +1621,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     registerCleanup,
     actionRow,
     confirmActionRow,
+    restWhenEmpty,
     toggleRow: (label, description, checked, onChange) =>
       toggleRow(label, description, checked, onChange, draftHooks),
     selectRow: (label, value, rowOptions, onChange, description, translateOptions, mode) =>
@@ -2270,6 +2279,11 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     t("X's own promos");
     t("Video ads");
 
+    const named = (names: Record<string, string>, key: string): string => t(names[key] ?? key);
+    const listed = (names: Record<string, string>, keys: string[]): string =>
+      keys.map((key) => named(names, key)).join(", ");
+    const stateName = (state: "healthy" | "degraded"): string =>
+      state === "healthy" ? t("Healthy") : t("Degraded");
     const matchedSurfaces = (matched: string): number =>
       health.surfaces.filter(
         (surface) => surface.relevance !== "inapplicable" && surface.matched === matched
@@ -2277,7 +2291,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     const rows = [
       dataRow(
         "Selector health",
-        `${health.state === "healthy" ? t("Healthy") : t("Degraded")} · ${health.route} · ${health.requiredMatched}/${health.required} ${t("required")} · ${health.optionalMatched}/${health.optional} ${t("optional")}`
+        `${stateName(health.state)} · ${named(ROUTE_NAMES, health.route)} · ${health.requiredMatched}/${health.required} ${t("required")} · ${health.optionalMatched}/${health.optional} ${t("optional")}`
       ),
       dataRow(
         "Selector matches",
@@ -2290,7 +2304,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       ),
       dataRow(
         "Required parts missing",
-        health.missingRequired.length > 0 ? health.missingRequired.join(", ") : t("None")
+        health.missingRequired.length > 0
+          ? listed(PAGE_PART_NAMES, health.missingRequired)
+          : t("None")
       )
     ];
     if (health.missingRequired.length > 0 && options.copySelectorBreakReport) {
@@ -2307,24 +2323,26 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       );
     }
     if (health.optionalMissing.length > 0) {
-      rows.push(dataRow("Optional parts missing", health.optionalMissing.join(", ")));
+      rows.push(dataRow("Optional parts missing", listed(PAGE_PART_NAMES, health.optionalMissing)));
     }
     if (health.fallbackMatches.length > 0) {
       rows.push(
         dataRow(
           "Fallback selectors in use",
-          health.fallbackMatches.map((entry) => `${entry.surface}: ${entry.selector}`).join(" · ")
+          health.fallbackMatches
+            .map((entry) => `${named(PAGE_PART_NAMES, entry.surface)}: ${entry.selector}`)
+            .join(" · ")
         )
       );
     }
     if (health.affectedFeatures.length > 0) {
-      rows.push(dataRow("Affected features", health.affectedFeatures.join(", ")));
+      rows.push(dataRow("Affected features", listed(AFFECTED_FEATURE_NAMES, health.affectedFeatures)));
     }
     if (health.lastTransition) {
       rows.push(
         dataRow(
           "Last selector transition",
-          `${health.lastTransition.to} · ${health.lastTransition.route} · ${formatWhen(health.lastTransition.at)}`
+          `${stateName(health.lastTransition.to)} · ${named(ROUTE_NAMES, health.lastTransition.route)} · ${formatWhen(health.lastTransition.at)}`
         )
       );
     }
@@ -2333,7 +2351,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       dataRow(
         "Ad observations",
         ads.lastObservedAt && ads.lastRoute
-          ? `${ads.lastRoute} · ${formatWhen(ads.lastObservedAt)}`
+          ? `${named(ROUTE_NAMES, ads.lastRoute)} · ${formatWhen(ads.lastObservedAt)}`
           : t("None")
       ),
       dataRow(
@@ -2571,9 +2589,11 @@ function section(entry: PanelSection, rows: HTMLElement[]): HTMLElement {
 
   const heading = el("div", "av-page-header");
   const headingCopy = el("div", "av-page-heading-copy");
+  const title = el("h3", "av-section-title", t(entry.title));
+  title.tabIndex = -1;
   headingCopy.append(
     el("p", "av-page-kicker", t(entry.group)),
-    el("h3", "av-section-title", t(entry.title)),
+    title,
     el("p", "av-page-summary", t(entry.summary))
   );
   heading.append(sectionIcon(entry.icon), headingCopy);
@@ -2984,7 +3004,7 @@ function secretInputRow(
     });
   }
 
-  const controls = el("div", "av-inline-controls");
+  const controls = el("div", "av-inline-controls av-field-actions");
 
   const reveal = el("button", "av-button av-button-secondary", t("Show")) as HTMLButtonElement;
   reveal.type = "button";
@@ -3121,6 +3141,16 @@ function buildActionRow(
   return row;
 }
 
+/** Turns an action off while its list is empty, so the button never promises to clear nothing. */
+function restWhenEmpty(row: HTMLElement, empty: boolean): HTMLElement {
+  if (empty) {
+    for (const button of row.querySelectorAll<HTMLButtonElement>("button[data-av-action]")) {
+      button.disabled = true;
+    }
+  }
+  return row;
+}
+
 function buildConfirmActionRow(
   label: string,
   description: LocalizedCopy,
@@ -3146,7 +3176,7 @@ function buildConfirmActionRow(
 
   const controls = el("div", "av-inline-controls");
   const trigger = actionButton(label);
-  const confirm = el("button", "av-button av-button-danger av-confirm-button", `${t(label)}?`) as HTMLButtonElement;
+  const confirm = el("button", "av-button av-button-danger av-confirm-button", asQuestion(t(label), panelLocale)) as HTMLButtonElement;
   confirm.type = "button";
   confirm.hidden = true;
   const cancel = el("button", "av-button av-button-secondary av-confirm-cancel", t("Cancel")) as HTMLButtonElement;
@@ -3217,6 +3247,23 @@ function buildConfirmActionRow(
 }
 
 const MAX_LINE_PROBLEMS = 5;
+
+/**
+ * On a narrow panel the rail is a strip that scrolls sideways, so opening a section from search or a
+ * link could leave its tab out of sight. Measured by rectangles so it works in both directions.
+ */
+function revealActiveNavItem(rail: HTMLElement): void {
+  const item = rail.querySelector<HTMLElement>(".av-nav-item.is-active");
+  if (!item || item.hidden) return;
+  const strip = rail.getBoundingClientRect();
+  const box = item.getBoundingClientRect();
+  if (box.left < strip.left || box.right > strip.right) {
+    rail.scrollLeft += box.left + box.width / 2 - (strip.left + strip.width / 2);
+  }
+  if (box.top < strip.top || box.bottom > strip.bottom) {
+    rail.scrollTop += box.top + box.height / 2 - (strip.top + strip.height / 2);
+  }
+}
 
 /** The lines of a list that won't work, each named by its number. */
 function lineProblemList(problems: LineProblem[]): HTMLElement {

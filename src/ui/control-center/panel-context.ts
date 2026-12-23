@@ -81,6 +81,8 @@ export interface PanelContext {
     onClick: () => Promise<void>,
     failureMessage?: string
   ) => HTMLElement;
+  /** Turns an action row's button off while the list it works on is empty. */
+  readonly restWhenEmpty: (row: HTMLElement, empty: boolean) => HTMLElement;
   readonly toggleRow: (
     label: string,
     description: string,

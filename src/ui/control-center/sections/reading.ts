@@ -1,5 +1,6 @@
 import type { LineProblem, PanelContext } from "../panel-context.ts";
 import { lineLimits } from "../line-limits.ts";
+import { asQuestion } from "../../../platform/i18n.ts";
 import type { RuleProblem } from "../../../features/filtering/rule-problem.ts";
 import {
   ENGAGEMENT_METRIC_OPTIONS,
@@ -1253,7 +1254,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
       replaceArmed = true;
       replaceButton.classList.remove("av-button-secondary");
       replaceButton.classList.add("av-button-danger");
-      replaceButton.textContent = `${ctx.t("Replace rules")}?`;
+      replaceButton.textContent = asQuestion(ctx.t("Replace rules"), ctx.settings.i18n.locale);
       replaceCancelButton.hidden = false;
       clearReplaceTimer();
       replaceDisarmTimer = setTimeout(() => disarmReplace(false), 8000);
@@ -1397,24 +1398,27 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
 
   if (ctx.options.undoLastHide) {
     rows.push(
-      ctx.actionRow("Undo last hide", "Restores the most recently hidden post.", async () => {
-        try {
-          const result = await ctx.options.undoLastHide!();
-          if (result.restored) {
-            if (result.handle) {
-              ctx.setStatusCopy("Restored @{handle}.", { handle: result.handle });
+      ctx.restWhenEmpty(
+        ctx.actionRow("Undo last hide", "Restores the most recently hidden post.", async () => {
+          try {
+            const result = await ctx.options.undoLastHide!();
+            if (result.restored) {
+              if (result.handle) {
+                ctx.setStatusCopy("Restored @{handle}.", { handle: result.handle });
+              } else {
+                ctx.setStatus("Restored the last hidden post.");
+              }
             } else {
-              ctx.setStatus("Restored the last hidden post.");
+              ctx.setStatus("Nothing left to restore.");
             }
-          } else {
-            ctx.setStatus("Nothing left to restore.");
+            ctx.render();
+          } catch (error) {
+            ctx.options.onError("Could not undo the last hide", error);
+            ctx.setStatus("Couldn't undo the last hide.");
           }
-          ctx.render();
-        } catch (error) {
-          ctx.options.onError("Could not undo the last hide", error);
-          ctx.setStatus("Couldn't undo the last hide.");
-        }
-      })
+        }),
+        status.total === 0
+      )
     );
   }
 
@@ -1451,24 +1455,27 @@ export function buildHiddenPostRows(ctx: PanelContext): HTMLElement[] {
     rows.push(row);
   }
 
-  if (ctx.options.clearHiddenPosts && status.total > 0) {
+  if (ctx.options.clearHiddenPosts) {
     rows.push(
-      ctx.confirmActionRow(
-        "Clear hidden posts",
-        "Forgets every hidden post and brings them all back.",
-        async () => {
-          try {
-            const removed = await ctx.options.clearHiddenPosts!();
-            ctx.setStatusCopy(
-              removed === 1 ? "Cleared {removed} hidden post." : "Cleared {removed} hidden posts.",
-              { removed }
-            );
-            ctx.render();
-          } catch (error) {
-            ctx.options.onError("Could not clear hidden posts", error);
-            ctx.setStatus("Couldn't clear hidden posts.");
+      ctx.restWhenEmpty(
+        ctx.confirmActionRow(
+          "Clear hidden posts",
+          "Forgets every hidden post and brings them all back.",
+          async () => {
+            try {
+              const removed = await ctx.options.clearHiddenPosts!();
+              ctx.setStatusCopy(
+                removed === 1 ? "Cleared {removed} hidden post." : "Cleared {removed} hidden posts.",
+                { removed }
+              );
+              ctx.render();
+            } catch (error) {
+              ctx.options.onError("Could not clear hidden posts", error);
+              ctx.setStatus("Couldn't clear hidden posts.");
+            }
           }
-        }
+        ),
+        status.total === 0
       )
     );
   }
