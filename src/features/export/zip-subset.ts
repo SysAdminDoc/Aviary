@@ -1,3 +1,4 @@
+import { zipEnd } from "./zip-store.ts";
 import { zipEntryDataOffset, type ZipByteSource, type ZipDirectoryEntry } from "./zip-reader.ts";
 
 const UTF8_NAME = 0x0800;
@@ -36,14 +37,7 @@ export async function zipSubset(
     directorySize += central.length;
     count += 1;
   }
-  const end = new Uint8Array(22);
-  const view = new DataView(end.buffer);
-  view.setUint32(0, 0x06054b50, true);
-  view.setUint16(8, count, true);
-  view.setUint16(10, count, true);
-  view.setUint32(12, directorySize, true);
-  view.setUint32(16, offset, true);
-  return new Blob([...files, ...directory, end], { type: "application/zip" });
+  return new Blob([...files, ...directory, zipEnd(count, directorySize, offset)], { type: "application/zip" });
 }
 
 function header(signature: number, size: number, name: Uint8Array): Uint8Array<ArrayBuffer> {

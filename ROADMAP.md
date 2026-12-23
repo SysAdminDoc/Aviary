@@ -112,10 +112,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Touches: `src/features/media/downloader.ts`, the Media section, nine translations, tests.
   Acceptance: An option saves an animated GIF post as a looping `.gif`, converted on the device without freezing the page. MP4 stays the default. A clip too large to convert says so and saves the MP4.
   Complexity: M
-
-- [ ] P3 — F492: Write ZIP exports with more than 65,535 files
-  Why: `writeZip` refuses past the classic ZIP limit, and an Obsidian export makes one note per post.
-  Evidence: The entry check in the ZIP writer. The ZIP64 end record lifts the limit, and Windows, 7-Zip and Python all read it.
-  Touches: the ZIP writers, tests that read the result back with an outside reader.
-  Acceptance: A 70,000 entry archive opens with a standard ZIP reader and lists every entry. Smaller archives stay byte for byte the same.
-  Complexity: S

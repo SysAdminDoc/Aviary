@@ -569,14 +569,9 @@ test("zip entry names are flagged UTF-8 so non-ASCII paths survive extraction", 
 test("the zip writer refuses to emit a silently-truncated archive", async () => {
   const { buildStoreZip } = await importSourceModule("src/features/export/zip-store.ts");
 
-  // setUint16/setUint32 truncate without complaint, so these ceilings have to be checked.
-  const tooMany = Array.from({ length: 0x10000 }, (_, i) => ({
-    filename: `f${i}.txt`,
-    data: new Uint8Array(0)
-  }));
-  assert.throws(() => buildStoreZip(tooMany), RangeError);
-
-  // A name longer than the uint16 field that records its length.
+  // setUint16 truncates without complaint, so this ceiling has to be checked: a name longer than
+  // the field that records its length. (More than 65,535 files is no longer refused, see
+  // zip-many-files.test.mjs.)
   assert.throws(
     () => buildStoreZip([{ filename: "x".repeat(0x10000), data: new Uint8Array(0) }]),
     RangeError

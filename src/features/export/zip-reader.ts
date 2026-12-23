@@ -461,7 +461,7 @@ function locateEOCD(view: DataView, length: number): number {
       return i;
     }
     if (view.getUint32(i, true) === ZIP64_LOCATOR) {
-      // Aviary doesn't write ZIP64 archives, but treat the locator as a hint and keep searching.
+      // The plain record always follows the ZIP64 locator, so keep searching.
       continue;
     }
   }

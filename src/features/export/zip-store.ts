@@ -111,15 +111,9 @@ function writeZip(entries: ZipFileEntry[], methods: number[], originals: Uint8Ar
   const centralBlocks: Uint8Array[] = [];
   let offset = 0;
 
-  // These fields are written with setUint16/setUint32, which truncate silently. Producing an
-  // archive that unzips to the wrong thing is worse than refusing to produce one, and the
-  // caller (an export run) can surface the message.
-  if (entries.length > MAX_UINT16) {
-    throw new RangeError(
-      `A zip holds at most ${MAX_UINT16} entries without ZIP64; got ${entries.length}.`
-    );
-  }
-
+  // Sizes and offsets are written with setUint32, which truncates silently. Producing an archive
+  // that unzips to the wrong thing is worse than refusing to produce one, and the caller (an
+  // export run) can surface the message.
   for (const [index, entry] of entries.entries()) {
     const method = methods[index] ?? METHOD_STORE;
     const original = originals[index] ?? entry.data;
@@ -196,16 +190,7 @@ function writeZip(entries: ZipFileEntry[], methods: number[], originals: Uint8Ar
     );
   }
 
-  const endRecord = new Uint8Array(22);
-  const erView = new DataView(endRecord.buffer);
-  erView.setUint32(0, 0x06054b50, true);
-  erView.setUint16(4, 0, true);
-  erView.setUint16(6, 0, true);
-  erView.setUint16(8, entries.length, true);
-  erView.setUint16(10, entries.length, true);
-  erView.setUint32(12, centralSize, true);
-  erView.setUint32(16, centralStart, true);
-  erView.setUint16(20, 0, true);
+  const endRecord = zipEnd(entries.length, centralSize, centralStart);
 
   const total = offset + centralSize + endRecord.length;
   const output = new Uint8Array(total);
@@ -220,6 +205,36 @@ function writeZip(entries: ZipFileEntry[], methods: number[], originals: Uint8Ar
   }
   output.set(endRecord, cursor);
   return output;
+}
+
+/**
+ * What closes an archive: how many files it lists, and where the list is. The count has 16 bits, so
+ * past 65,535 files it says 0xffff and the real number goes in the two ZIP64 records before it
+ * (APPNOTE 4.3.14 to 4.3.16). An archive that fits is written without them, as it always was.
+ */
+export function zipEnd(count: number, directorySize: number, directoryOffset: number): Uint8Array<ArrayBuffer> {
+  const zip64 = count > MAX_UINT16 ? 56 + 20 : 0;
+  const bytes = new Uint8Array(zip64 + 22);
+  const view = new DataView(bytes.buffer);
+  if (zip64) {
+    view.setUint32(0, 0x06064b50, true);
+    view.setBigUint64(4, 44n, true); // what follows this field
+    view.setUint16(12, 45, true); // version made by
+    view.setUint16(14, 45, true); // version needed
+    view.setBigUint64(24, BigInt(count), true); // files on this disk
+    view.setBigUint64(32, BigInt(count), true); // files in all
+    view.setBigUint64(40, BigInt(directorySize), true);
+    view.setBigUint64(48, BigInt(directoryOffset), true);
+    view.setUint32(56, 0x07064b50, true);
+    view.setBigUint64(64, BigInt(directoryOffset + directorySize), true); // where the record above starts
+    view.setUint32(72, 1, true); // disks in all
+  }
+  view.setUint32(zip64, 0x06054b50, true);
+  view.setUint16(zip64 + 8, Math.min(count, MAX_UINT16), true);
+  view.setUint16(zip64 + 10, Math.min(count, MAX_UINT16), true);
+  view.setUint32(zip64 + 12, directorySize, true);
+  view.setUint32(zip64 + 16, directoryOffset, true);
+  return bytes;
 }
 
 function toDosDate(date: Date): number {
