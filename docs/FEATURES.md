@@ -436,6 +436,13 @@ The Control Center **More tools → Backup & reset** page exposes:
   Backups use schema 3 for the profile-aware checksum. Schema 1 and 2 files remain readable with
   their historical checksum rules. A separate **Export backup including credentials** action calls
   out that API keys and the WACZ signing identity will be inside the downloaded file.
+- **Last backup**, the date and the number of captured posts, bookmarks and account notes added since,
+  counted across every profile.
+- **Include raw responses in backups**, on by default. Turn it off when a backup is over the 100 MB
+  limit. Posts read from those responses are still included, and restoring such a file warns first if
+  it would remove raw responses saved here.
+- **Remind me to back up**, on by default. One message once 30 days have passed since the last backup
+  and at least 50 items aren't in it. It doesn't come back until after the next backup.
 - **Restore a library backup**, choose a backup file to preview schema versions, collection counts,
   byte totals, conflicts, and checksums. Dry-run validates without mutation; an actual restore can
   be cancelled and rolls back earlier collection writes if a later local write fails. Saves from

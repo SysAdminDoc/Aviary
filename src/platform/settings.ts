@@ -440,6 +440,10 @@ export interface AviarySettings {
     captureImageScale: number;
     /** Store a video's poster frame instead of its bytes. Off keeps the video. */
     capturePosterFramesOnly: boolean;
+    /** One message when the library has grown for a month with no backup. */
+    backupReminder: boolean;
+    /** Whether a library backup carries X's raw responses, which can be most of its size. */
+    backupRawResponses: boolean;
   };
   links: {
     cleanShareButtons: boolean;
@@ -615,7 +619,9 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     includeUnknown: false,
     storageCapBytes: 0,
     captureImageScale: 1,
-    capturePosterFramesOnly: false
+    capturePosterFramesOnly: false,
+    backupReminder: true,
+    backupRawResponses: true
   },
   links: {
     cleanShareButtons: false,
@@ -1111,6 +1117,11 @@ export function normalizeSettings(input: unknown): AviarySettings {
       capturePosterFramesOnly: booleanValue(
         exportSettings.capturePosterFramesOnly,
         DEFAULT_SETTINGS.export.capturePosterFramesOnly
+      ),
+      backupReminder: booleanValue(exportSettings.backupReminder, DEFAULT_SETTINGS.export.backupReminder),
+      backupRawResponses: booleanValue(
+        exportSettings.backupRawResponses,
+        DEFAULT_SETTINGS.export.backupRawResponses
       )
     },
     links: {

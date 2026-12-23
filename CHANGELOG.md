@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- **See when you last backed up.** Backup & reset shows the date and how much you've saved since. After a month with 50 or more new items you get one message with a button to the backup page, and there's a switch to turn it off.
+- **Smaller backups.** If a backup is over the 100 MB limit, you can leave out X's raw responses. The message now tells you so, instead of only saying it failed.
+
 ### Changed
 
 - **A calmer settings panel.** Related settings sit under a heading, and anything that depends on a switch sits right below it and fades while that switch is off. Rows line up, buttons carry one short word, and an empty page tells you how to fill it instead of listing zeros.

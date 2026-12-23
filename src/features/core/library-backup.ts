@@ -146,6 +146,8 @@ export interface LibraryBackupEnvelope {
   profiles: LibraryBackupProfile[];
   activeProfileId: string | null;
   includeCredentials: boolean;
+  /** Set when raw responses were kept out of this file, so a restore can say what it would lose. */
+  rawResponsesLeftOut?: true;
   collections: LibraryBackupCollection[];
   manifest: LibraryBackupManifest;
 }
@@ -161,6 +163,8 @@ export interface LibraryBackupArtifact {
 export interface LibraryBackupBuildOptions {
   profile?: LibraryBackupProfile | null;
   includeCredentials?: boolean;
+  /** Off leaves out the full responses X sent. Every post read from them still goes in. */
+  includeRawResponses?: boolean;
   selectedKeys?: readonly string[];
   createdAt?: string;
   /**
@@ -245,6 +249,9 @@ export class LibraryBackupError extends Error {
   }
 }
 
+const RAW_RESPONSES_LOST =
+  "This file was made without raw responses. Restoring it removes the ones saved here.";
+
 /** A backup that quietly leaves out what it couldn't read is worse than none. */
 async function readForBackup(storage: StorageGateway, key: string): Promise<unknown> {
   const value = await storage.get<unknown>(key, undefined);
@@ -262,6 +269,7 @@ export async function createLibraryBackup(
   options: LibraryBackupBuildOptions = {}
 ): Promise<{ envelope: LibraryBackupEnvelope; artifact: LibraryBackupArtifact }> {
   const includeCredentials = options.includeCredentials === true;
+  const includeRawResponses = options.includeRawResponses !== false;
   const definitions = selectedDefinitions(options.selectedKeys);
   const collections: LibraryBackupCollection[] = [];
   const profiles = [...(options.profiles ?? [])];
@@ -287,7 +295,8 @@ export async function createLibraryBackup(
 
   for (const scope of scopes) {
     for (const definition of definitions) {
-      const current = await readForBackup(scope.gateway, definition.key);
+      const stored = await readForBackup(scope.gateway, definition.key);
+      const current = definition.key === CHECKPOINT_KEY && !includeRawResponses ? withoutRawResponses(stored) : stored;
       collections.push(makeCollection(definition.key, current, includeCredentials, scope.id));
     }
   }
@@ -299,6 +308,7 @@ export async function createLibraryBackup(
     profiles: profiles.map((profile) => normalizeProfile(profile)).filter((profile) => profile !== null),
     activeProfileId: typeof options.activeProfileId === "string" ? options.activeProfileId : null
   });
+  if (!includeRawResponses) envelope.rawResponsesLeftOut = true;
   const text = JSON.stringify(envelope, null, 2);
   const data = new TextEncoder().encode(text);
   // The parser's limit applies to the complete UTF-8 envelope, not only to collection payloads.
@@ -466,6 +476,7 @@ export function parseLibraryBackup(payload: string | Uint8Array): LibraryBackupE
     profiles,
     activeProfileId,
     includeCredentials: raw.includeCredentials,
+    ...(raw.rawResponsesLeftOut === true ? { rawResponsesLeftOut: true as const } : {}),
     collections,
     manifest
   };
@@ -480,9 +491,13 @@ export async function previewLibraryRestore(
   const collections: LibraryBackupPreviewCollection[] = [];
   const fallbackProfileId = backup.schemaVersion === 1 ? options.profileId ?? null : null;
   const skipped: LibraryBackupPreview["skipped"] = [];
+  let losesRawResponses = false;
   for (const collection of backup.collections) {
     const scoped = collectionGateway(storage, collection, fallbackProfileId);
     const current = await scoped.get<unknown>(collection.key, undefined);
+    if (backup.rawResponsesLeftOut && collection.key === CHECKPOINT_KEY && holdsRawResponses(current)) {
+      losesRawResponses = true;
+    }
     const currentCollection = makeCollection(collection.key, current, true, collection.profileId);
     if (!collection.present && CREDENTIAL_COLLECTIONS.has(collection.key)) {
       // Withheld or never held. Either way, writing "not present" over a live credential would
@@ -519,6 +534,9 @@ export async function previewLibraryRestore(
   }
   if (!backup.includeCredentials && backup.collections.some((collection) => collection.redactedPaths.length > 0)) {
     warnings.push("This file has no credentials. The ones already saved in this profile will be kept.");
+  }
+  if (losesRawResponses) {
+    warnings.push(RAW_RESPONSES_LOST);
   }
   for (const collection of backup.collections) {
     if (collection.key !== WACZ_SIGNING_KEY || !collection.present) continue;
@@ -813,6 +831,41 @@ function makeCollection(
     // object when the outer backup JSON is written, losing its type and invalidating its checksum.
     value: JSON.parse(serialized)
   };
+}
+
+function isRawResponse(record: unknown): boolean {
+  return isRecord(record) && record.tweetId === null
+    && typeof record.surface === "string" && record.surface.startsWith("graphql:");
+}
+
+function holdsRawResponses(checkpoints: unknown): boolean {
+  if (!isRecord(checkpoints) || !isRecord(checkpoints.records)) return false;
+  return Object.values(checkpoints.records).some((records) => Array.isArray(records) && records.some(isRawResponse));
+}
+
+function withoutRawResponses(checkpoints: unknown): unknown {
+  if (!holdsRawResponses(checkpoints)) return checkpoints;
+  const stored = checkpoints as { jobs?: Record<string, any>; records: Record<string, unknown> };
+  const jobs = { ...stored.jobs };
+  const records = { ...stored.records };
+  for (const [jobId, entries] of Object.entries(records)) {
+    if (!Array.isArray(entries)) continue;
+    const kept = entries.filter((record) => !isRawResponse(record));
+    const removed = entries.length - kept.length;
+    if (removed === 0) continue;
+    records[jobId] = kept;
+    const job = jobs[jobId];
+    if (!isRecord(job)) continue;
+    const less = (count: unknown): unknown => (typeof count === "number" ? Math.max(0, count - removed) : count);
+    jobs[jobId] = {
+      ...job,
+      recordCount: kept.length,
+      ...(isRecord(job.progress)
+        ? { progress: { ...job.progress, completed: less(job.progress.completed), total: less(job.progress.total) } }
+        : {})
+    };
+  }
+  return { ...stored, jobs, records };
 }
 
 function valueForBackup(key: string, current: unknown, includeCredentials: boolean): unknown {

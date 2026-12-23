@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F461: Show when the library was last backed up
-  Why: A folder change, **Remove** in Firefox or a storage fault can cost everything, and nothing tells people their backup is old or missing.
-  Evidence: No code in `src/` stores a backup time. `src/features/core/library-backup.ts:41` refuses backups over 100 MB, and raw responses count toward that.
-  Touches: `library-backup.ts`, `src/features/core/control-center.ts`, the Backup section, first-run notice, tests.
-  Acceptance: Backup shows the date of the last one and how many items were added since. A single quiet reminder appears after 30 days with at least 50 new items and can be turned off. Raw responses can be left out, and the size limit message says so.
-  Complexity: M
-
 - [ ] P1 — F462: Show view counts on the timeline again
   Why: X removed them in December 2026 and people want them back. Control Panel for Twitter's maintainer has declined to restore them (`#1021`).
   Evidence: All 35 posts in a public new-client Home sample still include `views.count`. At least 12 projects to restore them were created from 2026-12-14 to 2026-12-21, including `liyupi/yupi-x-helper` and `xiangningzz/x-views-restore`. Aviary can only hide counts.

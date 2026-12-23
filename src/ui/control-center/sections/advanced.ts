@@ -1372,6 +1372,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
   }
 
   if (ctx.options.exportLibraryBackup) {
+    rows.push(ctx.dataRow("Last backup", lastBackupText(ctx)));
     rows.push(
       ctx.actionRow(
         "Export full library backup",
@@ -1413,6 +1414,31 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
             ctx.options.onError("Could not export full library backup", error);
             reportBackupFailure(ctx, error);
           }
+        }
+      )
+    );
+  }
+
+  if (ctx.options.exportLibraryBackup) {
+    rows.push(
+      ctx.toggleRow(
+        "Include raw responses in backups",
+        "X's raw responses take the most room. Turn this off when a backup is too big. The posts in them are still backed up.",
+        ctx.options.settings.export.backupRawResponses,
+        async (checked) => {
+          ctx.options.settings.export.backupRawResponses = checked;
+          await ctx.save(checked ? "Backups include raw responses." : "Backups leave out raw responses.");
+        }
+      )
+    );
+    rows.push(
+      ctx.toggleRow(
+        "Remind me to back up",
+        "Shows one message when 30 days have passed and 50 or more items aren't in a backup.",
+        ctx.options.settings.export.backupReminder,
+        async (checked) => {
+          ctx.options.settings.export.backupReminder = checked;
+          await ctx.save(checked ? "Backup reminder on." : "Backup reminder off.");
         }
       )
     );
@@ -1493,11 +1519,7 @@ export function buildBackupRows(ctx: PanelContext): HTMLElement[] {
         ctx.dataRow(
           "Backup warnings",
           backupPreview.warnings
-            .map((warning) =>
-              warning === "This file has no credentials. The ones already saved in this profile will be kept."
-                ? ctx.t(warning)
-                : warning
-            )
+            .map((warning) => backupWarning(ctx, warning))
             .join(" · ")
         )
       );
@@ -1618,9 +1640,40 @@ function toKilobytes(bytes: number): number {
   return Math.ceil(bytes / 1000);
 }
 
+function lastBackupText(ctx: PanelContext): string {
+  const status = ctx.options.getBackupStatus?.();
+  if (status === undefined) return ctx.t("Checking…");
+  if (status === null) return ctx.t("Couldn't read your saved data just now.");
+  if (!status.lastAt) {
+    return status.total === 0
+      ? ctx.t("Never. Nothing is saved here yet.")
+      : ctx.localizedCopy("Never · {count} items with no backup", { count: status.total });
+  }
+  const when = ctx.formatWhen(status.lastAt);
+  return status.added === 0
+    ? ctx.localizedCopy("{when} · Nothing added since", { when })
+    : ctx.localizedCopy("{when} · {count} items added since", { when, count: status.added });
+}
+
+function backupWarning(ctx: PanelContext, warning: string): string {
+  switch (warning) {
+    case "This file has no credentials. The ones already saved in this profile will be kept.":
+      return ctx.t("This file has no credentials. The ones already saved in this profile will be kept.");
+    case "This file was made without raw responses. Restoring it removes the ones saved here.":
+      return ctx.t("This file was made without raw responses. Restoring it removes the ones saved here.");
+    default:
+      return warning;
+  }
+}
+
 function reportBackupFailure(ctx: PanelContext, error: unknown): void {
-  if ((error as { code?: unknown } | null)?.code === "unreadable") {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === "unreadable") {
     ctx.setStatus("Couldn't read your saved data just now, so no backup was made. Try again in a moment.");
+  } else if (code === "too-large" && ctx.options.settings.export.backupRawResponses) {
+    ctx.setStatus("Couldn't make a backup: it's over the 100 MB limit. Turn off Include raw responses in backups, then try again.");
+  } else if (code === "too-large") {
+    ctx.setStatus("Couldn't make a backup: it's over the 100 MB limit even without raw responses. Lower Maximum records per job in Import & export, then try again.");
   } else {
     ctx.setStatus("Couldn't export full library backup.");
   }

@@ -175,6 +175,9 @@ test("every durable store key declared in src is registered everywhere it must b
     // Records the two-phase legacy adoption receipt. It is install-wide metadata, never a profile
     // collection and never part of a user backup.
     "aviary.profile.migration.v1": { profile: "install-wide migration journal", backup: "profile plumbing, not user data" },
+    // When this browser was last backed up. One backup carries every profile, so it sits above them,
+    // and restoring an old file must not bring back an old claim about the last backup.
+    "aviary.backup.status.v1": { profile: "install-wide, one backup carries every profile", backup: "describes backups, never part of one" },
     // This owner token lives in sessionStorage so only the tab that started a cleanup can resume it
     // after an X route navigation. It must never migrate between profiles, devices, or tabs.
     "aviary.accountCleanup.tabToken.v1": {

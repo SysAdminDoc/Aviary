@@ -43,6 +43,7 @@ export const DURABLE_STORAGE_KEYS = [
   "aviary.profile.active.v1",
   "aviary.profile.migration.v1",
   "aviary.settings.v1",
+  "aviary.backup.status.v1",
   "aviary.integration.usage.v1",
   "aviary.export.checkpoints.v1",
   "aviary.queryIds.v1",

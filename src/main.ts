@@ -3,6 +3,7 @@ import { titleBadgeFeature } from "./features/appearance/title-badge.ts";
 import { absoluteTimeFeature } from "./features/appearance/absolute-time.ts";
 import { faviconFeature } from "./features/appearance/favicon.ts";
 import { customCssFeature } from "./features/appearance/custom-css.ts";
+import { backupReminderFeature } from "./features/core/backup-reminder.ts";
 import { controlCenterFeature } from "./features/core/control-center.ts";
 import { controlCenterLauncherFeature } from "./extension/control-center-launcher.ts";
 import { optionalFeatureModules } from "./features/core/optional-features.ts";
@@ -91,7 +92,7 @@ interface ExtensionPanelModule {
   loadTranslations(locale: string): Promise<void>;
   startControlCenter(ctx: FeatureContext): Promise<void>;
   stopControlCenter(ctx: FeatureContext): Promise<void>;
-  openControlCenter(options?: { focusSelectorHealth?: boolean }): void;
+  openControlCenter(options?: { focusSelectorHealth?: boolean; section?: string }): void;
 }
 
 async function importExtensionPanel(): Promise<ExtensionPanelModule> {
@@ -437,7 +438,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
 
   const openControlCenter = async (
     ctx: FeatureContext,
-    options: { focusSelectorHealth?: boolean } = {}
+    options: { focusSelectorHealth?: boolean; section?: string } = {}
   ): Promise<void> => {
     const panel = await loadPanelFeatures(ctx);
     if (appDestroyed) return;
@@ -535,6 +536,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   }
   // Last: the notice points at the navigation row the Control Center feature mounts.
   registry.register(firstRunFeature);
+  registry.register(backupReminderFeature);
   // Custom CSS is last so a user's scoped declarations win over Aviary's authored styles.
   registry.register(customCssFeature);
 

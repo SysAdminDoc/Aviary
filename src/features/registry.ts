@@ -59,8 +59,8 @@ export interface FeatureContext {
   ): Promise<T>;
   /** Request a serialized apply pass. Live boot contexts return its completion promise. */
   requestApply(): void | Promise<void>;
-  /** Extension-only hook used by the document-start launcher to fetch the panel chunk. */
-  loadControlCenter?: (options?: { focusSelectorHealth?: boolean }) => Promise<void>;
+  /** Opens the panel, fetching its chunk first in the extension. `section` is the page to land on. */
+  loadControlCenter?: (options?: { focusSelectorHealth?: boolean; section?: string }) => Promise<void>;
   /** Live state readers stay in the document-start chunk when the panel is lazy-loaded. */
   getPageHookCounters?: () => {
     blockedBeacons: number;

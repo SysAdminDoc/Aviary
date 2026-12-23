@@ -247,6 +247,8 @@ export interface ControlCenterOptions {
   copySelectorBreakReport?: () => Promise<void>;
   copyStructuralObservation?: () => Promise<void>;
   exportSettings?: () => Promise<void>;
+  /** `undefined` while it's being counted, `null` when the library couldn't be read. */
+  getBackupStatus?: () => { lastAt: string | null; added: number; total: number } | null | undefined;
   exportLibraryBackup?: (
     options?: { includeCredentials?: boolean }
   ) => Promise<{ filename: string; collections: number; bytes: number }>;
@@ -634,7 +636,7 @@ const SECTION_GROUP_BREAKS: Record<string, Array<{ before: string; title: string
   ],
   backup: [
     { before: "Reset all preferences", title: "Preferences" },
-    { before: "Export full library backup", title: "Library backup" },
+    { before: "Last backup", title: "Library backup" },
     { before: "Keep a local action log", title: "Action log" }
   ],
   trust: [
@@ -793,6 +795,7 @@ export interface ControlCenterHandle {
   close(): void;
   refresh(): void;
   openSelectorHealth(): void;
+  openSection(sectionId: string): void;
 }
 
 export function mountControlCenter(options: ControlCenterOptions): ControlCenterHandle {
@@ -2424,6 +2427,15 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   render();
   updateTransactionButtons();
 
+  /** Opens on one page. Set after opening, because opening on its own may pick a page to show. */
+  const showSection = (sectionId: string): void => {
+    if (!open) setOpen(true);
+    if (isBusy()) return;
+    activeSectionId = sectionId;
+    moreToolsExpanded = true;
+    render();
+  };
+
   return {
   destroy() {
       runRenderCleanups();
@@ -2448,13 +2460,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       render();
     },
     openSelectorHealth() {
-      activeSectionId = "trust";
-      moreToolsExpanded = true;
-      if (!open) {
-        setOpen(true);
-        return;
-      }
-      if (!isBusy()) render();
+      showSection("trust");
+    },
+    openSection(sectionId) {
+      showSection(sectionId);
     }
   };
 }

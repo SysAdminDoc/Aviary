@@ -177,9 +177,19 @@ import {
   createLibraryBackup,
   previewLibraryRestore,
   restoreLibraryBackup,
+  type LibraryBackupCollection,
   type LibraryBackupPreview,
   type LibraryBackupRestoreResult
 } from "./library-backup.ts";
+import { backupStorage, countEveryProfile } from "./backup-reminder.ts";
+import {
+  backupSummary,
+  countStoredItems,
+  readBackupStatus,
+  recordBackup,
+  type BackupSummary,
+  type LibraryItemCounts
+} from "./backup-status.ts";
 import {
   UnderTheHoodStore,
   type UnderTheHoodParseResult,
@@ -189,6 +199,12 @@ import {
 let controlCenter: ControlCenterHandle | undefined;
 /** `undefined` until the first measurement returns; `null` when the backend cannot weigh itself. */
 let libraryStorage: DurableStorageBreakdown | null | undefined;
+/** `undefined` until the first count returns; `null` when the library couldn't be read. */
+let backupState: BackupSummary | null | undefined;
+let backupStateReadAt = 0;
+let backupStateLoading = false;
+/** Counting reads every saved post, so a page redrawn on each switch reuses the last answer. */
+const BACKUP_STATE_FRESH_MS = 60_000;
 const searchIndex = new LocalSearchIndex();
 let cleanupQueue: CleanupQueue | undefined;
 let semanticIndex: SemanticIndex | undefined;
@@ -244,6 +260,25 @@ export const controlCenterFeature: FeatureModule = {
         });
     };
     refreshLibraryStorage();
+    const refreshBackupState = (now = false): void => {
+      if (backupStateLoading || (!now && Date.now() - backupStateReadAt < BACKUP_STATE_FRESH_MS)) return;
+      backupStateLoading = true;
+      void (async () => {
+        const before = JSON.stringify(backupState);
+        try {
+          const status = await readBackupStatus(backupStorage(ctx));
+          backupState = backupSummary(status, await countEveryProfile(ctx));
+        } catch {
+          backupState = null;
+        }
+        backupStateReadAt = Date.now();
+        backupStateLoading = false;
+        if (JSON.stringify(backupState) !== before) controlCenter?.refresh?.();
+      })();
+    };
+    if (!ctx.loadControlCenter) {
+      ctx.loadControlCenter = openInstalledPanel;
+    }
     controlCenter = mountControlCenter({
       settings: ctx.settings,
       diagnostics: () => ctx.diagnostics.snapshot(),
@@ -552,6 +587,10 @@ export const controlCenterFeature: FeatureModule = {
         }
         return report;
       },
+      getBackupStatus() {
+        refreshBackupState();
+        return backupState;
+      },
       async exportLibraryBackup(exportOptions: { includeCredentials?: boolean } = {}) {
         const profile = ctx.profile?.status();
         const includeCredentials = exportOptions.includeCredentials === true;
@@ -559,6 +598,7 @@ export const controlCenterFeature: FeatureModule = {
           ctx.profile ? ctx.profile.baseStorage : ctx.storage,
           {
             includeCredentials,
+            includeRawResponses: ctx.settings.export.backupRawResponses,
             profile: profile
               ? { id: profile.activeId, label: profile.activeLabel }
               : null,
@@ -576,6 +616,13 @@ export const controlCenterFeature: FeatureModule = {
           bytes: result.artifact.bytes,
           credentialsRedacted: !includeCredentials
         });
+        try {
+          await recordBackup(backupStorage(ctx), itemsInBackup(result.envelope.collections), result.envelope.createdAt);
+        } catch (error) {
+          // The file is already on disk, so a date that couldn't be saved is not a failed backup.
+          ctx.diagnostics.warn("Could not save the date of the last backup", errorDetails(error));
+        }
+        refreshBackupState(true);
         return {
           filename: result.artifact.filename,
           collections: result.artifact.collections,
@@ -617,6 +664,17 @@ export const controlCenterFeature: FeatureModule = {
             dryRun: false,
             rolledBack: result.rolledBack
           });
+          try {
+            // What's saved here now is what that file holds, so it isn't new since the last backup.
+            const status = await readBackupStatus(backupStorage(ctx));
+            await recordBackup(
+              backupStorage(ctx),
+              await countEveryProfile(ctx),
+              status.last?.at ?? result.preview.createdAt
+            );
+          } catch (error) {
+            ctx.diagnostics.warn("Could not save the date of the last backup", errorDetails(error));
+          }
           // Stores hold in-memory snapshots, so a reload is the only way to make every feature
           // observe the restored transaction rather than a mixture of old and new state.
           reloadPage();
@@ -1452,6 +1510,9 @@ export const controlCenterFeature: FeatureModule = {
     controlCenter?.destroy();
     controlCenter = undefined;
     delete ctx.refreshControlCenter;
+    if (ctx.loadControlCenter === openInstalledPanel) delete ctx.loadControlCenter;
+    backupState = undefined;
+    backupStateReadAt = 0;
     cleanupQueue = undefined;
     semanticIndex = undefined;
     retentionPolicy = undefined;
@@ -1472,13 +1533,33 @@ export async function stopControlCenter(ctx: FeatureContext): Promise<void> {
   await controlCenterFeature.destroy(ctx);
 }
 
+/** The userscript's panel is mounted at boot, so there is nothing to fetch before opening it. */
+async function openInstalledPanel(options?: { focusSelectorHealth?: boolean; section?: string }): Promise<void> {
+  openMountedControlCenter(options);
+}
+
+function itemsInBackup(collections: readonly LibraryBackupCollection[]): LibraryItemCounts {
+  const byProfile = new Map<string, Record<string, unknown>>();
+  for (const { key, profileId, value } of collections) {
+    const id = profileId ?? "";
+    byProfile.set(id, { ...byProfile.get(id), [key]: value });
+  }
+  return Object.fromEntries([...byProfile].map(([id, values]) => [id, countStoredItems(values)]));
+}
+
 /** Opens the mounted panel from the lightweight extension launcher. */
-export function openMountedControlCenter(options: { focusSelectorHealth?: boolean } = {}): void {
+export function openMountedControlCenter(
+  options: { focusSelectorHealth?: boolean; section?: string } = {}
+): void {
   const host = document.getElementById("av-control-center");
   const shadow = host?.shadowRoot;
   const handle = controlCenter;
   if (options.focusSelectorHealth && handle) {
     handle.openSelectorHealth();
+    return;
+  }
+  if (options.section && handle) {
+    handle.openSection(options.section);
     return;
   }
   const launcher = shadow?.querySelector<HTMLButtonElement>(".av-nav-launcher, .av-launcher");
