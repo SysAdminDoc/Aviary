@@ -1,7 +1,8 @@
 /** Dead integrations must not be able to hold a user action or background job forever. */
 export const NETWORK_TIMEOUTS = {
   aria2: 15_000,
-  ai: 30_000,
+  // The answer arrives in one piece once the model has finished thinking.
+  ai: 120_000,
   semantic: 30_000,
   crosspost: 30_000,
   mediaProbe: 5_000,

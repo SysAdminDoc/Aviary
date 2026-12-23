@@ -122,6 +122,62 @@ test("a refused key, a wrong address, a rate limit and an outage each get their 
   assert.equal(await ask(503), "The service is having trouble (HTTP 503). Try again later.");
 });
 
+test("an answer that ran out of room is marked, for both kinds of provider", async () => {
+  const ai = { ...integrations().ai, enabled: true, apiKey: "k", model: "m" };
+  const ask = async (provider, body) => {
+    answering(200, body);
+    return runAiPrompt({ ...ai, provider, endpoint: "https://ai.example/cut" }, { prompt: "hi" });
+  };
+  const openai = (content, finish_reason) => ({ choices: [{ message: { content }, finish_reason }] });
+  const anthropic = (text, stop_reason) => ({ content: text ? [{ type: "text", text }] : [], stop_reason });
+  assert.deepEqual(await ask("openai", openai("half", "length")), { ok: true, text: "half", cutOff: true });
+  assert.deepEqual(await ask("openai", openai(null, "length")), { ok: true, text: "", cutOff: true });
+  assert.deepEqual(await ask("openai", openai("whole", "stop")), { ok: true, text: "whole" });
+  assert.deepEqual(await ask("anthropic", anthropic("half", "max_tokens")), { ok: true, text: "half", cutOff: true });
+  assert.deepEqual(await ask("anthropic", anthropic("", "max_tokens")), { ok: true, text: "", cutOff: true });
+  assert.deepEqual(await ask("anthropic", anthropic("whole", "end_turn")), { ok: true, text: "whole" });
+});
+
+test("a model with a smaller limit is asked again for a short answer", async () => {
+  const ai = { ...integrations().ai, enabled: true, apiKey: "k", model: "m" };
+  const refusals = {
+    openai: "max_tokens is too large: 16000. This model supports at most 4096 completion tokens.",
+    "openai-compatible": "This model's maximum context length is 8192 tokens. However, you requested 16100 tokens.",
+    anthropic: "max_tokens: 16000 > 8192, which is the maximum allowed number of output tokens for m"
+  };
+  for (const [provider, message] of Object.entries(refusals)) {
+    const limits = [];
+    globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(init.body);
+      limits.push(body.max_tokens ?? body.max_completion_tokens);
+      if (limits.length === 1) return new Response(JSON.stringify({ error: { message } }), { status: 400 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }], content: [{ type: "text", text: "ok" }] }));
+    };
+    const answer = await runAiPrompt({ ...ai, provider, endpoint: `https://small.example/${provider}` }, { prompt: "hi" });
+    assert.equal(answer.text, "ok", provider);
+    assert.deepEqual(limits, [16_000, 1024], provider);
+  }
+});
+
+test("a model the provider doesn't have is told apart from a wrong address", async () => {
+  const ai = { ...integrations().ai, enabled: true, apiKey: "k", model: "m", endpoint: "https://ai.example/model" };
+  const gone = async (provider, status, message) => {
+    answering(status, message === undefined ? {} : { type: "error", error: { message } });
+    return (await runAiPrompt({ ...ai, provider }, { prompt: "hi" })).modelGone === true;
+  };
+  assert.equal(await gone("anthropic", 404, "model: claude-old"), true);
+  assert.equal(await gone("openai", 404, "The model `gpt-old` does not exist or you do not have access to it."), true);
+  assert.equal(await gone("openai", 404, "The model `gpt-old` has been deprecated, learn more here: https://example.com"), true);
+  assert.equal(await gone("openai", 403, "Project `p` does not have access to model `gpt-old`"), true);
+  assert.equal(await gone("openai-compatible", 404, 'model "llama" not found, try pulling it first'), true);
+  assert.equal(await gone("openai-compatible", 400, "llama is not a valid model ID"), true);
+
+  assert.equal(await gone("openai-compatible", 404, "404 page not found"), false);
+  assert.equal(await gone("openai", 404), false);
+  assert.equal(await gone("openai", 401, "Incorrect API key provided"), false);
+  assert.equal(await gone("openai", 500, "The model is not found right now"), false, "an outage isn't a missing model");
+});
+
 test("Aria2 with no address, and one that doesn't answer", async () => {
   const aria2 = integrations().aria2;
   assert.equal(

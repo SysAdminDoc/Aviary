@@ -72,6 +72,7 @@
 - **Poll results are saved properly.** A choice was stored with its percentage stuck to it ("Tea60%"), and the first choice was saved as the vote total. Polls you captured before read correctly in new exports.
 - **Saves stay in the profile you're using.** If Aviary couldn't read its profile list when a page opened, it fell back to the default profile and saved there. It now remembers the profile you were in. When it truly can't tell, it saves nothing and says so, with a Reload button.
 - **Saved photos are the originals again.** On X's rebuilt client, a photo saved from the timeline could be a smaller, re-encoded copy labelled "original". Aviary now asks for the format the photo was uploaded in, names the file to match, and only calls it the original when it is. Exports made with media had the same fault and kept links instead of photos.
+- **AI answers say when something's missing.** Current models think before they answer and could use up the whole limit, which left you with "empty answer, try again". There's now room for that, an answer that still gets cut off says so, and a model your provider no longer has gets its own message with a button to the setting.
 
 ## 1.54.3 (2026-12-22)
 

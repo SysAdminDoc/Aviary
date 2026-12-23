@@ -796,7 +796,8 @@ export interface ControlCenterHandle {
   close(): void;
   refresh(): void;
   openSelectorHealth(): void;
-  openSection(sectionId: string): void;
+  /** Opens a page, and puts the focus on one of its rows when that row's label is given. */
+  openSection(sectionId: string, row?: string): void;
 }
 
 export function mountControlCenter(options: ControlCenterOptions): ControlCenterHandle {
@@ -1998,11 +1999,12 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     }
   };
 
-  const focusChangedRow = (label: string | null): void => {
+  const focusChangedRow = (label: string | null, scroll = false): void => {
     if (!label) return;
     const row = Array.from(body.querySelectorAll<HTMLElement>(".av-row")).find(
       (candidate) => candidate.dataset.avLabel === label
     );
+    if (scroll) row?.scrollIntoView({ block: "center" });
     row?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus({ preventScroll: true });
   };
 
@@ -2463,8 +2465,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     openSelectorHealth() {
       showSection("trust");
     },
-    openSection(sectionId) {
+    openSection(sectionId, row) {
       showSection(sectionId);
+      focusChangedRow(row ?? null, true);
     }
   };
 }

@@ -4,6 +4,7 @@ import { describeLoopbackFailure, isLoopbackUrl } from "../../platform/loopback-
 import { assertOutboundAllowed } from "./network-policy.ts";
 import { isUnreachable, LOCAL_MODEL_UNREACHABLE } from "./service-error.ts";
 import {
+  AI_ANSWER_TOKENS,
   defaultAiBudget,
   estimateAiRequestBytes,
   hasRequiredKey,
@@ -21,6 +22,10 @@ export interface AiProviderResponse {
   text?: string;
   error?: string;
   blocked?: "budget";
+  /** The answer hit its length limit. With no text, the model spent all of it thinking. */
+  cutOff?: boolean;
+  /** The provider doesn't have the chosen model, and only another model fixes that. */
+  modelGone?: boolean;
 }
 
 export interface AiProviderOptions {
@@ -57,6 +62,49 @@ function providerErrorMessage(body: string): string | undefined {
   } catch {
     return boundedProviderText(trimmed);
   }
+}
+
+/** Fits the older and smaller models that refuse the usual limit. */
+const SMALL_ANSWER_TOKENS = 1024;
+
+function namesTooLargeLimit(message: string): boolean {
+  return /max_(?:completion_)?tokens|context length|context window|(?:output|completion) tokens/i.test(message) &&
+    /too large|at most|maximum|exceed|less than or equal/i.test(message);
+}
+
+/** A wrong address answers 404 as well, so the provider has to name the model as what's missing. */
+function namesMissingModel(status: number, message: string | undefined): boolean {
+  return (status === 400 || status === 403 || status === 404 || status === 410) &&
+    /^model: |\bmodel\b.*(?:not found|not[ _]exist|doesn't exist|no longer|deprecated|retired|decommissioned|not (?:a )?valid|not have access)|(?:not have access to|not a valid|invalid|unknown) model/i
+      .test(message ?? "");
+}
+
+interface RefusedCall {
+  status: number;
+  message: string | undefined;
+}
+
+function wasRefused(result: object): result is RefusedCall {
+  return "status" in result;
+}
+
+/** Asks with room to think, and once more with little when the model can't give that much. */
+async function askWithRoom<T extends object>(
+  request: AiProviderRequest,
+  send: (limit: number) => Promise<T>
+): Promise<T> {
+  const limit = request.maxTokens ?? AI_ANSWER_TOKENS;
+  const result = await send(limit);
+  const tooLarge = wasRefused(result) && result.status === 400 && namesTooLargeLimit(result.message ?? "");
+  return tooLarge && limit > SMALL_ANSWER_TOKENS ? send(SMALL_ANSWER_TOKENS) : result;
+}
+
+function refusal(name: string, { status, message }: RefusedCall): AiProviderResponse {
+  return {
+    ok: false,
+    error: `${name} HTTP ${status}${message ? `: ${message}` : ""}`,
+    ...(namesMissingModel(status, message) ? { modelGone: true } : {})
+  };
 }
 
 function namesUnsupportedCompletionLimit(message: string | undefined): boolean {
@@ -128,7 +176,7 @@ async function callAnthropic(
   if (!isSafeCredentialedUrl(endpoint)) {
     return { ok: false, error: "AI endpoint must use HTTPS (or loopback HTTP)." };
   }
-  const result = await withNetworkTimeout(async (signal) => {
+  const result = await askWithRoom(request, (limit) => withNetworkTimeout(async (signal) => {
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -142,27 +190,27 @@ async function callAnthropic(
       },
       body: JSON.stringify({
         model: config.model,
-        max_tokens: request.maxTokens ?? 1024,
+        max_tokens: limit,
         system: request.systemPrompt,
         messages: [{ role: "user", content: request.prompt }]
       }),
       signal
     });
-    if (!response.ok) return { status: response.status } as const;
+    if (!response.ok) return { status: response.status, message: providerErrorMessage(await response.text()) };
     return {
       payload: (await response.json()) as {
         content?: Array<{ type?: string; text?: string }>;
         error?: { message?: string };
+        stop_reason?: string;
       }
-    } as const;
-  }, NETWORK_TIMEOUTS.ai);
-  if ("status" in result) {
-    return { ok: false, error: `Anthropic HTTP ${result.status}` };
-  }
+    };
+  }, NETWORK_TIMEOUTS.ai));
+  if (wasRefused(result)) return refusal("Anthropic", result);
   const payload = result.payload;
   if (payload?.error) return { ok: false, error: payload.error.message ?? "Anthropic error" };
   const text = payload?.content?.filter((block) => block?.type === "text").map((block) => block.text ?? "").join("\n");
-  return { ok: true, text: text ?? "" };
+  const cutOff = payload?.stop_reason === "max_tokens" || payload?.stop_reason === "model_context_window_exceeded";
+  return { ok: true, text: text ?? "", ...(cutOff ? { cutOff } : {}) };
 }
 
 async function callOpenAiCompatible(
@@ -182,14 +230,14 @@ async function callOpenAiCompatible(
   const first: CompletionLimitParameter = remembered ?? "max_completion_tokens";
   const second: CompletionLimitParameter = first === "max_completion_tokens" ? "max_tokens" : "max_completion_tokens";
 
-  async function send(limitParameter: CompletionLimitParameter) {
-    return withNetworkTimeout(async (signal) => {
+  const send = (limitParameter: CompletionLimitParameter) => askWithRoom(request, (limit) =>
+    withNetworkTimeout(async (signal) => {
       const response = await fetch(endpoint, {
         method: "POST",
         headers,
         body: JSON.stringify({
           model: config.model,
-          [limitParameter]: request.maxTokens ?? 1024,
+          [limitParameter]: limit,
           messages: [
             ...(request.systemPrompt ? [{ role: "system", content: request.systemPrompt }] : []),
             { role: "user", content: request.prompt }
@@ -198,36 +246,37 @@ async function callOpenAiCompatible(
         signal
       });
       if (!response.ok) {
-        return { status: response.status, message: providerErrorMessage(await response.text()) } as const;
+        return { status: response.status, message: providerErrorMessage(await response.text()) };
       }
       return {
         payload: (await response.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
+          choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
           error?: { message?: string };
         },
         limitParameter
-      } as const;
-    }, NETWORK_TIMEOUTS.ai);
-  }
+      };
+    }, NETWORK_TIMEOUTS.ai));
 
   let result = await send(first);
-  if ("status" in result && result.status === 400 && namesUnsupportedCompletionLimit(result.message)) {
+  if (wasRefused(result) && result.status === 400 && namesUnsupportedCompletionLimit(result.message)) {
     result = await send(second);
-    if ("status" in result && result.status === 400 && namesUnsupportedCompletionLimit(result.message)) {
+    if (wasRefused(result) && result.status === 400 && namesUnsupportedCompletionLimit(result.message)) {
       return {
         ok: false,
         error: `Provider HTTP 400: neither ${first} nor ${second} is supported${result.message ? ` (${result.message})` : ""}`
       };
     }
   }
-  if ("status" in result) {
-    return { ok: false, error: `Provider HTTP ${result.status}${result.message ? `: ${result.message}` : ""}` };
-  }
+  if (wasRefused(result)) return refusal("Provider", result);
   completionLimitByEndpoint.set(key, result.limitParameter);
   const payload = result.payload;
   if (payload?.error) {
     return { ok: false, error: providerErrorMessage(JSON.stringify(payload.error)) ?? "Provider error" };
   }
-  const text = payload?.choices?.[0]?.message?.content ?? "";
-  return { ok: true, text };
+  const choice = payload?.choices?.[0];
+  return {
+    ok: true,
+    text: choice?.message?.content ?? "",
+    ...(choice?.finish_reason === "length" ? { cutOff: true } : {})
+  };
 }

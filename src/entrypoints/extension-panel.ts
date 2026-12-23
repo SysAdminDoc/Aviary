@@ -31,6 +31,6 @@ export function stopControlCenter(
   return stopMountedControlCenter(...args);
 }
 
-export function openControlCenter(options?: { focusSelectorHealth?: boolean; section?: string }): void {
+export function openControlCenter(options?: { focusSelectorHealth?: boolean; section?: string; row?: string }): void {
   openMountedControlCenter(options);
 }

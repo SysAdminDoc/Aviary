@@ -97,7 +97,7 @@ interface ExtensionPanelModule {
   loadTranslations(locale: string): Promise<void>;
   startControlCenter(ctx: FeatureContext): Promise<void>;
   stopControlCenter(ctx: FeatureContext): Promise<void>;
-  openControlCenter(options?: { focusSelectorHealth?: boolean; section?: string }): void;
+  openControlCenter(options?: { focusSelectorHealth?: boolean; section?: string; row?: string }): void;
 }
 
 async function importExtensionPanel(): Promise<ExtensionPanelModule> {
@@ -443,7 +443,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
 
   const openControlCenter = async (
     ctx: FeatureContext,
-    options: { focusSelectorHealth?: boolean; section?: string } = {}
+    options: { focusSelectorHealth?: boolean; section?: string; row?: string } = {}
   ): Promise<void> => {
     const panel = await loadPanelFeatures(ctx);
     if (appDestroyed) return;

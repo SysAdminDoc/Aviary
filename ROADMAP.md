@@ -67,13 +67,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F472: Say when an AI answer was cut off or a model is gone
-  Why: Current models think first and can use the whole limit, so people pay for an empty answer and are told to try again. A retired model reports a wrong address.
-  Evidence: `ai-provider.ts:131` and `:178` stop at 1,024 tokens and never read the stop reason. Anthropic says thinking counts toward `max_tokens`. OpenAI retires `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on 2027-01-14.
-  Touches: `ai-provider.ts`, `command-menu.ts`, `src/features/integrations/service-error.ts`, nine translations, tests.
-  Acceptance: The limit leaves room for thinking. An answer stopped by the limit is shown with a note, or named as the cause when it's empty. A missing model says to pick another model and links to that field.
-  Complexity: S
-
 ### P2
 
 - [ ] P2 — F470: Recognize ads from the mark in X's own response

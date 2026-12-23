@@ -148,7 +148,7 @@ test("OpenAI-compatible providers negotiate the completion limit and remember it
     assert.equal(calls, 2);
     assert.equal("max_completion_tokens" in bodies[0], true);
     assert.equal("max_tokens" in bodies[0], false);
-    assert.equal(bodies[1].max_tokens, 1024);
+    assert.equal(bodies[1].max_tokens, 16_000, "the limit holds the thinking as well as the answer");
     assert.equal(ledger.snapshot().ai.requests, 1);
 
     const remembered = await runAiPrompt(config, { prompt: "again" });

@@ -17,6 +17,8 @@ import {
 } from "../core/post-control.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
+import { errorDetails } from "../../platform/errors.ts";
+import { NETWORK_TIMEOUTS } from "../../platform/network.ts";
 import { formatSize } from "../../platform/size.ts";
 import { postActionBar } from "../../platform/x-dom-adapter.ts";
 
@@ -280,7 +282,8 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
         setOptionLabel(item, `${ft(ctx, command.label)} · ${ft(ctx, "running…")}`);
         showFeatureToast(
           ft(ctx, "Running {command}…").replace("{command}", () => ft(ctx, command.label)),
-          { owner: FEATURE_ID, ctx }
+          // Stays up until the answer replaces it, since a model that thinks first can take a while.
+          { owner: FEATURE_ID, ctx, timeoutMs: NETWORK_TIMEOUTS.ai }
         );
         try {
           const result = await runAiPrompt(
@@ -288,7 +291,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
             { prompt },
             ctx.integrationUsage ? { usage: ctx.integrationUsage } : {}
           );
-          if (result.ok && result.text) {
+          if (result.ok && result.text?.trim()) {
             try {
               await copyToClipboard(result.text);
               ctx.diagnostics.info("AI result copied", {
@@ -300,7 +303,10 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
                 command: command.id,
                 provider: ctx.settings.integrations.ai.provider
               });
-              showFeatureToast(`${ft(ctx, command.label)}: ${ft(ctx, "result copied to the clipboard.")}`, { owner: FEATURE_ID, ctx });
+              const copied = result.cutOff
+                ? ft(ctx, "result copied, but it was cut off before the end.")
+                : ft(ctx, "result copied to the clipboard.");
+              showFeatureToast(`${ft(ctx, command.label)}: ${copied}`, { owner: FEATURE_ID, ctx });
             } catch {
               ctx.diagnostics.warn("AI result clipboard failed");
               showFeatureToast(ft(ctx, "The result couldn't be copied. Your browser blocked clipboard access."), {
@@ -311,7 +317,14 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
             }
           } else {
             ctx.diagnostics.warn("AI provider call failed");
-            showFeatureToast(`${ft(ctx, command.label)}: ${aiFailure(ctx, result)}`, { owner: FEATURE_ID, tone: "error", ctx });
+            showFeatureToast(`${ft(ctx, command.label)}: ${aiFailure(ctx, result)}`, {
+              owner: FEATURE_ID,
+              tone: "error",
+              ctx,
+              action: (result.cutOff || result.modelGone) && ctx.loadControlCenter
+                ? { label: ft(ctx, "Choose a model"), onClick: (toast) => openModelSetting(ctx, toast.dismiss) }
+                : undefined
+            });
           }
         } catch (error) {
           const message = String((error as Error)?.message ?? error);
@@ -596,10 +609,24 @@ function endpointHost(endpoint: string): string {
   }
 }
 
+function openModelSetting(ctx: FeatureContext, dismiss: () => void): void {
+  dismiss();
+  void ctx.loadControlCenter?.({ section: "integrations", row: "AI model" }).catch((error: unknown) => {
+    ctx.diagnostics.error("Could not open the AI model setting", errorDetails(error));
+  });
+}
+
 /** What went wrong and what to do about it. Only a refused key or model points at the key. */
 function aiFailure(ctx: FeatureContext, result: AiProviderResponse): string {
   if (result.blocked === "budget") {
     return ft(ctx, "This would go over your AI limit. You can raise it in Connections.");
+  }
+  if (result.modelGone) {
+    return ft(ctx, "Your provider doesn't offer {model}, or your key can't use it. Pick another model.")
+      .replace("{model}", () => ctx.settings.integrations.ai.model);
+  }
+  if (result.cutOff) {
+    return ft(ctx, "The model used up its answer limit on thinking, so nothing came back. Try again, or pick another model.");
   }
   if (!result.error) return ft(ctx, "The provider sent back an empty answer. Try again.");
   return explainServiceError((text) => ft(ctx, text), result.error);

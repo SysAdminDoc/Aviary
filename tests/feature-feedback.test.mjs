@@ -261,6 +261,65 @@ test("the AI menu asks a local server without a key, and only copies for a hoste
   assert.equal(notes.hosted, "Copies a prompt to paste into your AI assistant.");
 });
 
+test("a cut-off answer says so, and a missing model links to its setting", async () => {
+  const seen = await page.evaluate(async () => {
+    AviaryFeedback.setLocalOnlyPolicy(() => false);
+    const originalFetch = window.fetch;
+    const originalWrite = navigator.clipboard?.writeText;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
+    const ask = async (status, body) => {
+      window.fetch = async () => new Response(JSON.stringify(body), { status });
+      const opened = [];
+      const ctx = {
+        settings: {
+          ai: { commandMenu: true },
+          integrations: { ai: { enabled: true, apiKey: "k", model: "gpt-old", provider: "openai", endpoint: "https://ai.example.test/v1" } },
+          accessibility: { reduceMotion: "never" },
+          i18n: { locale: "en" }
+        },
+        diagnostics: { info() {}, warn() {}, error() {} },
+        auditLog: { record() {} },
+        loadControlCenter: async (options) => void opened.push(options)
+      };
+      const article = document.createElement("article");
+      article.setAttribute("data-testid", "tweet");
+      article.innerHTML = '<div data-testid="tweetText">Post</div><div role="group" aria-label="actions"></div>';
+      document.body.append(article);
+      AviaryFeedback.aiCommandMenuFeature.apply(ctx, document, [article]);
+      article.querySelector("[data-av-ai-trigger]").click();
+      document.querySelector(".av-ai-option").click();
+      const toast = () => document.getElementById("av-feature-toast")?.shadowRoot;
+      const text = () => toast()?.querySelector(".av-ftoast-text")?.textContent ?? "";
+      for (let tries = 0; (!text() || /^Running/.test(text())) && tries < 100; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const message = text();
+      const button = toast()?.querySelector("button");
+      const label = button?.textContent ?? "";
+      if (label) button.click();
+      AviaryFeedback.aiCommandMenuFeature.destroy(ctx);
+      article.remove();
+      return { message, label, opened };
+    };
+    try {
+      return {
+        half: await ask(200, { choices: [{ message: { content: "half" }, finish_reason: "length" }] }),
+        empty: await ask(200, { choices: [{ message: { content: null }, finish_reason: "length" }] }),
+        gone: await ask(404, { error: { message: "The model `gpt-old` does not exist" } })
+      };
+    } finally {
+      window.fetch = originalFetch;
+      if (originalWrite) delete navigator.clipboard;
+      AviaryFeedback.resetLocalOnlyPolicy();
+    }
+  });
+  assert.match(seen.half.message, /: result copied, but it was cut off before the end\.$/);
+  assert.match(seen.empty.message, /used up its answer limit on thinking/);
+  assert.match(seen.gone.message, /Your provider doesn't offer gpt-old, or your key can't use it\. Pick another model\./);
+  assert.equal(seen.gone.label, "Choose a model");
+  assert.deepEqual(seen.gone.opened, [{ section: "integrations", row: "AI model" }]);
+});
+
 test("an external AI request shows its disclosure before the first fetch", async () => {
   const result = await page.evaluate(async () => {
     const ctx = {

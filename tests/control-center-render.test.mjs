@@ -145,6 +145,27 @@ test("saving a setting returns focus to the row that was changed, and holds the 
   assert.equal(result.scrollAfter, result.scrolledTo, "scroll position must survive the rebuild");
 });
 
+test("a notice can open the panel on one setting, in view and ready to type in", async () => {
+  await mount();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const seen = await page.evaluate(async () => {
+    window.__panel.close();
+    window.__panel.openSection("integrations", "AI model");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const shadow = document.getElementById("av-control-center").shadowRoot;
+    const field = shadow.activeElement;
+    const box = field.getBoundingClientRect();
+    const view = shadow.querySelector(".av-content").getBoundingClientRect();
+    return {
+      row: field.closest(".av-row")?.dataset.avLabel,
+      tag: field.tagName,
+      scrolled: shadow.querySelector(".av-content").scrollTop > 0,
+      inView: box.top >= view.top && box.bottom <= view.bottom
+    };
+  });
+  assert.deepEqual(seen, { row: "AI model", tag: "INPUT", scrolled: true, inView: true });
+});
+
 test("a rebuild requested while the user is mid-edit is deferred, not forced on them", async () => {
   await mount();
   await openSection("filtering");

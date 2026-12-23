@@ -323,6 +323,9 @@ export function buildAiDisclosure(
   };
 }
 
+/** Thinking counts toward this, so it has to hold both. Some models still in use allow 16,384 at most. */
+export const AI_ANSWER_TOKENS = 16_000;
+
 /** A model server on this computer needs no key unless its owner set one. A hosted one always does. */
 export function hasRequiredKey(config: { provider?: string; endpoint: string; apiKey: string }): boolean {
   return config.apiKey.length > 0 ||
@@ -358,7 +361,7 @@ function aiRequestBody(
   if (config.provider === "anthropic") {
     return {
       model: config.model,
-      max_tokens: request.maxTokens ?? 1024,
+      max_tokens: request.maxTokens ?? AI_ANSWER_TOKENS,
       ...(request.systemPrompt ? { system: request.systemPrompt } : {}),
       messages: [{ role: "user", content: request.prompt }]
     };
@@ -367,7 +370,7 @@ function aiRequestBody(
     model: config.model,
     // OpenAI-compatible reasoning endpoints use the longer parameter name first. Estimating
     // that shape is conservative for the legacy fallback, whose `max_tokens` key is shorter.
-    max_completion_tokens: request.maxTokens ?? 1024,
+    max_completion_tokens: request.maxTokens ?? AI_ANSWER_TOKENS,
     messages: [
       ...(request.systemPrompt ? [{ role: "system", content: request.systemPrompt }] : []),
       { role: "user", content: request.prompt }
