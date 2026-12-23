@@ -23,6 +23,10 @@
  *   (sometimes on the button itself) and report state through `aria-pressed`.
  * - Timeline rows are `li[data-index]` in a virtualized `ul`; the column is `main`, the right rail
  *   is `aside`, the composer is a plain `textarea` inside `[data-composer]`.
+ * - A poll, a link card and a Community Note have no name of their own. A poll choice carries its
+ *   share in `--poll-choice-share` and its words in `[data-label]`; a link card is the one link in a
+ *   post that opens a new tab and holds blocks; a note lies under an empty, labelled link to itself.
+ *   These three were read from X's public scripts (2026-12-22), not from a signed-in page.
  * - The left column is `[data-app-frame-nav]`: the primary `nav`, plus the Post button and the
  *   account switcher outside it. Rail modules are `section` cards; trends and account rows are
  *   `div[role="link"][data-href]`; floating surfaces are Base UI portals.
@@ -49,6 +53,9 @@ const QUOTE_FRAME = '[data-slot="embedded-tweet-frame"]';
 const QUOTE_BOUNDARY = `${QUOTE_FRAME}, [data-testid="quoteTweet"], div[role="link"][tabindex="0"]`;
 const LIKE_CONTROL = `${LIKE_HOST}, [data-testid="like"], [data-testid="unlike"]`;
 const MENU_TRIGGER = 'button[data-slot="xds-menu-trigger"]';
+/** One choice of a poll on the rewritten client. The value is its share of the votes, 0 to 1. */
+export const POLL_CHOICE_SELECTOR = '[style*="--poll-choice-share"]';
+const NOTE_LINK = 'a[aria-label][href*="/i/birdwatch/"], a[aria-label][href*="/i/communitynotes/"]';
 const HANDLE_PATH = /^\/([A-Za-z0-9_]{1,15})\/?$/;
 const RESERVED_ROOT_PATHS = new Set([
   "home",
@@ -587,12 +594,18 @@ function adaptPost(article: Element): number {
   if (toolbar) stamped += adaptToolbar(toolbar);
   stamped += markPart(postPermalink(article), "time");
   stamped += stamp(postText(article), "tweetText");
-  stamped += stamp(postAuthor(article), "User-Name");
+  const author = postAuthor(article);
+  stamped += stamp(author, "User-Name");
   stamped += stamp(postPart(article, "social"), "socialContext");
   stamped += stamp(postPart(article, "promoted"), "placementTracking");
   stamped += stamp(postCaret(article, toolbar), "caret");
   for (const avatar of ownedBy(article, "[data-post-avatar]")) stamped += stamp(avatar, "Tweet-User-Avatar");
   stamped += adaptMedia(article);
+  stamped += adaptCards(article);
+  stamped += stamp(pollCard(article, author), "cardPoll");
+  // The note's own link is laid over the whole note and holds nothing. Links in text hold their words.
+  const noteLink = ownedBy(article, NOTE_LINK).find((link) => link.childNodes.length === 0);
+  stamped += stamp(noteLink?.parentElement, "birdwatch-pivot");
   return stamped;
 }
 
@@ -687,6 +700,34 @@ function adaptMedia(article: Element): number {
     if (player && player !== component) stamped += stamp(player, "videoPlayer");
   }
   return stamped;
+}
+
+/** Link previews and X Articles. Quoted posts never show either on the rewritten client. */
+function adaptCards(article: Element): number {
+  let stamped = 0;
+  for (const link of ownedBy(article, 'a[target="_blank"]')) {
+    if (!link.querySelector(":scope > div")) continue;
+    // The picture comes first and the words last. Under data saver the picture is a labelled button.
+    // The site's name and the description around the title are in the secondary color.
+    const title = Array.from(link.lastElementChild?.querySelectorAll('*:not([class~="text-secondary"])') ?? [])
+      .find((line) => line.textContent?.trim());
+    if (!title) continue;
+    stamped += stamp(link, "card.wrapper") + stamp(title, "article-title");
+  }
+  for (const link of ownedBy(article, 'a[class~="group/article-card"]')) {
+    stamped += stamp(link, "article") + stamp(link.querySelector('[class~="font-article"]'), "article-title");
+  }
+  return stamped;
+}
+
+/** The block that holds a poll's choices and, after them, its vote count. */
+function pollCard(article: Element, author: Element | null): Element | null {
+  const choice = ownedBy(article, POLL_CHOICE_SELECTOR)[0];
+  if (!choice) return null;
+  for (let block = choice.parentElement; block && block !== article && !block.contains(author); block = block.parentElement) {
+    if (block.querySelector(".x-middot-group")) return block;
+  }
+  return choice.closest('[role="list"], [role="radiogroup"]') ?? choice.parentElement;
 }
 
 // ---------------------------------------------------------------------------------------------

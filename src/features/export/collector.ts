@@ -11,6 +11,7 @@ import type {
 } from "./types.ts";
 import { normalizePostLanguage } from "./language.ts";
 import { isPostShortened } from "../../platform/post-expansion.ts";
+import { POLL_CHOICE_SELECTOR } from "../../platform/x-dom-adapter.ts";
 
 export interface CollectExportOptions {
   mediaMetadata?: ExtractTweetOptions["mediaMetadata"];
@@ -145,6 +146,8 @@ function readPostLanguage(article: Element): string | null {
 }
 
 function readPoll(article: Element): ExportPoll | null {
+  const card = article.querySelector('[data-testid="cardPoll"]');
+  if (card?.querySelector(POLL_CHOICE_SELECTOR)) return readRewrittenPoll(card);
   const bars = Array.from(article.querySelectorAll('[data-testid$="-progress-bar"], [data-testid="cardPoll"] li'));
   if (bars.length === 0) {
     return null;
@@ -178,6 +181,28 @@ function readPoll(article: Element): ExportPoll | null {
   return poll;
 }
 
+/** A poll on X's rewritten client, which draws the percent in a custom element with no text to read. */
+function readRewrittenPoll(card: Element): ExportPoll | null {
+  const choices: ExportPoll["choices"] = [];
+  for (const row of Array.from(card.querySelectorAll<HTMLElement>(POLL_CHOICE_SELECTOR))) {
+    // A poll with pictures keeps both its faces in the page, voting and results, and turns one off.
+    const off = row.closest('[inert], [aria-hidden="true"]');
+    if (off && card.contains(off)) continue;
+    const label = row.querySelector("[data-label]")?.getAttribute("data-label")?.trim();
+    if (!label) continue;
+    const share = Number.parseFloat(row.style.getPropertyValue("--poll-choice-share"));
+    if (row.querySelector('[role="radio"]') || !Number.isFinite(share)) {
+      choices.push({ label });
+      continue;
+    }
+    const percent = Math.round(share * 1000) / 10;
+    choices.push({ label, percent, voteShare: `${percent}%` });
+  }
+  if (choices.length === 0) return null;
+  const totalVotes = card.querySelector(".x-middot-group span")?.textContent?.trim();
+  return totalVotes ? { choices, totalVotes } : { choices };
+}
+
 function readQuote(article: Element): ExportQuoteSummary | null {
   // One definition of "this is a quoted post", shared with the media extractor. They used to
   // disagree: this looked only for the two named test ids, while X's current Home renders the
@@ -199,7 +224,8 @@ function readArticle(article: Element): ExportArticleSummary | null {
     return null;
   }
   const titleNode = card.querySelector('[data-testid="card.layoutLarge.detail"] span, [data-testid="article-title"], h2');
-  const link = card.querySelector<HTMLAnchorElement>('a[href]');
+  // On the rewritten client the card is itself the link.
+  const link = card.matches("a[href]") ? (card as HTMLAnchorElement) : card.querySelector<HTMLAnchorElement>('a[href]');
   return {
     title: titleNode?.textContent?.trim() ?? null,
     url: link?.href ?? link?.getAttribute("href") ?? null
@@ -209,7 +235,20 @@ function readArticle(article: Element): ExportArticleSummary | null {
 function readBirdwatch(article: Element): string | undefined {
   const pivot = article.querySelector('[data-testid="birdwatch-pivot"]');
   if (!pivot) return undefined;
-  return pivot.textContent?.trim() || undefined;
+  // The heading, the note and X's question under it are separate blocks. Read as one string they
+  // run together ("might want to knowTea is a drink").
+  const blocks: Array<{ holder: Element | null; text: string }> = [];
+  const walker = pivot.ownerDocument.createTreeWalker(pivot, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const parent = walker.currentNode.parentElement;
+    // The rewritten client writes the heading again, shorter, for narrow screens.
+    if (parent?.closest('[class~="sm:hidden"]')) continue;
+    const holder = parent?.closest("div, p, li") ?? null;
+    const last = blocks.at(-1);
+    if (last && last.holder === holder) last.text += walker.currentNode.textContent;
+    else blocks.push({ holder, text: walker.currentNode.textContent ?? "" });
+  }
+  return blocks.map((block) => block.text.trim()).filter(Boolean).join("\n") || undefined;
 }
 
 function readFirstText(node: Element | null | undefined): string | null {

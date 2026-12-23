@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F490: Read polls, Community Notes and link cards on X's rebuilt client
-  Why: Exports and snapshots take these from the page by test ids that only the older client has, so on the rebuilt client they go missing without a word.
-  Evidence: `src/features/export/collector.ts` looks for `cardPoll`, `birdwatch-pivot` and `card.wrapper`. The adapter in `src/platform/x-dom-adapter.ts` doesn't supply them.
-  Touches: `x-dom-adapter.ts`, `collector.ts`, fixtures built from X's public bundle.
-  Acceptance: A fixture with the rebuilt client's markup for each of the three exports the same fields as the older markup does.
-  Complexity: M
-
 ### P3
 
 - [ ] P3 — F483: Choose how search results and replies are sorted
