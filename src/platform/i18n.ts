@@ -6,7 +6,9 @@ export {
   asQuestion,
   isolateHandles,
   isolateQuote,
+  labelled,
   localeDirection,
+  separateParts,
   supportedLocales,
   type LocaleCode,
   type LocaleEntry

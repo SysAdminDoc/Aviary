@@ -397,11 +397,13 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     const from = document.createElement("input");
     from.type = "date";
     from.className = "av-text-input";
-    from.setAttribute("aria-label", ctx.t("History start date"));
+    const fromField = ctx.el("label", "av-inline-field");
+    fromField.append(ctx.el("span", "", ctx.t("Start date")), from);
     const to = document.createElement("input");
     to.type = "date";
     to.className = "av-text-input";
-    to.setAttribute("aria-label", ctx.t("History end date"));
+    const toField = ctx.el("label", "av-inline-field");
+    toField.append(ctx.el("span", "", ctx.t("End date")), to);
     const rangeError = ctx.el("span", "av-field-error");
     rangeError.id = "av-media-history-range-error";
     rangeError.hidden = true;
@@ -447,7 +449,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
           exportButton.removeAttribute("aria-busy");
         });
     });
-    controls.append(from, to, exportButton);
+    controls.append(fromField, toField, exportButton);
     row.append(copy, controls, rangeError);
     rows.push(row);
   }

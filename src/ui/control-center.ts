@@ -30,7 +30,15 @@ import type {
   PanelState,
   RowCommitMode
 } from "./control-center/panel-context.ts";
-import { asQuestion, hasTranslation, isolateHandles, localeDirection, translateText } from "../platform/i18n.ts";
+import {
+  asQuestion,
+  hasTranslation,
+  isolateHandles,
+  labelled,
+  localeDirection,
+  separateParts,
+  translateText
+} from "../platform/i18n.ts";
 import { loadTranslations, translationsReady } from "../platform/i18n-load.ts";
 import {
   CONTROL_CENTER_SECTION_MANIFEST,
@@ -2117,7 +2125,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const coverageSummary = (): string => {
     const label =
       options.listLocales?.().find((entry) => entry.code === panelLocale)?.label ?? panelLocale;
-    if (renderedStrings === 0) {
+    // Every string is written in English, so "fully translated" says nothing there.
+    if (renderedStrings === 0 || panelLocale === "en") {
       return label;
     }
     const percent = Math.round((translatedStrings / renderedStrings) * 100);
@@ -2375,7 +2384,12 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       ),
       dataRow(
         "Ad marker counts",
-        `${t("Promoted posts")}: ${ads.counts.native} · ${t("Promoted trends")}: ${ads.counts.trend} · ${t("X's own promos")}: ${ads.counts.housePromo} · ${t("Video ads")}: ${ads.counts.video}`
+        [
+          labelled(t("Promoted posts"), formatCount(ads.counts.native, panelLocale), panelLocale),
+          labelled(t("Promoted trends"), formatCount(ads.counts.trend, panelLocale), panelLocale),
+          labelled(t("X's own promos"), formatCount(ads.counts.housePromo, panelLocale), panelLocale),
+          labelled(t("Video ads"), formatCount(ads.counts.video, panelLocale), panelLocale)
+        ].join(" · ")
       ),
       dataRow("Saved ad observations", String(ads.retained))
     );
@@ -2532,15 +2546,16 @@ function t(text: string): string {
 }
 
 function formatCopy(template: string, values: Record<string, string | number>): string {
+  const direction = localeDirection(panelLocale);
   const filled = Object.entries(values).reduce(
     (result, [key, value]) =>
       (value === 1 && panelLocale === "en" ? singularAfter(result, key) : result).replaceAll(
         `{${key}}`,
         typeof value === "number" ? formatCount(value, panelLocale) : value
       ),
-    template
+    separateParts(template, direction)
   );
-  return isolateHandles(filled, localeDirection(panelLocale));
+  return isolateHandles(filled, direction);
 }
 
 const COUNTED_NOUN =
@@ -2874,7 +2889,10 @@ function actionButton(label: string): HTMLButtonElement {
 function dataRow(label: string, value: string): HTMLElement {
   const row = el("div", "av-row av-row-readonly");
   row.dataset.avLabel = label;
-  row.append(el("span", "av-row-label", t(label)), el("span", "av-row-description", value));
+  row.append(
+    el("span", "av-row-label", t(label)),
+    el("span", "av-row-description", separateParts(value, localeDirection(panelLocale)))
+  );
   return row;
 }
 

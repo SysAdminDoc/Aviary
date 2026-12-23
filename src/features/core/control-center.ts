@@ -2154,7 +2154,7 @@ function emptyPerformanceMetrics(): PerformanceMetricsSnapshot {
       observed: 0,
       totalDurationMs: 0,
       maxDurationMs: 0,
-      correlatedPasses: 0,
+      correlatedFrames: 0,
       reason: "Long Animation Frame timing is unavailable in this browser."
     }
   };

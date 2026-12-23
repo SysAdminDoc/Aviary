@@ -919,11 +919,12 @@ label.av-row:hover {
 
 .av-row[data-av-inactive] > .av-toggle-control,
 .av-row[data-av-inactive] > .av-select,
-.av-row[data-av-inactive] > .av-text-input {
+.av-row[data-av-inactive] > .av-text-input,
+.av-row[data-av-inactive] .av-chip-group {
   opacity: 0.5;
 }
 
-.av-row[data-av-inactive]:is(:hover, :focus-within) > :is(.av-toggle-control, .av-select, .av-text-input) {
+.av-row[data-av-inactive]:is(:hover, :focus-within) :is(.av-toggle-control, .av-select, .av-text-input, .av-chip-group) {
   opacity: 1;
 }
 
@@ -1675,6 +1676,14 @@ input[type="checkbox"]:disabled {
   cursor: pointer;
 }
 
+.av-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--av-muted);
+  font-size: 13px;
+}
+
 .av-media-review {
   grid-column: 1 / -1;
   display: grid;
@@ -2379,6 +2388,18 @@ input[type="checkbox"]:disabled {
 }
 
 @media (max-width: 760px) {
+  .av-inline-field {
+    flex: 1 1 100%;
+  }
+
+  .av-inline-field > span {
+    flex: 0 0 90px;
+  }
+
+  .av-inline-field > .av-text-input {
+    flex: 1 1 auto;
+  }
+
   .av-launcher {
     inset-inline-end: 12px;
     bottom: 12px;

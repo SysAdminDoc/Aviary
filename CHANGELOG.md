@@ -110,6 +110,9 @@
 - **Reading hours say what they do.** Focus mode covers the timeline outside your reading hours, but the two time settings described it the other way round. The panel also shows the hours the way your language writes them, such as 9:00 AM.
 - **The storage list uses names you know.** "Largest collections" listed internal names like `aviary.library.bookmarks.v1`. It now says Saved posts, Captured posts, X archive and so on, with the small leftovers added up at the end.
 - **The cleanup folder is named in your language.** Copies kept before a deletion went to a folder with an English name, whatever language Aviary was in.
+- **Hebrew and Arabic lines with numbers read in order.** A count next to an English name could land on the wrong side of it, so "from X: 0" showed as "from 0 :X".
+- **The download history dates say which is which.** The two date boxes had no visible label. They now read Start date and End date.
+- **Slow page frames are counted once.** "Page update timing" could report more slow frames linked to Aviary than there were slow frames.
 
 ## 1.54.3 (2026-12-22)
 

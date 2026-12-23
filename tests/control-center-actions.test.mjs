@@ -610,6 +610,9 @@ test("media follow-on actions expose captured audio, captions, and date-bounded 
     const exportRow = [...shadow.querySelectorAll(".av-row")]
       .find((row) => row.querySelector(".av-row-label")?.textContent === "Export download history");
     const dateInputs = [...exportRow.querySelectorAll('input[type="date"]')];
+    const dateLabels = dateInputs.map((input) =>
+      [...input.labels].map((label) => label.textContent).join()
+    );
     dateInputs[0].value = "2026-01-01";
     dateInputs[1].value = "2026-01-31";
     exportRow.querySelector("button").click();
@@ -619,9 +622,11 @@ test("media follow-on actions expose captured audio, captions, and date-bounded 
     audioRow.querySelector("button").click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     panel.destroy();
-    return { labels, calls };
+    return { labels, calls, dateLabels };
   });
 
+  // Two empty date boxes side by side look the same, so each one shows which end it is.
+  assert.deepEqual(result.dateLabels, ["Start date", "End date"]);
   assert.ok(result.labels.includes("Download captured audio"));
   assert.ok(result.labels.includes("Download captured captions"));
   assert.ok(result.labels.includes("Export download history"));

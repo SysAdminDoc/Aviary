@@ -7,6 +7,13 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Company names, which every language writes the same way. */
+const AI_PROVIDER_NAMES = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  "openai-compatible": "OpenAI-compatible"
+} as const;
+
 export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   const localOnlyRow = ctx.toggleRow(
         "Local-only mode",
@@ -69,7 +76,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
     const longFrameSummary = performance.longFrames.supported
       ? ctx.localizedCopy("{observed} slow frames · {correlated} linked to Aviary", {
         observed: performance.longFrames.observed,
-        correlated: performance.longFrames.correlatedPasses
+        correlated: performance.longFrames.correlatedFrames
       })
       : ctx.t("This browser doesn't measure slow frames");
     rows.push(
@@ -896,7 +903,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       async (value) => {
         if (value === "anthropic" || value === "openai" || value === "openai-compatible") {
           integrations.ai.provider = value;
-          await ctx.saveCopy("AI provider set to {provider}.", { provider: value });
+          await ctx.saveCopy("AI provider set to {provider}.", { provider: AI_PROVIDER_NAMES[value] });
         }
       }
     )
@@ -963,7 +970,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
       ),
       ctx.dataRow(
         "AI destination",
-        `${integrations.ai.provider} · ${integrations.ai.endpoint || ctx.defaultAiEndpoint(integrations.ai.provider)}`
+        `${AI_PROVIDER_NAMES[integrations.ai.provider]} · ${integrations.ai.endpoint || ctx.defaultAiEndpoint(integrations.ai.provider)}`
       ),
       ctx.readonlyRow(
         "AI data disclosure",

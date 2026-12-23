@@ -549,7 +549,7 @@ test("Trust shows bounded mutation timing and resets it immediately", async () =
         observed: 2,
         totalDurationMs: 80,
         maxDurationMs: 50,
-        correlatedPasses: 1
+        correlatedFrames: 1
       }
     };
     window.__panel = AviaryCC.mountControlCenter({
@@ -557,6 +557,7 @@ test("Trust shows bounded mutation timing and resets it immediately", async () =
       diagnostics: () => [],
       onChange: async () => {},
       onError: () => {},
+      listLocales: () => [{ code: "en", label: "English", direction: "ltr" }],
       getPerformanceMetrics: () => window.__performance,
       resetPerformanceMetrics: () => {
         window.__performance = {
@@ -568,7 +569,7 @@ test("Trust shows bounded mutation timing and resets it immediately", async () =
             observed: 0,
             totalDurationMs: 0,
             maxDurationMs: 0,
-            correlatedPasses: 0
+            correlatedFrames: 0
           }
         };
       }
@@ -590,9 +591,15 @@ test("Trust shows bounded mutation timing and resets it immediately", async () =
     const after = [...shadow.querySelectorAll(".av-row")]
       .find((row) => row.dataset.avLabel === "Page update timing")
       ?.textContent;
-    return { before, after, status: shadow.querySelector(".av-status")?.textContent };
+    const language = [...shadow.querySelectorAll(".av-row")]
+      .find((row) => row.dataset.avLabel === "Panel language")
+      ?.querySelector(".av-row-description")?.textContent;
+    return { before, after, language, status: shadow.querySelector(".av-status")?.textContent };
   });
 
+  // English is the source text, so "fully translated" would tell an English reader nothing.
+  assert.equal(result.language, "English");
+  assert.match(result.before, /2 slow frames · 1 linked to Aviary/);
   assert.match(result.before, /media\.buttons/);
   assert.match(result.before, /4 runs/);
   assert.match(result.after, /Nothing measured yet/);

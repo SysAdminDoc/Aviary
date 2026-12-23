@@ -25,7 +25,7 @@ import {
   translationHint,
   type TranslationPlan
 } from "./on-device-translation.ts";
-import { localeDirection } from "../../platform/i18n-runtime.ts";
+import { labelled, localeDirection } from "../../platform/i18n-runtime.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { NETWORK_TIMEOUTS } from "../../platform/network.ts";
 import { formatSize } from "../../platform/size.ts";
@@ -339,7 +339,7 @@ function openMenu(
               const copied = result.cutOff
                 ? ft(ctx, "result copied, but it was cut off before the end.")
                 : ft(ctx, "result copied to the clipboard.");
-              showFeatureToast(`${ft(ctx, command.label)}: ${copied}`, { owner: FEATURE_ID, ctx });
+              showFeatureToast(labelled(ft(ctx, command.label), copied, ctx.settings.i18n.locale), { owner: FEATURE_ID, ctx });
             } catch {
               ctx.diagnostics.warn("AI result clipboard failed");
               showFeatureToast(ft(ctx, "The result couldn't be copied. Your browser blocked clipboard access."), {
@@ -350,7 +350,7 @@ function openMenu(
             }
           } else {
             ctx.diagnostics.warn("AI provider call failed");
-            showFeatureToast(`${ft(ctx, command.label)}: ${aiFailure(ctx, result)}`, {
+            showFeatureToast(labelled(ft(ctx, command.label), aiFailure(ctx, result), ctx.settings.i18n.locale), {
               owner: FEATURE_ID,
               tone: "error",
               ctx,

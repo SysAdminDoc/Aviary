@@ -49,23 +49,40 @@ export function localeDirection(locale: string): "ltr" | "rtl" {
   return LOCALES.find((entry) => entry.code === locale)?.direction ?? "ltr";
 }
 
+const RIGHT_TO_LEFT_MARK = String.fromCharCode(0x200f);
 const LEFT_TO_RIGHT_ISOLATE = String.fromCharCode(0x2066);
 const FIRST_STRONG_ISOLATE = String.fromCharCode(0x2068);
 const POP_ISOLATE = String.fromCharCode(0x2069);
 
 /**
- * Keeps "@name", a filename field such as "{handle}/" and a rule's "dim:" whole inside right-to-left
+ * Keeps "@name", a filename field such as "{handle}/", a rule's "dim:" and "utm_*" whole inside right-to-left
  * text. The signs around the word have no direction of their own, so they take the line's and the reader sees
  * "name@". Left-to-right text comes back untouched.
  */
 export function isolateHandles(text: string, direction: "ltr" | "rtl"): string {
   if (direction !== "rtl") return text;
-  return text.replace(/(?<![\w.@\u2066])@\w+|(?<!\u2066)\{\w+\}\/?|(?<!\u2066)\b(?:hide|dim):/g, (handle) => `${LEFT_TO_RIGHT_ISOLATE}${handle}${POP_ISOLATE}`);
+  return text.replace(/(?<![\w.@\u2066])@\w+|(?<!\u2066)\{\w+\}\/?|(?<!\u2066)\b(?:(?:hide|dim):|utm_\*)/g, (handle) => `${LEFT_TO_RIGHT_ISOLATE}${handle}${POP_ISOLATE}`);
 }
 
 /** Someone else's words quoted inside a right-to-left sentence keep their own reading order. */
 export function isolateQuote(text: string, direction: "ltr" | "rtl"): string {
   return direction === "rtl" ? `${FIRST_STRONG_ISOLATE}${text}${POP_ISOLATE}` : text;
+}
+
+/**
+ * Keeps the parts of a right-to-left line in order. A number after a Latin word takes that word's
+ * direction, so "alice · 3 · 5" would run left to right. A mark at each separator ends the word.
+ */
+export function separateParts(text: string, direction: "ltr" | "rtl"): string {
+  if (direction !== "rtl") return text;
+  return text.replace(/(?<!\u200f) · /g, (gap) => `${RIGHT_TO_LEFT_MARK}${gap}`);
+}
+
+/** "Saved posts: 3 MB", with the colon the way the language writes it. */
+export function labelled(label: string, value: string, locale: string): string {
+  if (locale === "fr") return `${label}\u00a0: ${value}`;
+  if (locale === "zh-CN" || locale === "zh-TW") return `${label}\uff1a${value}`;
+  return `${label}${localeDirection(locale) === "rtl" ? RIGHT_TO_LEFT_MARK : ""}: ${value}`;
 }
 
 /** Turns a label into a question the way the language writes one. */

@@ -11,8 +11,10 @@ export {
   LOCALES,
   isolateHandles,
   isolateQuote,
+  labelled,
   localeDirection,
   matchLocale,
+  separateParts,
   supportedLocales,
   type LocaleCode,
   type LocaleEntry

@@ -12,6 +12,7 @@ import {
   type FilterDecision,
   type StructuralKey
 } from "./predicates.ts";
+import { labelled } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { compileRules, type CompiledRule } from "./rules.ts";
@@ -268,20 +269,22 @@ function processArticle(
  */
 function describeCause(ctx: FeatureContext, cause: FilterCause, action: FilterDecision): string {
   const dimmed = action === "dim";
+  const { locale } = ctx.settings.i18n;
   switch (cause.kind) {
     case "grok":
       return ft(ctx, "Hidden: reply from @grok");
     case "rule":
-      return `${ft(ctx, dimmed ? "Dimmed by your rule" : "Hidden by your rule")}: ${cause.label}`;
+      return labelled(ft(ctx, dimmed ? "Dimmed by your rule" : "Hidden by your rule"), cause.label, locale);
     case "keyword":
-      return `${ft(ctx, dimmed ? "Dimmed by your keyword" : "Hidden by your keyword")}: ${cause.label}`;
+      return labelled(ft(ctx, dimmed ? "Dimmed by your keyword" : "Hidden by your keyword"), cause.label, locale);
     case "regex":
-      return `${ft(ctx, dimmed ? "Dimmed by your pattern" : "Hidden by your pattern")}: ${cause.label}`;
+      return labelled(ft(ctx, dimmed ? "Dimmed by your pattern" : "Hidden by your pattern"), cause.label, locale);
     case "engagement":
-      return `${ft(ctx, "Under your minimum engagement")}: ${cause.min} ${metricCopy(
-        ctx,
-        cause.metric
-      )}`;
+      return labelled(
+        ft(ctx, "Under your minimum engagement"),
+        `${cause.min} ${metricCopy(ctx, cause.metric)}`,
+        locale
+      );
   }
 }
 

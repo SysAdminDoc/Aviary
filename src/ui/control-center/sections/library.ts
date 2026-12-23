@@ -1,3 +1,4 @@
+import { labelled } from "../../../platform/i18n-locales.ts";
 import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../platform/settings.ts";
 import { isHandlelessMirroredBookmark, isUnavailableBookmark } from "../../../features/library/bookmarks.ts";
 import { lineLimits } from "../line-limits.ts";
@@ -1108,7 +1109,7 @@ function libraryStorageRows(ctx: PanelContext): HTMLElement[] {
       ctx.dataRow(
         "Largest collections",
         namedCollections(ctx, breakdown.collections)
-          .map(([name, bytes]) => `${name}: ${ctx.formatBytes(bytes)}`)
+          .map(([name, bytes]) => labelled(name, ctx.formatBytes(bytes), ctx.options.settings.i18n.locale))
           .join(" · ")
       )
     );
@@ -1119,7 +1120,9 @@ function libraryStorageRows(ctx: PanelContext): HTMLElement[] {
       ? ctx.dataRow(
           "Browser storage report",
           Object.entries(breakdown.usageDetails)
-            .map(([name, bytes]) => `${storageTypeName(ctx, name)}: ${ctx.formatBytes(bytes)}`)
+            .map(([name, bytes]) =>
+              labelled(storageTypeName(ctx, name), ctx.formatBytes(bytes), ctx.options.settings.i18n.locale)
+            )
             .join(" · ")
         )
       : ctx.readonlyRow(

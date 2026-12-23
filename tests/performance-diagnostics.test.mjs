@@ -90,12 +90,24 @@ test("Long Animation Frame timing is correlated when the browser reports it", as
   };
   const diagnostics = new FeaturePerformanceDiagnostics({ observerFactory });
   diagnostics.record("media.buttons", "incremental", 12, 100, 112);
-  callback({ getEntries: () => [{ startTime: 105, duration: 40 }] });
+  diagnostics.record("core.focus", "incremental", 6, 112, 118);
+  callback({
+    getEntries: () => [
+      { startTime: 105, duration: 40 },
+      { startTime: 400, duration: 60 }
+    ]
+  });
+  // A pass reported after its frame joins the frame that's already counted.
+  diagnostics.record("layout.cleanup", "incremental", 3, 118, 121);
   const snapshot = diagnostics.snapshot();
   assert.equal(snapshot.longFrames.supported, true);
-  assert.equal(snapshot.longFrames.observed, 1);
-  assert.equal(snapshot.longFrames.correlatedPasses, 1);
-  assert.equal(snapshot.features[0].longFrameCount, 1);
+  assert.equal(snapshot.longFrames.observed, 2);
+  // Three passes ran in the first frame and none in the second. The panel prints this number beside
+  // the frame count, so counting passes read "2 slow frames, 3 linked to Aviary".
+  assert.equal(snapshot.longFrames.correlatedFrames, 1);
+  assert.deepEqual(snapshot.features.map((feature) => feature.longFrameCount), [1, 1, 1]);
+  diagnostics.reset();
+  assert.equal(diagnostics.snapshot().longFrames.correlatedFrames, 0);
   diagnostics.destroy();
   assert.equal(disconnected, true);
 });

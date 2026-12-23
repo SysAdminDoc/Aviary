@@ -21,7 +21,8 @@ export interface LongFramePerformanceSummary {
   observed: number;
   totalDurationMs: number;
   maxDurationMs: number;
-  correlatedPasses: number;
+  /** Slow frames an Aviary pass ran in. One frame counts once, however many features ran in it. */
+  correlatedFrames: number;
   reason?: string;
 }
 
@@ -76,6 +77,7 @@ interface LongFrameWindow {
   startTime: number;
   endTime: number;
   durationMs: number;
+  correlated: boolean;
 }
 
 /**
@@ -94,7 +96,7 @@ export class FeaturePerformanceDiagnostics {
   #observedLongFrames = 0;
   #totalLongFrameDurationMs = 0;
   #maxLongFrameDurationMs = 0;
-  #correlatedPasses = 0;
+  #correlatedFrames = 0;
   #observer: LongAnimationFrameObserverLike | null = null;
   #longFrameSupported = false;
   #longFrameReason: string | undefined;
@@ -188,7 +190,7 @@ export class FeaturePerformanceDiagnostics {
         observed: this.#observedLongFrames,
         totalDurationMs: roundMs(this.#totalLongFrameDurationMs),
         maxDurationMs: roundMs(this.#maxLongFrameDurationMs),
-        correlatedPasses: this.#correlatedPasses,
+        correlatedFrames: this.#correlatedFrames,
         ...(this.#longFrameReason ? { reason: this.#longFrameReason } : {})
       }
     };
@@ -203,7 +205,7 @@ export class FeaturePerformanceDiagnostics {
     this.#observedLongFrames = 0;
     this.#totalLongFrameDurationMs = 0;
     this.#maxLongFrameDurationMs = 0;
-    this.#correlatedPasses = 0;
+    this.#correlatedFrames = 0;
   }
 
   destroy(): void {
@@ -226,7 +228,8 @@ export class FeaturePerformanceDiagnostics {
         key: ++this.#nextFrameKey,
         startTime: start,
         endTime: start + duration,
-        durationMs: duration
+        durationMs: duration,
+        correlated: false
       };
       this.#longFrames.push(frame);
       if (this.#longFrames.length > MAX_LONG_FRAMES) this.#longFrames.shift();
@@ -241,7 +244,10 @@ export class FeaturePerformanceDiagnostics {
     if (frame.endTime <= sample.startTime || frame.startTime >= sample.endTime) return;
     if (sample.correlatedFrames.has(frame.key)) return;
     sample.correlatedFrames.add(frame.key);
-    this.#correlatedPasses += 1;
+    if (!frame.correlated) {
+      frame.correlated = true;
+      this.#correlatedFrames += 1;
+    }
     const metric = this.#features.get(sample.featureId);
     if (metric) metric.longFrameCount += 1;
   }
