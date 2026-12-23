@@ -10,18 +10,6 @@ const MENTION = /(^|\s|\()@([a-zA-Z0-9.-]+)\b/g;
 const TAG = /(^|\s)[#＃]((?!\ufe0f)[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]*[^\d\s\p{P}\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]+[^\s\u00AD\u2060\u200A\u200B\u200C\u200D\u20e2]*)/gu;
 const CASHTAG = /(^|\s|\()\$([A-Za-z][A-Za-z0-9]{0,4})(?=\s|$|[.,;:!?)"'\u2019])/g;
 
-// The text was written for X, so a link ends where X ends it (`validGeneralUrlPathChars` in
-// twitter/twitter-text, read 2026-12-23): Latin and Cyrillic letters go on, "。" and "です" don't.
-const IN_LINK = String.raw`[!#-;=?-\[\]_a-z|~\u00c0-\u024f\u0300-\u036f\u0400-\u04ff\u1e00-\u1eff\u2013]`;
-const HOST = String.raw`(?:(?:[\p{L}\p{M}\p{N}-]+\.)+[a-z][a-z0-9-]*|[a-z0-9])`;
-const LINK = new RegExp(
-  String.raw`(?<![a-z0-9@＠$#＃])https?:\/\/${HOST}${IN_LINK}*` +
-    String.raw`|(?<=^|[\s(]|[^\0-\u04ff])([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)${IN_LINK}*`,
-  "giu"
-);
-
-const HANDLE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
 /**
  * Endings that make a name without "https://" a link. Bluesky checks every registered one; the
  * short list keeps file names such as "notes.md" and "main.py" as text.
@@ -30,6 +18,25 @@ const LINKED_ENDINGS = new Set(
   ("com org net edu gov io co ai app dev me tv info xyz news blog social site online shop store tech " +
     "uk us ca au nz ie de fr es it nl be ch at se no dk fi pl pt br mx ar jp kr cn tw hk in il eu").split(" ")
 );
+
+// The text was written for X, so a link ends where X ends it (`validGeneralUrlPathChars` in
+// twitter/twitter-text, read 2026-12-23): Latin and Cyrillic letters go on, "。" and "です" don't,
+// and a "(" is only part of it when it's closed. X also stops at the "é" in "?q=café". This doesn't.
+const IN_PATH = String.raw`#-'*+\-/=@-\[\]_a-z|~\d\u00c0-\u024f\u0300-\u036f\u0400-\u04ff\u1e00-\u1eff\u2013`;
+const PATH = String.raw`[/?#](?:[${IN_PATH}.,;:!?]|\((?:[${IN_PATH}.,;:!?]|\([${IN_PATH}.,;:!?]*\))*\))*`;
+// "example.com.これは" is a link and a new sentence, while "example.中国" is all name.
+const HOST =
+  String.raw`(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z0-9-]+|[a-z0-9]+` +
+  String.raw`|(?<!\.(?:${[...LINKED_ENDINGS].join("|")})\.)(?:(?![a-z])[\p{L}\p{M}])+)(?![a-z0-9@])`;
+// Without "https://", what follows the name has to be a path or the end of the word. An address
+// such as "me.dev@example.com" and a missing space ("done.it's") aren't links.
+const LINK = new RegExp(
+  String.raw`(?<![a-z0-9@＠$#＃])https?:\/\/${HOST}(?::\d+)?(?:${PATH})?` +
+    String.raw`|(?<=^|[\s(]|[^\0-\u04ff])([a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+)(?![a-z0-9-])(?::\d+)?(?:${PATH}|(?![.,;:!?)]*[(${IN_PATH}]))`,
+  "giu"
+);
+
+const HANDLE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const utf8 = new TextEncoder();
 
@@ -55,8 +62,6 @@ export function findLinks(text: string, fullLinks: ReadonlyMap<string, string> =
       continue;
     }
     const domain = match[1];
-    // An address such as "me.dev@example.com" and a missing space ("done.it's") aren't links.
-    if (domain && !/^(?:[/?#:]|[.,;:!?)]*$)/.test(match[0].slice(domain.length))) continue;
     if (domain && !LINKED_ENDINGS.has(domain.split(".").at(-1)!.toLowerCase())) continue;
     const shown = withoutTrailingMarks(match[0]);
     links.push({ index, shown, uri: domain ? `https://${shown}` : shown, bare: domain !== undefined });
@@ -64,16 +69,10 @@ export function findLinks(text: string, fullLinks: ReadonlyMap<string, string> =
   return links;
 }
 
-/** Leaves off what belongs to the sentence: "!!", a quote, and a ")" that was opened before the link. */
+/** Leaves off what belongs to the sentence, such as "!!" or a quote. */
 function withoutTrailingMarks(link: string): string {
-  let unopened = link.split(")").length - link.split("(").length;
   let end = link.length;
-  for (; end > 0; end -= 1) {
-    const last = link[end - 1]!;
-    if (last === ")" ? unopened <= 0 : /[\p{L}\p{M}\p{N}_/#=&+-]/u.test(last)) break;
-    if (last === ")") unopened -= 1;
-    if (last === "(") unopened += 1;
-  }
+  while (!/[\p{L}\p{M}\p{N}_/#=&+)-]/u.test(link[end - 1]!)) end -= 1;
   return link.slice(0, end);
 }
 
@@ -103,13 +102,17 @@ export function blueskyFacets(
       add(match.index + match[1]!.length, match[2]!.length + 1, { $type: "app.bsky.richtext.facet#mention", did });
     }
   }
-  for (const { index, shown, uri } of findLinks(text, fullLinks)) {
+  const links = findLinks(text, fullLinks);
+  for (const { index, shown, uri } of links) {
     add(index, shown.length, { $type: "app.bsky.richtext.facet#link", uri });
   }
   for (const match of text.matchAll(TAG)) {
-    const tag = match[2]!.replace(/\p{P}+$/u, "");
+    const start = match.index + match[1]!.length;
+    // Japanese and Chinese put no space between a tag and the link after it.
+    const link = links.find(({ index }) => index > start);
+    const tag = match[2]!.slice(0, link && link.index - start - 1).replace(/\p{P}+$/u, "");
     if (tag.length === 0 || Array.from(tag).length > 64) continue;
-    add(match.index + match[1]!.length, tag.length + 1, { $type: "app.bsky.richtext.facet#tag", tag });
+    add(start, tag.length + 1, { $type: "app.bsky.richtext.facet#tag", tag });
   }
   for (const match of text.matchAll(CASHTAG)) {
     const tag = `$${match[2]!.toUpperCase()}`;

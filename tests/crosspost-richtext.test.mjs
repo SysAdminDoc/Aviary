@@ -143,14 +143,38 @@ test("a link on Bluesky ends where X ends it, next to Japanese text, quotes and 
     ["see https://en.wikipedia.org/wiki/Heron_(bird).", "https://en.wikipedia.org/wiki/Heron_(bird)"],
     ["(see https://en.wikipedia.org/wiki/Heron_(bird))", "https://en.wikipedia.org/wiki/Heron_(bird)"],
     ["https://fr.wikipedia.org/wiki/Hérons, oui", "https://fr.wikipedia.org/wiki/Hérons"],
-    ["https://日本語.jp/aです", "https://日本語.jp/a"]
+    ["https://日本語.jp/aです", "https://日本語.jp/a"],
+    ["смотри https://пример.рф/страница?а=б.", "https://пример.рф/страница?а=б"],
+    ["https://президент.рф, да", "https://президент.рф"],
+    ["见 https://example.中国/a。", "https://example.中国/a"],
+    ["見て https://example.com.これは", "https://example.com"],
+    ["https://example.comです", "https://example.com"],
+    ["https://example.com:8080です", "https://example.com:8080"],
+    ["https://example.com's homepage", "https://example.com"],
+    ["https://example.com,which I like", "https://example.com"],
+    ["https://example.com/page(via @bob)", "https://example.com/page"],
+    ["_https://example.com_", "https://example.com"],
+    ["http://10.0.0.1/a", "http://10.0.0.1/a"],
+    ["https://example.com/?q=café au lait", "https://example.com/?q=café"]
   ]) {
     const { seen } = await toBluesky(text);
     assert.deepEqual(linked(seen.records[0]), [[shown, "link", uri]], text);
   }
   // Letters or an @ right before it make it part of something else.
-  const { seen } = await toBluesky("xhttps://example.com/a and @https://example.com/b, сайтexample.com");
+  const { seen } = await toBluesky(
+    "xhttps://example.com/a and @https://example.com/b, сайтexample.com, https://me:pw@example.com/c, https://me.pw@example.com/d or done.it's, example.com:me"
+  );
   assert.deepEqual(linked(seen.records[0]), []);
+});
+
+test("a hashtag on Bluesky ends where a link begins", async () => {
+  const link = "https://example.com/a";
+  for (const text of [`見て #東京。${link}`, `#東京${link} です`, `${link} #東京${link}`]) {
+    const { seen } = await toBluesky(text);
+    const found = linked(seen.records[0]);
+    assert.deepEqual(found.filter(([, kind]) => kind === "tag"), [["#東京", "tag", "東京"]], text);
+    assert.ok(found.length > 1 && found.every(([shown, kind]) => kind === "tag" || shown === link), text);
+  }
 });
 
 test("a link too long for one Bluesky post leads to its whole address whatever stands next to it", async () => {
