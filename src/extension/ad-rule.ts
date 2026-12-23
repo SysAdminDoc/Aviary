@@ -33,6 +33,7 @@ export interface ExtensionAdRuleApi {
       addRules: DynamicNetRequestRule[];
     }): Promise<void>;
     getSessionRules?(): Promise<DynamicNetRequestRule[]>;
+    getDynamicRules?(): Promise<DynamicNetRequestRule[]>;
   };
   storage?: {
     local?: {
@@ -127,7 +128,24 @@ function enqueueSessionMutation<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Atomically replaces this tab's session rule. The setting never becomes extension-global. */
+/**
+ * Whether a tab has its rule, or undefined when the browser won't say.
+ *
+ * Every change to an extension's rules empties Chrome's Back cache, for all tabs and all sites, and
+ * a change that does nothing counts too. Reading them doesn't, so look before changing any.
+ */
+async function hasSessionRule(
+  dnr: NonNullable<ExtensionAdRuleApi["declarativeNetRequest"]>,
+  tabId: number
+): Promise<boolean | undefined> {
+  try {
+    return (await dnr.getSessionRules?.())?.some((rule) => ownedRuleTabId(rule) === tabId);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Gives this tab its session rule or takes it away. The setting never becomes extension-global. */
 export function syncSessionAdRule(
   api: ExtensionAdRuleApi,
   tabId: number,
@@ -140,6 +158,9 @@ export function syncSessionAdRule(
     if (!dnr?.updateSessionRules) {
       throw new Error("declarativeNetRequest session rules are unavailable");
     }
+    if ((await hasSessionRule(dnr, normalized)) === enabled) {
+      return;
+    }
     await dnr.updateSessionRules({
       removeRuleIds: [ruleId],
       addRules: enabled ? [createAdLoggerSessionRule(normalized)] : []
@@ -147,13 +168,16 @@ export function syncSessionAdRule(
   });
 }
 
-/** Removes one tab's session rule after navigation, profile switch, or tab close. */
+/** Removes one tab's session rule after the tab closes. */
 export function clearSessionAdRule(api: ExtensionAdRuleApi, tabId: number): Promise<void> {
   const ruleId = adLoggerRuleIdForTab(tabId);
   return enqueueSessionMutation(async () => {
     const dnr = api.declarativeNetRequest;
     if (!dnr?.updateSessionRules) {
       throw new Error("declarativeNetRequest session rules are unavailable");
+    }
+    if ((await hasSessionRule(dnr, tabId)) === false) {
+      return;
     }
     await dnr.updateSessionRules({ removeRuleIds: [ruleId], addRules: [] });
   });
@@ -191,7 +215,8 @@ export function pruneSessionAdRules(
 /** Removes the pre-1.48 global dynamic rule and its global state mirror during upgrade/startup. */
 export async function removeLegacyDynamicAdRule(api: ExtensionAdRuleApi): Promise<void> {
   const dnr = api.declarativeNetRequest;
-  if (dnr?.updateDynamicRules) {
+  const rules = await dnr?.getDynamicRules?.().catch(() => undefined);
+  if (dnr?.updateDynamicRules && (!rules || rules.some((rule) => rule.id === AD_LOGGER_RULE_ID))) {
     await dnr.updateDynamicRules({
       removeRuleIds: [AD_LOGGER_RULE_ID],
       addRules: []

@@ -267,3 +267,23 @@ test("a failed session-rule update is reported without falling back to a global 
 
   await assert.rejects(() => syncSessionAdRule(api, 7, true), /session quota exceeded/);
 });
+
+test("a browser that can't say which rules exist still gets them set and removed", async () => {
+  const mod = await importSourceModule("src/extension/ad-rule.ts");
+  const refuse = async () => { throw new Error("not now"); };
+  for (const reads of [{}, { getSessionRules: refuse, getDynamicRules: refuse }]) {
+    const updates = [];
+    const api = {
+      declarativeNetRequest: {
+        ...reads,
+        async updateSessionRules(options) { updates.push(["session", options.removeRuleIds, options.addRules.length]); },
+        async updateDynamicRules(options) { updates.push(["global", options.removeRuleIds, options.addRules.length]); }
+      }
+    };
+    await mod.syncSessionAdRule(api, 7, true);
+    await mod.syncSessionAdRule(api, 7, false);
+    await mod.clearSessionAdRule(api, 7);
+    await mod.removeLegacyDynamicAdRule(api);
+    assert.deepEqual(updates, [["session", [7], 1], ["session", [7], 0], ["session", [7], 0], ["global", [73001], 0]]);
+  }
+});

@@ -146,8 +146,10 @@ of For You, Aviary names the setting that's the likely cause and offers to turn 
   manager exposes the page world, while the
   extension blocks the same URL before a connection through one host-scoped session rule for each
   enabled X tab. Timeline, media, login, and unrelated analytics traffic stay untouched. Turning
-  off **Block ads** removes that tab's rule immediately; another tab's setting is unchanged. Closing
-  or leaving X removes the rule, and a worker startup prunes any rule whose tab no longer exists.
+  off **Block ads** removes that tab's rule immediately; another tab's setting is unchanged. The rule
+  matches X alone, so it stays while the tab visits other sites and goes when the tab closes. Chrome
+  drops the pages it keeps for Back whenever an extension changes a rule, so the extension reads its
+  rules first and only changes one that needs it.
 
 Violentmonkey's content mode cannot install the page-world observer. Its structural ad removal and
 local controls work, but promoted logging refusal, analytics refusal and direct video-variant

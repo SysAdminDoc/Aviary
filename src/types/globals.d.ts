@@ -178,15 +178,6 @@ declare global {
       onRemoved?: {
         addListener(listener: (tabId: number, removeInfo?: unknown) => void): void;
       };
-      onUpdated?: {
-        addListener(
-          listener: (
-            tabId: number,
-            changeInfo: { status?: "loading" | "complete"; url?: string },
-            tab?: { id?: number; url?: string }
-          ) => void
-        ): void;
-      };
     };
   } | undefined;
 }

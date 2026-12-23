@@ -126,6 +126,7 @@
 - **Local-only mode's switch tells the truth.** When you had it on screen next to a connection, turning the connection on switched the mode off while its own switch still said on.
 - **The note on a hidden or dimmed post follows your language.** After you picked another language, posts already on the page kept the old one.
 - **Aviary stays when you do.** If X asked "Leave site?" about an unsent post and you chose to stay, or a link turned out to be a download, Aviary was gone until you reloaded. The userscript also vanished from pages you returned to with Back. Now it only saves what's waiting, and shuts down once the page has really closed.
+- **Back is quick again in Chrome.** With the extension installed, every page load on any site made Chrome throw away the pages it keeps ready for the Back button. Aviary now touches its ad rule only when an X tab opens, closes or changes the setting.
 
 ## 1.54.3 (2026-12-22)
 

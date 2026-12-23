@@ -303,6 +303,9 @@ test("a download that exhausts every candidate reports the last failure rather t
   assert.match(response.error, /disk full/);
 });
 
+/** The one rule for every tab that versions before 1.48 left behind. */
+const LEGACY_RULE = { id: 73001, priority: 1, action: { type: "block" }, condition: {} };
+
 /** A `chrome` stub that records tab-scoped session rule changes and legacy cleanup. */
 function dnrStub({ sessionRules = [], dynamicRules = [] } = {}) {
   const state = { sessionRules: [...sessionRules], dynamicRules: [...dynamicRules], updates: [], legacyUpdates: [], removedStorageKeys: [] };
@@ -323,6 +326,9 @@ function dnrStub({ sessionRules = [], dynamicRules = [] } = {}) {
           ...state.sessionRules.filter((rule) => !removed.has(rule.id)),
           ...(update.addRules ?? [])
         ];
+      },
+      async getDynamicRules() {
+        return state.dynamicRules;
       },
       async updateDynamicRules(update) {
         state.legacyUpdates.push(update);
@@ -346,7 +352,7 @@ function dnrStub({ sessionRules = [], dynamicRules = [] } = {}) {
 }
 
 test("install and update remove the legacy global rule without creating a cross-tab rule", async () => {
-  const dnr = dnrStub();
+  const dnr = dnrStub({ dynamicRules: [LEGACY_RULE] });
   const background = await loadBackground({ chrome: dnr, tabs: { query: async () => [] } });
 
   assert.equal(typeof background.registered.installed, "function", "no onInstalled listener");
@@ -354,8 +360,40 @@ test("install and update remove the legacy global rule without creating a cross-
   await new Promise((resolve) => setTimeout(resolve, 30));
 
   assert.deepEqual(dnr.state.sessionRules, [], "install must wait for a tab's resolved settings");
-  assert.equal(dnr.state.legacyUpdates.length, 1, "the legacy dynamic rule was not removed");
-  assert.deepEqual(dnr.state.removedStorageKeys, ["aviary.runtime.adLoggerRule.v1"]);
+  assert.deepEqual(dnr.state.dynamicRules, [], "the legacy dynamic rule was not removed");
+  assert.equal(dnr.state.legacyUpdates.length, 1);
+  assert.deepEqual([...new Set(dnr.state.removedStorageKeys)], ["aviary.runtime.adLoggerRule.v1"]);
+});
+
+// Any change to an extension's rules, even one that changes nothing, empties Chrome's Back cache for
+// every tab and every site.
+test("starting up with nothing to tidy changes no rules", async () => {
+  const kept = { id: 32, priority: 1, action: { type: "block" }, condition: { ...dnrRuleCondition(), tabIds: [32] } };
+  const dnr = dnrStub({ sessionRules: [kept] });
+  const background = await loadBackground({ chrome: dnr, tabs: { query: async () => [{ id: 32 }] } });
+  background.registered.installed({ reason: "update" });
+  background.registered.startup();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.ok(dnr.state.removedStorageKeys.length > 0, "the start-up tidy never ran");
+  assert.deepEqual(dnr.state.updates, []);
+  assert.deepEqual(dnr.state.legacyUpdates, []);
+  assert.deepEqual(dnr.state.sessionRules, [kept]);
+});
+
+test("asking for the state a tab already has changes no rules", async () => {
+  const dnr = dnrStub();
+  const background = await loadBackground({ chrome: dnr });
+  const ask = (enabled) => background.send({ type: "AVIARY_SYNC_AD_RULE", enabled }, { tab: { id: 61 } });
+
+  assert.deepEqual(await ask(false), { ok: true, enabled: false });
+  assert.equal(dnr.state.updates.length, 0, "turning off a rule that isn't there is a change");
+  assert.deepEqual(await ask(true), { ok: true, enabled: true });
+  assert.deepEqual(await ask(true), { ok: true, enabled: true });
+  assert.equal(dnr.state.updates.length, 1, "the next X page in the tab set the same rule again");
+  assert.deepEqual(await ask(false), { ok: true, enabled: false });
+  assert.equal(dnr.state.updates.length, 2);
+  assert.deepEqual(dnr.state.sessionRules, []);
 });
 
 test("two tabs can hold opposing rule states without changing each other", async () => {
@@ -384,21 +422,25 @@ test("two tabs can hold opposing rule states without changing each other", async
   assert.deepEqual(dnr.state.sessionRules, []);
 });
 
-test("a rule is removed when its tab navigates away or closes", async () => {
+test("a rule stays while its tab visits another page and goes when the tab closes", async () => {
   const dnr = dnrStub();
   const background = await loadBackground({ chrome: dnr });
   await background.send({ type: "AVIARY_SYNC_AD_RULE", enabled: true }, { tab: { id: 55 } });
   assert.equal(dnr.state.sessionRules.length, 1);
 
-  assert.equal(typeof background.registered.tabUpdated, "function");
-  background.registered.tabUpdated(55, { url: "https://example.com/" });
+  // The page Back brings out of the browser's cache never asks for its rule again.
+  background.registered.tabUpdated?.(55, { status: "loading" });
+  background.registered.tabUpdated?.(55, { url: "https://example.com/" });
+  background.registered.tabUpdated?.(90, { status: "loading" });
+  background.registered.tabRemoved(90, {});
   await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.deepEqual(dnr.state.sessionRules, []);
+  assert.deepEqual(dnr.state.sessionRules.map((rule) => rule.condition.tabIds), [[55]]);
+  assert.equal(dnr.state.updates.length, 1, "browsing another site changed the rules");
 
-  await background.send({ type: "AVIARY_SYNC_AD_RULE", enabled: true }, { tab: { id: 56 } });
-  background.registered.tabRemoved(56, {});
+  background.registered.tabRemoved(55, {});
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(dnr.state.sessionRules, []);
+  assert.equal(dnr.state.updates.length, 2);
 });
 
 test("a privileged sender must name a target tab, while content senders use sender.tab", async () => {
@@ -413,7 +455,7 @@ test("a privileged sender must name a target tab, while content senders use send
 });
 
 test("startup prunes closed tabs and clears the legacy global rule", async () => {
-  const dnr = dnrStub({ sessionRules: [{ id: 21, priority: 1, action: { type: "block" }, condition: { ...dnrRuleCondition(), tabIds: [21] } }] });
+  const dnr = dnrStub({ dynamicRules: [LEGACY_RULE], sessionRules: [{ id: 21, priority: 1, action: { type: "block" }, condition: { ...dnrRuleCondition(), tabIds: [21] } }] });
   const background = await loadBackground({ chrome: dnr, tabs: { query: async () => [{ id: 22 }] } });
   background.registered.startup();
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -422,7 +464,7 @@ test("startup prunes closed tabs and clears the legacy global rule", async () =>
 });
 
 test("a service-worker start prunes stale session rules before any browser event", async () => {
-  const dnr = dnrStub({ sessionRules: [
+  const dnr = dnrStub({ dynamicRules: [LEGACY_RULE], sessionRules: [
     { id: 31, priority: 1, action: { type: "block" }, condition: { ...dnrRuleCondition(), tabIds: [31] } }
   ] });
   await loadBackground({ chrome: dnr, tabs: { query: async () => [{ id: 32 }] } });

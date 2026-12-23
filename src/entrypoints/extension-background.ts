@@ -162,23 +162,12 @@ runtime?.onStartup?.addListener(() => {
   settleBackgroundTask(installMediaContextMenu(), "context-menu-startup");
 });
 
+// Going to another page leaves the tab's rule alone. It only matches X, the next X page settles it,
+// and one that Back brings out of the browser's cache still needs it.
 tabs?.onRemoved?.addListener((tabId) => {
   if (extensionApi) {
     settleBackgroundTask(clearSessionAdRule(extensionApi, tabId), "tab-close");
   }
-});
-
-tabs?.onUpdated?.addListener((tabId, changeInfo) => {
-  // `status: loading` covers reloads and same-tab navigations before a new content script can
-  // reconcile. The URL check covers an already-loaded tab that leaves X without a loading event.
-  if (
-    !extensionApi ||
-    (changeInfo.status !== "loading" &&
-      (typeof changeInfo.url !== "string" || isSupportedXUrl(changeInfo.url)))
-  ) {
-    return;
-  }
-  settleBackgroundTask(clearSessionAdRule(extensionApi, tabId), "tab-navigation");
 });
 
 // No popup: the toolbar button opens the durable permission-management surface. The native media
@@ -417,18 +406,6 @@ async function listLiveTabIds(): Promise<number[] | null> {
   } catch {
     // Cleanup must not prevent content scripts from installing a fresh session rule.
     return null;
-  }
-}
-
-function isSupportedXUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "pro.x.com"].includes(url.hostname)
-    );
-  } catch {
-    return false;
   }
 }
 
