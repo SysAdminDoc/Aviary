@@ -127,11 +127,11 @@ test("a broken rule is reported with its line, not silently dropped", () => {
     errors.map((error) => error.line),
     [2, 3, 4, 5, 6, 7]
   );
-  assert.match(errors[0].message, /unknown field/);
-  assert.match(errors[2].message, /not a valid regular expression/);
-  assert.match(errors[3].message, /photo, video, or gif/);
+  assert.match(errors[0].message, /can't check "colour"/);
+  assert.match(errors[2].message, /won't work/);
+  assert.match(errors[3].message, /photo, video or gif/);
   assert.match(errors[4].message, /true or false/);
-  assert.match(errors[5].message, /mixing 'and' with 'or'/);
+  assert.match(errors[5].message, /"and" or with "or", but not both/);
 });
 
 test("quoted values keep their spaces", () => {
@@ -268,8 +268,8 @@ test("portable imports report every bad source line before applying", () => {
     preview.replace.errors.map((problem) => problem.line),
     [2, 4]
   );
-  assert.match(preview.replace.errors[0].message, /unknown field/);
-  assert.match(preview.replace.errors[1].message, /photo, video, or gif/);
+  assert.match(preview.replace.errors[0].message, /can't check "colour"/);
+  assert.match(preview.replace.errors[1].message, /photo, video or gif/);
   assert.ok(preview.add.errors.length > 0, "add must be blocked by the same parse errors");
 });
 
@@ -280,5 +280,5 @@ test("add mode identifies the exact pasted line that would exceed storage", () =
   assert.deepEqual(preview.replace.errors, [], "replace remains available when the pasted set fits");
   assert.equal(preview.add.errors.length, 1);
   assert.equal(preview.add.errors[0].line, 1);
-  assert.match(preview.add.errors[0].message, /100-line/);
+  assert.match(preview.add.errors[0].message, /100 lines/);
 });

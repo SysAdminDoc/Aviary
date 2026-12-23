@@ -1309,6 +1309,35 @@ label.av-row:hover {
   display: none;
 }
 
+/* Lines a list keeps but can't use. Amber, because the save still goes through. */
+.av-line-notice {
+  grid-column: 2 / -1;
+}
+
+.av-line-notice:empty {
+  display: none;
+}
+
+.av-line-problems {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--av-warn);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.av-rule-set-preview .av-line-problems {
+  color: inherit;
+}
+
+.av-line-problems strong {
+  font-weight: 700;
+}
+
 .av-file-input {
   width: 100%;
   min-width: 0;
@@ -2297,6 +2326,10 @@ input[type="checkbox"]:disabled {
 
   .av-field-error {
     text-align: start;
+  }
+
+  .av-line-notice {
+    grid-column: 1 / -1;
   }
 
   .av-row-stack:has(> .av-textarea) > .av-rule-set-actions,

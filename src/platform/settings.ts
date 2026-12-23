@@ -155,6 +155,15 @@ const MEDIA_SIDECAR_FORMATS: MediaSidecarFormat[] = ["off", "text", "json"];
 export const COUNT_METRICS = ["replies", "reposts", "likes", "views"] as const;
 export type CountMetric = (typeof COUNT_METRICS)[number];
 export const FILTER_MEDIA_KEYS = ["photo", "video", "gif"] as const;
+
+/** What a saved filter list holds. The panel says when a list goes past this instead of trimming it unseen. */
+export const FILTER_LIST_LIMITS = {
+  rules: { maxItems: 100, maxLength: 400 },
+  keywordRules: { maxItems: 200, maxLength: 180 },
+  regexRules: { maxItems: 100, maxLength: 240 },
+  whitelist: { maxItems: 200, maxLength: 80 },
+  snippets: { maxItems: 100, maxLength: 500 }
+} as const;
 export type FilterMediaKey = (typeof FILTER_MEDIA_KEYS)[number];
 
 /**
@@ -996,15 +1005,15 @@ export function normalizeSettings(input: unknown): AviarySettings {
         filter.quickMuteAction,
         DEFAULT_SETTINGS.filter.quickMuteAction
       ),
-      rules: stringArray(filter.rules, { maxItems: 100, maxLength: 400 }),
+      rules: stringArray(filter.rules, FILTER_LIST_LIMITS.rules),
       dimSeenPosts: booleanValue(filter.dimSeenPosts, DEFAULT_SETTINGS.filter.dimSeenPosts),
       dimSeenSurfaces: surfaceArray(
         filter.dimSeenSurfaces,
         DEFAULT_SETTINGS.filter.dimSeenSurfaces,
         true
       ),
-      keywordRules: stringArray(filter.keywordRules, { maxItems: 200, maxLength: 180 }),
-      regexRules: stringArray(filter.regexRules, { maxItems: 100, maxLength: 240 }),
+      keywordRules: stringArray(filter.keywordRules, FILTER_LIST_LIMITS.keywordRules),
+      regexRules: stringArray(filter.regexRules, FILTER_LIST_LIMITS.regexRules),
       premiumRule: enumValue(filter.premiumRule, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.premiumRule),
       blockedAccounts: enumValue(
         filter.blockedAccounts,
@@ -1035,7 +1044,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
         ? filter.engagementMetric
         : DEFAULT_SETTINGS.filter.engagementMetric,
       engagementMin: integerValue(filter.engagementMin, DEFAULT_SETTINGS.filter.engagementMin, 0, 1_000_000),
-      whitelist: stringArray(filter.whitelist, { maxItems: 200, maxLength: 80 }),
+      whitelist: stringArray(filter.whitelist, FILTER_LIST_LIMITS.whitelist),
       mediaTypes: mediaTypeRecord(filter.mediaTypes),
       surfaces: surfaceArray(filter.surfaces)
     },
@@ -1125,7 +1134,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
       )
     },
     composer: {
-      snippets: stringArray(composer.snippets, { maxItems: 100, maxLength: 500 })
+      snippets: stringArray(composer.snippets, FILTER_LIST_LIMITS.snippets)
     },
     ai: {
       commandMenu: booleanValue(ai.commandMenu, DEFAULT_SETTINGS.ai.commandMenu)

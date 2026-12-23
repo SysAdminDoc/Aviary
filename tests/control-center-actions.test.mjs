@@ -810,7 +810,7 @@ test("portable rules preview errors and both outcomes before applying", async ()
 
   assert.equal(result.exports, 1);
   assert.match(result.exportStatus, /aviary-filter-rules\.txt/);
-  assert.match(result.invalid.copy, /line 2/);
+  assert.match(result.invalid.copy, /^Line 2 /);
   assert.equal(result.invalid.addDisabled, true);
   assert.equal(result.invalid.replaceDisabled, true);
   assert.match(result.valid.copy, /2 rules found/);

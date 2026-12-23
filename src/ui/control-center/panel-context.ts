@@ -27,6 +27,12 @@ export type DraftRollback = () => Promise<void>;
 export type DraftCommit = Promise<void> | Promise<DraftRollback>;
 export type RowCommitMode = "page" | "action";
 
+/** One thing wrong with a list. `line` is null when it's about the list as a whole. */
+export interface LineProblem {
+  line: number | null;
+  text: string;
+}
+
 export interface PanelState {
   bookmarkQuery: string;
   bookmarkReviewHandleless: boolean;
@@ -117,6 +123,9 @@ export interface PanelContext {
     mode?: RowCommitMode,
     actionLabel?: string
   ) => HTMLElement;
+  /** Lists the lines of a textarea row that won't work, under the box. Saving stays allowed. */
+  readonly checkLines: (row: HTMLElement, check: (lines: string[]) => LineProblem[]) => HTMLElement;
+  readonly lineProblemList: (problems: LineProblem[]) => HTMLElement;
   readonly textareaRow: (
     label: string,
     description: string,

@@ -69,8 +69,8 @@ test("the classic backtracking shapes are refused before they compile", async ()
     assert.notEqual(checkRegexBudget(pattern).reason, null, `${pattern} must be refused`);
   }
 
-  assert.match(checkRegexBudget("a{5000}").reason ?? "", /repetition/);
-  assert.match(checkRegexBudget("a{1,9999}").reason ?? "", /repetition/);
+  assert.match(checkRegexBudget("a{5000}").reason ?? "", /\{5000\} repeats too many times/);
+  assert.match(checkRegexBudget("a{1,9999}").reason ?? "", /\{1,9999\} repeats too many times/);
   assert.match(checkRegexBudget("x".repeat(500)).reason ?? "", /characters/);
 });
 
@@ -123,7 +123,7 @@ test("the rule DSL reports a refused pattern per line instead of applying it", a
   const errors = compiled.errors ?? [];
 
   assert.equal(errors.length, 1, "exactly the hostile line must fail");
-  assert.match(String(errors[0].message ?? errors[0]), /refused/);
+  assert.match(String(errors[0].message ?? errors[0]), /can freeze the page/);
 });
 
 /**

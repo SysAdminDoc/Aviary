@@ -14,7 +14,7 @@ import {
 } from "./predicates.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
-import { compileRules, type CompiledRule, type RuleParseError } from "./rules.ts";
+import { compileRules, type CompiledRule } from "./rules.ts";
 
 const STYLE_ID = "av-filter-engine";
 const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
@@ -33,15 +33,9 @@ const EXPLAIN_CLASS = "av-filter-explain";
 const EXPLAIN_ALL_CLASS = "av-filter-explain-all";
 
 let generation = 0;
-let ruleErrors: RuleParseError[] = [];
 let expiredRules: CompiledRule[] = [];
 /** When the compiled set stops being current on its own, because a rule's window closes. */
 let nextExpiry: number | null = null;
-
-/** Parse failures from the last compile, for the Control Center to surface. */
-export function filterRuleErrors(): RuleParseError[] {
-  return [...ruleErrors];
-}
 
 /** Rules whose window has closed, for the Control Center to offer a renewal of. */
 export function filterExpiredRules(): CompiledRule[] {
@@ -146,7 +140,6 @@ function refreshCompiled(ctx: FeatureContext): void {
   compiledSignature = signature;
   generation += 1;
   const ruleSet = compileRules(ctx.settings.filter.rules, now);
-  ruleErrors = ruleSet.errors.map((error) => ({ ...error, origin: "rules" as const }));
   expiredRules = ruleSet.expired;
   nextExpiry = ruleSet.nextExpiry;
   if (ruleSet.expired.length > 0) {
@@ -155,11 +148,12 @@ function refreshCompiled(ctx: FeatureContext): void {
       titles: ruleSet.expired.map((rule) => rule.title ?? rule.source).slice(0, 5)
     });
   }
-  if (ruleErrors.length > 0) {
-    // A rule that cannot be parsed must be visible, not a filter that silently never matches.
+  if (ruleSet.errors.length > 0) {
+    // The panel checks the same lines as they are written and says so under the box. This is the
+    // record of it for a page where the panel was never opened.
     ctx.diagnostics.warn("Filter rules could not be parsed", {
-      count: ruleErrors.length,
-      firstLine: ruleErrors[0]?.line ?? 0
+      count: ruleSet.errors.length,
+      firstLine: ruleSet.errors[0]?.line ?? 0
     });
   }
   compiled = compileFilters({
@@ -179,23 +173,9 @@ function refreshCompiled(ctx: FeatureContext): void {
     generation
   });
 
-  // A regex the budget refused, or one that will not compile, is not a filter -- and until now it
-  // was also not reported. The panel counted the raw lines and said "Saved N regex rules", so a
-  // rule that never runs looked exactly like one that does. These join the rule-DSL errors because
-  // the panel already renders that list, and the reason is the one the budget wrote.
+  // A regex the budget refused, or one that will not compile, is not a filter. The panel says so
+  // under the Regex rules box; this is the same fact for a diagnostics report.
   if (compiled.refusedPatterns.length > 0) {
-    const lineOf = new Map(
-      ctx.settings.filter.regexRules.map((source, index) => [source.trim(), index + 1])
-    );
-    ruleErrors = [
-      ...ruleErrors,
-      ...compiled.refusedPatterns.map((refused) => ({
-        source: refused.source,
-        line: lineOf.get(refused.source) ?? 0,
-        message: refused.reason,
-        origin: "regex" as const
-      }))
-    ];
     ctx.diagnostics.warn("Regex filter rules were refused", {
       count: compiled.refusedPatterns.length,
       first: compiled.refusedPatterns[0]?.source ?? ""

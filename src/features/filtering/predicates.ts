@@ -2,6 +2,7 @@ import { quotedPost } from "../media/extract.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
 import { readMetricControl } from "../../platform/metric-count.ts";
 import { checkRegexBudget } from "./regex-budget.ts";
+import { describeRuleProblem, invalidPattern, type RuleProblem } from "./rule-problem.ts";
 import {
   ENGAGEMENT_METRICS,
   type EngagementMetric,
@@ -191,8 +192,8 @@ export function compileFilters(input: {
     if (compiled.pattern) {
       patterns.push(compiled.pattern);
       patternSources.push(source.trim());
-    } else if (compiled.reason) {
-      refusedPatterns.push({ source: source.trim(), reason: compiled.reason });
+    } else if (compiled.problem) {
+      refusedPatterns.push({ source: source.trim(), reason: describeRuleProblem(compiled.problem) });
     }
   }
 
@@ -483,16 +484,24 @@ function readHandle(article: Element): string | null {
   return null;
 }
 
+/** Every line of a regex list that won't run, for the editor to point at. Blank lines are fine. */
+export function regexLineProblems(lines: readonly string[]): Array<{ line: number; problem: RuleProblem }> {
+  return lines.flatMap((source, index) => {
+    const { problem } = compileRegexSource(source);
+    return problem ? [{ line: index + 1, problem }] : [];
+  });
+}
+
 /**
  * Compiles one regex line, or says why it will not run.
  *
  * A blank line is neither: it is skipped without being reported, because an empty line in a
  * textarea is not something the user got wrong.
  */
-function compileRegexSource(source: string): { pattern: RegExp | null; reason: string | null } {
+function compileRegexSource(source: string): { pattern: RegExp | null; problem: RuleProblem | null } {
   const trimmed = source.trim();
   if (trimmed.length === 0) {
-    return { pattern: null, reason: null };
+    return { pattern: null, problem: null };
   }
 
   try {
@@ -502,15 +511,15 @@ function compileRegexSource(source: string): { pattern: RegExp | null; reason: s
     // Bounded before compiling: these run against every article in every batch, and JavaScript
     // offers no way to abort a match once it is away.
     const budget = checkRegexBudget(body ?? trimmed);
-    if (budget.reason !== null) {
-      return { pattern: null, reason: budget.reason };
+    if (budget.problem !== null) {
+      return { pattern: null, problem: budget.problem };
     }
     if (match && body) {
-      return { pattern: new RegExp(body, sanitizeFlags(flags)), reason: null };
+      return { pattern: new RegExp(body, sanitizeFlags(flags)), problem: null };
     }
-    return { pattern: new RegExp(trimmed, "i"), reason: null };
+    return { pattern: new RegExp(trimmed, "i"), problem: null };
   } catch (error) {
-    return { pattern: null, reason: error instanceof Error ? error.message : "is not a valid pattern" };
+    return { pattern: null, problem: invalidPattern(error) };
   }
 }
 

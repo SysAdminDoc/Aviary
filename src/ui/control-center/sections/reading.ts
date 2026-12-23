@@ -1,4 +1,6 @@
-import type { PanelContext } from "../panel-context.ts";
+import type { LineProblem, PanelContext } from "../panel-context.ts";
+import { lineLimits } from "../line-limits.ts";
+import type { RuleProblem } from "../../../features/filtering/rule-problem.ts";
 import {
   ENGAGEMENT_METRIC_OPTIONS,
   FILTER_ACTION_OPTIONS,
@@ -10,6 +12,7 @@ import {
 import {
   CUSTOM_CSS_SCOPE_IDS,
   sanitizeCustomCss,
+  FILTER_LIST_LIMITS,
   FILTER_MEDIA_KEYS,
   isEngagementMetric,
   isFilterReasonMode
@@ -670,6 +673,23 @@ export function buildPerformanceRows(ctx: PanelContext): HTMLElement[] {
   return rows;
 }
 
+const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
+
+function readHandleLine(line: string): string {
+  return line.trim().replace(/^@/, "").trim();
+}
+
+function ruleProblemText(ctx: PanelContext, problem: RuleProblem): string {
+  return ctx.localizedCopy(problem.template, { ...problem.values });
+}
+
+function ruleLineProblems(ctx: PanelContext, kind: "rules" | "regex", lines: string[]): LineProblem[] {
+  return (ctx.options.checkFilterLines?.(kind, lines) ?? []).map(({ line, problem }) => ({
+    line,
+    text: ruleProblemText(ctx, problem)
+  }));
+}
+
 export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
   const rows: HTMLElement[] = [];
   rows.push(
@@ -747,29 +767,17 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
     "One rule per line, such as: text contains spoiler. Matching posts are hidden unless the rule starts with dim:",
     ctx.options.settings.filter.rules,
     async (lines) => {
-      ctx.options.settings.filter.rules = lines.slice(0, 100);
+      ctx.options.settings.filter.rules = lines.slice(0, FILTER_LIST_LIMITS.rules.maxItems);
       await ctx.save("Filter rules saved.");
     }
   );
   rulesRow.querySelector(".av-row-copy")?.append(ruleSyntaxGuide(ctx));
-  rows.push(rulesRow);
-
-  const ruleProblems = ctx.options.getFilterRuleErrors?.() ?? [];
-  if (ruleProblems.length > 0) {
-    rows.push(
-      ctx.dataRow(
-        "Rules that couldn't be read",
-        // Both editors number from their own line 1, so the box has to be named or the reader is
-        // sent to an innocent line in the wrong one.
-        ruleProblems
-          .map((problem) => {
-            const box = problem.origin === "regex" ? ctx.t("Regex rules") : ctx.t("Filter rules");
-            return `${box} ${ctx.t("line")} ${problem.line}: ${problem.message}`;
-          })
-          .join(" · ")
-      )
-    );
-  }
+  rows.push(
+    ctx.checkLines(rulesRow, (lines) => [
+      ...ruleLineProblems(ctx, "rules", lines),
+      ...lineLimits(ctx, lines, FILTER_LIST_LIMITS.rules)
+    ])
+  );
 
   if (
     ctx.options.exportFilterRules &&
@@ -810,47 +818,72 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
   }
 
   rows.push(
-    ctx.textareaRow(
-      "Keyword rules",
-      "One word or phrase per line. Capitals don't matter, and it matches inside longer words.",
-      ctx.options.settings.filter.keywordRules,
-      async (lines) => {
-        ctx.options.settings.filter.keywordRules = lines.slice(0, 200);
-        await ctx.saveCopy("Saved {count} keyword rules.", {
-          count: ctx.options.settings.filter.keywordRules.length
-        });
-      }
+    ctx.checkLines(
+      ctx.textareaRow(
+        "Keyword rules",
+        "One word or phrase per line. Capitals don't matter, and it matches inside longer words.",
+        ctx.options.settings.filter.keywordRules,
+        async (lines) => {
+          ctx.options.settings.filter.keywordRules = lines.slice(0, FILTER_LIST_LIMITS.keywordRules.maxItems);
+          await ctx.saveCopy("Saved {count} keyword rules.", {
+            count: ctx.options.settings.filter.keywordRules.length
+          });
+        }
+      ),
+      (lines) => lineLimits(ctx, lines, FILTER_LIST_LIMITS.keywordRules)
     )
   );
 
   rows.push(
-    ctx.textareaRow(
-      "Regex rules",
-      "One regular expression per line. Use /pattern/flags, or just the pattern to ignore capitals.",
-      ctx.options.settings.filter.regexRules,
-      async (lines) => {
-        ctx.options.settings.filter.regexRules = lines.slice(0, 100);
-        await ctx.saveCopy("Saved {count} regex rules.", {
-          count: ctx.options.settings.filter.regexRules.length
-        });
-      }
+    ctx.checkLines(
+      ctx.textareaRow(
+        "Regex rules",
+        "One regular expression per line. Use /pattern/flags, or just the pattern to ignore capitals.",
+        ctx.options.settings.filter.regexRules,
+        async (lines) => {
+          ctx.options.settings.filter.regexRules = lines.slice(0, FILTER_LIST_LIMITS.regexRules.maxItems);
+          await ctx.saveCopy("Saved {count} regex rules.", {
+            count: ctx.options.settings.filter.regexRules.length
+          });
+        }
+      ),
+      (lines) => [
+        ...ruleLineProblems(ctx, "regex", lines),
+        ...lineLimits(ctx, lines, FILTER_LIST_LIMITS.regexRules)
+      ]
     )
   );
 
   rows.push(
-    ctx.textareaRow(
-      "Never filter these accounts",
-      "One handle per line, without the @.",
-      ctx.options.settings.filter.whitelist,
-      async (lines) => {
-        ctx.options.settings.filter.whitelist = lines
-          .map((line) => line.replace(/^@/, "").trim())
-          .filter((line) => /^[A-Za-z0-9_]{1,15}$/.test(line))
-          .slice(0, 200);
-        await ctx.saveCopy("Saved {count} accounts that are never filtered.", {
-          count: ctx.options.settings.filter.whitelist.length
-        });
-      }
+    ctx.checkLines(
+      ctx.textareaRow(
+        "Never filter these accounts",
+        "One handle per line, without the @.",
+        ctx.options.settings.filter.whitelist,
+        async (lines) => {
+          ctx.options.settings.filter.whitelist = lines
+            .map(readHandleLine)
+            .filter((line) => HANDLE_RE.test(line))
+            .slice(0, FILTER_LIST_LIMITS.whitelist.maxItems);
+          await ctx.saveCopy("Saved {count} accounts that are never filtered.", {
+            count: ctx.options.settings.filter.whitelist.length
+          });
+        }
+      ),
+      (lines) => [
+        ...lines.flatMap((line, index): LineProblem[] => {
+          const handle = readHandleLine(line);
+          return handle.length === 0 || HANDLE_RE.test(handle)
+            ? []
+            : [
+                {
+                  line: index + 1,
+                  text: ctx.localizedCopy("\"{value}\" isn't a handle, so it won't be saved.", { value: handle })
+                }
+              ];
+        }),
+        ...lineLimits(ctx, lines, { maxItems: FILTER_LIST_LIMITS.whitelist.maxItems })
+      ]
     )
   );
 
@@ -1072,9 +1105,11 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
     const parseErrors = preview.replace.errors;
     if (parseErrors.length > 0) {
       previewCopy.dataset.avState = "error";
-      previewCopy.textContent = parseErrors
-        .map((problem) => `${ctx.t("line")} ${problem.line}: ${problem.message}`)
-        .join(" · ");
+      previewCopy.replaceChildren(
+        ctx.lineProblemList(
+          parseErrors.map((error) => ({ line: error.line, text: ruleProblemText(ctx, error.problem) }))
+        )
+      );
       return;
     }
     if (preview.add.errors.length > 0) {
@@ -1085,7 +1120,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
         {
           imported: preview.imported,
           line: problem.line,
-          error: problem.message
+          error: ruleProblemText(ctx, problem.problem)
         }
       );
       return;

@@ -54,9 +54,10 @@ import {
 } from "../export/jobs.ts";
 import { renderForExternalTarget } from "../export/external-targets.ts";
 import { summarizeAudience, type ExportAudienceSelection } from "../export/audience.ts";
-import { filterExpiredRules, filterRuleErrors } from "../filtering/filter-engine.ts";
+import { filterExpiredRules } from "../filtering/filter-engine.ts";
+import { regexLineProblems } from "../filtering/predicates.ts";
 import { applyFilterRuleImportAtomic } from "../filtering/rule-import.ts";
-import { exportRuleSet, previewRuleSetImport, renewRuleLine } from "../filtering/rules.ts";
+import { compileRules, exportRuleSet, previewRuleSetImport, renewRuleLine } from "../filtering/rules.ts";
 import { getCatchUpStore, getSeenPostStore } from "../filtering/seen-posts-feature.ts";
 import { closeCatchUpDigest, openCatchUpDigest } from "../filtering/catch-up-ui.ts";
 import {
@@ -682,13 +683,8 @@ export const controlCenterFeature: FeatureModule = {
         });
         return plan;
       },
-      getFilterRuleErrors() {
-        return filterRuleErrors().map((problem) => ({
-          line: problem.line,
-          message: problem.message,
-          origin: problem.origin ?? "rules",
-          source: problem.source
-        }));
+      checkFilterLines(kind, lines) {
+        return kind === "regex" ? regexLineProblems(lines) : compileRules(lines).errors;
       },
       getExpiredFilterRules() {
         return filterExpiredRules().map((rule) => ({

@@ -1,5 +1,6 @@
-import { DEFAULT_SETTINGS, isCopyLinkHost } from "../../../platform/settings.ts";
+import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../platform/settings.ts";
 import { isHandlelessMirroredBookmark, isUnavailableBookmark } from "../../../features/library/bookmarks.ts";
+import { lineLimits } from "../line-limits.ts";
 import type { PanelContext } from "../panel-context.ts";
 
 export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
@@ -902,7 +903,7 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         const seen = new Set<string>();
         try {
           for (const line of lines) {
-            const match = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/.exec(line.trim());
+            const match = COLOR_LINE_RE.exec(line.trim());
             if (!match) continue;
             const [, handle, color] = match;
             if (!handle) continue;
@@ -925,21 +926,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         return restore;
       }
     );
-    const colorTextarea = colorRow.querySelector<HTMLTextAreaElement>("textarea");
-    if (colorTextarea) {
-      colorTextarea.addEventListener("input", () => {
-        const bad = colorTextarea.value
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter((line) => line.length > 0)
-          .some((line) => {
-            const m = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/.exec(line);
-            return !m || !validColors.has((m[2] ?? "").toLowerCase());
-          });
-        colorTextarea.setCustomValidity(bad ? ctx.t("Enter a valid value.") : "");
-        ctx.syncFieldValidity(colorTextarea);
-      });
-    }
+    requireReadableLines(ctx, colorRow, (text, line) => {
+      const match = COLOR_LINE_RE.exec(text);
+      if (!match) return ctx.localizedCopy("Line {line} needs a handle, a colon and a color.", { line });
+      return validColors.has((match[2] ?? "").toLowerCase())
+        ? null
+        : ctx.localizedCopy("Line {line} has a color that isn't on the list.", { line });
+    });
     rows.push(colorRow);
   }
 
@@ -948,51 +941,53 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     const serialized = Object.entries(notes)
       .map(([handle, note]) => `${handle}: ${note}`)
       .sort();
-    rows.push(
-      ctx.textareaRow(
-        "Account notes",
-        "One per line, as handle: note. Delete a line to remove its note.",
-        serialized,
-        async (lines) => {
-          const before = { ...notes };
-          const restore = async (): Promise<void> => {
-            const current = ctx.options.getUserNotes?.() ?? {};
-            for (const handle of Object.keys(current)) {
-              if (!(handle in before)) await ctx.options.setUserNote!(handle, "");
-            }
-            for (const [handle, note] of Object.entries(before)) {
-              await ctx.options.setUserNote!(handle, note);
-            }
-          };
-          const seen = new Set<string>();
-          try {
-            for (const line of lines) {
-              const match = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(.*)$/.exec(line);
-              if (!match) continue;
-              const [, handle, note] = match;
-              if (handle) {
-                seen.add(handle.toLowerCase());
-                await ctx.options.setUserNote!(handle, note ?? "");
-              }
-            }
-            // Remove notes the user wiped from the textarea.
-            for (const handle of Object.keys(notes)) {
-              if (!seen.has(handle)) {
-                await ctx.options.setUserNote!(handle, "");
-              }
-            }
-          } catch (error) {
-            await restore();
-            throw error;
+    const noteRow = ctx.textareaRow(
+      "Account notes",
+      "One per line, as handle: note. Delete a line to remove its note.",
+      serialized,
+      async (lines) => {
+        const before = { ...notes };
+        const restore = async (): Promise<void> => {
+          const current = ctx.options.getUserNotes?.() ?? {};
+          for (const handle of Object.keys(current)) {
+            if (!(handle in before)) await ctx.options.setUserNote!(handle, "");
           }
-          await ctx.saveCopy(
-            seen.size === 1 ? "{count} account note saved." : "{count} account notes saved.",
-            { count: seen.size }
-          );
-          return restore;
+          for (const [handle, note] of Object.entries(before)) {
+            await ctx.options.setUserNote!(handle, note);
+          }
+        };
+        const seen = new Set<string>();
+        try {
+          for (const line of lines) {
+            const match = NOTE_LINE_RE.exec(line);
+            if (!match) continue;
+            const [, handle, note] = match;
+            if (handle) {
+              seen.add(handle.toLowerCase());
+              await ctx.options.setUserNote!(handle, note ?? "");
+            }
+          }
+          // Remove notes the user wiped from the textarea.
+          for (const handle of Object.keys(notes)) {
+            if (!seen.has(handle)) {
+              await ctx.options.setUserNote!(handle, "");
+            }
+          }
+        } catch (error) {
+          await restore();
+          throw error;
         }
-      )
+        await ctx.saveCopy(
+          seen.size === 1 ? "{count} account note saved." : "{count} account notes saved.",
+          { count: seen.size }
+        );
+        return restore;
+      }
     );
+    requireReadableLines(ctx, noteRow, (text, line) =>
+      NOTE_LINE_RE.test(text) ? null : ctx.localizedCopy("Line {line} needs a handle, a colon and a note.", { line })
+    );
+    rows.push(noteRow);
   }
 
   if (ctx.options.clearUserNotes) {
@@ -1010,26 +1005,54 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
   }
 
   rows.push(
-    ctx.textareaRow(
-      "Composer snippets",
-      "One per line. Insert them from the Snippets button in the composer.",
-      ctx.options.settings.composer.snippets,
-      async (lines) => {
-        ctx.options.settings.composer.snippets = lines
-          .map((line) => line.trim())
-          .filter((line) => line.length > 0)
-          .slice(0, 100);
-        const snippetCount = ctx.options.settings.composer.snippets.length;
-        await ctx.saveCopy(
-          snippetCount === 1 ? "{count} snippet saved." : "{count} snippets saved.",
-          { count: snippetCount }
-        );
-      }
+    ctx.checkLines(
+      ctx.textareaRow(
+        "Composer snippets",
+        "One per line. Insert them from the Snippets button in the composer.",
+        ctx.options.settings.composer.snippets,
+        async (lines) => {
+          ctx.options.settings.composer.snippets = lines
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0)
+            .slice(0, FILTER_LIST_LIMITS.snippets.maxItems);
+          const snippetCount = ctx.options.settings.composer.snippets.length;
+          await ctx.saveCopy(
+            snippetCount === 1 ? "{count} snippet saved." : "{count} snippets saved.",
+            { count: snippetCount }
+          );
+        }
+      ),
+      (lines) => lineLimits(ctx, lines, FILTER_LIST_LIMITS.snippets)
     )
   );
 
   rows.push(...maintenanceRows);
   return rows;
+}
+
+const COLOR_LINE_RE = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/;
+const NOTE_LINE_RE = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(.*)$/;
+
+/**
+ * Holds the save while a line can't be read. These lists are saved whole and a missing handle
+ * means "remove it", so skipping a line with a typo would delete the note it used to hold.
+ */
+function requireReadableLines(
+  ctx: PanelContext,
+  row: HTMLElement,
+  problemWith: (text: string, line: number) => string | null
+): void {
+  const textarea = row.querySelector("textarea");
+  if (!textarea) return;
+  textarea.addEventListener("input", () => {
+    let problem: string | null = null;
+    for (const [index, line] of textarea.value.split(/\r?\n/).entries()) {
+      if (line.trim().length > 0) problem = problemWith(line.trim(), index + 1);
+      if (problem) break;
+    }
+    textarea.setCustomValidity(problem ?? "");
+    ctx.syncFieldValidity(textarea);
+  });
 }
 
 function libraryStorageRows(ctx: PanelContext): HTMLElement[] {

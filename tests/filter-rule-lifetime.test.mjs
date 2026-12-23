@@ -297,8 +297,8 @@ test("a window Aviary cannot read is a parse error, not a rule that never matche
   assert.deepEqual(set.rules, [], "none of these may quietly become a live rule");
   assert.deepEqual(set.expired, [], "nor may they be filed as expired");
   assert.equal(set.errors.length, 5, `got ${JSON.stringify(set.errors)}`);
-  assert.match(set.errors[1].message, /is not a date/);
-  assert.match(set.errors[2].message, /duration/);
+  assert.match(set.errors[1].message, /"yesterday" isn't a date/);
+  assert.match(set.errors[2].message, /"0d" isn't a length of time/);
 });
 
 test("a rule stops filtering the timeline when its window closes, with no settings change", async () => {

@@ -23,6 +23,7 @@ import {
 import type {
   DraftCommit,
   DraftRollback,
+  LineProblem,
   LocalizedCopy,
   PanelContext,
   PanelState,
@@ -35,6 +36,7 @@ import {
   type ControlCenterSectionId,
   type SectionIcon
 } from "./control-center/section-manifest.ts";
+import type { RuleProblem } from "../features/filtering/rule-problem.ts";
 import type { RetentionPolicy } from "../features/export/jobs.ts";
 import type { ExportRecord } from "../features/export/types.ts";
 import type { WaczSigningStatus } from "../features/export/wacz-signing.ts";
@@ -278,13 +280,11 @@ export interface ControlCenterOptions {
   exportFilterRules?: () => Promise<{ filename: string; rules: number }>;
   previewFilterRuleImport?: (payload: string, currentRules: readonly string[]) => RuleSetImportPreview;
   applyFilterRuleImport?: (payload: string, mode: RuleSetImportMode) => Promise<RuleSetImportPlan>;
-  getFilterRuleErrors?: () => Array<{
-    line: number;
-    message: string;
-    /** Which editor the line is numbered against: the rule DSL, or the raw regex list. */
-    origin?: "rules" | "regex";
-    source?: string;
-  }>;
+  /** The lines of a rule list that won't run, checked as written whether or not filters are on. */
+  checkFilterLines?: (
+    kind: "rules" | "regex",
+    lines: readonly string[]
+  ) => ReadonlyArray<{ line: number; problem: RuleProblem }>;
   getExpiredFilterRules?: () => Array<{ title: string | null; source: string; expiredAt: number }>;
   /** Restarts every expired rule's own window from now. Resolves with how many were renewed. */
   renewFilterRules?: () => Promise<number>;
@@ -1626,6 +1626,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
       secretInputRow(label, description, value, onChange, draftHooks, mode),
     integerInputRow: (label, description, value, onChange, bounds, mode, actionLabel) =>
       integerInputRow(label, description, value, onChange, bounds, draftHooks, mode, actionLabel),
+    checkLines,
+    lineProblemList,
     textareaRow: (label, description, lines, onChange, actionLabel, mode, preserveLines) =>
       textareaRow(label, description, lines, onChange, actionLabel, draftHooks, mode, preserveLines),
     chipRow: (label, description, choices, selected, onChange, lastChoice) =>
@@ -3211,6 +3213,55 @@ function buildConfirmActionRow(
 
   controls.append(trigger, confirm, cancel);
   row.append(controls);
+  return row;
+}
+
+const MAX_LINE_PROBLEMS = 5;
+
+/** The lines of a list that won't work, each named by its number. */
+function lineProblemList(problems: LineProblem[]): HTMLElement {
+  const list = el("ul", "av-line-problems");
+  for (const { line, text } of problems.slice(0, MAX_LINE_PROBLEMS)) {
+    const item = el("li", "");
+    if (line !== null) item.append(el("strong", "", localizedCopy("Line {line}", { line })), " ");
+    item.append(text);
+    list.append(item);
+  }
+  if (problems.length > MAX_LINE_PROBLEMS) {
+    list.append(el("li", "", localizedCopy("And {count} more.", { count: problems.length - MAX_LINE_PROBLEMS })));
+  }
+  return list;
+}
+
+/**
+ * Says under a list which of its lines won't work, without stopping the save.
+ *
+ * It checks the saved lines when the row is drawn and the written ones when the reader leaves the
+ * box, so a half-typed line isn't called wrong. Once something is flagged it rechecks on every
+ * keystroke, so the message goes away the moment the line is fixed.
+ */
+function checkLines(row: HTMLElement, check: (lines: string[]) => LineProblem[]): HTMLElement {
+  const textarea = row.querySelector("textarea");
+  if (!textarea) return row;
+  const notice = el("div", "av-line-notice");
+  notice.id = `av-line-notice-${++fieldErrorIdSeq}`;
+  notice.setAttribute("role", "status");
+  const sync = (): void => {
+    const problems = check(textarea.value.split(/\r?\n/));
+    notice.replaceChildren(...(problems.length > 0 ? [lineProblemList(problems)] : []));
+    const others = (textarea.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .filter((token) => token.length > 0 && token !== notice.id);
+    if (problems.length > 0) others.push(notice.id);
+    if (others.length > 0) textarea.setAttribute("aria-describedby", others.join(" "));
+    else textarea.removeAttribute("aria-describedby");
+  };
+  textarea.addEventListener("change", sync);
+  textarea.addEventListener("input", () => {
+    if (notice.childElementCount > 0) sync();
+  });
+  sync();
+  row.append(notice);
   return row;
 }
 

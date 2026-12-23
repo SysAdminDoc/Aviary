@@ -1,4 +1,11 @@
 import { checkRegexBudget } from "./regex-budget.ts";
+import {
+  describeRuleProblem,
+  invalidPattern,
+  ruleProblem,
+  RuleProblemError,
+  type RuleProblem
+} from "./rule-problem.ts";
 import type { FilterMediaKey } from "../../platform/settings.ts";
 import type { FilterDecision, FilterInput } from "./predicates.ts";
 
@@ -65,15 +72,9 @@ export interface CompiledRule {
 export interface RuleParseError {
   source: string;
   line: number;
+  /** The problem in English, for diagnostics. The panel translates `problem` instead. */
   message: string;
-  /**
-   * Which editor the line came from.
-   *
-   * The panel renders one list, but it is fed from two textareas -- the rule DSL and the raw regex
-   * list -- each numbered from its own line 1. Without this the reader was pointed at a line number
-   * in the wrong box. Absent means the rule DSL, which is the only producer that predates this.
-   */
-  origin?: "rules" | "regex";
+  problem: RuleProblem;
 }
 
 export interface CompiledRuleSet {
@@ -121,6 +122,10 @@ export interface RuleSetImportPreview {
   replace: RuleSetImportPlan;
 }
 
+function lineError(source: string, line: number, problem: RuleProblem): RuleParseError {
+  return { source, line, message: describeRuleProblem(problem), problem };
+}
+
 export function compileRules(lines: readonly string[], now = Date.now()): CompiledRuleSet {
   const rules: CompiledRule[] = [];
   const expired: CompiledRule[] = [];
@@ -143,11 +148,10 @@ export function compileRules(lines: readonly string[], now = Date.now()): Compil
       }
       rules.push(rule);
     } catch (error) {
-      errors.push({
-        source,
-        line: index + 1,
-        message: error instanceof Error ? error.message : String(error)
-      });
+      if (!(error instanceof RuleProblemError)) {
+        throw error;
+      }
+      errors.push(lineError(source, index + 1, error.problem));
     }
   });
 
@@ -185,11 +189,13 @@ export function previewRuleSetImport(
       continue;
     }
     if (addLines.length >= MAX_RULES) {
-      addErrors.push({
-        source: candidate.source,
-        line: candidate.line,
-        message: `adding this line would exceed the ${MAX_RULES}-line rule-set limit`
-      });
+      addErrors.push(
+        lineError(
+          candidate.source,
+          candidate.line,
+          ruleProblem("Adding this line would go past the limit of {limit} lines.", { limit: MAX_RULES })
+        )
+      );
       continue;
     }
     existingSet.add(candidate.source);
@@ -241,7 +247,7 @@ function parsePortableRuleSet(
   if (new TextEncoder().encode(payload).byteLength > MAX_RULE_SET_BYTES) {
     return {
       lines,
-      errors: [{ source: "", line: 1, message: "the pasted rule set is larger than 64 KB" }]
+      errors: [lineError("", 1, ruleProblem("The pasted rules are larger than 64 KB."))]
     };
   }
 
@@ -252,7 +258,13 @@ function parsePortableRuleSet(
     const line = index + 1;
     if (source.length === 0 || source.toLowerCase() === PORTABLE_RULE_SET_HEADER.toLowerCase()) return;
     if (source.length > MAX_RULE_LENGTH) {
-      errors.push({ source, line, message: `a rule cannot exceed ${MAX_RULE_LENGTH} characters` });
+      errors.push(
+        lineError(
+          source,
+          line,
+          ruleProblem("This rule is longer than {limit} characters.", { limit: MAX_RULE_LENGTH })
+        )
+      );
       return;
     }
     if (seen.has(source)) return;
@@ -261,23 +273,21 @@ function parsePortableRuleSet(
     if (!comment) {
       const result = compileRules([source], now);
       if (result.errors[0]) {
-        errors.push({ source, line, message: result.errors[0].message });
+        errors.push(lineError(source, line, result.errors[0].problem));
         return;
       }
     }
     if (lines.length >= MAX_RULES) {
-      errors.push({
-        source,
-        line,
-        message: `this line exceeds the ${MAX_RULES}-line rule-set limit`
-      });
+      errors.push(
+        lineError(source, line, ruleProblem("This line goes past the limit of {limit} lines.", { limit: MAX_RULES }))
+      );
       return;
     }
     lines.push({ source, line, comment });
   });
 
   if (lines.every((line) => line.comment) && errors.length === 0) {
-    errors.push({ source: "", line: 1, message: "paste at least one rule" });
+    errors.push(lineError("", 1, ruleProblem("Paste at least one rule.")));
   }
   return { lines, errors };
 }
@@ -319,15 +329,15 @@ function parseRule(source: string): CompiledRule {
   if (body.startsWith("[")) {
     const close = body.indexOf("]");
     if (close < 0) {
-      throw new Error("a rule title needs a closing ]");
+      throw new RuleProblemError(ruleProblem("The title needs a closing bracket, like [My title]."));
     }
     title = body.slice(1, close).trim();
     if (title.length === 0) {
-      throw new Error("a rule title cannot be empty; drop the brackets instead");
+      throw new RuleProblemError(ruleProblem("The title is empty. Write one, or remove the brackets."));
     }
     body = body.slice(close + 1).trim();
     if (body.length === 0) {
-      throw new Error("a titled rule still needs conditions");
+      throw new RuleProblemError(missingCondition());
     }
   }
 
@@ -347,7 +357,7 @@ function parseRule(source: string): CompiledRule {
   const parts = splitOnConnective(body);
   const conditions = parts.clauses.map((clause) => parseCondition(clause));
   if (conditions.length === 0) {
-    throw new Error("a rule needs at least one condition");
+    throw new RuleProblemError(missingCondition());
   }
   return {
     source,
@@ -369,11 +379,19 @@ export function windowEnd(window: RuleWindow): number {
 function parseWindow(amount: string, unit: string, from: string): RuleWindow {
   const value = Number(amount);
   if (!Number.isInteger(value) || value < 1 || value > 3650) {
-    throw new Error(`"${amount}${unit}" is not a duration between 1h and 3650d`);
+    throw new RuleProblemError(
+      ruleProblem("\"{value}\" isn't a length of time a rule can last. Use 1h to 3650d.", {
+        value: `${amount}${unit}`
+      })
+    );
   }
   const startedAt = Date.parse(from);
   if (Number.isNaN(startedAt)) {
-    throw new Error(`"${from}" is not a date Aviary can read; use an ISO instant`);
+    throw new RuleProblemError(
+      ruleProblem("\"{value}\" isn't a date Aviary can read. Write it like 2026-08-19T10:00:00Z.", {
+        value: from
+      })
+    );
   }
   return { amount: value, unit: unit.toLowerCase() === "d" ? "d" : "h", startedAt };
 }
@@ -472,43 +490,63 @@ function splitOnConnective(body: string): { clauses: string[]; combinator: "and"
 
   const unique = new Set(connectives);
   if (unique.size > 1) {
-    throw new Error("mixing 'and' with 'or' needs two separate rules");
+    throw new RuleProblemError(
+      ruleProblem("A rule can join its parts with \"and\" or with \"or\", but not both. Split this into two rules.")
+    );
   }
   return { clauses, combinator: connectives[0] === "or" ? "or" : "and" };
+}
+
+function missingCondition(): RuleProblem {
+  return ruleProblem("This rule has nothing to look for. Write it like: text contains spoiler");
 }
 
 function parseCondition(clause: string): RuleCondition {
   const trimmed = clause.trim();
   if (trimmed.length === 0) {
-    throw new Error("empty condition");
+    throw new RuleProblemError(missingCondition());
   }
   const match = /^(\w+)\s+(?:(not)\s+)?(\w+)\s+(.+)$/i.exec(trimmed);
   if (!match) {
-    throw new Error(`could not read "${trimmed}"; expected: field [not] operator value`);
+    throw new RuleProblemError(
+      ruleProblem("\"{value}\" is missing a part. Write it like: text contains spoiler", { value: trimmed })
+    );
   }
   const [, rawField, negate, rawOperator, rawValue] = match;
 
   const field = String(rawField).toLowerCase() as RuleField;
   if (!RULE_FIELDS.includes(field)) {
-    throw new Error(`unknown field "${rawField}"; use one of ${RULE_FIELDS.join(", ")}`);
+    throw new RuleProblemError(
+      ruleProblem("A rule can't check \"{word}\". Use one of these: {options}", {
+        word: String(rawField),
+        options: RULE_FIELDS.join(", ")
+      })
+    );
   }
   const operator = String(rawOperator).toLowerCase() as RuleOperator;
   if (!RULE_OPERATORS.includes(operator)) {
-    throw new Error(`unknown operator "${rawOperator}"; use one of ${RULE_OPERATORS.join(", ")}`);
+    throw new RuleProblemError(
+      ruleProblem("\"{word}\" doesn't work there. Use one of these: {options}", {
+        word: String(rawOperator),
+        options: RULE_OPERATORS.join(", ")
+      })
+    );
   }
 
   const value = unquote(String(rawValue).trim());
   if (value.length === 0) {
-    throw new Error("a condition needs a value");
+    throw new RuleProblemError(ruleProblem("Add something to look for after \"{word}\".", { word: operator }));
   }
 
   const condition: RuleCondition = { field, operator, value, negate: Boolean(negate) };
 
   if (field === "media" && !MEDIA_VALUES.has(value.toLowerCase() as FilterMediaKey)) {
-    throw new Error(`media takes photo, video, or gif, not "${value}"`);
+    throw new RuleProblemError(ruleProblem("Media can be photo, video or gif, not \"{value}\".", { value }));
   }
   if (BOOLEAN_FIELDS.has(field) && !["true", "false"].includes(value.toLowerCase())) {
-    throw new Error(`${field} takes true or false, not "${value}"`);
+    throw new RuleProblemError(
+      ruleProblem("{word} can be true or false, not \"{value}\".", { word: field, value })
+    );
   }
   if (operator === "matches") {
     condition.pattern = compilePattern(value);
@@ -535,13 +573,13 @@ function compilePattern(value: string): RegExp {
     if (["i", "m", "s", "u"].includes(flag)) flags.add(flag);
   }
   const budget = checkRegexBudget(body);
-  if (budget.reason !== null) {
-    throw new Error(`"${value}" is refused: ${budget.reason}`);
+  if (budget.problem !== null) {
+    throw new RuleProblemError(budget.problem);
   }
   try {
     return new RegExp(body, [...flags].join(""));
-  } catch {
-    throw new Error(`"${value}" is not a valid regular expression`);
+  } catch (error) {
+    throw new RuleProblemError(invalidPattern(error));
   }
 }
 

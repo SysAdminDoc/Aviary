@@ -462,6 +462,10 @@ function harvestFeatureLiterals(source) {
   for (const match of source.matchAll(/\bcleanupCopy\(\s*"((?:[^"\\]|\\.)*)"/g)) {
     found.push(JSON.parse(`"${match[1]}"`));
   }
+  // Why a filter line won't run. The rule parser writes these far from the panel that shows them.
+  for (const match of source.matchAll(/\bruleProblem\(\s*"((?:[^"\\]|\\.)*)"/g)) {
+    found.push(JSON.parse(`"${match[1]}"`));
+  }
   return found;
 }
 

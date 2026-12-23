@@ -23,6 +23,8 @@
  * this project's Chrome 111 / Firefox 140 manifest floors.
  */
 
+import { describeRuleProblem, ruleProblem, type RuleProblem } from "./rule-problem.ts";
+
 /** Longer than any filter anyone writes by hand, and short enough to bound the search below. */
 export const MAX_PATTERN_LENGTH = 400;
 
@@ -30,8 +32,14 @@ export const MAX_PATTERN_LENGTH = 400;
 export const MAX_REPETITION = 200;
 
 export interface RegexBudgetVerdict {
-  /** Null when the pattern is acceptable, otherwise why it was refused. */
+  /** Null when the pattern is acceptable, otherwise why it was refused, in English. */
   reason: string | null;
+  /** The same refusal in the form the panel can translate. */
+  problem: RuleProblem | null;
+}
+
+function refuse(problem: RuleProblem): RegexBudgetVerdict {
+  return { reason: describeRuleProblem(problem), problem };
 }
 
 /**
@@ -477,42 +485,49 @@ function hasAlternationAnywhere(body: string): boolean {
 /** Rejects patterns whose cost is unbounded enough to hang the page, with a reason to show. */
 export function checkRegexBudget(pattern: string): RegexBudgetVerdict {
   if (pattern.length > MAX_PATTERN_LENGTH) {
-    return {
-      reason: `pattern is ${pattern.length} characters, over the ${MAX_PATTERN_LENGTH}-character limit`
-    };
+    return refuse(
+      ruleProblem("This pattern is {length} characters long. The limit is {limit}.", {
+        length: pattern.length,
+        limit: MAX_PATTERN_LENGTH
+      })
+    );
   }
 
   for (const match of pattern.matchAll(/\{\s*(\d+)\s*(?:,\s*(\d+)?\s*)?\}/g)) {
     const lower = Number(match[1]);
     const upper = match[2] === undefined ? lower : Number(match[2]);
     if (Math.max(lower, upper) > MAX_REPETITION) {
-      return {
-        reason: `repetition {${match[1]}${match[2] === undefined ? "" : `,${match[2]}`}} is over the ${MAX_REPETITION} limit`
-      };
+      return refuse(
+        ruleProblem("{repeat} repeats too many times. The limit is {limit}.", {
+          repeat: `{${match[1]}${match[2] === undefined ? "" : `,${match[2]}`}}`,
+          limit: MAX_REPETITION
+        })
+      );
     }
   }
 
   const risk = repeatedGroupRisk(pattern);
   if (risk === "nested") {
-    return {
-      reason:
-        "a repeated group whose length can vary has too many ways to divide up the text and can " +
-        "backtrack badly enough to freeze the page"
-    };
+    return refuse(
+      ruleProblem(
+        "This pattern repeats a part that can already repeat, which can freeze the page. Take out one of the repeats."
+      )
+    );
   }
   if (risk === "alternation") {
-    return {
-      reason:
-        "a repeated group whose branches can match the same text can backtrack badly enough to " +
-        "freeze the page"
-    };
+    return refuse(
+      ruleProblem(
+        "This pattern repeats a choice where both sides can match the same text, which can freeze the page. Make the choices different."
+      )
+    );
   }
   if (risk === "chained") {
-    return {
-      reason:
-        "too many adjacent variable-length quantifiers can backtrack badly enough to freeze the page"
-    };
+    return refuse(
+      ruleProblem(
+        "This pattern has too many open-ended repeats in a row, which can freeze the page. Take a few out."
+      )
+    );
   }
 
-  return { reason: null };
+  return { reason: null, problem: null };
 }
