@@ -179,7 +179,7 @@ export class IntegrationUsageLedger {
     // than replaced by it: the counters only ever go up within a day, so taking the higher of the
     // two can never under-count -- which keeps the budget exact even on a backend whose read lags
     // its own write.
-    const { value: stored, ok } = await tryRead<unknown>(this.#storage, INTEGRATION_USAGE_KEY, EMPTY);
+    const { value: stored, ok } = await tryRead<unknown>(this.#storage, INTEGRATION_USAGE_KEY, EMPTY, true);
     this.#state = mergeHighest(this.#state, normalizeState(stored));
     const bytes = Math.max(0, Math.floor(Number.isFinite(requestBytes) ? requestBytes : 0));
     const maxRequestBytes = finiteLimit(budget.maxRequestBytes);

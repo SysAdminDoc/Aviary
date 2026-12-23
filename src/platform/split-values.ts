@@ -142,15 +142,17 @@ export class SplitValues {
       const index = stored.value;
       const parts = await this.#loadParts(key, index);
       if (!parts) return null;
-      const wanted = index.lists.reduce((total, list) => total + list.parts.length, 0);
+      const wanted = index.lists.flatMap((list) => list.parts);
+      const lacking = wanted.filter((entry) => parts.get(entry.id)?.count !== entry.count).length;
       const last = wait === MISSING_PART_WAITS_MS.at(-1);
-      if (parts.size < wanted && (!last || index.revision !== seen)) {
+      if (lacking > 0 && (!last || index.revision !== seen)) {
         seen = index.revision;
         continue;
       }
-      if (parts.size < wanted) {
-        // Written before the index and still not there, so it's gone. The rest must stay reachable.
-        reportStorageError(key, new Error(`${wanted - parts.size} of ${wanted} saved parts are missing.`), "read");
+      if (lacking > 0) {
+        // Written before the index and still not there, so it's gone. The rest must stay reachable,
+        // down to the entries of a part that holds fewer than it should.
+        reportStorageError(key, new Error(`${lacking} of ${wanted.length} saved parts are missing.`), "read");
       }
       this.#cache = { key, parts };
       return {
@@ -164,7 +166,7 @@ export class SplitValues {
     return null;
   }
 
-  /** Every part the index names that could be found, or null when a read failed. */
+  /** Every part the index names, with as much of it as could be found, or null when a read failed. */
   async #loadParts(key: string, index: SplitIndex): Promise<Map<number, HeldPart> | null> {
     const parts = new Map<number, HeldPart>();
     const missing: PartEntry[] = [];
@@ -180,9 +182,10 @@ export class SplitValues {
         const stored = reads[place]!;
         if (!stored.ok) return null;
         const { revision, items } = asRecord(stored.value);
+        if (revision !== entry.revision || !Array.isArray(items) || items.length === 0) continue;
         // It may hold more than the index counts: a post whose save stopped halfway.
-        if (revision !== entry.revision || !Array.isArray(items) || items.length < entry.count) continue;
-        parts.set(entry.id, { ...entry, items: items.slice(0, entry.count).map(freeze) });
+        const found = items.slice(0, entry.count).map(freeze);
+        parts.set(entry.id, { ...entry, count: found.length, items: found });
       }
     }
     return parts;

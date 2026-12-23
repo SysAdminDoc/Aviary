@@ -380,6 +380,181 @@ test("a save still waiting to go in is shown, and the next save keeps it", async
   assert.ok(last.findByTweetId("7777"));
 });
 
+const addsToWaitingSave = async (profile) => {
+  const { api, backend, boot } = await library();
+  const store = async () => {
+    const gateway = await boot();
+    const opened = new api.BookmarkStore(profile ? api.createProfileStorageGateway(gateway, profile) : gateway);
+    await opened.load();
+    return opened;
+  };
+  const here = await store();
+  const there = await store();
+  // This tab's save lands in the journal. The other tab has never met the outage.
+  const put = backend.put;
+  backend.put = async () => { throw new Error("The message port closed before a response was received."); };
+  await here.upsert({ tweetId: "7777", text: "saved in the outage" });
+  delete backend.put;
+  assert.equal(backend.put, put);
+  await there.upsert({ tweetId: "8888", text: "saved in the other tab" });
+  await here.upsert({ tweetId: "9999", text: "saved after it" });
+
+  const last = await store();
+  assert.deepEqual(["7777", "8888", "9999"].filter((id) => !last.findByTweetId(id)), []);
+  assert.equal(last.size(), profile ? 3 : 203);
+};
+test("another tab adds to a save that is still waiting", () => addsToWaitingSave(null));
+test("another tab adds to a save that is still waiting in a profile", () => addsToWaitingSave("work"));
+
+test("another tab ignores a waiting change made without seeing the library", async () => {
+  const { api, backend, boot, justUpdated } = await library();
+  const there = new api.BookmarkStore(await boot());
+  await there.load();
+  justUpdated();
+  backend.closed = true;
+  const here = await boot();
+  await here.set(api.BOOKMARKS_KEY, { entries: [] });
+  backend.closed = false;
+  await there.upsert({ tweetId: "8888", text: "saved in the other tab" });
+
+  const last = new api.BookmarkStore(await boot());
+  await last.load();
+  assert.equal(last.size(), 201);
+});
+
+test("another tab saves over a waiting change it never read, and the older one stays gone", async () => {
+  const { backend, boot, legacy, api } = await library();
+  const here = await boot();
+  const there = await boot();
+  backend.put = async () => { throw new Error("The message port closed before a response was received."); };
+  await here.set("aviary.userNotes.v1", { notes: { alice: "older" } });
+  delete backend.put;
+  await there.set("aviary.userNotes.v1", { notes: { alice: "newer" } });
+  assert.equal(legacy.values.has(api.PENDING_WRITES_KEY), false);
+  assert.deepEqual((await here.get("aviary.userNotes.v1", null)).notes, { alice: "newer" });
+});
+
+test("a tab that saves while part of a capture is waiting keeps every post", async () => {
+  const { api, backend, boot } = await library(1);
+  const post = (id) => ({
+    tweetId: String(id), handle: "alice", displayName: "Alice", text: `post ${id} `.padEnd(400, "text "),
+    capturedAt: "2026-12-20T12:00:00.000Z", surface: "graphql:HomeTimeline", media: [], permalink: null
+  });
+  const here = new api.CheckpointStore(await boot());
+  await here.open("capture", "capture", ["json"], true);
+  await here.append("capture", Array.from({ length: 400 }, (_, index) => post(5000 + index)));
+  const there = new api.CheckpointStore(await boot());
+  await there.load();
+
+  // The disk is nearly full: the small index still fits, the part that grew doesn't.
+  const { put, commitPendingWrite } = Backend.prototype;
+  const full = (key, value) => /\.part\d+\./.test(key) && JSON.stringify(value).length > 1_000;
+  backend.put = async function limited(key, value, ...rest) {
+    if (full(key, value)) throw new Error("QuotaExceededError");
+    return put.call(this, key, value, ...rest);
+  };
+  backend.commitPendingWrite = async function limited(write) {
+    if (write.kind === "put" && full(write.key, write.value)) throw new Error("QuotaExceededError");
+    return commitPendingWrite.call(this, write);
+  };
+  await here.append("capture", [post(6000)]);
+  await here.append("capture", [post(6001)]);
+  await here.load();
+  delete backend.put;
+  delete backend.commitPendingWrite;
+
+  await there.append("capture", [post(7000)]);
+  for (const stage of ["the next start", "the one after"]) {
+    const next = new api.CheckpointStore(await boot());
+    await next.load();
+    const found = new Set(next.records("capture").map((entry) => entry.tweetId));
+    assert.equal(found.size, 403, stage);
+    assert.deepEqual(["6000", "6001", "7000"].filter((id) => !found.has(id)), [], stage);
+  }
+});
+
+test("a part that is shorter than the index says keeps the posts it has", async () => {
+  const { api, backend, boot } = await library(1);
+  const post = (id) => ({
+    tweetId: String(id), handle: "alice", displayName: "Alice", text: `post ${id} `.padEnd(400, "text "),
+    capturedAt: "2026-12-20T12:00:00.000Z", surface: "graphql:HomeTimeline", media: [], permalink: null
+  });
+  const store = new api.CheckpointStore(await boot());
+  await store.open("capture", "capture", ["json"], true);
+  await store.append("capture", Array.from({ length: 400 }, (_, index) => post(5000 + index)));
+  const [key, record] = [...backend.records].filter(([name]) => /\.part\d+\./.test(name)).at(-1);
+  const older = structuredClone(record);
+  older.value.items.pop();
+  backend.records.set(key, older);
+
+  const reported = [];
+  api.setStorageErrorSink((name, error) => reported.push(error.message));
+  try {
+    const next = new api.CheckpointStore(await boot());
+    await next.load();
+    assert.equal(next.records("capture").length, 399);
+    assert.deepEqual([...new Set(reported)], ["1 of 2 saved parts are missing."]);
+    await next.append("capture", [post(7000)]);
+    reported.length = 0;
+    const last = new api.CheckpointStore(await boot());
+    await last.load();
+    assert.equal(last.records("capture").length, 400);
+    assert.deepEqual(reported, [], "what was lost is said once, not at every start");
+  } finally {
+    api.setStorageErrorSink(undefined);
+  }
+});
+
+test("a userscript manager that fails to read is not an empty library", async () => {
+  const api = await load();
+  const manager = new Map();
+  let failing = "";
+  const names = ["GM_getValue", "GM_setValue", "GM_deleteValue", "GM_listValues"];
+  const before = names.map((name) => globalThis[name]);
+  globalThis.GM_getValue = (key, fallback) => {
+    if (failing && key.includes(failing)) throw new Error("The manager's storage is busy.");
+    return manager.has(key) ? structuredClone(manager.get(key)) : fallback;
+  };
+  globalThis.GM_setValue = (key, value) => { manager.set(key, structuredClone(value)); };
+  globalThis.GM_deleteValue = (key) => { manager.delete(key); };
+  globalThis.GM_listValues = () => [...manager.keys()];
+  const reported = [];
+  api.setStorageErrorSink((key, _error, op) => reported.push([key, op]));
+  try {
+    const open = () => api.createDurableStorageGateway(
+      api.createStorageGateway("aviary", { mode: "userscript" }),
+      { backend: null, legacyBackend: "userscript-manager" }
+    );
+    const file = (name) => ({ gid: `gid-${name}`, url: `https://video.twimg.com/${name}.mp4`, filename: `${name}.mp4` });
+    const first = new api.Aria2History(open());
+    await first.load();
+    await first.rememberQueued(file("one"));
+    await first.rememberQueued(file("two"));
+
+    failing = "aria2";
+    const gateway = open();
+    assert.deepEqual(await gateway.read(api.ARIA2_HISTORY_KEY, null), { value: null, ok: false });
+    assert.ok(reported.some(([key, op]) => key.includes("aria2") && op === "read"));
+    const during = new api.Aria2History(gateway);
+    await during.load();
+    await during.rememberQueued(file("three"));
+    failing = "";
+    await during.rememberQueued(file("four"));
+    const last = new api.Aria2History(open());
+    await last.load();
+    assert.deepEqual(
+      ["one", "two", "three", "four"].filter((name) => !last.hasUrl(file(name).url)),
+      []
+    );
+  } finally {
+    api.setStorageErrorSink(undefined);
+    names.forEach((name, index) => {
+      if (before[index] === undefined) delete globalThis[name];
+      else globalThis[name] = before[index];
+    });
+  }
+});
+
 test("a read that works doesn't vouch for another one that failed", async () => {
   const { api, backend, boot, saved } = await library();
   const gateway = await boot();

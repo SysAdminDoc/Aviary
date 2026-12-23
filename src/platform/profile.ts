@@ -603,8 +603,8 @@ export function createProfileStorageGateway(base: StorageGateway, profileId: str
     remove(key: string, fence?: StorageLockFence): Promise<void> {
       return base.remove(scoped(key), fence ?? inferStorageFence(key));
     },
-    read<T>(key: string, fallback: T) {
-      return tryRead(base, scoped(key), fallback);
+    read<T>(key: string, fallback: T, forChange?: boolean) {
+      return tryRead(base, scoped(key), fallback, forChange);
     },
     async measureCollections() {
       const measured = await base.measureCollections?.();

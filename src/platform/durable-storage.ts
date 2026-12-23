@@ -1,5 +1,6 @@
 import {
   reportStorageError,
+  tryRead,
   unreadable,
   type StorageGateway,
   type StorageWriteOptions,
@@ -249,7 +250,10 @@ export class DurableStorageGateway implements StorageGateway {
   #ready = false;
   /** Whether the last failure was the background saying the database won't open. */
   #closed = false;
-  /** Keys whose journaled change is newer than the database and couldn't be written into it. */
+  /**
+   * Keys whose newest value is in the journal and not in the database. Every tab shares the
+   * journal, so this is read again before each change and is only a guess in between.
+   */
   #waiting = new Set<string>();
   /** The captured posts are one value to every caller and many small ones underneath. */
   readonly #split = new SplitValues({
@@ -442,8 +446,9 @@ export class DurableStorageGateway implements StorageGateway {
     return (await this.read(key, fallback)).value;
   }
 
-  async read<T>(key: string, fallback: T): Promise<StoredRead<T>> {
+  async read<T>(key: string, fallback: T, forChange = false): Promise<StoredRead<T>> {
     const scopedKey = this.#scope(key);
+    if (forChange) await this.#noteWaiting(scopedKey);
     if (!isSplitKey(scopedKey)) return this.#read(key, fallback);
     const { value, ok } = await this.#split.read(scopedKey);
     return { value: value === undefined ? fallback : value as T, ok };
@@ -457,6 +462,7 @@ export class DurableStorageGateway implements StorageGateway {
   ): Promise<void> {
     const scopedKey = this.#scope(key);
     const effectiveFence = fence ?? inferStorageFence(scopedKey);
+    await this.#noteWaiting(scopedKey);
     if (isSplitKey(scopedKey)) {
       if (options?.strict) throw new Error(`${key} is kept in parts, which can't be written strictly.`);
       await this.#split.write(scopedKey, value, effectiveFence);
@@ -468,6 +474,7 @@ export class DurableStorageGateway implements StorageGateway {
   async remove(key: string, fence?: StorageLockFence): Promise<void> {
     const scopedKey = this.#scope(key);
     const effectiveFence = fence ?? inferStorageFence(scopedKey);
+    await this.#noteWaiting(scopedKey);
     if (isSplitKey(scopedKey)) await this.#split.remove(scopedKey, effectiveFence);
     else await this.#remove(key, effectiveFence);
   }
@@ -478,9 +485,7 @@ export class DurableStorageGateway implements StorageGateway {
     }
     await this.#ensureInitialized();
     if (!this.#backend || !this.#usable) {
-      return this.#backend
-        ? this.#readFallback(key, fallback)
-        : { value: await this.#legacy.get(key, fallback), ok: true };
+      return this.#backend ? this.#readFallback(key, fallback) : tryRead(this.#legacy, key, fallback);
     }
 
     const scopedKey = this.#scope(key);
@@ -689,7 +694,24 @@ export class DurableStorageGateway implements StorageGateway {
     }
   }
 
-  /** The newest value of a key whose journaled change wouldn't go in at the last start. */
+  /**
+   * Looks at the journal before a change. Another tab may have saved there while the database was
+   * out of its reach, and a change built on the database alone would then replace what it saved.
+   */
+  async #noteWaiting(scopedKey: string): Promise<void> {
+    if (!this.#backend || !this.#isDurable(scopedKey)) return;
+    await this.#ensureInitialized();
+    // While the database is out, reads and writes go through the journal anyway.
+    if (!this.#usable) return;
+    this.#waiting = this.#newerThanDatabase((await this.#readPendingWrites()).values());
+  }
+
+  /** A blind change was made without knowing what the database holds, so it isn't newer than that. */
+  #newerThanDatabase(writes: Iterable<DurablePendingWrite>): Set<string> {
+    return new Set([...writes].filter((write) => !write.blind).map((write) => this.#scope(write.key)));
+  }
+
+  /** The newest value of a key whose journaled change isn't in the database yet. */
   async #waitingWrite(key: string): Promise<DurablePendingWrite | undefined> {
     return withStorageLock(
       PENDING_WRITES_LOCK,
@@ -828,7 +850,7 @@ export class DurableStorageGateway implements StorageGateway {
         throw error;
       }
       this.#status.pendingWrites = waiting.size;
-      this.#waiting = new Set([...waiting.values()].filter((write) => !write.blind).map((write) => this.#scope(write.key)));
+      this.#waiting = this.#newerThanDatabase(waiting.values());
     }, { restoreGate: false });
   }
 

@@ -44,8 +44,11 @@ export interface StorageGateway {
    * `get`, and whether the answer came from storage. When `ok` is false the read failed and
    * `value` is only the caller's default, so writing back something built on it would erase what
    * is really stored. Read through `readStored` or `mutateStored`, which refuse to.
+   *
+   * `forChange` is for a read under the key's lock whose value will be written back changed. It
+   * costs one more lookup, for a change another tab saved where this tab doesn't usually look.
    */
-  read?<T>(key: string, fallback: T): Promise<StoredRead<T>>;
+  read?<T>(key: string, fallback: T, forChange?: boolean): Promise<StoredRead<T>>;
 }
 
 export interface StorageWriteOptions {
@@ -171,8 +174,15 @@ export function unreadable(key: string, op: "read" | "write"): StorageUnreadable
 }
 
 /** For a caller that has something sensible to do when the read fails. */
-export async function tryRead<T>(storage: StorageGateway, key: string, fallback: T): Promise<StoredRead<T>> {
-  return storage.read ? storage.read(key, fallback) : { value: await storage.get(key, fallback), ok: true };
+export async function tryRead<T>(
+  storage: StorageGateway,
+  key: string,
+  fallback: T,
+  forChange = false
+): Promise<StoredRead<T>> {
+  return storage.read
+    ? storage.read(key, fallback, forChange)
+    : { value: await storage.get(key, fallback), ok: true };
 }
 
 /**
@@ -186,7 +196,7 @@ export async function readStored<T>(
   fallback: T,
   op: "read" | "write" = "read"
 ): Promise<T> {
-  const { value, ok } = await tryRead(storage, key, fallback);
+  const { value, ok } = await tryRead(storage, key, fallback, op === "write");
   if (!ok) throw unreadable(key, op);
   return value;
 }
@@ -237,38 +247,43 @@ export function createStorageGateway(
     throw new Error("Extension storage is unavailable");
   }
 
-  return {
-    async get<T>(key: string, fallback: T): Promise<T> {
-      const storageKey = scoped(key);
+  const read = async <T>(key: string, fallback: T): Promise<StoredRead<T>> => {
+    const storageKey = scoped(key);
 
-      try {
-        if (mode !== "extension" && typeof globals.GM_getValue === "function") {
-          if (typeof globals.GM_listValues === "function") {
-            const records = await readUserscriptFenceRecords(globals, storageKey);
-            await pruneUserscriptFenceRecords(globals, records, storageKey);
-            const committed = resolveFencedValue(records, storageKey, fallback);
-            if (committed.found) return committed.value as T;
-          }
-          return await globals.GM_getValue(storageKey, fallback);
-        }
-
-        if (mode !== "userscript" && globalThis.chrome?.storage?.local) {
-          const extensionStorage = globalThis.chrome.storage.local as ExtensionStorageLocalLike;
-          const records = await readExtensionFenceRecords(extensionStorage, storageKey);
+    try {
+      if (mode !== "extension" && typeof globals.GM_getValue === "function") {
+        if (typeof globals.GM_listValues === "function") {
+          const records = await readUserscriptFenceRecords(globals, storageKey);
+          await pruneUserscriptFenceRecords(globals, records, storageKey);
           const committed = resolveFencedValue(records, storageKey, fallback);
-          if (committed.found) return committed.value as T;
-          return records[storageKey] === undefined ? fallback : (records[storageKey] as T);
+          if (committed.found) return { value: committed.value as T, ok: true };
         }
-
-        const raw = mode === "auto" ? globalThis.localStorage?.getItem(storageKey) : null;
-        return raw === null || raw === undefined ? fallback : (JSON.parse(raw) as T);
-      } catch (error) {
-        reportStorageError(storageKey, error, "read");
-        // Returning the fallback silently means a corrupted value reads as "unset", and the
-        // next save overwrites the recoverable original for good. Still non-throwing -- a bad
-        // read must not take the boot down -- but no longer invisible.
-        return fallback;
+        return { value: await globals.GM_getValue(storageKey, fallback), ok: true };
       }
+
+      if (mode !== "userscript" && globalThis.chrome?.storage?.local) {
+        const extensionStorage = globalThis.chrome.storage.local as ExtensionStorageLocalLike;
+        const records = await readExtensionFenceRecords(extensionStorage, storageKey);
+        const committed = resolveFencedValue(records, storageKey, fallback);
+        if (committed.found) return { value: committed.value as T, ok: true };
+        return { value: records[storageKey] === undefined ? fallback : (records[storageKey] as T), ok: true };
+      }
+
+      const raw = mode === "auto" ? globalThis.localStorage?.getItem(storageKey) : null;
+      return { value: raw === null || raw === undefined ? fallback : (JSON.parse(raw) as T), ok: true };
+    } catch (error) {
+      reportStorageError(storageKey, error, "read");
+      // A bad read must not take the boot down, so this doesn't throw. It isn't the same as
+      // "nothing saved" either, and a save that took it for that would replace the original.
+      return { value: fallback, ok: false };
+    }
+  };
+
+  return {
+    read,
+
+    async get<T>(key: string, fallback: T): Promise<T> {
+      return (await read(key, fallback)).value;
     },
 
     async set<T>(key: string, value: T, fence?: StorageLockFence): Promise<void> {

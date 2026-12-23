@@ -98,6 +98,8 @@
 - **An outage no longer wipes the aria2 history or the list of X's query names.** When Aviary couldn't read either one, it took that for an empty list and could save the empty list back over the real one. It now waits for a read that works. Files you send to aria2 in the meantime are added once it does.
 - **The count of removed bookmarks stops climbing on its own.** Once the library was full, scrolling past the same old bookmarks on X counted them as removed on every visit, though they had never been saved. Only a post that was in your library and had to go counts now.
 - **Exports with more than 65,535 files work.** An Obsidian export writes one note per post, and past that number it stopped with an error. Archives that big now open in Windows, 7-Zip and Python, with every file listed. Smaller ones haven't changed.
+- **Two open tabs no longer undo each other's saves.** With the disk nearly full, a save can wait its turn. If another X tab saved in the meantime, the waiting posts, bookmarks or notes could be dropped for good. Every tab now counts what the others still have waiting before it writes.
+- **The userscript no longer takes a failed read for an empty library.** If your userscript manager couldn't answer for a moment, the next save could start your library over. Aviary waits for a read that works, as the extension already did.
 
 ## 1.54.3 (2026-12-22)
 
