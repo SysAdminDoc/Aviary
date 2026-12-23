@@ -1,4 +1,14 @@
-import { canInflate, readZip, readZipSource, type ZipByteSource } from "../export/zip-reader.ts";
+import {
+  blobByteSource,
+  bytesByteSource,
+  canInflate,
+  listZipSource,
+  readZipEntry,
+  type ZipByteSource,
+  type ZipDirectoryEntry
+} from "../export/zip-reader.ts";
+import { zipSubset } from "../export/zip-subset.ts";
+import { ArchiveRefusal } from "./archive-refusal.ts";
 import type { ExportRecord } from "../export/types.ts";
 import {
   emptyArchiveCollections,
@@ -106,21 +116,74 @@ export interface ArchiveImportResult {
 }
 
 const TEXT_DECODER = new TextDecoder();
-export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Only the data files count. The photos and videos beside them are never opened, however many
+ * there are, and one data file is in memory at a time.
+ */
+export const ARCHIVE_DATA_LIMITS = {
+  maxFileBytes: 100_000_000,
+  maxTotalBytes: 250_000_000
+} as const;
+
+/**
+ * Takes the data files out of the archive X sent, so what gets stored for the import is a few
+ * megabytes rather than every photo and video the account ever posted.
+ *
+ * Refuses here, before anything is stored, and says which file and which limit.
+ */
+export async function archiveDataFiles(archive: Blob): Promise<{ data: Blob; skippedFiles: number }> {
+  const source = blobByteSource(archive);
+  const entries = await listZipSource(source);
+  if (classifyArchiveVintage(entries.map((entry) => entry.filename)) === null) {
+    throw new ArchiveRefusal("not-an-archive", unrecognizedArchive(entries));
+  }
+  const wanted = entries.filter((entry) => classifyArchiveFile(entry.filename.toLowerCase()) !== null);
+  refuseOversized(wanted);
+  return { data: await zipSubset(archive, source, wanted), skippedFiles: entries.length - wanted.length };
+}
+
+function refuseOversized(entries: readonly ZipDirectoryEntry[]): void {
+  const { maxFileBytes, maxTotalBytes } = ARCHIVE_DATA_LIMITS;
+  let total = 0;
+  for (const entry of entries) {
+    const size = Math.max(entry.uncompressedSize, entry.compressedSize);
+    total += size;
+    if (size > maxFileBytes) {
+      throw new ArchiveRefusal(
+        "file-too-big",
+        `${entry.filename} is ${megabytes(size)}, over the ${megabytes(maxFileBytes)} limit for one data file.`,
+        { file: entry.filename, sizeBytes: size, limitBytes: maxFileBytes }
+      );
+    }
+  }
+  if (total > maxTotalBytes) {
+    throw new ArchiveRefusal(
+      "data-too-big",
+      `The data files in this archive come to ${megabytes(total)}, over the ${megabytes(maxTotalBytes)} limit.`,
+      { sizeBytes: total, limitBytes: maxTotalBytes }
+    );
+  }
+}
+
+function megabytes(bytes: number): string {
+  return `${Math.ceil(bytes / 1_000_000)} MB`;
+}
+
+function unrecognizedArchive(entries: readonly ZipDirectoryEntry[]): string {
+  const found = entries.map((entry) => entry.filename).slice(0, 20);
+  return (
+    "This doesn't look like an X archive. Expected data/tweets.js, data/tweet.js, or " +
+    `data/js/tweets/YYYY_MM.js. Found: ${found.join(", ")}${entries.length > found.length ? ", …" : ""}`
+  );
+}
 
 export async function importOfficialArchive(
   buffer: Uint8Array,
   surface = "archive",
   localCorpus: readonly ExportRecord[] = []
 ): Promise<ArchiveImportResult> {
-  if (buffer.byteLength > MAX_ARCHIVE_BYTES) {
-    return archiveImportError("Archive exceeds the 256 MB input limit.");
-  }
-  try {
-    return importArchiveEntries(await readZip(buffer), surface, localCorpus);
-  } catch (error) {
-    return archiveImportError((error as Error).message);
-  }
+  return importOfficialArchiveFromSource(bytesByteSource(buffer), surface, localCorpus);
 }
 
 /** Import a staged archive through bounded random reads rather than a whole-file byte array. */
@@ -130,16 +193,8 @@ export async function importOfficialArchiveFromSource(
   localCorpus: readonly ExportRecord[] = [],
   options: { shouldContinue?: () => boolean | Promise<boolean> } = {}
 ): Promise<ArchiveImportResult> {
-  if (source.size > MAX_ARCHIVE_BYTES) {
-    return archiveImportError("Archive exceeds the 256 MB input limit.");
-  }
   try {
-    return importArchiveEntries(
-      await readZipSource(source, options.shouldContinue ? { shouldContinue: options.shouldContinue } : {}),
-      surface,
-      localCorpus,
-      options.shouldContinue
-    );
+    return await importArchiveEntries(source, surface, localCorpus, options.shouldContinue);
   } catch (error) {
     return archiveImportError((error as Error).message);
   }
@@ -162,7 +217,7 @@ function archiveImportError(message: string): ArchiveImportResult {
 }
 
 async function importArchiveEntries(
-  entries: Awaited<ReturnType<typeof readZip>>,
+  source: ZipByteSource,
   surface: string,
   localCorpus: readonly ExportRecord[],
   shouldContinue?: () => boolean | Promise<boolean>
@@ -177,6 +232,7 @@ async function importArchiveEntries(
   const malformedFiles: string[] = [];
   const repairIndex = new ArchiveRepairIndex(localCorpus);
   let repairs = emptyArchiveRepairSummary();
+  const entries = await listZipSource(source);
   if (entries.length === 0) {
     errors.push(
       canInflate()
@@ -195,11 +251,7 @@ async function importArchiveEntries(
   // import, because nothing afterwards can tell which half arrived.
   const vintage = classifyArchiveVintage(entries.map((entry) => entry.filename));
   if (vintage === null) {
-    const found = entries.map((entry) => entry.filename).slice(0, 20);
-    errors.push(
-      "This doesn't look like an X archive. Expected data/tweets.js, data/tweet.js, or " +
-        `data/js/tweets/YYYY_MM.js. Found: ${found.join(", ")}${entries.length > found.length ? ", …" : ""}`
-    );
+    errors.push(unrecognizedArchive(entries));
     return {
       vintage: null,
       collectionsAbsent: [],
@@ -209,12 +261,19 @@ async function importArchiveEntries(
     };
   }
 
-  for (const entry of entries) {
+  refuseOversized(entries.filter((entry) => classifyArchiveFile(entry.filename.toLowerCase()) !== null));
+  for (const listed of entries) {
     if (shouldContinue && !(await shouldContinue())) break;
-    const lower = entry.filename.toLowerCase();
-    const collection = classifyArchiveFile(lower);
+    const collection = classifyArchiveFile(listed.filename.toLowerCase());
     if (!collection) {
-      skippedFiles.push(entry.filename);
+      skippedFiles.push(listed.filename);
+      continue;
+    }
+    const entry = await readZipEntry(source, listed, ARCHIVE_DATA_LIMITS.maxFileBytes);
+    if (!entry) {
+      warnings.push(`${listed.filename}: the archive is cut off before this file.`);
+      malformedFiles.push(listed.filename);
+      recognizedFiles.push({ filename: listed.filename, collection, status: "malformed", records: 0 });
       continue;
     }
     if (!entry.crcOk) {

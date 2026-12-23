@@ -272,6 +272,19 @@ test("an archive import reports what was stored, and trying again after a failur
   const retried = await status();
   assert.equal(retried.stored, 3);
   assert.equal(retried.reported, 3);
+
+  // A file that isn't an archive says so, and leaves no failed import behind.
+  const jobs = () => page.evaluate(() => Object.keys(window.importCtx.values.get("aviary.archive.imports.v1").jobs).length);
+  const before = await jobs();
+  await page.locator("#av-import-archive").setInputFiles({
+    name: "holiday.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(await buildZip([{ filename: "beach.jpg", data: encode("not a photo") }]))
+  });
+  await page.waitForFunction(() => /isn't an X archive/.test(
+    document.getElementById("av-control-center").shadowRoot.querySelector(".av-status")?.textContent ?? ""
+  ));
+  assert.equal(await jobs(), before);
   await page.evaluate(async () => {
     await Aviary.controlCenterFeature.destroy(window.importCtx);
     await Aviary.exportFeature.destroy(window.importCtx);

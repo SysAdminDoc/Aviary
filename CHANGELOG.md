@@ -49,6 +49,7 @@
 - **A save that didn't work says so.** With no room left in the browser, "Save locally" still turned into "Saved locally", notes and lists looked saved, and all of it was gone after a reload. Now the button goes back, you get a message, and what you had before stays put. Capture tells you once, then saves the posts it's holding as soon as it can.
 - **Imports count what was kept.** The total used to be what the file held, even when nothing had been stored. Trying a failed import again works now too. It used to report success and store nothing.
 - **An export still downloads when your library is full.** Only the job list falls behind.
+- **X archives with photos and videos import.** One video over 25 MB, or a few thousand photos, was enough to turn the whole archive away with only "Archive import failed." Aviary now reads just the data files, so size doesn't matter much, even past 4 GB. When something is too big, the message names the file, its size and the limit. A cancelled import says it was cancelled, and the summary names the kind of archive it read.
 
 ## 1.54.3 (2026-12-22)
 

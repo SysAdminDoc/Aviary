@@ -18,13 +18,16 @@ const LOCAL_HEADER = 0x04034b50;
 const CENTRAL_HEADER = 0x02014b50;
 const EOCD_SIGNATURE = 0x06054b50;
 const ZIP64_LOCATOR = 0x07064b50;
+const ZIP64_EOCD = 0x06064b50;
+const ZIP64_EXTRA = 0x0001;
 
 const METHOD_STORE = 0;
 const METHOD_DEFLATE = 8;
 
 export const ZIP_LIMITS = {
   maxEntries: 4096,
-  maxCentralDirectoryBytes: 4 * 1024 * 1024,
+  /** The list of names only. An X archive with a few hundred thousand photos stays under it. */
+  maxCentralDirectoryBytes: 64 * 1024 * 1024,
   maxEntryCompressedBytes: 25 * 1024 * 1024,
   maxEntryUncompressedBytes: 25 * 1024 * 1024,
   maxTotalUncompressedBytes: 100 * 1024 * 1024
@@ -55,7 +58,8 @@ interface RawZipEntry {
   raw: Uint8Array;
 }
 
-interface SourceZipEntry {
+/** One line of a ZIP's own file list. Reading it touches none of the file's bytes. */
+export interface ZipDirectoryEntry {
   filename: string;
   method: number;
   compressedSize: number;
@@ -129,29 +133,10 @@ export async function readZipSource(
   source: ZipByteSource,
   options: { shouldContinue?: () => boolean | Promise<boolean> } = {}
 ): Promise<ZipReadEntry[]> {
-  if (!Number.isInteger(source.size) || source.size < 0) {
-    throw new ZipLimitError("ZIP source has an invalid byte length.");
-  }
-  const tailLength = Math.min(source.size, 0xffff + 22);
-  const tail = await readSourceRange(source, source.size - tailLength, tailLength);
-  const tailView = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
-  const eocd = locateEOCD(tailView, tail.byteLength);
-  if (eocd === -1) return [];
-  const entryCount = tailView.getUint16(eocd + 10, true);
-  if (entryCount > ZIP_LIMITS.maxEntries) {
+  const entries = await listZipSource(source);
+  if (entries.length > ZIP_LIMITS.maxEntries) {
     throw new ZipLimitError(`ZIP contains more than ${ZIP_LIMITS.maxEntries} entries.`);
   }
-  const centralSize = tailView.getUint32(eocd + 12, true);
-  const centralOffset = tailView.getUint32(eocd + 16, true);
-  if (centralSize > ZIP_LIMITS.maxCentralDirectoryBytes) {
-    throw new ZipLimitError("ZIP central directory exceeds the 4 MB parser allocation limit.");
-  }
-  if (centralOffset + centralSize > source.size) {
-    throw new ZipLimitError("ZIP central directory is outside the archive.");
-  }
-  const central = await readSourceRange(source, centralOffset, centralSize);
-  const centralView = new DataView(central.buffer, central.byteOffset, central.byteLength);
-  const entries = parseSourceEntries(centralView, central.byteLength, entryCount);
   const results: ZipReadEntry[] = [];
   let totalUncompressed = 0;
   for (const entry of entries) {
@@ -166,41 +151,111 @@ export async function readZipSource(
         `ZIP entry exceeds the ${ZIP_LIMITS.maxEntryUncompressedBytes / (1024 * 1024)} MB entry limit.`
       );
     }
-    if (totalUncompressed + entry.uncompressedSize > ZIP_LIMITS.maxTotalUncompressedBytes) {
+    // A stored file's real size is its compressed size, whatever the other field claims.
+    const size = entry.method === METHOD_STORE
+      ? Math.max(entry.compressedSize, entry.uncompressedSize)
+      : entry.uncompressedSize;
+    if (totalUncompressed + size > ZIP_LIMITS.maxTotalUncompressedBytes) {
       throw new ZipLimitError("ZIP expands beyond the 100 MB archive limit.");
     }
-    const localHeader = await readSourceRange(source, entry.localOffset, 30);
-    const localView = new DataView(localHeader.buffer, localHeader.byteOffset, localHeader.byteLength);
-    if (localView.getUint32(0, true) !== LOCAL_HEADER) continue;
-    const localNameLength = localView.getUint16(26, true);
-    const localExtraLength = localView.getUint16(28, true);
-    const fileStart = entry.localOffset + 30 + localNameLength + localExtraLength;
-    if (fileStart < 0 || fileStart + entry.compressedSize > source.size) continue;
-    const compressed = await readSourceBlob(source, fileStart, entry.compressedSize);
-    if (entry.method === METHOD_STORE) {
-      if (totalUncompressed + entry.compressedSize > ZIP_LIMITS.maxTotalUncompressedBytes) {
-        throw new ZipLimitError("ZIP expands beyond the 100 MB archive limit.");
-      }
-      const data = await blobToBytes(compressed, entry.filename);
-      totalUncompressed += data.length;
-      if (totalUncompressed > ZIP_LIMITS.maxTotalUncompressedBytes) {
-        throw new ZipLimitError("ZIP expands beyond the 100 MB archive limit.");
-      }
-      results.push(finish({ ...entry, raw: data }, data));
-      continue;
-    }
-    if (entry.method !== METHOD_DEFLATE) {
-      throw new UnsupportedZipMethodError(entry.method, entry.filename);
-    }
-    const inflated = await inflateRaw(
-      compressed,
-      entry.filename,
-      Math.min(entry.uncompressedSize, ZIP_LIMITS.maxTotalUncompressedBytes - totalUncompressed)
-    );
-    totalUncompressed += inflated.length;
-    results.push(finish({ ...entry, raw: inflated }, inflated));
+    const read = await readZipEntry(source, entry, ZIP_LIMITS.maxTotalUncompressedBytes - totalUncompressed);
+    if (!read) continue;
+    totalUncompressed += read.data.length;
+    results.push(read);
   }
   return results;
+}
+
+/**
+ * Lists what a ZIP holds without reading any of it, so a caller that wants three files out of
+ * thousands pays for three.
+ */
+export async function listZipSource(source: ZipByteSource): Promise<ZipDirectoryEntry[]> {
+  if (!Number.isInteger(source.size) || source.size < 0) {
+    throw new ZipLimitError("ZIP source has an invalid byte length.");
+  }
+  const tailLength = Math.min(source.size, 0xffff + 22);
+  const tail = await readSourceRange(source, source.size - tailLength, tailLength);
+  const tailView = viewOf(tail);
+  const eocd = locateEOCD(tailView, tail.byteLength);
+  if (eocd === -1) return [];
+  let entryCount = tailView.getUint16(eocd + 10, true);
+  let centralSize = tailView.getUint32(eocd + 12, true);
+  let centralOffset = tailView.getUint32(eocd + 16, true);
+  // An archive over 4 GB, or one with more than 65,535 files, keeps the real numbers here.
+  if (eocd >= 20 && tailView.getUint32(eocd - 20, true) === ZIP64_LOCATOR) {
+    const recordOffset = readUint64(tailView, eocd - 20 + 8);
+    if (recordOffset + 56 <= source.size) {
+      const record = viewOf(await readSourceRange(source, recordOffset, 56));
+      if (record.getUint32(0, true) === ZIP64_EOCD) {
+        entryCount = readUint64(record, 32);
+        centralSize = readUint64(record, 40);
+        centralOffset = readUint64(record, 48);
+      }
+    }
+  }
+  if (centralSize > ZIP_LIMITS.maxCentralDirectoryBytes) {
+    throw new ZipLimitError("ZIP file list exceeds the 64 MB parser allocation limit.");
+  }
+  if (centralOffset + centralSize > source.size) {
+    throw new ZipLimitError("ZIP central directory is outside the archive.");
+  }
+  const central = new Uint8Array(centralSize);
+  for (let offset = 0; offset < centralSize; offset += ZIP_SOURCE_READ_BYTES) {
+    const length = Math.min(ZIP_SOURCE_READ_BYTES, centralSize - offset);
+    central.set(await readSourceRange(source, centralOffset + offset, length), offset);
+  }
+  return parseDirectory(central, entryCount);
+}
+
+/** Where a file's stored bytes start, or `null` when the entry points outside the archive. */
+export async function zipEntryDataOffset(
+  source: ZipByteSource,
+  entry: ZipDirectoryEntry
+): Promise<number | null> {
+  if (entry.localOffset + 30 > source.size) return null;
+  const local = viewOf(await readSourceRange(source, entry.localOffset, 30));
+  if (local.getUint32(0, true) !== LOCAL_HEADER) return null;
+  // The local header carries its own name/extra lengths; the central copy's extra field is a
+  // different record and using it here would land the read inside the file data.
+  const start = entry.localOffset + 30 + local.getUint16(26, true) + local.getUint16(28, true);
+  return start + entry.compressedSize <= source.size ? start : null;
+}
+
+/** Reads one file. It never yields more than its declared size or `maxBytes`, whichever is less. */
+export async function readZipEntry(
+  source: ZipByteSource,
+  entry: ZipDirectoryEntry,
+  maxBytes: number
+): Promise<ZipReadEntry | null> {
+  const start = await zipEntryDataOffset(source, entry);
+  if (start === null) return null;
+  if (entry.method === METHOD_STORE && entry.compressedSize > maxBytes) {
+    throw new ZipLimitError(`ZIP entry "${entry.filename}" exceeds its size limit.`);
+  }
+  const stored = await readSourceBlob(source, start, entry.compressedSize);
+  if (entry.method === METHOD_STORE) {
+    return finish(entry, new Uint8Array(await stored.arrayBuffer()));
+  }
+  if (entry.method !== METHOD_DEFLATE) {
+    throw new UnsupportedZipMethodError(entry.method, entry.filename);
+  }
+  return finish(entry, await inflateRaw(stored, entry.filename, Math.min(entry.uncompressedSize, maxBytes)));
+}
+
+/** A Blob or File as a source. A multi-gigabyte download is only ever read a slice at a time. */
+export function blobByteSource(blob: Blob): ZipByteSource {
+  return {
+    size: blob.size,
+    read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer())
+  };
+}
+
+export function bytesByteSource(bytes: Uint8Array): ZipByteSource {
+  return {
+    size: bytes.byteLength,
+    read: async (offset, length) => bytes.slice(offset, offset + length)
+  };
 }
 
 /** True when this build can inflate; lets callers explain the failure instead of guessing. */
@@ -244,7 +299,10 @@ async function inflateRaw(bytes: Uint8Array | Blob, filename: string, maxBytes: 
   return output;
 }
 
-function finish(entry: RawZipEntry, data: Uint8Array): ZipReadEntry {
+function finish(
+  entry: Pick<RawZipEntry, "filename" | "declaredCrc" | "uncompressedSize">,
+  data: Uint8Array
+): ZipReadEntry {
   return {
     filename: entry.filename,
     data: new Uint8Array(data),
@@ -317,30 +375,58 @@ function parseEntries(data: Uint8Array): RawZipEntry[] {
   return results;
 }
 
-function parseSourceEntries(view: DataView, length: number, entryCount: number): SourceZipEntry[] {
-  const results: SourceZipEntry[] = [];
+function parseDirectory(bytes: Uint8Array, entryCount: number): ZipDirectoryEntry[] {
+  const view = viewOf(bytes);
+  const results: ZipDirectoryEntry[] = [];
   let cursor = 0;
   for (let i = 0; i < entryCount; i += 1) {
-    if (cursor + 46 > length || view.getUint32(cursor, true) !== CENTRAL_HEADER) break;
-    const entryStart = cursor;
-    const method = view.getUint16(entryStart + 10, true);
-    const declaredCrc = view.getUint32(entryStart + 16, true);
-    const compressedSize = view.getUint32(entryStart + 20, true);
-    const uncompressedSize = view.getUint32(entryStart + 24, true);
-    const nameLength = view.getUint16(entryStart + 28, true);
-    const extraLength = view.getUint16(entryStart + 30, true);
-    const commentLength = view.getUint16(entryStart + 32, true);
-    const localOffset = view.getUint32(entryStart + 42, true);
-    const end = entryStart + 46 + nameLength + extraLength + commentLength;
-    if (end > length) break;
-    const filename = TEXT_DECODER.decode(view.buffer instanceof ArrayBuffer
-      ? new Uint8Array(view.buffer, view.byteOffset + entryStart + 46, nameLength)
-      : new Uint8Array(0));
+    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== CENTRAL_HEADER) break;
+    const nameStart = cursor + 46;
+    const extraStart = nameStart + view.getUint16(cursor + 28, true);
+    const extraEnd = extraStart + view.getUint16(cursor + 30, true);
+    const end = extraEnd + view.getUint16(cursor + 32, true);
+    if (end > bytes.length) break;
+    const entry: ZipDirectoryEntry = {
+      filename: TEXT_DECODER.decode(bytes.subarray(nameStart, extraStart)),
+      method: view.getUint16(cursor + 10, true),
+      declaredCrc: view.getUint32(cursor + 16, true),
+      compressedSize: view.getUint32(cursor + 20, true),
+      uncompressedSize: view.getUint32(cursor + 24, true),
+      localOffset: view.getUint32(cursor + 42, true)
+    };
     cursor = end;
-    if (filename.endsWith("/")) continue;
-    results.push({ filename, method, compressedSize, uncompressedSize, declaredCrc, localOffset });
+    if (entry.filename.endsWith("/")) continue;
+    applyZip64(entry, view, extraStart, extraEnd);
+    results.push(entry);
   }
   return results;
+}
+
+/** A field too big for 32 bits is written as all ones, and its real value sits in an extra block. */
+function applyZip64(entry: ZipDirectoryEntry, view: DataView, start: number, end: number): void {
+  for (let cursor = start; cursor + 4 <= end;) {
+    const id = view.getUint16(cursor, true);
+    const size = view.getUint16(cursor + 2, true);
+    const blockEnd = Math.min(cursor + 4 + size, end);
+    if (id === ZIP64_EXTRA) {
+      let at = cursor + 4;
+      for (const field of ["uncompressedSize", "compressedSize", "localOffset"] as const) {
+        if (entry[field] !== 0xffffffff || at + 8 > blockEnd) continue;
+        entry[field] = readUint64(view, at);
+        at += 8;
+      }
+      return;
+    }
+    cursor = blockEnd;
+  }
+}
+
+function readUint64(view: DataView, offset: number): number {
+  return view.getUint32(offset + 4, true) * 0x1_0000_0000 + view.getUint32(offset, true);
+}
+
+function viewOf(bytes: Uint8Array): DataView {
+  return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 async function readSourceRange(source: ZipByteSource, offset: number, length: number): Promise<Uint8Array> {
@@ -366,13 +452,6 @@ async function readSourceBlob(source: ZipByteSource, offset: number, length: num
     remaining -= nextLength;
   }
   return new Blob(chunks.map((chunk) => Uint8Array.from(chunk) as BlobPart));
-}
-
-async function blobToBytes(blob: Blob, filename: string): Promise<Uint8Array> {
-  if (blob.size > ZIP_LIMITS.maxEntryUncompressedBytes) {
-    throw new ZipLimitError(`ZIP entry "${filename}" exceeds its size limit.`);
-  }
-  return new Uint8Array(await blob.arrayBuffer());
 }
 
 function locateEOCD(view: DataView, length: number): number {

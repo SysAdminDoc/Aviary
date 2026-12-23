@@ -80,10 +80,12 @@ import { isLocalOnly } from "../integrations/network-policy.ts";
 import { defaultAiBudget, defaultEmbeddingBudget } from "../integrations/usage.ts";
 import { recentIntegrationErrors } from "./integration-errors.ts";
 import {
+  archiveDataFiles,
   importOfficialArchiveFromSource,
-  MAX_ARCHIVE_BYTES,
   type ArchiveVintage
 } from "../library/archive-import.ts";
+import { ArchiveRefusal } from "../library/archive-refusal.ts";
+import { blobByteSource, listZipSource } from "../export/zip-reader.ts";
 import {
   ArchiveImportJobStore,
   type ArchiveImportJobActionResult
@@ -950,9 +952,6 @@ export const controlCenterFeature: FeatureModule = {
         await getSnapshotStore()?.clear();
       },
       async importArchive(file) {
-        if (typeof file.size === "number" && file.size > MAX_ARCHIVE_BYTES) {
-          throw new Error("Archive exceeds the 256 MB input limit.");
-        }
         // A Scrollmark bundle and an X archive are both ZIPs, and its SQLite companion is neither.
         // The head of the file settles which before anything is staged, so the person who picked
         // the wrong file is told which file they picked rather than watching an import find
@@ -962,7 +961,8 @@ export const controlCenterFeature: FeatureModule = {
 
         const jobs = archiveImportJobs ?? new ArchiveImportJobStore(ctx.storage);
         archiveImportJobs = jobs;
-        const job = await jobs.startBlob(file.name, file);
+        const { data, skippedFiles } = await archiveDataFiles(file);
+        const job = await jobs.startBlob(file.name, data, skippedFiles);
         return processArchiveImport(ctx, jobs, job.jobId);
       },
       getArchiveImportStatus() {
@@ -1499,6 +1499,10 @@ async function readScrollmarkBundle(
   // A ZIP head is ambiguous: an X archive is one too. Only a ZIP that actually holds a bundle
   // manifest is treated as one, so an ordinary archive still takes the ordinary path.
   if (classified.kind === "canonical-zip") {
+    // Names first. An X archive can be several gigabytes, and this used to read all of it into
+    // memory to find out it wasn't a bundle.
+    const names = (await listZipSource(blobByteSource(file))).map((entry) => entry.filename);
+    if (!names.some((name) => /^(?:\.\/)?manifest\.json$/i.test(name))) return null;
     const bytes = new Uint8Array(await file.arrayBuffer());
     // Preview first: it settles whether this ZIP is a bundle at all, and it is what reports the
     // counts and the fields that will not survive before anything is written.
@@ -1512,18 +1516,7 @@ async function readScrollmarkBundle(
     return finishScrollmarkImport(ctx, preview, await importScrollmarkBundle(bytes));
   }
   if (classified.reason?.includes("SQLite")) {
-    return {
-      records: 0,
-      warnings: 0,
-      errors: 1,
-      recognizedFiles: 0,
-      skippedFiles: 1,
-      malformedFiles: 0,
-      archiveLinksExpanded: 0,
-      corpusLinksExpanded: 0,
-      participantIdsResolved: 0,
-      participantIdsUnresolved: 0
-    };
+    throw new ArchiveRefusal("scrollmark-database", classified.reason);
   }
   return null;
 }
@@ -1575,6 +1568,7 @@ async function finishScrollmarkImport(
     });
   }
   return {
+    layout: "Scrollmark",
     records: saved,
     warnings: result.warnings.length,
     errors: result.errors.length,
@@ -1596,6 +1590,7 @@ async function processArchiveImport(
 ): Promise<{
   /** Set when the user paused or cancelled the run, so nothing reports it as a completion. */
   stopped?: "cancelled" | "paused";
+  layout?: string;
   /** Which archive layout this file set was, so the reader knows what it could have contained. */
   vintage?: ArchiveVintage | null;
   /** Collections that layout has no place for, reported as impossible rather than as empty. */
@@ -1629,6 +1624,7 @@ async function processArchiveImport(
     };
   }
   await jobs.markRunning(jobId);
+  const leftBehind = jobs.get(jobId)?.skippedFiles ?? 0;
   try {
     const result = await importOfficialArchiveFromSource(
       source,
@@ -1663,7 +1659,7 @@ async function processArchiveImport(
         vintage: result.vintage,
         collectionsAbsent: result.collectionsAbsent,
         recognizedFiles: result.recognizedFiles.length,
-        skippedFiles: result.skippedFiles.length,
+        skippedFiles: result.skippedFiles.length + leftBehind,
         malformedFiles: result.malformedFiles.length,
         archiveLinksExpanded: result.repairs.archiveLinksExpanded,
         corpusLinksExpanded: result.repairs.corpusLinksExpanded,
@@ -1687,7 +1683,7 @@ async function processArchiveImport(
         vintage: result.vintage,
         collectionsAbsent: result.collectionsAbsent,
         recognizedFiles: result.recognizedFiles.length,
-        skippedFiles: result.skippedFiles.length,
+        skippedFiles: result.skippedFiles.length + leftBehind,
         malformedFiles: result.malformedFiles.length,
         archiveLinksExpanded: result.repairs.archiveLinksExpanded,
         corpusLinksExpanded: result.repairs.corpusLinksExpanded,
@@ -1740,8 +1736,10 @@ async function processArchiveImport(
       records: saved,
       warnings: result.warnings.length,
       errors: result.errors.length,
+      vintage: result.vintage,
+      collectionsAbsent: result.collectionsAbsent,
       recognizedFiles: result.recognizedFiles.length,
-      skippedFiles: result.skippedFiles.length,
+      skippedFiles: result.skippedFiles.length + leftBehind,
       malformedFiles: result.malformedFiles.length,
       archiveLinksExpanded: result.repairs.archiveLinksExpanded,
       corpusLinksExpanded: result.repairs.corpusLinksExpanded,

@@ -1,3 +1,4 @@
+import { isArchiveRefusal } from "../../../features/library/archive-refusal.ts";
 import { jobErrorNote, jobStatusName } from "../job-names.ts";
 import type { PanelContext } from "../panel-context.ts";
 
@@ -254,10 +255,19 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
         try {
           const result = await ctx.options.importArchive!(file);
           ctx.render();
+          if (result.stopped) {
+            if (result.stopped === "cancelled") ctx.setStatus("Import cancelled. No records were saved.");
+            else ctx.setStatus("Import paused. No records were saved yet.");
+            return;
+          }
+          if (result.errors > 0 && result.records === 0) {
+            ctx.setStatus("Archive import failed.");
+            return;
+          }
           // Name the layout, and name what that layout has no place for. Reporting "0 direct
           // messages" for an archive that never had a file for them is how three other importers
           // told people their history was empty when it was only absent from that export.
-          const layout = ARCHIVE_LAYOUT_LABELS[result.vintage ?? ""] ?? ctx.t("unknown");
+          const layout = result.layout ?? ARCHIVE_LAYOUT_LABELS[result.vintage ?? ""] ?? ctx.t("unknown");
           const absent = (result.collectionsAbsent ?? []).length > 0
             ? ` ${ctx.t("Not in this layout:")} ${(result.collectionsAbsent ?? []).join(", ")}.`
             : "";
@@ -282,7 +292,31 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
           ctx.options.onError("Archive import failed", error);
           // Redrawn so the failed import, its reason and its Retry button are on screen.
           ctx.render();
-          ctx.setStatus("Archive import failed.");
+          if (!isArchiveRefusal(error)) {
+            ctx.setStatus("Archive import failed.");
+            return;
+          }
+          const sizes = {
+            file: error.file,
+            size: ctx.formatBytes(error.sizeBytes),
+            limit: ctx.formatBytes(error.limitBytes)
+          };
+          switch (error.reason) {
+            case "file-too-big":
+              ctx.setStatusCopy("The import failed. {file} in that archive is {size}, and Aviary can read files up to {limit}.", sizes);
+              break;
+            case "data-too-big":
+              ctx.setStatusCopy("The import failed. The posts and lists in that archive come to {size}, and Aviary can read up to {limit}.", sizes);
+              break;
+            case "no-room":
+              ctx.setStatusCopy("The import failed. It needs {size} of space, and this browser has room for {limit}.", sizes);
+              break;
+            case "scrollmark-database":
+              ctx.setStatus("The import failed. That's Scrollmark's database. Export a bundle from Scrollmark and pick that file instead.");
+              break;
+            default:
+              ctx.setStatus("The import failed. That isn't an X archive. Pick the ZIP that X sent you.");
+          }
         } finally {
           input.value = "";
         }

@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F457: Import X archives that contain videos and thousands of photos
-  Why: X's official archive includes the account's own media, so ordinary archives are refused with only "Archive import failed."
-  Evidence: One 26 MB video gave 0 imported posts, and so did 4,200 small photos. `src/features/export/zip-reader.ts:25` applies its limits to every entry, and `src/features/library/archive-import.ts:109` refuses files over 256 MB.
-  Touches: `zip-reader.ts`, `archive-import.ts`, `archive-import-jobs.ts`, `src/ui/control-center/sections/snapshots.ts`, `docs/FAQ.md`, tests.
-  Acceptance: An archive holding `data/tweets.js`, one 26 MB video and 4,200 photos imports every post without inflating media. Limits apply only to the data files that are read. A refusal states the limit that was reached and the file's size.
-  Complexity: M
-
 - [ ] P1 — F458: Keep saved posts that carry the user's own notes
   Why: Mirroring bookmarks silently deletes older saved posts, including ones the user annotated.
   Evidence: After mirroring 5,000 posts, a bookmark with a note and tags was gone. `src/features/library/bookmarks.ts` trims the oldest at 5,000 and spares only cleanup copies. No public page mentions the limit.

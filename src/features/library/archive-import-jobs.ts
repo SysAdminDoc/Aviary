@@ -1,5 +1,6 @@
 import { readStored, type StorageGateway } from "../../platform/storage.ts";
 import { replaceStored } from "../../platform/storage-lock.ts";
+import { ArchiveRefusal } from "./archive-refusal.ts";
 
 export const ARCHIVE_IMPORT_JOBS_KEY = "aviary.archive.imports.v1";
 
@@ -59,6 +60,8 @@ export interface ArchiveImportJob {
   recordCount: number;
   warningCount: number;
   errorCount: number;
+  /** Photos, videos and other files left behind when the data files were taken out. */
+  skippedFiles?: number;
   createdAt: string;
   updatedAt: string;
   resumeOnBoot: boolean;
@@ -128,7 +131,7 @@ export class ArchiveImportJobStore {
   }
 
   /** Stage a File/Blob without ever materialising the complete input in the page. */
-  async startBlob(filename: string, source: Blob): Promise<ArchiveImportJob> {
+  async startBlob(filename: string, source: Blob, skippedFiles = 0): Promise<ArchiveImportJob> {
     if (!source || typeof source.size !== "number") {
       throw new Error("Archive source is not readable.");
     }
@@ -138,13 +141,14 @@ export class ArchiveImportJobStore {
     return this.#startWithReader(filename, source.size, async (offset, length) => {
       const chunk = source.slice(offset, offset + length);
       return new Uint8Array(await chunk.arrayBuffer());
-    });
+    }, skippedFiles);
   }
 
   async #startWithReader(
     filename: string,
     sourceBytes: number,
-    read: (offset: number, length: number) => Promise<Uint8Array>
+    read: (offset: number, length: number) => Promise<Uint8Array>,
+    skippedFiles = 0
   ): Promise<ArchiveImportJob> {
     await this.load();
     const ceiling = this.#sourceCeiling();
@@ -152,14 +156,19 @@ export class ArchiveImportJobStore {
       throw new Error("Archive source has an invalid byte length.");
     }
     if (sourceBytes > MAX_SOURCE_BYTES) {
-      throw new Error("Archive exceeds the 256 MB input limit before staging.");
+      throw new ArchiveRefusal("data-too-big", "Archive exceeds the 256 MB input limit before staging.", {
+        sizeBytes: sourceBytes,
+        limitBytes: MAX_SOURCE_BYTES
+      });
     }
     if (sourceBytes > ceiling) {
       // Named in the message. Refusing a file with a limit the reader cannot reconcile against
       // what the panel promised is only marginally better than the quota error it replaces.
-      throw new Error(
+      throw new ArchiveRefusal(
+        "no-room",
         `Archive is ${formatMegabytes(sourceBytes)}, over the ${formatMegabytes(ceiling)} this browser ` +
-          `profile can store.`
+          `profile can store.`,
+        { sizeBytes: sourceBytes, limitBytes: ceiling }
       );
     }
     const chunkCount = Math.ceil(sourceBytes / ARCHIVE_SOURCE_CHUNK_BYTES);
@@ -173,6 +182,7 @@ export class ArchiveImportJobStore {
       recordCount: 0,
       warningCount: 0,
       errorCount: 0,
+      ...(skippedFiles > 0 ? { skippedFiles } : {}),
       createdAt: now,
       updatedAt: now,
       resumeOnBoot: true,
@@ -523,6 +533,7 @@ function normalizeJob(value: unknown, fallbackId: string): ArchiveImportJob | nu
     recordCount: nonNegative(raw.recordCount, 0),
     warningCount: nonNegative(raw.warningCount, 0),
     errorCount: nonNegative(raw.errorCount, 0),
+    ...(typeof raw.skippedFiles === "number" ? { skippedFiles: nonNegative(raw.skippedFiles, 0) } : {}),
     createdAt: startedAt,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : startedAt,
     resumeOnBoot:

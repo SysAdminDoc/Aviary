@@ -224,6 +224,11 @@ collections such as account data, lists, followers, media references, authored p
 remain in separate local stores; direct messages are kept out of public-post search. No archive
 file is uploaded.
 
+Archives with years of photos and videos are fine, including ones over 4 GB. Aviary opens only the
+data files, takes a copy of those, and leaves the media where it is. One data file can be up to
+100 MB and all of them together up to 250 MB. If yours is bigger, the message names the file and
+its size.
+
 During import, Aviary expands t.co links only when the ZIP or a previously stored GraphQL capture
 contains the destination. It also pairs numeric participant IDs with handles already present in
 that local data. Unknown IDs stay numeric and are labelled unresolved. The panel reports each count,
