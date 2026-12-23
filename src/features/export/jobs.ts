@@ -224,17 +224,19 @@ export class CheckpointStore {
   }
 
   /**
-   * Starts a job unless one is already stored. Every tab feeds the same capture job, and a tab
-   * that opened before the job existed must add to it, not clear it.
+   * Starts a job unless one is already going. Every tab feeds the same capture job, and a tab
+   * that opened before the job existed must add to it, not clear it. One that was cancelled goes
+   * on, since there's no other job these posts could go to.
    */
   async open(jobId: string, surface: string, formats: ExportFormat[], preserveRawPayloads: boolean): Promise<void> {
     await this.load();
-    if (this.#state.jobs[jobId]) return;
+    const stored = this.#state.jobs[jobId];
+    if (stored && !isTerminal(stored.status)) return;
     await this.#persist({ kind: "open", job: newJob(jobId, surface, formats, preserveRawPayloads) });
     await this.#tidy();
   }
 
-  /** Adds to a job and returns how many posts are now stored for it. */
+  /** Adds to a job and returns how many posts are now stored for it, 0 when it's over or gone. */
   async append(jobId: string, batch: ExportRecord[]): Promise<number> {
     await this.load();
     const job = this.#state.jobs[jobId];
@@ -254,7 +256,8 @@ export class CheckpointStore {
       total: job.progress.total,
       updatedAt: new Date().toISOString()
     });
-    return this.#state.jobs[jobId]?.recordCount ?? 0;
+    const stored = this.#state.jobs[jobId];
+    return stored && !isTerminal(stored.status) ? stored.recordCount : 0;
   }
 
   async finish(jobId: string): Promise<void> {
@@ -486,13 +489,18 @@ function applyCheckpointChange(
     state.jobs[change.job.jobId] = cloneJob(change.job);
     state.records[change.job.jobId] = [];
   } else if (change.kind === "open") {
-    if (!state.jobs[change.job.jobId]) {
+    const job = state.jobs[change.job.jobId];
+    if (!job) {
       state.jobs[change.job.jobId] = cloneJob(change.job);
       state.records[change.job.jobId] = [];
+    } else if (isTerminal(job.status)) {
+      goOnWith(job);
     }
   } else if (change.kind === "append") {
     const job = state.jobs[change.jobId];
     if (job && !isTerminal(job.status)) {
+      // A tab that opens takes every running job for one that was cut off. This one wasn't.
+      if (job.status === "paused" && job.resumeOnBoot) goOnWith(job);
       const records = state.records[change.jobId] ?? [];
       mergeRecords(records, change.records.map(cloneRecord));
       const retained = policy.maxRecordsPerJob > 0
@@ -528,6 +536,13 @@ function applyCheckpointChange(
   }
 
   return { state, result };
+}
+
+function goOnWith(job: ExportCheckpoint): void {
+  job.status = "running";
+  job.done = false;
+  job.resumeOnBoot = false;
+  delete job.error;
 }
 
 /** Stored records are shared and can't be edited, so a changed one takes the old one's place. */

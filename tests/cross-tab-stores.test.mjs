@@ -1108,6 +1108,37 @@ test("download queue field updates keep independent target and lifecycle changes
   assert.equal(stored.mediaId, "media-1");
 });
 
+test("a capture another tab ended says so, and one it only took for cut off goes on", async () => {
+  const mod = await load();
+  mod.setSettleDelay(2);
+  const post = (tweetId) => ({ tweetId, handle: "alice", displayName: "Alice", text: tweetId, capturedAt: "2026-12-01T00:00:00Z", surface: "home", media: [], permalink: null });
+  const job = (id) => mod.readShared(mod.CHECKPOINT_KEY).jobs[id];
+  const a = new mod.CheckpointStore(mod.tab());
+  await a.start("shared", "home", ["json"], false);
+  await a.open("fixed", "capture", ["json"], true);
+  const b = new mod.CheckpointStore(mod.tab());
+  await b.load();
+  assert.equal(job("shared").status, "paused", "the test needs a tab that took it for cut off");
+
+  assert.equal(await a.append("shared", [post("1")]), 1);
+  assert.deepEqual([job("shared").status, job("shared").error, job("shared").resumeOnBoot], ["running", undefined, false]);
+  await a.pause("shared");
+  await b.append("shared", [post("2")]);
+  assert.equal(job("shared").status, "paused", "the reader's own pause stands");
+  await b.resume("shared");
+  await b.finish("shared");
+  assert.equal(await a.append("shared", [post("3")]), 0);
+  assert.equal(await a.append("never", [post("3")]), 0);
+
+  // Nothing but this job can take what X sends next.
+  await b.cancel("fixed");
+  await a.open("fixed", "capture", ["json"], true);
+  assert.equal(await a.append("fixed", [post("4")]), 0, "it hasn't seen the cancel yet");
+  await a.open("fixed", "capture", ["json"], true);
+  assert.equal(await a.append("fixed", [post("4")]), 1);
+  assert.deepEqual([job("fixed").status, job("fixed").done], ["running", false]);
+});
+
 test("export checkpoints merge jobs and records while a stale append stays deleted", async () => {
   const mod = await load();
   mod.setSettleDelay(2);

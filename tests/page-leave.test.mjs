@@ -26,7 +26,7 @@ before(async () => {
     entry,
     [
       `export { boot } from ${JSON.stringify(abs("src/main.ts"))};`,
-      `export { getCheckpointStore } from ${JSON.stringify(abs("src/features/export/export-feature.ts"))};`
+      `export { cancelExportJob, getCheckpointStore } from ${JSON.stringify(abs("src/features/export/export-feature.ts"))};`
     ].join("\n"),
     "utf8"
   );
@@ -63,9 +63,13 @@ after(async () => {
 
 beforeEach(async () => {
   context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  page = await context.newPage();
-  await page.goto(`${origin}/home`);
-  await page.evaluate(async () => {
+  page = await openTab();
+});
+
+async function openTab() {
+  const tab = await context.newPage();
+  await tab.goto(`${origin}/home`);
+  await tab.evaluate(async () => {
     window.placePost = (tweetId) => {
       const cell = document.querySelector("article").closest('[data-testid="cellInnerDiv"]') ?? document.querySelector("article");
       const copy = cell.cloneNode(true);
@@ -81,7 +85,8 @@ beforeEach(async () => {
     await app.context.saveSettings();
     await app.context.requestApply();
   });
-});
+  return tab;
+}
 
 afterEach(() => context?.close());
 
@@ -92,7 +97,7 @@ const look = () => page.evaluate(() => ({
   sessions: (Aviary.getCheckpointStore()?.list() ?? []).map((job) => job.status)
 }));
 
-const jobs = () => page.evaluate(() => {
+const jobs = (tab = page) => tab.evaluate(() => {
   const store = Aviary.getCheckpointStore();
   return store.list().map(({ jobId, status }) => ({
     jobId, status, posts: store.records(jobId).map((record) => record.tweetId)
@@ -100,7 +105,7 @@ const jobs = () => page.evaluate(() => {
 });
 
 /** Adds a post the way X does, and waits for Aviary to find it. */
-const addPost = (id) => page.evaluate(async (tweetId) => {
+const addPost = (id, tab = page) => tab.evaluate(async (tweetId) => {
   placePost(tweetId);
   const found = () => Aviary.getCheckpointStore()?.list()
     .some((job) => Aviary.getCheckpointStore().records(job.jobId).some((record) => record.tweetId === tweetId)) === true;
@@ -225,6 +230,53 @@ test("a page that really closes has saved its posts and left no lock behind", as
   assert.ok(left.sessions.includes("completed"), left.sessions.join());
 });
 
+test("a tab goes on saving posts when the one it shares a capture with closes or cancels it", async () => {
+  for (const [end, posts] of [["closes", [511, 512, 513]], ["cancels", [514, 515, 516]]]) {
+    const [first, second, third] = posts.map((number) => `1900000000000000${number}`);
+    const other = await openTab();
+    assert.equal(await addPost(first), true);
+    const shared = (await jobs()).at(-1).jobId;
+    assert.equal((await jobs(other)).at(-1).jobId, shared, "the test needs both tabs on one capture");
+    assert.equal(await addPost(second, other), true);
+    assert.equal((await jobs(other)).find(({ jobId }) => jobId === shared).status, "running");
+
+    if (end === "closes") {
+      await page.goto(`${origin}/other`);
+    } else {
+      await page.evaluate(async (jobId) => {
+        app.context.settings.export.enabled = false;
+        await Aviary.cancelExportJob(jobId);
+      }, shared);
+    }
+    // This one is off the page again as soon as it's been read, so there's one chance to save it.
+    await other.evaluate(async (tweetId) => {
+      const store = Aviary.getCheckpointStore();
+      const { append } = store;
+      const passing = placePost(tweetId);
+      await new Promise((resolve) => {
+        store.append = (jobId, records) => {
+          if (records.some((record) => record.tweetId === tweetId)) {
+            passing.remove();
+            store.append = append;
+            resolve();
+          }
+          return append.call(store, jobId, records);
+        };
+      });
+    }, third);
+    await addPost("1900000000000000599", other);
+
+    const late = await openTab();
+    const kept = (await jobs(late)).flatMap((job) => job.posts);
+    for (const id of [first, second, third, "1900000000000000599"]) assert.ok(kept.includes(id), `${end}: ${id} is gone`);
+    await late.close();
+    if (end === "closes") {
+      await page.close();
+      page = other;
+    }
+  }
+});
+
 test("the history entries Back passes over are still known after a reload, and gone with the setting", async () => {
   const KEY = "aviary.sort-order.hops";
   const set = (searchLatest) => page.evaluate(async (on) => {
@@ -297,8 +349,8 @@ async function openCapture() {
   return {
     capture: networkCaptureFeature,
     ctx,
-    respond(operation) {
-      const body = JSON.stringify({ data: { from: operation } });
+    respond(operation, part = 1) {
+      const body = JSON.stringify({ data: { from: operation, part } });
       hear({
         url: `https://x.com/i/api/graphql/abc/${operation}`, operation, status: 200,
         bytes: body.length, at: new Date().toISOString(), body
@@ -338,12 +390,38 @@ test("a page that stays keeps every response, however many came in during the wa
   ctx.leaving = true;
   await capture.leave(ctx);
   const names = Array.from({ length: 40 }, (_, index) => `Timeline${index}x`);
-  names.forEach(respond);
+  names.forEach((name) => respond(name));
   ctx.leaving = false;
   capture.apply(ctx);
   const deadline = Date.now() + 10_000;
   while (!saved(names.at(-1)) && Date.now() < deadline) await wait(50);
   assert.deepEqual(names.filter((name) => !saved(name)), []);
+  await capture.destroy(ctx);
+});
+
+test("responses are still kept after another tab cancels or clears their capture", async () => {
+  const { capture, ctx, respond } = await openCapture();
+  const { CheckpointStore } = await importSourceEntry(["src/features/export/jobs.ts"]);
+  const job = async () => {
+    const other = new CheckpointStore(ctx.storage);
+    await other.load();
+    return { other, now: other.list().find(({ jobId }) => jobId === "capture-HomeTimeline") };
+  };
+  const until = async (count) => {
+    for (const deadline = Date.now() + 5000; Date.now() < deadline; await wait(50)) {
+      const { now } = await job();
+      if (now?.recordCount === count && now.status !== "cancelled") return true;
+    }
+    return false;
+  };
+  respond("HomeTimeline");
+  assert.equal(await until(1), true);
+  await (await job()).other.cancel("capture-HomeTimeline");
+  respond("HomeTimeline", 2);
+  assert.equal(await until(2), true, "after a cancel");
+  await (await job()).other.remove("capture-HomeTimeline");
+  respond("HomeTimeline", 3);
+  assert.equal(await until(1), true, "after a clear");
   await capture.destroy(ctx);
 });
 

@@ -828,7 +828,13 @@ async function reconcileExportState(
     return;
   }
   try {
-    await checkpointStore.append(activeJobId, records);
+    if (await checkpointStore.append(activeJobId, records) === 0) {
+      // Tabs on the same part of X share a job. The other one closed, which finishes it, or its
+      // reader cancelled it there. This tab goes on in a new one.
+      activeJobId = undefined;
+      await startCaptureSession(ctx);
+      if (activeJobId) await checkpointStore.append(activeJobId, records);
+    }
   } catch (error) {
     noteCaptureSave(ctx, error);
     return;

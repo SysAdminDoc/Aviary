@@ -304,10 +304,9 @@ async function persistPayload(
   }
   if (!store) throw new Error("the capture store isn't open");
   const jobId = `capture-${operationName}`;
-  await store.open(jobId, "capture", ["json"], true);
   const scrubbed = truncateUtf8(scrubAuth(body), MAX_GRAPHQL_PAYLOAD_BYTES);
   const threadRecords = parseCapturedThreadRecords(body, operationName, capturedAt, url);
-  await store.append(jobId, [
+  const records: ExportRecord[] = [
     ...threadRecords,
     {
       tweetId: null,
@@ -319,7 +318,13 @@ async function persistPayload(
       media: [],
       permalink: url
     }
-  ]);
+  ];
+  await store.open(jobId, "capture", ["json"], true);
+  if (await store.append(jobId, records) === 0) {
+    // Another tab cancelled or cleared it, and this one has only now seen that.
+    await store.open(jobId, "capture", ["json"], true);
+    await store.append(jobId, records);
+  }
   void ctx.auditLog.record("capture.payload", { jobId, operation: operationName });
   await completeBookmarks(threadRecords.filter((record) => !record.textState));
   await noteMissingText(ctx, threadRecords);
