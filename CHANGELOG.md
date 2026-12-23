@@ -11,6 +11,7 @@
 - **Use a model on your own computer without a key.** The AI button and Semantic search now work with Ollama, LM Studio and other local servers that don't ask for one. If the server turns the request away, the message says what to change, and the FAQ has steps for Ollama and LM Studio.
 - **Starting over with an empty library is easier to put right.** A new copy of Aviary opens empty when the extension moves to another folder, or when you switch between the userscript and the extension. Its first message now says where your older library is and has a "Restore a backup" button.
 - **The extension can tell you when there's a new version.** Browsers never update a copy loaded from a ZIP, so it could stay old for months without a word. Turn on **Tell me about new versions** under Privacy & diagnostics and allow GitHub access in Options. Aviary then looks once a day at most and shows one message per version with a link. No ID, account or settings are sent. It's off by default and stays off in Local-only mode. The userscript doesn't need it, since its manager already updates it.
+- **Pinch to zoom.** X blocks two-finger zoom on touch screens. Turn on **Pinch to zoom** under Appearance and you can enlarge any page. It's off until you want it.
 
 ### Changed
 

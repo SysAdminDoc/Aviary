@@ -39,6 +39,7 @@ import { errorDetails } from "./platform/errors.ts";
 import { pauseOffscreenVideoFeature } from "./features/performance/pause-offscreen-video.ts";
 import { videoPlaybackFeature } from "./features/performance/video-playback.ts";
 import { forceFollowingFeature } from "./features/layout/force-following.ts";
+import { pinchZoomFeature } from "./features/layout/pinch-zoom.ts";
 import { postOpenGuardFeature } from "./features/layout/post-open-guard.ts";
 import { timelinePaginationFeature } from "./features/layout/timeline-pagination.ts";
 import { autoExpandPostsFeature } from "./features/layout/auto-expand-posts.ts";
@@ -502,6 +503,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   registry.register(titleBadgeFeature);
   registry.register(absoluteTimeFeature);
   registry.register(faviconFeature);
+  registry.register(pinchZoomFeature);
   registry.register(i18nFeature);
   // Ad protection goes first so a diagnostic storage read/write can never delay a placement
   // collapse. Its markers remain in the DOM, so the health sample immediately after still sees

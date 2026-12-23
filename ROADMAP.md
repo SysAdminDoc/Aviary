@@ -69,13 +69,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F480: Let people pinch to zoom on X
-  Why: X blocks zooming, which leaves people with low vision unable to enlarge posts on touch screens.
-  Evidence: x.com's page sets `maximum-scale=1,user-scalable=0`. WCAG 2.2 criterion 1.4.4 asks for text to reach 200 percent. Nothing in `src/` touches it.
-  Touches: a small layout feature, settings, the Accessibility rows, nine translations, tests.
-  Acceptance: With the setting on, the page's zoom limits are removed and stay removed after moving between pages. Turning it off restores X's original value.
-  Complexity: S
-
 - [ ] P2 — F481: Fix links, alt text and limits when crossposting
   Why: Links in Bluesky posts aren't clickable, alt text is dropped, and allowed sizes don't match either service.
   Evidence: `src/features/integrations/crosspost.ts` sends no `facets`, sends empty alt text (`:312`, `:320`) and allows 10 MB photos. Bluesky's schema stops at 2,000,000 bytes, and its video limit rose to 300 MB on 2026-08-11. Mastodon is fixed at 500 characters, while infosec.exchange allows 11,000. `/api/v1/media` is deprecated.

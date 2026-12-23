@@ -507,6 +507,8 @@ export interface AviarySettings {
   accessibility: {
     reduceMotion: ReduceMotionMode;
     highContrast: boolean;
+    /** Takes X's zoom limits out of the page so touch screens can enlarge it. */
+    pinchZoom: boolean;
   };
   i18n: {
     locale: string;
@@ -670,7 +672,8 @@ export const DEFAULT_SETTINGS: AviarySettings = {
   },
   accessibility: {
     reduceMotion: "system",
-    highContrast: false
+    highContrast: false,
+    pinchZoom: false
   },
   i18n: {
     locale: "en"
@@ -1181,7 +1184,8 @@ export function normalizeSettings(input: unknown): AviarySettings {
         REDUCE_MOTION_MODES,
         DEFAULT_SETTINGS.accessibility.reduceMotion
       ),
-      highContrast: booleanValue(accessibility.highContrast, DEFAULT_SETTINGS.accessibility.highContrast)
+      highContrast: booleanValue(accessibility.highContrast, DEFAULT_SETTINGS.accessibility.highContrast),
+      pinchZoom: booleanValue(accessibility.pinchZoom, DEFAULT_SETTINGS.accessibility.pinchZoom)
     },
     i18n: {
       locale: localeValue(i18n.locale, DEFAULT_SETTINGS.i18n.locale)

@@ -174,6 +174,15 @@ export function buildAppearanceRows(ctx: PanelContext): HTMLElement[] {
         ctx.options.settings.accessibility.highContrast = checked;
         await ctx.save("Contrast preference saved.");
       }),
+      ctx.toggleRow(
+        "Pinch to zoom",
+        "Lets you enlarge X with two fingers on a touch screen. X normally blocks this.",
+        ctx.options.settings.accessibility.pinchZoom,
+        async (checked) => {
+          ctx.options.settings.accessibility.pinchZoom = checked;
+          await ctx.save(checked ? "Pinch to zoom on." : "Pinch to zoom off.");
+        }
+      ),
       ctx.selectRow(
         "Reduced motion",
         ctx.options.settings.accessibility.reduceMotion,
