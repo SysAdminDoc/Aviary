@@ -17,6 +17,8 @@ test("a handle in right-to-left text keeps its @ in front", () => {
 test("left-to-right text, email addresses and text that's already isolated are left alone", () => {
   assert.equal(isolateHandles("Posted by @alice", "ltr"), "Posted by @alice");
   assert.equal(isolateHandles("me@example.org", "rtl"), "me@example.org");
+  assert.equal(isolateHandles("ابدأ بـ {account}/ ثم", "rtl"), `ابدأ بـ ${LRI}{account}/${PDI} ثم`);
+  assert.equal(isolateHandles("القاعدة بـ dim:", "rtl"), `القاعدة بـ ${LRI}dim:${PDI}`);
   const once = isolateHandles("@alice", "rtl");
   assert.equal(isolateHandles(once, "rtl"), once);
 });

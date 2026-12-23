@@ -99,7 +99,7 @@ test("translations are not just the English string echoed back", async () => {
     es: ["Chat", "error", "Audio"],
     pt: ["Downloads", "Chat", "Reposts", "1 item"],
     fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "@{handle} · {id} · score {score}", "source"],
-    de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Thread"]
+    de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Thread", "News", "Trends"]
   };
 
   // Two rows are built only from placeholders and punctuation, so an identical translation is the

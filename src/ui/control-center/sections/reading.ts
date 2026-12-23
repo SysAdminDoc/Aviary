@@ -1,6 +1,6 @@
 import type { LineProblem, PanelContext } from "../panel-context.ts";
 import { lineLimits } from "../line-limits.ts";
-import { asQuestion } from "../../../platform/i18n.ts";
+import { asQuestion } from "../../../platform/i18n-locales.ts";
 import type { RuleProblem } from "../../../features/filtering/rule-problem.ts";
 import {
   ENGAGEMENT_METRIC_OPTIONS,
