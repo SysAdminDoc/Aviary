@@ -92,7 +92,9 @@ async function inspect(forcedColors) {
         boxShadow: style.boxShadow,
         backgroundImage: style.backgroundImage,
         borderTopStyle: style.borderTopStyle,
-        borderTopWidth: style.borderTopWidth
+        borderTopWidth: style.borderTopWidth,
+        width: node.getBoundingClientRect().width,
+        height: node.getBoundingClientRect().height
       };
     };
 
@@ -134,6 +136,9 @@ test("forced colors hands the toggle back to the browser's own rendering", async
   // the real checkbox -- which the UA draws with guaranteed contrast -- becomes visible again.
   assert.equal(active.input.opacity, "1", "the real checkbox must be visible");
   assert.notEqual(active.input.appearance, "none", "and must keep its native rendering");
+  // Visible in every property above and still zero pixels wide is how the switches once vanished.
+  assert.ok(active.input.width >= 13, `the checkbox must take up room, got ${active.input.width}px wide`);
+  assert.ok(active.input.height >= 13, `the checkbox must take up room, got ${active.input.height}px tall`);
   assert.equal(active.track.display, "none", "the painted track must step aside");
 });
 

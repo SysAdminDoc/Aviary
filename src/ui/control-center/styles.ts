@@ -2171,8 +2171,11 @@ input[type="checkbox"]:disabled {
     opacity: 1;
     appearance: auto;
     inset: auto;
-    width: auto;
-    height: auto;
+    /* A native box inside the grid the custom one uses has no width of its own, so auto drew
+       nothing at all. */
+    display: inline-block;
+    width: 18px;
+    height: 18px;
     position: static;
   }
 
