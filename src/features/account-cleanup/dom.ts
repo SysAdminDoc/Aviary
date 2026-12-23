@@ -8,6 +8,7 @@ import {
 } from "./state.ts";
 import {
   POST_TIME_SELECTOR,
+  postOf,
   postPermalink,
   postStatusId,
   postStatusPath,
@@ -818,7 +819,7 @@ export function isStatusPageMissing(documentObject: Document = document, statusI
   const hasFocalArticle = articles.some((article) => {
     if (postStatusId(article) === statusId) return true;
     for (const anchor of Array.from(article.querySelectorAll('a[href*="/status/"]'))) {
-      if (anchor.closest("article") !== article) continue;
+      if (postOf(anchor) !== article) continue;
       const quote = anchor.closest('div[role="link"][tabindex="0"], [data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]');
       if (quote && quote !== article && article.contains(quote)) continue;
       const href = anchor.getAttribute("href") ?? "";

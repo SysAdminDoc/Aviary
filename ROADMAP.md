@@ -68,13 +68,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F460: Recognize reposts that hold one article inside another
-  Why: Save, media buttons, cleanup and absolute times depend on a post's ID and link, which are lost when articles nest.
-  Evidence: `EltonChou/TwitterMediaHarvest#418` and commit `cb4252b`. In a local browser test both possible shapes lost either the ID, link and time or the menu and photo through `postWrapper()` and `ownedBy()` in `src/platform/x-dom-adapter.ts`. X's real shape needs live validation.
-  Touches: `src/platform/x-dom-adapter.ts`, `tests/x-dom-adapter.test.mjs`.
-  Acceptance: For flat, action-row-inside and action-row-outside samples, the ID, link, time, "reposted by" name, menu and photo all resolve to the reposted post, with one set of Aviary buttons. A signed-in check records which shape X uses.
-  Complexity: S
-
 - [ ] P1 — F461: Show when the library was last backed up
   Why: A folder change, **Remove** in Firefox or a storage fault can cost everything, and nothing tells people their backup is old or missing.
   Evidence: No code in `src/` stores a backup time. `src/features/core/library-backup.ts:41` refuses backups over 100 MB, and raw responses count toward that.

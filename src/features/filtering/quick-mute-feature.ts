@@ -3,7 +3,7 @@ import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { collectArticles } from "../../platform/article-dom.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
-import { postActionBar } from "../../platform/x-dom-adapter.ts";
+import { postActionBar, postOf } from "../../platform/x-dom-adapter.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast, type ToastHandle } from "../core/feature-toast.ts";
 import {
@@ -155,7 +155,7 @@ function clearDecorations(): void {
 
 function readOwnPostText(article: Element): string {
   for (const node of Array.from(article.querySelectorAll<Element>(TWEET_TEXT_SELECTOR))) {
-    if (node.closest("article") !== article) continue;
+    if (postOf(node) !== article) continue;
     const nestedCard = node.closest(NESTED_QUOTE_SELECTOR);
     if (nestedCard && nestedCard !== article) continue;
     return (node.textContent ?? "").trim();

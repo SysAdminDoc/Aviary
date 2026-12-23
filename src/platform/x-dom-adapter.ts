@@ -45,6 +45,9 @@ const LEGACY_POST = 'article[data-testid="tweet"]';
 const ACTION_ATTRIBUTE = "data-engagement-action";
 const LIKE_HOST = `[${ACTION_ATTRIBUTE}="like"]`;
 const QUOTE_FRAME = '[data-slot="embedded-tweet-frame"]';
+/** Either client's quoted post. */
+const QUOTE_BOUNDARY = `${QUOTE_FRAME}, [data-testid="quoteTweet"], div[role="link"][tabindex="0"]`;
+const LIKE_CONTROL = `${LIKE_HOST}, [data-testid="like"], [data-testid="unlike"]`;
 const MENU_TRIGGER = 'button[data-slot="xds-menu-trigger"]';
 const HANDLE_PATH = /^\/([A-Za-z0-9_]{1,15})\/?$/;
 const RESERVED_ROOT_PATHS = new Set([
@@ -201,7 +204,7 @@ export function revertXDom(root: ParentNode = document): number {
 export function postActionBar(post: Element): Element | null {
   const legacy = post.querySelector('[data-testid="reply"], [data-testid="like"], [data-testid="unlike"]');
   const fromLegacy = legacy?.closest('[role="group"]');
-  if (fromLegacy && fromLegacy.closest("article") === post) return fromLegacy;
+  if (fromLegacy && postOf(fromLegacy) === post) return fromLegacy;
   return toolbarOf(post);
 }
 
@@ -239,6 +242,33 @@ export function postStatusPath(post: Element): string | null {
   if (!href) return null;
   const match = href.match(/(?:https?:\/\/[^/]+)?(\/[A-Za-z0-9_]{1,15}\/status\/\d+)/);
   return match?.[1] ?? null;
+}
+
+/**
+ * The `<article>` that stands for the post `element` is in.
+ *
+ * A repost can hold the original's article inside its own, with the engagement row on either side.
+ * Both belong to one post, so the outer one is the answer. A quoted post keeps its own article, and
+ * so does each post in an article that holds several.
+ */
+export function postOf(element: Element): Element | null {
+  let article: Element | null = element.closest("article");
+  while (article) {
+    const outer: Element | null = article.parentElement?.closest("article") ?? null;
+    if (!outer || outer.closest(QUOTE_BOUNDARY) !== article.closest(QUOTE_BOUNDARY) || holdsSeveralPosts(outer)) return article;
+    article = outer;
+  }
+  return null;
+}
+
+function holdsSeveralPosts(article: Element): boolean {
+  const rows = new Set<Element>();
+  for (const like of Array.from(article.querySelectorAll(LIKE_CONTROL))) {
+    const row = like.closest('[role="group"]');
+    if (row && row.closest(QUOTE_BOUNDARY) === article.closest(QUOTE_BOUNDARY)) rows.add(row);
+    if (rows.size > 1) return true;
+  }
+  return false;
 }
 
 /** The post's own status id, or null when neither client shows one (callers keep their fallbacks). */
@@ -503,7 +533,7 @@ function adaptLiveBroadcastBar(main: Element): number {
 
 function collectPosts(scope: ParentNode, into: Set<Element>): void {
   if (scope instanceof Element) {
-    const own = scope.closest("article");
+    const own = postOf(scope);
     const post = own ? enclosingPost(own) : null;
     if (post) into.add(post);
   }
@@ -523,7 +553,8 @@ function collectQuotes(scope: ParentNode, into: Set<Element>): void {
 
 /** The post `<article>` that owns this like control, or null when it isn't an engagement row. */
 function postOfLike(like: Element): Element | null {
-  const article = like.closest('[role="group"]')?.closest("article") ?? null;
+  const row = like.closest('[role="group"]');
+  const article = row ? postOf(row) : null;
   return article && !article.closest(QUOTE_FRAME) ? article : null;
 }
 
@@ -534,7 +565,7 @@ function enclosingPost(article: Element): Element | null {
     if (current.matches(LEGACY_POST)) return current;
     const row = toolbarOf(current);
     if (row) return current;
-    current = current.parentElement?.closest("article") ?? null;
+    current = current.parentElement ? postOf(current.parentElement) : null;
   }
   return null;
 }
@@ -543,7 +574,7 @@ function enclosingPost(article: Element): Element | null {
 function toolbarOf(article: Element): Element | null {
   for (const like of Array.from(article.querySelectorAll(LIKE_HOST))) {
     const group = like.closest('[role="group"]');
-    if (group && group.closest("article") === article) return group;
+    if (group && postOf(group) === article) return group;
   }
   return null;
 }
@@ -627,7 +658,7 @@ function postAuthor(article: Element): Element | null {
   const start = anchor ?? part;
   if (!start) return null;
   const group = start.closest(".x-middot-group");
-  if (group && group.closest("article") === article) return group;
+  if (group && postOf(group) === article) return group;
   return start;
 }
 
@@ -688,7 +719,7 @@ export function postPart(post: Element, name: string): Element | null {
  */
 function ownedBy(article: Element, selector: string): Element[] {
   return Array.from(article.querySelectorAll(selector)).filter((element) => {
-    if (element.closest("article") !== article) return false;
+    if (postOf(element) !== article) return false;
     const frame = element.closest(QUOTE_FRAME);
     return !frame || frame.contains(article);
   });

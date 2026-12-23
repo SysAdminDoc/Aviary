@@ -1,7 +1,7 @@
 import { ft } from "../core/feature-i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
-import { HOVER_CARD_SELECTOR } from "../../platform/x-dom-adapter.ts";
+import { HOVER_CARD_SELECTOR, postOf } from "../../platform/x-dom-adapter.ts";
 
 const STYLE_ID = "av-layout-declutter";
 /** Where a removed native `title` is parked so teardown can put X's own text back. */
@@ -284,9 +284,9 @@ function isTallPostBody(node: Element): boolean {
 
 function findOwnTweetText(article: Element): Element | null {
   for (const node of Array.from(article.querySelectorAll<Element>(TWEET_TEXT_SELECTOR))) {
-    // Use bare `article` so rewritten-client quote posts nested inside an inner `<article>`
-    // (without `data-testid="tweet"`) are never mistaken for the outer post's own text.
-    if (node.closest("article") !== article) continue;
+    // A quote in the rewritten client is an `<article>` with no test id, so ask who owns the text
+    // rather than looking for the nearest post.
+    if (postOf(node) !== article) continue;
     const nestedCard = node.closest(NESTED_QUOTE_SELECTOR);
     if (nestedCard && nestedCard !== article) continue;
     return node;
@@ -336,7 +336,7 @@ function restoreClippedTabTargets(scope: ParentNode | Element): void {
 
 function removeArticleToggleButtons(article: Element): void {
   for (const btn of Array.from(article.querySelectorAll<Element>(`[${LONG_POST_TOGGLE_ATTR}]`))) {
-    if (btn.closest("article") === article) {
+    if (postOf(btn) === article) {
       btn.remove();
     }
   }
@@ -395,7 +395,7 @@ function reconcileLongPosts(ctx: FeatureContext, scope: ParentNode): void {
 
     const sig = textSignature(textEl);
     const ownButtons = Array.from(article.querySelectorAll<HTMLButtonElement>(`[${LONG_POST_TOGGLE_ATTR}]`))
-      .filter((btn) => btn.closest("article") === article);
+      .filter((btn) => postOf(btn) === article);
     const existingBtn =
       ownButtons.length === 1 && textEl.nextElementSibling === ownButtons[0]
         ? ownButtons[0]

@@ -28,6 +28,8 @@ Recommendation: Raise `CHROME_FLOOR` to `"136"` at the next minor release unless
 
 Unit tests, source contracts, Playwright visual/reflow/a11y suites, and clean-worktree preflight all pass, but this environment has no live signed-in `x.com` rebuilt-client browser session, live `yt-dlp` binary, live external endpoints (Aria2, Bluesky, Mastodon, Anthropic/OpenAI), or manual NVDA/VoiceOver screen-reader pass (`src/platform/x-dom-adapter.ts`, `tools/yt-dlp-helper.mjs`, `src/features/integrations/`, `src/ui/control-center.ts`).
 
+Also owed here: open a repost on a signed-in Home timeline and note whether X keeps the engagement row inside or outside the original's `<article>`. `postOf()` handles a flat repost and both nested shapes in tests, so this only says which one X really uses.
+
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check before cutting `v1.55.0`.
 
 ## F375: Release v1.55.0 waits on the CRX signing key

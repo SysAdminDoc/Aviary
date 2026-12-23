@@ -55,6 +55,7 @@
 - Japanese, Portuguese, French and German used two different words for a post in some places. They use one now.
 - **Long posts no longer save half their text without telling you.** If you save a post before pressing Show more, Aviary marks the copy and fills it in once the full text appears. Exported pages label those posts too.
 - **You'll know if X stops sending readable posts.** The Export section shows how many of the last 100 captured posts came without text, without a date or cut off, and a message appears if most of them have no text.
+- **Reposts keep all their buttons and details.** When X puts the original post inside the repost, Aviary now reads both as one post, so saving, downloads, account cleanup and exact times keep working on it.
 
 ## 1.54.3 (2026-12-22)
 

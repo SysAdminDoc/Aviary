@@ -402,6 +402,84 @@ test("permalink comes from the -time part on timeline posts", async () => {
   assert.deepEqual(identity, { path: "/alice/status/1900000000000000020", id: "1900000000000000020", link: "_r_4_-time" });
 });
 
+/* A repost can hold the original's `<article>` inside its own, with the engagement row on either
+ * side of it. Which one X ships was unknown when this was written, so both have to work. */
+const REPOST_ID = "1900000000000000020";
+const repostParts = {
+  social: '<span id="_r_n_-social">Bob reposted</span>',
+  original: `<div data-post-avatar="true"></div>${header("_r_n_", "alice")}
+    <div dir="auto" lang="en"><span id="_r_n_-text"><span>Original body</span></span></div>
+    <div id="_r_n_-attachments"><a href="/alice/status/${REPOST_ID}/photo/1"><img src="https://pbs.twimg.com/media/NNN?format=jpg&name=large" alt=""></a>
+      <div data-slot="embedded-tweet-frame" id="_r_q_" role="link" tabindex="0" aria-labelledby="_r_q_" data-href="/erin/status/1900000000000000003">
+        <article><div class="x-middot-group"><div data-anchor-to-hovered-child=""><div dir="auto">Erin</div><span dir="ltr">@erin</span></div></div>
+          <div dir="auto" lang="en"><span>Quoted body</span></div>
+          <a href="/erin/status/1900000000000000003/photo/1"><img src="https://pbs.twimg.com/media/QQQ?format=jpg" alt=""></a>
+        </article>
+      </div></div>`
+};
+const REPOSTS = {
+  flat: `${repostParts.social}${repostParts.original}${counts("_r_n_")}`,
+  "row outside": `${repostParts.social}<article id="inner">${repostParts.original}</article>${counts("_r_n_")}`,
+  "row inside": `${repostParts.social}<article id="inner">${repostParts.original}${counts("_r_n_")}</article>`
+};
+const repostRow = (body) => `<div data-app-frame=""><main><ul>
+  <li data-index="0" id="row">${wrapper("_r_n_", "alice", REPOST_ID, body)}</li></ul></main></div>`;
+
+const readRepost = () => {
+  const posts = Array.from(document.querySelectorAll('#row article[data-testid="tweet"]'));
+  const [post] = posts;
+  const own = (id) => Array.from(post?.querySelectorAll(`[data-testid="${id}"]`) ?? [])
+    .filter((element) => !element.closest('[data-testid="quoteTweet"]'));
+  return {
+    posts: posts.length,
+    outermost: post === document.querySelector("#row article"),
+    id: post ? AviaryXDom.postStatusId(post) : null,
+    link: post ? AviaryXDom.postPermalink(post)?.id ?? null : null,
+    time: own("User-Name")[0]?.querySelector('[data-av-x-part="time"]')?.id ?? null,
+    social: own("socialContext")[0]?.textContent ?? null,
+    text: own("tweetText")[0]?.textContent.trim() ?? null,
+    menus: own("caret").length,
+    photos: own("tweetPhoto").length,
+    quotes: post?.querySelectorAll('[data-testid="quoteTweet"]').length ?? 0,
+    row: post ? AviaryXDom.postActionBar(post)?.id ?? null : null
+  };
+};
+const REPOST_READ = {
+  posts: 1, outermost: true, id: REPOST_ID, link: "_r_n_-time", time: "_r_n_-time", social: "Bob reposted",
+  text: "Original body", menus: 1, photos: 1, quotes: 1, row: "_r_n_-counts"
+};
+
+for (const [shape, body] of Object.entries(REPOSTS)) {
+  test(`a repost reads as one post with the original's details (${shape})`, async () => {
+    await load(repostRow(body));
+    await page.evaluate(() => AviaryXDom.adaptXDom(document));
+    assert.deepEqual(await page.evaluate(readRepost), REPOST_READ);
+  });
+}
+
+test("a post X swaps for a nested repost while its row stays mounted is read again", async () => {
+  await load(repostRow(REPOSTS.flat));
+  await page.evaluate(() => AviaryXDom.adaptXDom(document));
+  await page.evaluate((body) => {
+    const post = document.querySelector("#row article");
+    post.innerHTML = body;
+    AviaryXDom.adaptXDom(document, [post.querySelector("#inner")]);
+  }, REPOSTS["row inside"]);
+  assert.deepEqual(await page.evaluate(readRepost), REPOST_READ);
+});
+
+test("an article that holds several posts doesn't swallow them", async () => {
+  await load(`<div data-app-frame=""><main><article id="group">
+    ${wrapper("_r_n_", "alice", REPOST_ID, REPOSTS.flat)}
+    ${wrapper("_r_m_", "bob", "1900000000000000002", `${header("_r_m_", "bob")}<div dir="auto" lang="en"><span id="_r_m_-text">Second</span></div>${counts("_r_m_")}`)}
+  </article></main></div>`);
+  const ids = await page.evaluate(() => {
+    AviaryXDom.adaptXDom(document);
+    return Array.from(document.querySelectorAll('article[data-testid="tweet"]')).map((post) => AviaryXDom.postStatusId(post));
+  });
+  assert.deepEqual(ids, [REPOST_ID, "1900000000000000002"]);
+});
+
 test("the post action bar is the engagement row, not the video player before it", async () => {
   await load(FIXTURE);
   const bar = await page.evaluate(() => AviaryXDom.postActionBar(document.querySelector("#row-video article"))?.id ?? null);
