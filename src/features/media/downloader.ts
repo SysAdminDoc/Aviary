@@ -431,7 +431,14 @@ type ExtensionAttempt =
   | { status: "ok"; id?: number; pending?: boolean }
   | { status: "unavailable" }
   | { status: "needs-permission" }
-  | { status: "failed"; error: string; timedOut?: true };
+  /** `unanswered`: the browser may have the request, and still be about to save the file. */
+  | { status: "failed"; error: string; unanswered?: true };
+
+const UNANSWERED: ExtensionAttempt = {
+  status: "failed",
+  error: "The browser did not respond to the download request in time.",
+  unanswered: true
+};
 
 export interface DownloaderOptions {
   integrations?: IntegrationSettings;
@@ -600,8 +607,8 @@ async function saveMadeFile(
     const attempt = await tryExtensionDownload(made, timeoutMs);
     const receipt = quality ? { quality } : {};
     if (attempt.status === "ok") return { ...acceptedByExtension(attempt), ...receipt };
-    // The browser may still be about to save it, and a link as well would make two.
-    if (attempt.status === "failed" && attempt.timedOut) throw new Error(attempt.error);
+    // A link as well could make two.
+    if (attempt.status === "failed" && attempt.unanswered) throw new Error(attempt.error);
     triggerAnchor(made);
     return { ok: true, via: "anchor", ...receipt };
   } finally {
@@ -730,27 +737,24 @@ async function tryExtensionDownload(
 
   const boundedTimeoutMs = Math.max(10, Math.trunc(timeoutMs));
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let sent = false;
   try {
+    const answer = runtime.sendMessage({
+      type: "AVIARY_DOWNLOAD",
+      url: request.url,
+      ...(request.fallbackUrls ? { fallbackUrls: request.fallbackUrls } : {}),
+      ...(request.quality ? { quality: request.quality } : {}),
+      ...(request.fallbackQualities ? { fallbackQualities: request.fallbackQualities } : {}),
+      filename: request.filename
+    }) as Promise<{ ok?: boolean; id?: number; pending?: boolean; code?: string; error?: string } | undefined>;
+    sent = true;
     const raced = await Promise.race([
-      runtime.sendMessage({
-        type: "AVIARY_DOWNLOAD",
-        url: request.url,
-        ...(request.fallbackUrls ? { fallbackUrls: request.fallbackUrls } : {}),
-        ...(request.quality ? { quality: request.quality } : {}),
-        ...(request.fallbackQualities ? { fallbackQualities: request.fallbackQualities } : {}),
-        filename: request.filename
-      }) as Promise<{ ok?: boolean; id?: number; pending?: boolean; code?: string; error?: string } | undefined>,
+      answer,
       new Promise<"__timeout__">((resolve) => {
         timer = setTimeout(() => resolve("__timeout__"), boundedTimeoutMs);
       })
     ]);
-    if (raced === "__timeout__") {
-      return {
-        status: "failed",
-        error: "The browser did not respond to the download request in time.",
-        timedOut: true
-      };
-    }
+    if (raced === "__timeout__") return UNANSWERED;
     const response = raced;
     if (response?.ok === true) {
       return {
@@ -767,8 +771,11 @@ async function tryExtensionDownload(
       return { status: "unavailable" };
     }
     return { status: "failed", error: response.error ?? "download failed" };
-  } catch {
-    return { status: "unavailable" };
+  } catch (error) {
+    // Only these say the request never got there. Any other error can come from a background that
+    // took it and then stopped: Chrome names that one, and Firefox calls it unexpected.
+    const lost = /receiving end does not exist|extension context invalidated/i.test(String((error as Error | null)?.message));
+    return sent && !lost ? UNANSWERED : { status: "unavailable" };
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);

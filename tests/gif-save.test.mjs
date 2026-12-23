@@ -27,6 +27,9 @@ const PACKETS = [
   [0.9, 166, 2204, false], [0.84, 95, 2370, false], [1.14, 108, 2465, false], [1.02, 62, 2573, false]
 ];
 
+/** Where the fixture says which part of it plays: how long, from where, how fast. */
+const PLAYS = () => clip.indexOf("elst") + 12;
+
 let browser;
 let temp;
 let clip;
@@ -502,17 +505,52 @@ test("frames too short to be shown are left out without moving the others", asyn
 test("a clip whose last picture comes late keeps every frame and its pause", async () => {
   const { readMp4Video } = await importSourceModule("src/features/media/mp4-samples.ts");
   // The last picture up, at 1.14 s, isn't the last to decode. Two seconds are added to its wait,
-  // which the frames' decoding times know nothing about: they still add up to 1.24 s.
+  // which the frames' decoding times know nothing about: they still add up to 1.24 s. The part of
+  // the file that plays has to grow with it, or a player would stop before that picture.
   const late = Buffer.from(clip);
   const at = clip.lastIndexOf("ctts", PACKETS[0][2]) + 12 + 9 * 8;
   assert.deepEqual([late.readUInt32BE(at), late.readUInt32BE(at + 4)], [1, 300]);
   late.writeUInt32BE(2300, at + 4);
+  assert.equal(late.readUInt32BE(PLAYS()), 1240);
+  late.writeUInt32BE(3240, PLAYS());
   assert.equal(readMp4Video(new Uint8Array(late)).duration, 3.24);
 
   const page = await open({ served: late });
   const { bytes } = await saved(page, () => page.evaluate((url) => save({ url, filename: "late.mp4" }), CLIP));
   const { frames } = await readGif(page, bytes, []);
   assert.deepEqual(frames.map(({ lasts }) => lasts), [120, 120, 60, 120, 120, 60, 120, 120, 60, 120, 2120, 100]);
+  await page.close();
+});
+
+test("a clip that plays only part of what it holds is saved as the MP4", async () => {
+  const { readMp4Video } = await importSourceModule("src/features/media/mp4-samples.ts");
+  const change = (act) => {
+    const copy = Buffer.from(clip);
+    act(copy, PLAYS());
+    return copy;
+  };
+  // How long it plays, from where, and how fast. Frames here start at 240 because of the B-frames.
+  assert.deepEqual([0, 4, 8].map((step) => clip.readUInt32BE(PLAYS() + step)), [1240, 240, 0x10000]);
+  const cut = {
+    "300 to 700 ms": change((copy, at) => { copy.writeUInt32BE(400, at); copy.writeUInt32BE(540, at + 4); }),
+    "without the first frame": change((copy, at) => copy.writeUInt32BE(300, at + 4)),
+    "without the last frame": change((copy, at) => copy.writeUInt32BE(1100, at)),
+    "after a wait": change((copy, at) => copy.writeInt32BE(-1, at + 4)),
+    "at half speed": change((copy, at) => copy.writeUInt32BE(0x8000, at + 8)),
+    "in two parts": change((copy, at) => copy.writeUInt32BE(2, at - 4))
+  };
+  for (const [name, bytes] of Object.entries(cut)) assert.throws(() => readMp4Video(new Uint8Array(bytes)), /plays|parts/, name);
+  // 0 means to the end, and a file may end its last frame early.
+  for (const lasts of [0, 1141, 5000]) {
+    assert.equal(readMp4Video(new Uint8Array(change((copy, at) => copy.writeUInt32BE(lasts, at)))).samples.length, 12, `${lasts} ms`);
+  }
+
+  const page = await open({ served: cut["300 to 700 ms"] });
+  assert.deepEqual(await page.evaluate(async (url) => {
+    const { request, explain } = await prepare({ url, filename: "part.mp4" });
+    explain?.();
+    return [request.url === url, request.filename, request.file ?? null, toast()];
+  }, CLIP), [true, "part.mp4", null, "This GIF couldn't be converted. Saving the MP4 instead."]);
   await page.close();
 });
 

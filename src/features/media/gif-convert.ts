@@ -32,6 +32,8 @@ const MAX_WAITING = 8;
 /**
  * When each frame goes up, in hundredths of a second, keyed by its time in the video. Frames that
  * would be on screen too briefly to show are left out, and the ones around them keep their times.
+ * That goes for the last one too: X ends a clip by showing its last picture again for 1 ms, which
+ * is how the MP4 says how long that picture stays up.
  */
 export function gifFrameStarts(video: Pick<Mp4Video, "samples" | "duration">): Map<number, number> {
   const times = video.samples.map((sample) => sample.time).sort((left, right) => left - right);

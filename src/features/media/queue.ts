@@ -8,6 +8,7 @@ import {
   normalizeDownloadQuality,
   type DownloadQualityReceipt
 } from "../../extension/download-state.ts";
+import { imageFilename } from "./urls.ts";
 
 export type JobStatus =
   | "queued"
@@ -31,6 +32,8 @@ export interface DownloadJob {
   quality?: DownloadQualityReceipt;
   /** Browser download id retained while a handoff awaits terminal confirmation. */
   downloadId?: number;
+  /** What the browser was handed under that id, which can be a GIF and not the MP4 at `url`. */
+  handedQuality?: DownloadQualityReceipt;
   sidecar?: MediaSidecarRequest;
   status: JobStatus;
   error?: string;
@@ -128,6 +131,16 @@ export class DownloadQueue {
     await this.#persistTail;
   }
 
+  /** Takes in what other tabs have done with the queue since this one last wrote to it. */
+  async refresh(): Promise<void> {
+    await this.#queuePersist({ kind: "updates", updates: [] }).catch(() => undefined);
+  }
+
+  get(jobId: string): DownloadJob | undefined {
+    const job = this.#jobs.find((entry) => entry.id === jobId);
+    return job && cloneJob(job);
+  }
+
   /** Persists every queued item before a batch starts its first external handoff. */
   async checkpoint(): Promise<void> {
     const through = this.#changeSequence;
@@ -200,15 +213,11 @@ export class DownloadQueue {
     if (status === "running" && !job.startedAt) {
       job.startedAt = new Date().toISOString();
     }
-    if (status === "completed" || status === "failed" || status === "opened" || status === "duplicate") {
+    if (status === "completed" || status === "failed" || status === "opened" || status === "duplicate" || status === "cancelled") {
       job.finishedAt = new Date().toISOString();
       job.resumeOnBoot = false;
       delete job.downloadId;
-    }
-    if (status === "cancelled") {
-      job.finishedAt = new Date().toISOString();
-      job.resumeOnBoot = false;
-      delete job.downloadId;
+      delete job.handedQuality;
     }
     job.status = status;
     if (error) {
@@ -222,7 +231,7 @@ export class DownloadQueue {
     if (status === "completed" || status === "failed" || status === "opened" || status === "duplicate" || status === "cancelled") {
       if (job.finishedAt) set.finishedAt = job.finishedAt;
       set.resumeOnBoot = false;
-      remove.push("downloadId");
+      remove.push("downloadId", "handedQuality");
     }
     if (error) set.error = error;
     else if (status !== "failed") remove.push("error");
@@ -230,19 +239,22 @@ export class DownloadQueue {
     this.#notify();
   }
 
-  trackDownload(jobId: string, downloadId: number): void {
+  trackDownload(jobId: string, downloadId: number, handedQuality: DownloadQualityReceipt): void {
     const job = this.#jobs.find((entry) => entry.id === jobId);
     if (!job || !Number.isSafeInteger(downloadId) || downloadId < 0) return;
     job.downloadId = downloadId;
-    this.#persist({ kind: "update", id: jobId, set: { downloadId } });
+    job.handedQuality = { ...handedQuality };
+    this.#persist({ kind: "update", id: jobId, set: { downloadId, handedQuality: { ...handedQuality } } });
     this.#notify();
   }
 
+  /** Records the file a finished save turned out to be. Its name follows its format. */
   setQuality(jobId: string, quality: DownloadQualityReceipt): boolean {
     const job = this.#jobs.find((entry) => entry.id === jobId);
     if (!job) return false;
     job.quality = { ...quality };
-    this.#persist({ kind: "update", id: jobId, set: { quality: { ...quality } } });
+    job.filename = imageFilename(job.filename, quality.mime);
+    this.#persist({ kind: "update", id: jobId, set: { quality: { ...quality }, filename: job.filename } });
     this.#notify();
     return true;
   }
@@ -252,7 +264,8 @@ export class DownloadQueue {
     const job = this.#jobs.find((entry) => entry.id === jobId);
     if (!job || job.downloadId === undefined) return false;
     delete job.downloadId;
-    this.#persist({ kind: "update", id: jobId, set: {}, remove: ["downloadId"] });
+    delete job.handedQuality;
+    this.#persist({ kind: "update", id: jobId, set: {}, remove: ["downloadId", "handedQuality"] });
     this.#notify();
     return true;
   }
@@ -283,19 +296,15 @@ export class DownloadQueue {
     return true;
   }
 
-  cancel(jobId: string): boolean {
-    const job = this.#jobs.find((entry) => entry.id === jobId);
-    if (!job || job.status === "completed" || job.status === "failed" || job.status === "opened" || job.status === "duplicate" || job.status === "cancelled") return false;
-    job.status = "cancelled";
-    job.resumeOnBoot = false;
-    job.finishedAt = new Date().toISOString();
-    this.#persist({
-      kind: "update",
-      id: jobId,
-      set: { status: "cancelled", resumeOnBoot: false, finishedAt: job.finishedAt }
-    });
+  /** Drops the ones still waiting their turn. A file that's already on its way is left to finish. */
+  cancelWaiting(jobIds: Iterable<string>): void {
+    const listed = new Set(jobIds);
+    const waiting = this.#jobs.filter((job) => listed.has(job.id) && isWaiting(job));
+    if (waiting.length === 0) return;
+    const set = { status: "cancelled" as const, resumeOnBoot: false, finishedAt: new Date().toISOString() };
+    for (const job of waiting) Object.assign(job, set);
+    this.#persist({ kind: "updates", updates: waiting.map(({ id }) => ({ id, set })) });
     this.#notify();
-    return true;
   }
 
   retryFailed(): DownloadJob[] {
@@ -324,7 +333,7 @@ export class DownloadQueue {
 
   pending(resumeOnBoot = false): DownloadJob[] {
     return this.#jobs
-      .filter((job) => (job.status === "queued" || job.status === "paused") && (!resumeOnBoot || job.resumeOnBoot === true))
+      .filter((job) => isWaiting(job) && (!resumeOnBoot || job.resumeOnBoot === true))
       .map((job) => ({ ...job }));
   }
 
@@ -451,6 +460,11 @@ export class DownloadQueue {
   }
 }
 
+/** Whether Resume would take it. */
+export function isWaiting({ status }: Pick<DownloadJob, "status">): boolean {
+  return status === "queued" || status === "paused";
+}
+
 function isDownloadJob(value: unknown): value is DownloadJob {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
@@ -487,6 +501,7 @@ function normalizeJob(value: DownloadJob): DownloadJob {
     ...(typeof value.downloadId === "number" && Number.isSafeInteger(value.downloadId) && value.downloadId >= 0
       ? { downloadId: value.downloadId }
       : {}),
+    ...(value.handedQuality ? { handedQuality: normalizeQuality(value.handedQuality) } : {}),
     status: valid ? value.status : "failed",
     ...(typeof value.error === "string" ? { error: value.error } : {}),
     ...(typeof value.startedAt === "string" ? { startedAt: value.startedAt } : {}),
@@ -514,7 +529,8 @@ function cloneJob(job: DownloadJob): DownloadJob {
       ? { fallbackQualities: job.fallbackQualities.map((quality) => ({ ...quality })) }
       : {}),
     ...(job.sidecar ? { sidecar: { ...job.sidecar } } : {}),
-    ...(job.quality ? { quality: { ...job.quality } } : {})
+    ...(job.quality ? { quality: { ...job.quality } } : {}),
+    ...(job.handedQuality ? { handedQuality: { ...job.handedQuality } } : {})
   };
 }
 

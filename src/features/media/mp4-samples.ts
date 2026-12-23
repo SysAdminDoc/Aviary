@@ -25,6 +25,12 @@ export interface Mp4Video {
   samples: Mp4Sample[];
 }
 
+/** The part of a track that players show, in the track's own time units. */
+interface Edit {
+  from: number;
+  to: number;
+}
+
 interface Box {
   type: string;
   start: number;
@@ -50,12 +56,12 @@ export function readMp4Video(bytes: Uint8Array): Mp4Video {
     if (timescale === 0) throw new Error("The video has no time scale.");
     const minf = need(media, "minf");
     const stbl = need(boxes(view, minf.start, minf.end), "stbl");
-    return readTrack(bytes, view, boxes(view, stbl.start, stbl.end), timescale);
+    return readTrack(bytes, view, boxes(view, stbl.start, stbl.end), timescale, readEdit(view, moov, trak, timescale));
   }
   throw new Error("The file has no video track.");
 }
 
-function readTrack(bytes: Uint8Array, view: DataView, table: Box[], timescale: number): Mp4Video {
+function readTrack(bytes: Uint8Array, view: DataView, table: Box[], timescale: number, plays: Edit | null): Mp4Video {
   const stsd = need(table, "stsd");
   const entry = need(boxes(view, stsd.start + 8, stsd.end), "avc1");
   const avcC = need(boxes(view, entry.start + VISUAL_SAMPLE_ENTRY_BYTES, entry.end), "avcC");
@@ -72,6 +78,7 @@ function readTrack(bytes: Uint8Array, view: DataView, table: Box[], timescale: n
   const shown = decodeTimes.map((time, index) => time + shifts[index]!);
   const first = shown.reduce((low, time) => Math.min(low, time), Infinity);
   const last = shown.reduce((high, time) => Math.max(high, time), -Infinity);
+  if (plays && (plays.from > first || plays.to < last)) throw new Error("The video file holds more than it plays.");
   return {
     codec,
     description,
@@ -86,6 +93,22 @@ function readTrack(bytes: Uint8Array, view: DataView, table: Box[], timescale: n
       key: keys === null || keys.has(index + 1)
     }))
   };
+}
+
+/** Files with B-frames have one of these to skip the wait before the first frame, and X's do. */
+function readEdit(view: DataView, moov: Box, trak: Box, timescale: number): Edit | null {
+  const edts = boxes(view, trak.start, trak.end).find((box) => box.type === "edts");
+  if (!edts) return null;
+  const { start } = need(boxes(view, edts.start, edts.end), "elst");
+  const wide = view.getUint8(start) === 1;
+  const length = wide ? Number(view.getBigUint64(start + 8)) : view.getUint32(start + 8);
+  const from = wide ? Number(view.getBigInt64(start + 16)) : view.getInt32(start + 12);
+  const rate = view.getUint32(start + (wide ? 24 : 16));
+  if (view.getUint32(start + 4) !== 1 || from < 0 || rate !== 0x10000) throw new Error("The video file is put together from parts.");
+  const mvhd = need(boxes(view, moov.start, moov.end), "mvhd").start;
+  const movieTimescale = view.getUint32(mvhd + (view.getUint8(mvhd) === 1 ? 20 : 12));
+  // Lengths are in the whole file's units, which can be coarser. 0 means to the end.
+  return { from, to: length === 0 ? Infinity : from + ((length + 1) * timescale) / movieTimescale };
 }
 
 function boxes(view: DataView, from: number, to: number): Box[] {

@@ -806,7 +806,7 @@ test("DownloadQueue persists interrupted work and supports recovery controls", a
   assert.equal(queue.resume(interrupted.id), true);
   assert.equal(queue.pause(interrupted.id), true);
   assert.equal(queue.snapshot().paused, 1);
-  assert.equal(queue.cancel(interrupted.id), true);
+  queue.cancelWaiting([interrupted.id]);
   assert.equal(queue.snapshot().cancelled, 1);
 
   const failed = queue.enqueue({ url: "https://cdn.test/retry.jpg", filename: "retry.jpg" });

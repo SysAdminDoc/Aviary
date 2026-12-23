@@ -1,13 +1,17 @@
 import type { FeatureContext } from "../registry.ts";
 import { mediaIdentityHash, type MediaFingerprint, type MediaFingerprintKind } from "../export/assets.ts";
-import { fingerprintMediaDownload, type DownloadRequest } from "./downloader.ts";
+import { fingerprintMediaDownload, queryExtensionDownload, type DownloadRequest } from "./downloader.ts";
 import { expectedMediaId, historyMediaId, prepareSave, type PreparedSave } from "./gif-save.ts";
-import type { MediaHistory, MediaMatchKind } from "./history.ts";
+import type { MediaHistory, MediaHistoryReservationResult, MediaMatchKind } from "./history.ts";
+import { holdJobs } from "./job-locks.ts";
+import type { DownloadQueue } from "./queue.ts";
 
 export interface SaveItem {
   kind: MediaFingerprintKind;
   mediaId: string | null;
   request: DownloadRequest;
+  /** Its place in the queue. */
+  job?: string;
 }
 
 /** The file to save, with its place in the history held until `token` is committed or released. */
@@ -29,13 +33,14 @@ export interface SavedAlready {
 export async function findSaved(
   ctx: FeatureContext,
   history: MediaHistory,
-  { kind, mediaId, request: { url } }: SaveItem
+  queue: DownloadQueue | undefined,
+  { kind, mediaId, request: { url }, job }: SaveItem
 ): Promise<SavedAlready | null> {
   const expectedAs = expectedMediaId(ctx, url, mediaId);
   const expected = { identityHash: mediaIdentityHash(kind, url, expectedAs) };
   if (!history.findMatch(expected, false)) return null;
   // Another tab may have cleared the history since this one read it, and only a claim looks again.
-  const { match, token } = await history.reserve(expected, false);
+  const { match, token } = await claimPlace(history, queue, expected, false, job);
   if (token) await history.release(token);
   return match && { match, gif: expectedAs !== mediaId };
 }
@@ -48,10 +53,11 @@ export async function findSaved(
 export async function claimSave(
   ctx: FeatureContext,
   history: MediaHistory | undefined,
+  queue: DownloadQueue | undefined,
   item: SaveItem,
   signal: AbortSignal
 ): Promise<SaveClaim | SavedAlready> {
-  const saved = history && await findSaved(ctx, history, item);
+  const saved = history && await findSaved(ctx, history, queue, item);
   if (saved) return saved;
   const { kind, mediaId, request } = item;
   const { url, fallbackUrls } = request;
@@ -69,11 +75,42 @@ export async function claimSave(
     includePerceptual
   });
   signal.throwIfAborted();
-  const { match, token } = await history.reserve(fingerprint, includePerceptual);
+  const { match, token } = await claimPlace(history, queue, fingerprint, includePerceptual, item.job);
   if (match) return { match, gif: savedAs !== mediaId };
   if (signal.aborted) {
     if (token) await history.release(token);
     throw signal.reason;
   }
   return { match: null, save, fingerprint, token };
+}
+
+/**
+ * A page that closes in the middle of a save leaves its place in the history held for ten minutes.
+ * With nobody saving that file any more, it isn't one that's "already saved".
+ */
+async function claimPlace(
+  history: MediaHistory,
+  queue: DownloadQueue | undefined,
+  fingerprint: MediaFingerprint,
+  allowPerceptual: boolean,
+  job: string | undefined
+): Promise<MediaHistoryReservationResult> {
+  const gone = job ? [job] : [];
+  while (true) {
+    const place = await history.reserve(fingerprint, allowPerceptual, job, gone);
+    if (!place.heldFor || await stillSaving(queue, place.heldFor)) return place;
+    gone.push(place.heldFor);
+  }
+}
+
+async function stillSaving(queue: DownloadQueue | undefined, id: string): Promise<boolean> {
+  const { ids, release } = await holdJobs([id]);
+  release();
+  if (!ids.has(id)) return true;
+  await queue?.refresh();
+  const downloadId = queue?.get(id)?.downloadId;
+  if (downloadId === undefined) return false;
+  // The browser may still have it. No answer means nobody knows, so it stays held.
+  const state = (await queryExtensionDownload(downloadId))?.state;
+  return state !== "interrupted" && state !== "missing";
 }

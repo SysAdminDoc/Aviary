@@ -21,7 +21,8 @@ import { expectedFilename, historyMediaId } from "./gif-save.ts";
 import type { MediaMatchKind } from "./history.ts";
 import { getAria2History, getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
 import { isSaveableVariantUrl } from "./video-extract.ts";
-import type { DownloadJob } from "./queue.ts";
+import { holdJobs, type HeldJobs } from "./job-locks.ts";
+import { isWaiting, type DownloadJob } from "./queue.ts";
 import type { FeatureContext } from "../registry.ts";
 import type { ExportMedia, ExportRecord } from "../export/types.ts";
 import { imageFilename, isOriginalImageUrl, normalizeImageUrl } from "./urls.ts";
@@ -85,6 +86,7 @@ interface ActiveBatch {
   stop: AbortController;
   /** Set when Aviary is turned off or the page closes. What's left stays queued for Resume. */
   keepsQueue: boolean;
+  jobIds: readonly string[];
   waiters: Set<() => void>;
   progress: BatchProgress;
 }
@@ -160,11 +162,18 @@ export function suspendMediaBatch(): void {
 }
 
 function stopBatch(control: ActiveBatch, keepsQueue: boolean): void {
+  // Turning Aviary off right after a Cancel doesn't bring the files back.
+  control.keepsQueue = keepsQueue && (control.keepsQueue || !control.cancelled);
   control.status = "cancelling";
   control.cancelled = true;
-  control.keepsQueue = keepsQueue;
   control.stop.abort();
+  // Now, because the page may close before the batch has wound down.
+  dropCancelled(control);
   wakeBatch(control);
+}
+
+function dropCancelled(control: ActiveBatch): void {
+  if (control.cancelled && !control.keepsQueue) getMediaQueue()?.cancelWaiting(control.jobIds);
 }
 
 export async function runMediaBatch(
@@ -427,6 +436,7 @@ async function runTasks(
   let cursor = 0;
   let needsDownloadPermission = false;
   let permissionSurfaceRequested = false;
+  let held: HeldJobs | undefined;
   const workers: Promise<void>[] = [];
 
   try {
@@ -469,6 +479,8 @@ async function runTasks(
       return { ...task, filename, job, sidecar };
     });
     jobIds = prepared.flatMap((task) => task.job ? [task.job.id] : []);
+    control.jobIds = jobIds;
+    held = await holdJobs(jobIds);
     await queue?.checkpoint();
     const skipDuplicate = async ({ job }: PreparedMediaBatchTask, match: MediaMatchKind): Promise<void> => {
       await history?.noteMatch(match);
@@ -490,7 +502,7 @@ async function runTasks(
         const { filename, job } = task;
         refreshTaskTarget(task, job, queue);
 
-        const saved = ctx.settings.media.downloadHistory && history && await findSaved(ctx, history, saveItem(task));
+        const saved = ctx.settings.media.downloadHistory && history && await findSaved(ctx, history, queue, saveItem(task));
         if (saved) {
           await skipDuplicate(task, saved.match);
           continue;
@@ -507,13 +519,13 @@ async function runTasks(
         const checked = ctx.settings.media.downloadHistory ? history : undefined;
         let claim: Awaited<ReturnType<typeof claimSave>>;
         try {
-          claim = await claimSave(ctx, checked, saveItem(task), control.stop.signal);
+          claim = await claimSave(ctx, checked, queue, saveItem(task), control.stop.signal);
           // A player can receive richer metadata while this task waits for pacing. Refresh only
           // after that wait, while the queue job is still queued, so the durable target and the
           // fingerprint agree with the best direct file observed before the handoff starts.
           if (!claim.match && !claim.save.request.file && refreshTaskTarget(task, job, queue)) {
             if (claim.token) await history?.release(claim.token);
-            claim = await claimSave(ctx, checked, saveItem(task), control.stop.signal);
+            claim = await claimSave(ctx, checked, queue, saveItem(task), control.stop.signal);
           }
         } catch (error) {
           if (control.cancelled) return;
@@ -576,7 +588,7 @@ async function runTasks(
             const jobId = job?.id;
             const activeReservation = reservationToken;
             reservationToken = null;
-            if (jobId) queue?.trackDownload(jobId, result.downloadId);
+            if (jobId) queue?.trackDownload(jobId, result.downloadId, quality);
             void sharedDownloadWatcher()
               .terminal(result.downloadId)
               .then(async (terminal) => {
@@ -590,7 +602,7 @@ async function runTasks(
                   }
                   saveSidecarOrWarn(ctx, task.sidecar, filename, receipt);
                   void ctx.auditLog.record("media.download", {
-                    filename,
+                    filename: imageFilename(filename, receipt.mime),
                     kind: task.kind,
                     via: result.via,
                     batch: true
@@ -621,22 +633,26 @@ async function runTasks(
               });
             progress.started += 1;
             continue;
-          } else {
-            const receipt = result.quality ?? quality;
-            if (job) queue?.mark(job.id, "completed");
-            if (job) queue?.setQuality(job.id, receipt);
-            if (ctx.settings.media.downloadHistory && history) {
-              if (reservationToken) {
-                await history.commit(reservationToken, fingerprint, receipt);
-                reservationToken = null;
-              } else {
-                await history.record(fingerprint, receipt);
-              }
-            }
-            saveSidecarOrWarn(ctx, task.sidecar, filename, receipt);
           }
+          const receipt = result.quality ?? quality;
+          if (job) queue?.mark(job.id, "completed");
+          if (job) queue?.setQuality(job.id, receipt);
+          if (ctx.settings.media.downloadHistory && history) {
+            if (reservationToken) {
+              await history.commit(reservationToken, fingerprint, receipt);
+              reservationToken = null;
+            } else {
+              await history.record(fingerprint, receipt);
+            }
+          }
+          saveSidecarOrWarn(ctx, task.sidecar, filename, receipt);
           progress.downloaded += 1;
-          void ctx.auditLog.record("media.download", { filename, kind: task.kind, via: result.via, batch: true });
+          void ctx.auditLog.record("media.download", {
+            filename: imageFilename(filename, receipt.mime),
+            kind: task.kind,
+            via: result.via,
+            batch: true
+          });
         } catch (error) {
           if (reservationToken && history) {
             await history.release(reservationToken);
@@ -665,13 +681,7 @@ async function runTasks(
       workers.push(next());
     }
     await Promise.all(workers);
-    if (control.cancelled && !control.keepsQueue) {
-      for (const task of prepared) {
-        if (task.job && task.job.status === "queued") {
-          queue?.cancel(task.job.id);
-        }
-      }
-    }
+    dropCancelled(control);
     await queue?.flush();
 
     return {
@@ -681,14 +691,16 @@ async function runTasks(
       ...(needsDownloadPermission ? { needsDownloadPermission: true } : {})
     };
   } finally {
+    held?.release();
     finishBatch(control);
   }
 }
 
-function saveItem({ kind, target, filename }: PreparedMediaBatchTask): SaveItem {
+function saveItem({ kind, target, filename, job }: PreparedMediaBatchTask): SaveItem {
   return {
     kind,
     mediaId: target.mediaId,
+    ...(job ? { job: job.id } : {}),
     request: {
       url: target.url,
       ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
@@ -750,10 +762,10 @@ export async function retryFailedMediaJobs(ctx: FeatureContext): Promise<BatchRe
 async function runPersistedJobs(
   ctx: FeatureContext,
   queue: ReturnType<typeof getMediaQueue>,
-  jobs: DownloadJob[]
+  listed: DownloadJob[]
 ): Promise<BatchResult> {
   const progress: BatchProgress = {
-    total: jobs.length,
+    total: listed.length,
     enqueued: 0,
     downloaded: 0,
     started: 0,
@@ -761,11 +773,12 @@ async function runPersistedJobs(
     duplicate: 0,
     failed: 0
   };
-  const jobIds = jobs.map((job) => job.id);
-  if (!queue || jobs.length === 0) {
+  let jobIds = listed.map((job) => job.id);
+  if (!queue || listed.length === 0) {
     return { ...progress, jobIds, cancelled: false };
   }
-  const control = beginBatch(jobs.length, progress);
+  const control = beginBatch(listed.length, progress);
+  control.jobIds = jobIds;
   const aria2History = getAria2History();
   const downloader = createDownloader({
     integrations: ctx.settings.integrations,
@@ -774,8 +787,19 @@ async function runPersistedJobs(
   });
   const history = getMediaHistory();
   let needsDownloadPermission = false;
+  let held: HeldJobs | undefined;
 
   try {
+    held = await holdJobs(jobIds);
+    // Another tab may be saving some of these, or have saved them since this one last looked.
+    await queue.refresh();
+    const jobs = jobIds.flatMap((id) => {
+      const job = held!.ids.has(id) ? queue.get(id) : undefined;
+      return job && isWaiting(job) ? [job] : [];
+    });
+    jobIds = jobs.map((job) => job.id);
+    control.jobIds = jobIds;
+    progress.total = jobs.length;
     for (const job of jobs) {
       if (control.cancelled || needsDownloadPermission) break;
       await waitForBatch(control);
@@ -805,7 +829,7 @@ async function runPersistedJobs(
         }
         if (retained?.state === "complete") {
           queue.mark(job.id, "completed");
-          const quality = retained.quality ?? job.quality ?? unknownQualityReceipt();
+          const quality = retained.quality ?? handedQuality(job);
           queue.setQuality(job.id, quality);
           const fingerprint = retainedFingerprint(job, quality.mime);
           if (ctx.settings.media.downloadHistory && history && fingerprint) {
@@ -814,7 +838,7 @@ async function runPersistedJobs(
           saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
           progress.downloaded += 1;
           void ctx.auditLog.record("media.download", {
-            filename: job.filename,
+            filename: imageFilename(job.filename, quality.mime),
             batch: true,
             resumed: true,
             reconciled: true
@@ -835,9 +859,10 @@ async function runPersistedJobs(
         if (control.cancelled) break;
 
         const checked = ctx.settings.media.downloadHistory && job.kind ? history : undefined;
-        const claim = await claimSave(ctx, checked, {
+        const claim = await claimSave(ctx, checked, queue, {
           kind: job.kind ?? "photo",
           mediaId: job.mediaId ?? null,
+          job: job.id,
           request: {
             url: job.url,
             ...(job.fallbackUrls ? { fallbackUrls: job.fallbackUrls } : {}),
@@ -903,7 +928,7 @@ async function runPersistedJobs(
           const activeReservation = reservationToken;
           const activeFingerprint = fingerprint;
           reservationToken = null;
-          queue.trackDownload(jobId, result.downloadId);
+          queue.trackDownload(jobId, result.downloadId, knownQuality);
           void sharedDownloadWatcher()
             .terminal(result.downloadId)
             .then(async (terminal) => {
@@ -920,7 +945,7 @@ async function runPersistedJobs(
                 }
                 saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
                 void ctx.auditLog.record("media.download", {
-                  filename: job.filename,
+                  filename: imageFilename(job.filename, quality.mime),
                   batch: true,
                   resumed: true,
                   via: result.via
@@ -945,23 +970,22 @@ async function runPersistedJobs(
             });
           progress.started += 1;
           continue;
-        } else {
-          const quality = result.quality ?? knownQuality;
-          queue.mark(job.id, "completed");
-          queue.setQuality(job.id, quality);
-          if (ctx.settings.media.downloadHistory && history && fingerprint) {
-            if (reservationToken) {
-              await history.commit(reservationToken, fingerprint, quality);
-              reservationToken = null;
-            } else {
-              await history.record(fingerprint, quality);
-            }
-          }
-          saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
         }
+        const quality = result.quality ?? knownQuality;
+        queue.mark(job.id, "completed");
+        queue.setQuality(job.id, quality);
+        if (ctx.settings.media.downloadHistory && history && fingerprint) {
+          if (reservationToken) {
+            await history.commit(reservationToken, fingerprint, quality);
+            reservationToken = null;
+          } else {
+            await history.record(fingerprint, quality);
+          }
+        }
+        saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
         progress.downloaded += 1;
         void ctx.auditLog.record("media.download", {
-          filename: job.filename,
+          filename: imageFilename(job.filename, quality.mime),
           batch: true,
           resumed: true,
           via: result.via
@@ -986,13 +1010,7 @@ async function runPersistedJobs(
         void ctx.auditLog.record("media.download.failed", { filename: job.filename, batch: true, resumed: true });
       }
     }
-    if (control.cancelled && !control.keepsQueue) {
-      for (const job of jobs) {
-        if (job.status === "queued") {
-          queue.cancel(job.id);
-        }
-      }
-    }
+    dropCancelled(control);
     await queue.flush();
     return {
       ...progress,
@@ -1001,8 +1019,14 @@ async function runPersistedJobs(
       ...(needsDownloadPermission ? { needsDownloadPermission: true } : {})
     };
   } finally {
+    held?.release();
     finishBatch(control);
   }
+}
+
+/** The browser doesn't always say what it saved. The queue knows what it was handed. */
+function handedQuality(job: DownloadJob): DownloadQualityReceipt {
+  return job.handedQuality ?? job.quality ?? unknownQualityReceipt();
 }
 
 /** Goes by the file that was saved. The setting may have changed since. */
@@ -1023,7 +1047,7 @@ function watchRetainedDownload(
     .terminal(downloadId)
     .then(async (terminal) => {
       if (terminal === "complete") {
-        const quality = sharedDownloadWatcher().receipt(downloadId) ?? job.quality ?? unknownQualityReceipt();
+        const quality = sharedDownloadWatcher().receipt(downloadId) ?? handedQuality(job);
         const fingerprint = retainedFingerprint(job, quality.mime);
         queue?.mark(job.id, "completed");
         queue?.setQuality(job.id, quality);
@@ -1032,7 +1056,7 @@ function watchRetainedDownload(
         }
         saveSidecarOrWarn(ctx, job.sidecar, job.filename, quality);
         void ctx.auditLog.record("media.download", {
-          filename: job.filename,
+          filename: imageFilename(job.filename, quality.mime),
           batch: true,
           resumed: true,
           reconciled: true
@@ -1077,6 +1101,7 @@ function beginBatch(total: number, progress: BatchProgress): ActiveBatch {
     cancelled: false,
     stop: new AbortController(),
     keepsQueue: false,
+    jobIds: [],
     waiters: new Set(),
     progress
   };

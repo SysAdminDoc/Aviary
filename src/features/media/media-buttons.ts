@@ -53,6 +53,7 @@ import { MediaHistory, type MediaMatchKind } from "./history.ts";
 import { rememberLastDownload } from "./last-download.ts";
 import { claimSave, type SaveItem } from "./claim-save.ts";
 import { expectedMediaId, removeGifNotice } from "./gif-save.ts";
+import { holdJobs } from "./job-locks.ts";
 import { DownloadQueue } from "./queue.ts";
 import { renderFilename } from "./template.ts";
 import { imageFilename, isOriginalImageUrl } from "./urls.ts";
@@ -1527,9 +1528,10 @@ async function performMediaDownload(
     mediaId: target.mediaId,
     ...(sidecar ? { sidecar } : {})
   });
+  const held = await holdJobs([job.id]);
   try {
     const checked = ctx.settings.media.downloadHistory && !allowQualityUpgrade ? activeHistory : undefined;
-    const claim = await claimSave(ctx, checked, item, signal);
+    const claim = await claimSave(ctx, checked, activeQueue, { ...item, job: job.id }, signal);
     if (claim.match) {
       const { match, gif } = claim;
       await activeHistory.noteMatch(match);
@@ -1565,8 +1567,9 @@ async function performMediaDownload(
         }
       }
       saveSidecarOrWarn(ctx, sidecar, filename, quality);
-      ctx.diagnostics.info("Media saved", { filename, kind: media.kind });
-      void ctx.auditLog.record("media.download", { filename, kind: media.kind, via });
+      const saved = { filename: imageFilename(filename, quality.mime), kind: media.kind };
+      ctx.diagnostics.info("Media saved", saved);
+      void ctx.auditLog.record("media.download", { ...saved, via });
     };
     const failInterruptedSave = async (): Promise<void> => {
       if (reservationToken) {
@@ -1618,7 +1621,7 @@ async function performMediaDownload(
     // duplicate-history entry that then refused the retry.
     if (result.pending && result.downloadId !== undefined) {
       const downloadId = result.downloadId;
-      activeQueue.trackDownload(job.id, downloadId);
+      activeQueue.trackDownload(job.id, downloadId, knownQuality);
       onStarted?.();
       const terminalResult = downloadWatcher.terminal(downloadId);
       const terminal = await downloadWatcher.wait(downloadId, DOWNLOAD_BUTTON_TIMEOUT_MS, {
@@ -1674,6 +1677,9 @@ async function performMediaDownload(
       ...(needsPermission ? { reason: "downloads-permission-missing" } : {})
     });
     throw error;
+  } finally {
+    // Other tabs have to be able to read how it went before they may touch it.
+    void activeQueue.flush().then(held.release);
   }
 }
 
@@ -1684,7 +1690,8 @@ function duplicateMatchTitle(kind: MediaMatchKind, ctx: FeatureContext): string 
   if (kind === "perceptual") {
     return ft(ctx, "Skipped. It looks like one you've already saved.");
   }
-  return ft(ctx, "Skipped. You've already saved this one in another size.");
+  // Usually the very same file. Only its identity was compared, so it could be another size of it.
+  return ft(ctx, "Skipped. You've already saved this one.");
 }
 
 function showDownloadError(

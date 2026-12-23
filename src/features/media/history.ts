@@ -33,6 +33,8 @@ export interface MediaHistoryEntry {
 
 export interface MediaHistoryReservation extends MediaFingerprint {
   token: string;
+  /** The queued file it's held for. */
+  job?: string;
   at: string;
   expiresAt: number;
 }
@@ -61,6 +63,8 @@ export interface MediaHistorySnapshot {
 export interface MediaHistoryReservationResult {
   match: MediaMatchKind | null;
   token: string | null;
+  /** Nothing is saved yet. The match is a place held for this queued file, if it's known. */
+  heldFor?: string;
 }
 
 export interface MediaHistoryExportOptions {
@@ -220,10 +224,15 @@ export class MediaHistory {
     return entry ? { ...entry.quality } : null;
   }
 
-  /** Atomically claims a fingerprint so two tabs cannot start the same transfer. */
+  /**
+   * Atomically claims a fingerprint so two tabs cannot start the same transfer. A place held for a
+   * job in `gone` is given up first: nobody is saving that one any more.
+   */
   async reserve(
     fingerprint: MediaFingerprint,
-    allowPerceptual = false
+    allowPerceptual = false,
+    job?: string,
+    gone: readonly string[] = []
   ): Promise<MediaHistoryReservationResult> {
     await this.load();
     const candidate = normalizeFingerprint(fingerprint);
@@ -231,9 +240,11 @@ export class MediaHistory {
     const reservation: MediaHistoryReservation = {
       ...candidate,
       token: reservationToken(candidate, now),
+      ...(job ? { job } : {}),
       at: new Date(now).toISOString(),
       expiresAt: now + MEDIA_HISTORY_RESERVATION_TTL_MS
     };
+    const stands = (held: MediaHistoryReservation): boolean => held.job === undefined || !gone.includes(held.job);
     let result: MediaHistoryReservationResult = { match: null, token: reservation.token };
     try {
       const merged = await mutateStored<MediaHistorySnapshot | LegacyMediaHistorySnapshot>(
@@ -242,10 +253,10 @@ export class MediaHistory {
         emptySnapshot(),
         (stored) => {
           const entries = readEntries(stored);
-          const reservations = readReservations(stored, now);
-          const match = findFingerprintMatch(entries, reservations, candidate, allowPerceptual);
-          if (match) {
-            result = { match, token: null };
+          const reservations = readReservations(stored, now).filter(stands);
+          const taken = findTaken(entries, reservations, candidate, allowPerceptual);
+          if (taken) {
+            result = taken;
           } else {
             reservations.push(reservation);
           }
@@ -256,8 +267,9 @@ export class MediaHistory {
       return result;
     } catch (error) {
       this.#onPersistError?.(error);
-      const match = this.findMatch(candidate, allowPerceptual);
-      if (match) return { match, token: null };
+      this.#reservations = activeReservations(this.#reservations).filter(stands);
+      const taken = findTaken(this.#entries, this.#reservations, candidate, allowPerceptual);
+      if (taken) return taken;
       this.#reservations.push(reservation);
       this.#reservations = activeReservations(this.#reservations).slice(-MEDIA_HISTORY_RESERVATION_LIMIT);
       return result;
@@ -570,6 +582,7 @@ function readReservations(
     }
     reservations.push({
       token: value.token,
+      ...(typeof value.job === "string" ? { job: value.job } : {}),
       identityHash: value.identityHash.toLowerCase(),
       ...(validHash(value.exactHash) ? { exactHash: value.exactHash.toLowerCase() } : {}),
       ...(validHash(value.perceptualHash)
@@ -751,6 +764,22 @@ function isActiveStoredReservation(value: unknown, now: number): boolean {
     typeof entry.expiresAt === "number" &&
     Number.isFinite(entry.expiresAt) &&
     entry.expiresAt > now;
+}
+
+/** What stops a claim: a saved file, or else a place held for one. */
+function findTaken(
+  entries: readonly MediaHistoryEntry[],
+  reservations: readonly MediaHistoryReservation[],
+  fingerprint: MediaFingerprint,
+  allowPerceptual: boolean
+): MediaHistoryReservationResult | null {
+  const saved = findFingerprintMatch(entries, [], fingerprint, allowPerceptual);
+  if (saved) return { match: saved, token: null };
+  for (const held of reservations) {
+    const match = findFingerprintMatch([], [held], fingerprint, allowPerceptual);
+    if (match) return { match, token: null, ...(held.job ? { heldFor: held.job } : {}) };
+  }
+  return null;
 }
 
 function findFingerprintMatch(
