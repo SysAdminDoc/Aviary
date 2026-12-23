@@ -442,14 +442,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       for (const hit of matches.slice(0, 30)) {
         const item = ctx.el("div", "av-search-hit");
         item.setAttribute("role", "listitem");
-        const account = hit.document.account ? `@${hit.document.account}` : "local";
         const signal = hit.mode === "hybrid"
           ? ctx.t("Matches words and meaning")
           : hit.mode === "semantic"
             ? ctx.t("Matches the meaning")
             : ctx.t("Matches the words");
         item.append(
-          ctx.el("span", "av-row-label", `${hit.document.collection} · ${account} · ${signal}`),
+          ctx.el("span", "av-row-label", [hit.document.collection, hit.document.account ? `@${hit.document.account}` : "", signal].filter(Boolean).join(" · ")),
           ctx.el("span", "av-row-description", hit.snippet || ctx.t("(no text)"))
         );
         const payload = hit.document.payload as { lastSeenUnavailableAt?: unknown } | undefined;
@@ -486,13 +485,13 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         async () => {
           try {
             const result = ctx.options.openProfileMediaGallery!();
-            ctx.setStatusCopy("Opened profile media gallery ({count} items, {duplicates} duplicates).", {
+            ctx.setStatusCopy("Gallery opened. Items: {count}. Duplicates: {duplicates}.", {
               count: result.count,
               duplicates: result.duplicates
             });
           } catch (error) {
             ctx.options.onError("Could not open profile media gallery", error);
-            ctx.setStatus("Couldn't open profile media gallery.");
+            ctx.setStatus("Couldn't open the media gallery.");
           }
         }
       )

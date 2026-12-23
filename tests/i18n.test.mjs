@@ -98,7 +98,7 @@ test("translations are not just the English string echoed back", async () => {
   const sameWord = {
     es: ["Chat", "error", "Audio"],
     pt: ["Downloads", "Chat", "Reposts", "1 item"],
-    fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "@{handle} · {id} · score {score}", "source"],
+    fr: ["Chat", "Articles", "Reposts", "Photo", "Audio", "source"],
     de: ["Downloads", "Chat", "Reposts", "Crossposting", "Video", "Audio", "Handle", "Thread", "News", "Trends"]
   };
 

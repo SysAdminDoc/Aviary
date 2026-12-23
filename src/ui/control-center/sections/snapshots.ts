@@ -1,3 +1,4 @@
+import { jobErrorNote, jobStatusName } from "../job-names.ts";
 import type { PanelContext } from "../panel-context.ts";
 
 /**
@@ -171,12 +172,12 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
         ctx.dataRow(
           "Archive import",
           `${ctx.localizedCopy("{status} · {filename} · {records} records · {files} files · {warnings} warnings", {
-            status: job.status,
+            status: jobStatusName(ctx.t, job.status),
             filename: job.filename,
             records: job.recordCount,
             files: job.filesParsed,
             warnings: job.warningCount
-          })}${job.error ? ` · ${job.error}` : ""}`
+          })}${jobErrorNote(ctx.t, job.error)}`
         )
       );
       if (job.status === "running" && ctx.options.pauseArchiveImport) {

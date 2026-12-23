@@ -94,7 +94,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
       async (value) => {
         if (value === "off" || value === "text" || value === "json") {
           ctx.options.settings.media.sidecarFormat = value as MediaSidecarFormat;
-          await ctx.save("Metadata sidecar saved.");
+          await ctx.save("Metadata file setting saved.");
         }
       },
       "Saves a small text or JSON file with the post's details beside each download."

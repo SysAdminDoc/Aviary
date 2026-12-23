@@ -356,6 +356,7 @@ const panelLiterals = [
   // The short word on each action button is looked up by its row's label, so no literal scan sees
   // it, and a row the stub never draws left "Open" and "Forget" in English everywhere.
   ...harvestCopyMap(src, "const ACTION_BUTTON_LABELS: Record<string, string> = {", "\n};"),
+  ...harvestCopyMap(src, "const JOB_STATUS_NAMES: Record<string, string> = {", "\n};"),
   // Selector health only names what's missing, so the panel the extractor mounts shows none of these.
   ...harvestCopyMap(src, "const PAGE_PART_NAMES: Record<string, string> = {", "\n};"),
   ...harvestCopyMap(src, "const AFFECTED_FEATURE_NAMES: Record<string, string> = {", "\n};"),

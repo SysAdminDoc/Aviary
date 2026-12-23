@@ -932,7 +932,7 @@ async function sendYtDlp(
     if (generation !== lifecycleGeneration) return;
     if (result.state === "refused") {
       setHelperFeedback(button, ft(ctx, "Refused"), false, "refused");
-      showFeatureToast(result.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { owner: FEATURE_ID, tone: "error", ctx });
+      showFeatureToast(ytDlpFailureToast(ctx, result.error, ft(ctx, "The local yt-dlp helper refused this job.")), { owner: FEATURE_ID, tone: "error", ctx });
       return;
     }
     if (result.state === "failed" || !result.jobId) {
@@ -958,7 +958,7 @@ async function sendYtDlp(
       showFeatureToast(ft(ctx, "The yt-dlp job is no longer available. Copy the command to retry."), { owner: FEATURE_ID, tone: "error", ctx });
     } else if (terminal.state === "refused") {
       setHelperFeedback(button, ft(ctx, "Refused"), false, "refused");
-      showFeatureToast(terminal.error ?? ft(ctx, "The local yt-dlp helper refused this job."), { owner: FEATURE_ID, tone: "error", ctx });
+      showFeatureToast(ytDlpFailureToast(ctx, terminal.error, ft(ctx, "The local yt-dlp helper refused this job.")), { owner: FEATURE_ID, tone: "error", ctx });
     } else {
       setHelperFeedback(button, ft(ctx, "Failed"), false, "failed");
       if (isLoopbackNetworkError(terminal.error)) {

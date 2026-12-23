@@ -99,3 +99,24 @@ test("Local-only mode is named, and an unknown failure is shown as it came", asy
   assert.equal(explain("Unauthorized: token expired on Tuesday"), "Unauthorized: token expired on Tuesday");
   assert.equal(explain(undefined), "The service didn't say why.");
 });
+
+test("a request stopped by a limit says which limit, without counting bytes at the reader", () => {
+  const zero = "Your limit is set to 0, so nothing was sent. You can change it in Connections.";
+  assert.equal(explain("The ai per-request budget is zero, so no provider request was made."), zero);
+  assert.equal(explain("The embedding daily budget is zero, so no provider request was made."), zero);
+  assert.match(explain("The ai request is 48211 bytes, over the 32000-byte per-request budget."), /^That's bigger than your limit/);
+  assert.match(explain("The ai daily budget has been reached; no provider request was made."), /^You've reached today's limit/);
+  assert.match(explain("Today's usage couldn't be saved, so the request was stopped."), /^Aviary couldn't record today's usage/);
+});
+
+test("a yt-dlp helper that turns a video down says what to change", () => {
+  const refused = [
+    ["Enable the local yt-dlp helper and set its shared secret.", /isn't set up/],
+    ["The yt-dlp helper isn't set up.", /isn't set up/],
+    ["The yt-dlp helper endpoint must be on this machine.", /has to run on this computer/],
+    ["Only an observed X adaptive manifest can be handed off.", /Play the video, then try again/],
+    ["The local yt-dlp helper refused authorization.", /refused the secret/],
+    ["The local yt-dlp helper returned an invalid job.", /couldn't read/]
+  ];
+  for (const [raw, expected] of refused) assert.match(explain(raw), expected);
+});

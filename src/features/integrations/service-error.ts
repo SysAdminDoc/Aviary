@@ -35,6 +35,18 @@ function explainCause(translate: Translate, text: string): string {
   if (/local-only mode/i.test(text)) {
     return ft(translate, "Local-only mode is on, so nothing was sent. You can turn it off in Privacy & diagnostics.");
   }
+  if (/budget is zero/i.test(text)) {
+    return ft(translate, "Your limit is set to 0, so nothing was sent. You can change it in Connections.");
+  }
+  if (/-byte per-request budget/i.test(text)) {
+    return ft(translate, "That's bigger than your limit for one request, so nothing was sent. You can raise it in Connections.");
+  }
+  if (/daily budget has been reached/i.test(text)) {
+    return ft(translate, "You've reached today's limit, so nothing was sent. It resets tomorrow, or you can raise it in Connections.");
+  }
+  if (/usage couldn't be saved/i.test(text)) {
+    return ft(translate, "Aviary couldn't record today's usage, so nothing was sent. Try again.");
+  }
   if (text.includes("loopback-network")) {
     return ft(translate, "Your browser is blocking access to this computer. Allow local network access for x.com, then try again.");
   }
@@ -46,6 +58,18 @@ function explainCause(translate: Translate, text: string): string {
   if (/endpoint not configured$/i.test(text)) return ft(translate, "No server address is set. Add one in Connections.");
   if (/must use HTTPS \(or loopback HTTP\)/i.test(text)) {
     return ft(translate, "The address has to start with https:// unless it's on this computer.");
+  }
+  if (/yt-dlp helper (?:isn't set up|and set its shared secret)/i.test(text)) {
+    return ft(translate, "The yt-dlp helper isn't set up. Turn it on and add its secret in Connections.");
+  }
+  if (/yt-dlp helper endpoint must be on this machine/i.test(text)) {
+    return ft(translate, "The yt-dlp helper has to run on this computer. Change its address in Connections.");
+  }
+  if (/observed X adaptive manifest/i.test(text)) {
+    return ft(translate, "Aviary hasn't seen this video's stream yet. Play the video, then try again.");
+  }
+  if (/yt-dlp helper refused authorization/i.test(text)) {
+    return ft(translate, "The yt-dlp helper refused the secret. Check it in Connections.");
   }
   if (/^Empty post body$/i.test(text)) return ft(translate, "The composer is empty. Write something first.");
   if (/timed out/i.test(text)) return ft(translate, "The service took too long to answer. Try again.");
@@ -70,7 +94,7 @@ function explainCause(translate: Translate, text: string): string {
   if (code.startsWith("5")) {
     return ft(translate, "The service is having trouble (HTTP {code}). Try again later.").replace("{code}", code);
   }
-  if (/malformed|(?:response|completed).*(?:missing|without)|did not (?:return|report)/i.test(text)) {
+  if (/malformed|returned an invalid|(?:response|completed).*(?:missing|without)|did not (?:return|report)/i.test(text)) {
     return ft(translate, "The service sent back something Aviary couldn't read. Try again.");
   }
   return text;

@@ -1,5 +1,6 @@
 import { explainServiceError } from "../../../features/integrations/service-error.ts";
 import { INTEGRATION_BUDGET_CEILINGS } from "../../../platform/settings.ts";
+import { jobStatusName } from "../job-names.ts";
 import type { PanelContext } from "../panel-context.ts";
 
 function errorText(error: unknown): string {
@@ -579,7 +580,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           const total = job.totalLength > 0 ? `${Math.round((job.completedLength / job.totalLength) * 100)}%` : "?";
           item.append(
             ctx.el("span", "av-row-label", `${job.path || job.gid} · ${total}`),
-            ctx.el("span", "av-row-description", ctx.localizedCopy("gid {gid} · {status}", { gid: job.gid, status: job.status }))
+            ctx.el("span", "av-row-description", `${jobStatusName(ctx.t, job.status)} · ${job.gid}`)
           );
           const cancel = ctx.el("button", "av-button av-button-secondary", ctx.t("Cancel")) as HTMLButtonElement;
           cancel.type = "button";
@@ -912,7 +913,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         toKilobytes(integrations.ai.maxRequestBytes),
         async (value) => {
           integrations.ai.maxRequestBytes = value * 1000;
-          await ctx.save("AI request budget saved.");
+          await ctx.save("AI request limit saved.");
         },
         { max: INTEGRATION_BUDGET_CEILINGS.ai.maxRequestBytes / 1000 }
       ),
@@ -922,7 +923,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         toKilobytes(integrations.ai.dailyRequestBytes),
         async (value) => {
           integrations.ai.dailyRequestBytes = value * 1000;
-          await ctx.save("AI daily budget saved.");
+          await ctx.save("AI daily limit saved.");
         },
         { max: INTEGRATION_BUDGET_CEILINGS.ai.dailyRequestBytes / 1000 }
       ),
@@ -943,7 +944,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         ctx.localizedCopy("{requests} requests · {bytes} / {limit}", {
           requests: usage.ai.requests,
           bytes: ctx.formatBytes(usage.ai.bytes),
-          limit: usage.ai.dailyLimitBytes > 0 ? ctx.formatBytes(usage.ai.dailyLimitBytes) : ctx.t("blocked (budget is 0)")
+          limit: usage.ai.dailyLimitBytes > 0 ? ctx.formatBytes(usage.ai.dailyLimitBytes) : ctx.t("off (limit is 0)")
         })
       )
     );
@@ -1004,7 +1005,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         toKilobytes(integrations.semanticSearch.maxRecordBytes),
         async (value) => {
           integrations.semanticSearch.maxRecordBytes = value * 1000;
-          await ctx.save("Embedding request budget saved.");
+          await ctx.save("Embedding request limit saved.");
         },
         { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.maxRecordBytes / 1000 }
       ),
@@ -1014,7 +1015,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
         toKilobytes(integrations.semanticSearch.dailyRecordBytes),
         async (value) => {
           integrations.semanticSearch.dailyRecordBytes = value * 1000;
-          await ctx.save("Embedding daily budget saved.");
+          await ctx.save("Embedding daily limit saved.");
         },
         { max: INTEGRATION_BUDGET_CEILINGS.semanticSearch.dailyRecordBytes / 1000 }
       ),
@@ -1032,7 +1033,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           requests: usage.embedding.requests,
           records: usage.embedding.records,
           bytes: ctx.formatBytes(usage.embedding.bytes),
-          limit: usage.embedding.dailyLimitBytes > 0 ? ctx.formatBytes(usage.embedding.dailyLimitBytes) : ctx.t("blocked (budget is 0)")
+          limit: usage.embedding.dailyLimitBytes > 0 ? ctx.formatBytes(usage.embedding.dailyLimitBytes) : ctx.t("off (limit is 0)")
         })
       )
     );
@@ -1158,10 +1159,9 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                 ctx.el(
                   "span",
                   "av-row-label",
-                  ctx.localizedCopy("@{handle} · {id} · score {score}", {
+                  ctx.localizedCopy("@{handle} · {percent}% match", {
                     handle: hit.handle ?? "anon",
-                    id: hit.tweetId ?? ctx.t("unknown"),
-                    score: hit.score.toFixed(3)
+                    percent: Math.round(Math.max(0, Math.min(1, hit.score)) * 100)
                   })
                 ),
                 ctx.el("span", "av-row-description", hit.text.slice(0, 200))

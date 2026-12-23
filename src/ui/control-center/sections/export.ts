@@ -1,4 +1,5 @@
 import type { AviarySettings } from "../../../platform/settings.ts";
+import { jobErrorNote, jobStatusName } from "../job-names.ts";
 import type { PanelContext } from "../panel-context.ts";
 
 /** File format names read the same in every language, except where one is a plain word. */
@@ -267,10 +268,10 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
         ctx.dataRow(
           "Export job",
           `${ctx.localizedCopy("{status} · {records} records · {surface}", {
-            status: job.status,
+            status: jobStatusName(ctx.t, job.status),
             records: job.recordCount,
             surface: job.surface
-          })}${job.error ? ` · ${job.error}` : ""}`
+          })}${jobErrorNote(ctx.t, job.error)}`
         )
       );
       if (job.status === "running" && ctx.options.pauseExportJob) {
