@@ -96,7 +96,7 @@ export function buildPresetRows(ctx: PanelContext): HTMLElement[] {
           const entry = ctx.options.listLocales?.().find((locale) => locale.code === value);
           await ctx.saveCopy("Language set to {locale}.", { locale: entry?.label ?? value });
         },
-        "The language of this panel. Arabic and Hebrew read right to left.",
+        "The language of this panel and of the buttons and messages Aviary adds to X.",
         false
       )
     );

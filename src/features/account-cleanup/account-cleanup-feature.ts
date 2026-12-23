@@ -1,5 +1,6 @@
 import type { FeatureContext, FeatureModule, FeatureStatus } from "../registry.ts";
 import { AccountCleanupRunner, archiveCleanupTarget, type AccountCleanupRunnerEvent } from "./runner.ts";
+import { ft } from "../core/feature-i18n.ts";
 import { BookmarkStore } from "../library/bookmarks.ts";
 import { getBookmarkStore } from "../library/bookmarks-feature.ts";
 import {
@@ -36,7 +37,8 @@ class AccountCleanupController {
     this.#runner = new AccountCleanupRunner({
       storage: ctx.storage,
       dependencies: {
-        captureBeforeDelete: (target) => archiveCleanupTarget(getBookmarkStore() ?? fallbackBookmarks, target)
+        captureBeforeDelete: (target) =>
+          archiveCleanupTarget(getBookmarkStore() ?? fallbackBookmarks, target, ft(ctx, "Deleted by cleanup"))
       },
       onEvent: (event) => this.#handleEvent(event)
     });

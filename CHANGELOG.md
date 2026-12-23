@@ -37,6 +37,7 @@
 - **"Copy links" is now "Copy media links".** In Japanese, Korean and Chinese it had the same name as the separate "Copy link" button beside it.
 - **Connection errors tell you what to do.** When your AI provider, Bluesky, Mastodon or Aria2 turns a request down, you get a sentence in your language, like "Your key or password was refused. Check it in Connections." It used to be "HTTP 401". If a thread stopped partway, it says how much already went out.
 - **A filter rule with a mistake says so.** The line number and a fix show right under the box, in your language, even while filters are off. It used to say "saved" and then never match anything.
+- **The image card speaks your language.** The words around a post on a Card picture ("Photo", "Quoted post") used to be English for everyone. A photo without a description no longer prints a line saying so, and Arabic and Hebrew cards read from the right.
 - **Settings fit a phone.** The panel fills a small screen, each switch stays beside its label, and long lists of buttons wrap instead of squeezing the text. Between a phone and a full window, fields keep their button on the same line.
 - **Buttons rest when there's nothing to do.** Clear, retry, resume and undo buttons are off until they'd change something, so an empty list doesn't offer to clear itself.
 - **A shorter extension options page.** Each permission says what it's for in a sentence, and the troubleshooting tools sit apart from the permissions.
@@ -106,6 +107,9 @@
 - **AI answers work on metered plans.** Some services refuse a request because its answer limit is over your credit or your tokens per minute. Aviary now asks once more for a shorter answer, as it already did for smaller models.
 - **Two open tabs no longer undo each other's saves.** With the disk nearly full, a save can wait its turn. If another X tab saved in the meantime, the waiting posts, bookmarks or notes could be dropped for good. Every tab now counts what the others still have waiting before it writes.
 - **The userscript no longer takes a failed read for an empty library.** If your userscript manager couldn't answer for a moment, the next save could start your library over. Aviary waits for a read that works, as the extension already did.
+- **Reading hours say what they do.** Focus mode covers the timeline outside your reading hours, but the two time settings described it the other way round. The panel also shows the hours the way your language writes them, such as 9:00 AM.
+- **The storage list uses names you know.** "Largest collections" listed internal names like `aviary.library.bookmarks.v1`. It now says Saved posts, Captured posts, X archive and so on, with the small leftovers added up at the end.
+- **The cleanup folder is named in your language.** Copies kept before a deletion went to a folder with an English name, whatever language Aviary was in.
 
 ## 1.54.3 (2026-12-22)
 

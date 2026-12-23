@@ -215,6 +215,67 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
     assert.equal(out.menuOpen, true);
     assert.equal(out.triggerAfterDestroy, false);
     assert.equal(out.menuAfterDestroy, false);
+
+    const words = await page.evaluate(() => {
+      const { extractPostCardFromArticle, renderPostCardCanvas, postCardFeature, DEFAULT_SETTINGS, cloneSettings } =
+        window.PostCardTest;
+      const drawn = [];
+      const fillText = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, ...rest) {
+        drawn.push({ text: text.replace(/[^\S ]|\p{Cf}/gu, ""), side: this.textAlign, x });
+        return fillText.call(this, text, x, ...rest);
+      };
+      const draw = (card) => {
+        drawn.length = 0;
+        const canvas = renderPostCardCanvas(card);
+        return { lines: drawn.splice(0), height: canvas.height / 2 };
+      };
+      const card = extractPostCardFromArticle(document.querySelector('article[data-testid="tweet"]'));
+      const bare = { ...card, text: "", media: [{ ...card.media[0], altText: "" }, { kind: "video", ownership: "card", ownerHandle: null, altText: "" }] };
+      const labels = { photo: "صورة", video: "فيديو", quoted: "منشور مقتبس", linkPreview: "معاينة رابط", noText: "هذا المنشور بلا نص." };
+      const settings = cloneSettings(DEFAULT_SETTINGS);
+      settings.media.postCardButton = true;
+      settings.i18n.locale = "de";
+      const ctx = { settings, diagnostics: { info() {}, warn() {}, error() {} } };
+      postCardFeature.init(ctx);
+      document.querySelector("[data-av-card-trigger]").click();
+      drawn.length = 0;
+      document.querySelector(".av-card-menu button").click();
+      const german = { lines: drawn.splice(0) };
+      postCardFeature.destroy(ctx);
+      const result = {
+        german,
+        described: draw(card),
+        bare: draw(bare),
+        plain: draw({ ...bare, media: [] }),
+        arabic: draw({ ...bare, labels })
+      };
+      CanvasRenderingContext2D.prototype.fillText = fillText;
+      return result;
+    });
+    const texts = (card) => card.lines.map((line) => line.text);
+    assert.deepEqual(texts(words.described).slice(-6), [
+      "Photo · @alice",
+      "Sunset ridge above coastal fog",
+      "Quoted post · Photo · @bob",
+      "Quoted bar chart",
+      "https://x.com/alice/status/1900000000000000020",
+      "Aviary"
+    ]);
+    assert.deepEqual(
+      texts(words.german).filter((text) => text.includes(" · @") && !text.startsWith("@")),
+      ["Foto · @alice", "Zitierter Beitrag · Foto · @bob"],
+      "a copied card speaks the language Aviary is set to"
+    );
+    assert.deepEqual(
+      texts(words.bare).slice(2),
+      ["This post has no text.", "Photo · @alice", "Link preview · Video", "https://x.com/alice/status/1900000000000000020", "Aviary"],
+      "a picture nobody described says nothing about it"
+    );
+    assert.equal(words.bare.height - words.plain.height, 16 + 40 + 10 + 40, "the card is as tall as what it draws");
+    assert.deepEqual(texts(words.arabic).slice(2, 5), ["هذا المنشور بلا نص.", "صورة · @alice", "معاينة رابط · فيديو"]);
+    assert.deepEqual(words.arabic.lines.slice(2, 5).map((line) => line.side), ["right", "right", "right"]);
+    assert.ok(words.arabic.lines[3].x > words.bare.lines[3].x + 400, "Arabic starts from the right edge");
   } finally {
     await browser.close();
   }

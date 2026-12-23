@@ -437,8 +437,8 @@ Every control Aviary offers, by Control Center page. 177 controls across 15 page
 | Show the marker on | The feeds that remember your place. |
 | Open posts from the reply icon only | On X, a click anywhere on a post opens it. With this on, only the reply icon does. Links, buttons, media and quoted posts keep working. |
 | Focus mode | Outside the hours below, a calm panel covers the timeline. The menus still work, and one click lets you through for five minutes. |
-| Reading hours start | When Focus mode starts. |
-| Reading hours end | When it stops. An end earlier than the start runs past midnight. |
+| Reading hours start | When the timeline opens. |
+| Reading hours end | When Focus mode covers it again. A time earlier than the start means the next morning. |
 | Stop the timeline after | How many posts to show before a button asks if you want more. 0 leaves X's endless scroll alone. |
 | Writer mode | Fades everything but the composer while you write. Click away and it all comes back. |
 | Hide navigation items | Pick the links you don't want in X's left menu. |

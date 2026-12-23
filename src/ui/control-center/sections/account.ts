@@ -258,7 +258,7 @@ function archiveBeforeDeleteRow(ctx: PanelContext, disabled: boolean): HTMLEleme
   return cleanupToggleRow(
     ctx,
     "Save a local copy before deleting",
-    "Stores each post or reply in Saved posts under Deleted by cleanup before clicking Delete. If saving fails, that post is skipped.",
+    "Copies each post or reply to Saved posts, in the folder Deleted by cleanup, before deleting it. A post that can't be copied isn't deleted.",
     ctx.state.accountCleanupArchiveBeforeDelete,
     disabled,
     (checked) => {

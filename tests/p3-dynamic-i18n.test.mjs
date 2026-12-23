@@ -54,7 +54,7 @@ test("P3 i18n: Static Archive localizes dynamic counts, RSS fallback, subtitle f
   const esFeed = esFiles.get("feed.xml");
 
   assert.match(esIndex, /1 publicación/);
-  assert.match(esIndex, /1 omitidas por la configuración de audiencia/);
+  assert.match(esIndex, /Omitidas por la configuración de audiencia: 1/);
   assert.match(esIndex, /Exportado el 21 dic 2026/);
   assert.match(esPost, /En respuesta a foo\$&amp;bar, que no está en este archivo\./);
   assert.doesNotMatch(esPost, /\{id\}/);

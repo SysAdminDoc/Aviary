@@ -19,7 +19,8 @@ import {
   canCopyPngToClipboard,
   copyPostCardInGesture,
   downloadPostCardPng,
-  extractPostCardFromArticle
+  extractPostCardFromArticle,
+  type PostCardInput
 } from "./post-card.ts";
 
 const FEATURE_ID = "media.postCard";
@@ -31,6 +32,20 @@ let openMenuTrigger: HTMLButtonElement | undefined;
 let openMenuDismissCleanup: (() => void) | undefined;
 let suppressNextClickTrigger: HTMLButtonElement | undefined;
 let lifecycleGeneration = 0;
+
+/** The post as a card, with the words around it in the reader's language. */
+function readCard(ctx: FeatureContext, article: Element, theme: "dark" | "light"): PostCardInput {
+  return {
+    ...extractPostCardFromArticle(article, theme),
+    labels: {
+      photo: ft(ctx, "Photo"),
+      video: ft(ctx, "Video"),
+      quoted: ft(ctx, "Quoted post"),
+      linkPreview: ft(ctx, "Link preview"),
+      noText: ft(ctx, "This post has no text.")
+    }
+  };
+}
 
 export const postCardFeature: FeatureModule = {
   id: FEATURE_ID,
@@ -198,7 +213,7 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   copyBtn.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    const cardInput = extractPostCardFromArticle(article, theme);
+    const cardInput = readCard(ctx, article, theme);
     // Start clipboard write synchronously inside the click gesture for Chrome 107+.
     const copyPromise = copyPostCardInGesture(cardInput);
     trigger.setAttribute("aria-busy", "true");
@@ -234,7 +249,7 @@ function openCardMenu(ctx: FeatureContext, article: Element, trigger: HTMLButton
   downloadBtn.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    const cardInput = extractPostCardFromArticle(article, theme);
+    const cardInput = readCard(ctx, article, theme);
     trigger.setAttribute("aria-busy", "true");
     closeOpenMenu(true);
     void downloadPostCardPng(cardInput)

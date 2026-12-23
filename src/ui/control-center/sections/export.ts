@@ -276,7 +276,7 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
       rows.push(
         ctx.emptyRow(
           "No export jobs yet",
-          "Turn Capture on, scroll a timeline, then export. Jobs and their records appear here."
+          "Turn on Capture visible posts, scroll a timeline, then export. Jobs and their records appear here."
         )
       );
     }

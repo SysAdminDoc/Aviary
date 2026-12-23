@@ -117,10 +117,22 @@ function scheduleRecheck(ctx: FeatureContext): void {
   timer = setInterval(() => applyFocusMode(ctx), 30_000);
 }
 
+/** "9:00 AM" or "09:00", whichever the reader's language uses. */
+function formatClock(value: string, locale: string): string {
+  const minutes = parseTime(value);
+  if (minutes === null) return value;
+  return new Intl.DateTimeFormat(locale === "auto" ? undefined : locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC"
+  }).format(minutes * 60_000);
+}
+
 function formatFocusWindow(ctx: FeatureContext): string {
+  const { locale } = ctx.settings.i18n;
   return ft(ctx, "{start} to {end}")
-    .replace("{start}", () => ctx.settings.layout.focusStart)
-    .replace("{end}", () => ctx.settings.layout.focusEnd);
+    .replace("{start}", () => formatClock(ctx.settings.layout.focusStart, locale))
+    .replace("{end}", () => formatClock(ctx.settings.layout.focusEnd, locale));
 }
 
 function showPanel(ctx: FeatureContext): void {

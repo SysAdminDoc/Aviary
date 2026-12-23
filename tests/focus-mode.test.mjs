@@ -91,6 +91,34 @@ test("only real 24-hour times parse", () => {
   }
 });
 
+test("the reading hours on the panel are written the way the reader's language writes a time", async () => {
+  // Hours on the other side of noon from now, so the panel is always up.
+  const morning = new Date().getHours() < 12;
+  const [focusStart, focusEnd] = morning ? ["13:05", "14:30"] : ["01:05", "02:30"];
+  const hoursIn = (locale) =>
+    page.evaluate(
+      ({ locale, focusStart, focusEnd }) => {
+        AviaryFocus.resetFocusModeState();
+        const ctx = {
+          settings: AviaryFocus.normalizeSettings({
+            i18n: { locale },
+            layout: { focusMode: true, focusStart, focusEnd }
+          }),
+          route: { href: "https://x.com/home", path: "/home", surface: "home" },
+          diagnostics: { info() {}, warn() {}, error() {} }
+        };
+        AviaryFocus.focusModeFeature.init(ctx);
+        const text = document.getElementById("av-focus-mode").shadowRoot.querySelector(".window").textContent;
+        AviaryFocus.focusModeFeature.destroy(ctx);
+        return text;
+      },
+      { locale, focusStart, focusEnd }
+    );
+
+  assert.equal((await hoursIn("en")).replace(/\s/g, " "), morning ? "1:05 PM to 2:30 PM" : "1:05 AM to 2:30 AM");
+  assert.match(await hoursIn("de"), morning ? /^13:05 .+ 14:30$/ : /^0?1:05 .+ 0?2:30$/);
+});
+
 test("an unreadable window falls back rather than locking anyone out", () => {
   const settings = mod.normalizeSettings({
     layout: { focusMode: true, focusStart: "nonsense", focusEnd: "25:99" }

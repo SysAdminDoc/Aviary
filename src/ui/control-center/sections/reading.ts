@@ -569,7 +569,7 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
       (() => {
         const startRow = ctx.textInputRow(
           "Reading hours start",
-          "When Focus mode starts.",
+          "When the timeline opens.",
           ctx.options.settings.layout.focusStart,
           async (value) => {
             ctx.options.settings.layout.focusStart = value;
@@ -592,7 +592,7 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
       (() => {
         const endRow = ctx.textInputRow(
           "Reading hours end",
-          "When it stops. An end earlier than the start runs past midnight.",
+          "When Focus mode covers it again. A time earlier than the start means the next morning.",
           ctx.options.settings.layout.focusEnd,
           async (value) => {
             ctx.options.settings.layout.focusEnd = value;

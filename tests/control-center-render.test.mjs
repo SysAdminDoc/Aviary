@@ -455,8 +455,12 @@ test("Library storage reports what was measured, and says so when nothing was", 
     libraryStorage: {
       totalBytes: 1_500_000,
       collections: [
-        { key: "aviary.library.bookmarks.v1", bytes: 1_200_000, records: 42 },
-        { key: "aviary.media.history.v1", bytes: 300_000, records: 7 }
+        { key: "aviary.library.bookmarks.v1", bytes: 1_000_000, records: 42 },
+        { key: "aviary.queryIds.v1", bytes: 150_000, records: 1 },
+        { key: "aviary.archive.library.v1", bytes: 120_000, records: 7 },
+        { key: "aviary.archive.import.source.a.chunk.0.v1", bytes: 110_000, records: 7 },
+        { key: "aviary.media.history.v1", bytes: 100_000, records: 7 },
+        { key: "aviary.library.vanishedIndex.v1", bytes: 20_000, records: 1 }
       ],
       usageDetails: { indexedDB: 1_800_000 }
     }
@@ -464,13 +468,14 @@ test("Library storage reports what was measured, and says so when nothing was", 
   await openSection("library");
   const total = await rowValue("Library storage");
   assert.match(total, /1\.5 MB/, "the measured total, formatted by the panel's own byte formatter");
-  assert.match(total, /2 collections/);
+  assert.match(total, /6 collections/);
   const largest = await rowValue("Largest collections");
-  assert.match(largest, /aviary\.library\.bookmarks\.v1/, "the heaviest store is named");
-  assert.ok(
-    largest.indexOf("aviary.library.bookmarks.v1") < largest.indexOf("aviary.media.history.v1"),
-    "and named first, or the list does not help anyone decide"
+  assert.match(
+    largest,
+    /Saved posts: 1(\.0)? MB · X archive: 230(\.0)? KB · Download history: 100(\.0)? KB · Everything else: 170(\.0)? KB/,
+    "largest first, by the names the panel uses, with the archive's parts as one and the unnamed last"
   );
+  assert.doesNotMatch(largest, /aviary\./, "a storage key means nothing to a reader");
   const browserSplit = await rowValue("Browser storage report");
   assert.match(browserSplit, /Database: 1\.8 MB/, "the browser's own split is shown where it exists");
 

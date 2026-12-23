@@ -16,6 +16,23 @@ export interface PostCardMediaItem {
   altText: string;
 }
 
+/** The words drawn on a card besides the post's own. */
+export interface PostCardLabels {
+  photo: string;
+  video: string;
+  quoted: string;
+  linkPreview: string;
+  noText: string;
+}
+
+const ENGLISH_LABELS: PostCardLabels = {
+  photo: "Photo",
+  video: "Video",
+  quoted: "Quoted post",
+  linkPreview: "Link preview",
+  noText: "This post has no text."
+};
+
 export interface PostCardInput {
   tweetId: string | null;
   displayName: string;
@@ -26,6 +43,7 @@ export interface PostCardInput {
   media: PostCardMediaItem[];
   theme?: "dark" | "light";
   width?: number;
+  labels?: PostCardLabels;
 }
 
 export interface PostCardCopyResult {
@@ -320,15 +338,14 @@ function wrapLines(
   return lines;
 }
 
-function formatOwnershipBadge(item: PostCardMediaItem): string {
-  const kindLabel = item.kind === "video" ? "Video" : "Photo";
-  if (item.ownership === "quote") {
-    return item.ownerHandle ? `Quoted ${kindLabel} (@${item.ownerHandle})` : `Quoted ${kindLabel}`;
-  }
-  if (item.ownership === "card") {
-    return `Link preview (${kindLabel})`;
-  }
-  return item.ownerHandle ? `Original ${kindLabel} (@${item.ownerHandle})` : `Original ${kindLabel}`;
+/** "Photo · @alice", "Quoted post · Video · @bob" or "Link preview · Photo". */
+function mediaHeading(item: PostCardMediaItem, labels: PostCardLabels): string {
+  const parts = [item.kind === "video" ? labels.video : labels.photo];
+  if (item.ownership === "quote") parts.unshift(labels.quoted);
+  if (item.ownership === "card") parts.unshift(labels.linkPreview);
+  // Isolated, or right-to-left text around the handle moves its @ to the far side.
+  if (item.ownership !== "card" && item.ownerHandle) parts.push(`\u2066@${item.ownerHandle}\u2069`);
+  return parts.join(" · ");
 }
 
 function fitTextWithEllipsis(
@@ -357,6 +374,9 @@ function appendTruncationEllipsis(
   return fitTextWithEllipsis(ctx, trimmed, maxWidth);
 }
 
+/** Space between two media boxes. */
+const MEDIA_GAP = 10;
+
 const RTL_CHAR_RE = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
 
 function drawRoundedRect(
@@ -380,6 +400,28 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+/** Draws lines from the side their language starts on, and returns the baseline after the last one. */
+function drawLines(
+  ctx: CanvasRenderingContext2D,
+  lines: string[],
+  x: number,
+  baseline: number,
+  width: number,
+  lineHeight: number
+): number {
+  const rtl = RTL_CHAR_RE.test(lines.join(" "));
+  ctx.save();
+  ctx.direction = rtl ? "rtl" : "ltr";
+  ctx.textAlign = rtl ? "right" : "left";
+  let y = baseline;
+  for (const line of lines) {
+    ctx.fillText(line, rtl ? x + width : x, y, width);
+    y += lineHeight;
+  }
+  ctx.restore();
+  return y;
+}
+
 /**
  * Renders a deterministic, local, high-DPI post card onto a `<canvas>` carrying explicit author,
  * timestamp, permalink, media ownership, and ALT text with zero remote fetches.
@@ -389,6 +431,7 @@ export function renderPostCardCanvas(
   documentObject: Document = document
 ): HTMLCanvasElement {
   const palette = CARD_PALETTES[input.theme === "light" ? "light" : "dark"];
+  const labels = input.labels ?? ENGLISH_LABELS;
   const width = Math.max(480, Math.min(1200, Math.trunc(input.width ?? 680)));
   const scale = 2;
   const outerPad = 24;
@@ -401,7 +444,8 @@ export function renderPostCardCanvas(
   if (!mctx) throw new Error("2D canvas context unavailable");
 
   mctx.font = `400 18px ${fontStack}`;
-  const bodyText = input.text.trim() || "(no post text)";
+  const postText = input.text.trim();
+  const bodyText = postText || labels.noText;
   const allBodyLines = wrapLines(mctx, bodyText, innerWidth);
   const bodyLines = allBodyLines.slice(0, 28);
   if (allBodyLines.length > 28 && bodyLines.length > 0) {
@@ -410,14 +454,13 @@ export function renderPostCardCanvas(
 
   mctx.font = `400 13px ${fontStack}`;
   const mediaBlocks = input.media.slice(0, 6).map((item) => {
-    const header = formatOwnershipBadge(item);
-    const altLabel = item.altText ? `ALT: ${item.altText}` : "ALT: No alt text provided";
-    const allAltLines = wrapLines(mctx, altLabel, innerWidth - 28);
+    const header = mediaHeading(item, labels);
+    const allAltLines = item.altText ? wrapLines(mctx, item.altText, innerWidth - 28) : [];
     const altLines = allAltLines.slice(0, 6);
     if (allAltLines.length > 6 && altLines.length > 0) {
       altLines[altLines.length - 1] = appendTruncationEllipsis(mctx, altLines[altLines.length - 1]!, innerWidth - 28);
     }
-    const blockHeight = 16 + 18 + 6 + altLines.length * 18 + 14;
+    const blockHeight = altLines.length > 0 ? 44 + altLines.length * 18 : 40;
     return { header, altLines, blockHeight };
   });
 
@@ -435,10 +478,11 @@ export function renderPostCardCanvas(
   if (mediaBlocks.length > 0) {
     y += 16;
     for (const block of mediaBlocks) {
-      y += block.blockHeight + 10;
+      y += block.blockHeight;
     }
+    y += (mediaBlocks.length - 1) * MEDIA_GAP;
   }
-  const footerHeight = 20 + (permalinkLines.length > 0 ? permalinkLines.length * 17 + 8 : 0) + 18;
+  const footerHeight = 18 + (permalinkLines.length > 0 ? permalinkLines.length * 17 + 6 : 0) + 12;
   y += 16 + footerHeight + cardPad + outerPad;
   const height = Math.max(240, y);
 
@@ -461,7 +505,7 @@ export function renderPostCardCanvas(
   const cardY = outerPad;
   const cardW = width - outerPad * 2;
   const cardH = height - outerPad * 2;
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 16);
+  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 12);
   ctx.fillStyle = palette.surface;
   ctx.fill();
   ctx.strokeStyle = palette.border;
@@ -482,24 +526,15 @@ export function renderPostCardCanvas(
   ctx.fillText(fitTextWithEllipsis(ctx, metaLine, innerWidth), contentX, cursorY + 40, innerWidth);
   cursorY += headerHeight + 14;
 
-  // Post body (auto-detect RTL direction for Arabic/Hebrew posts)
-  const isRtlBody = RTL_CHAR_RE.test(bodyText);
-  ctx.save();
-  ctx.direction = isRtlBody ? "rtl" : "ltr";
-  ctx.textAlign = isRtlBody ? "right" : "left";
-  const bodyAnchorX = isRtlBody ? contentX + innerWidth : contentX;
-  ctx.fillStyle = palette.text;
+  ctx.fillStyle = postText ? palette.text : palette.muted;
   ctx.font = `400 18px ${fontStack}`;
-  for (const line of bodyLines) {
-    ctx.fillText(line, bodyAnchorX, cursorY + 18, innerWidth);
-    cursorY += 26;
-  }
-  ctx.restore();
+  cursorY = drawLines(ctx, bodyLines, contentX, cursorY + 18, innerWidth, 26) - 18;
 
-  // Media ownership + ALT blocks
+  // Whose media it is, and its description when the author wrote one
   if (mediaBlocks.length > 0) {
     cursorY += 16;
-    for (const block of mediaBlocks) {
+    for (const [index, block] of mediaBlocks.entries()) {
+      if (index > 0) cursorY += MEDIA_GAP;
       drawRoundedRect(ctx, contentX, cursorY, innerWidth, block.blockHeight, 10);
       ctx.fillStyle = palette.badgeBg;
       ctx.fill();
@@ -509,21 +544,13 @@ export function renderPostCardCanvas(
 
       ctx.fillStyle = palette.accent;
       ctx.font = `700 13px ${fontStack}`;
-      ctx.fillText(
-        fitTextWithEllipsis(ctx, block.header, innerWidth - 28),
-        contentX + 14,
-        cursorY + 24,
-        innerWidth - 28
-      );
+      const heading = fitTextWithEllipsis(ctx, block.header, innerWidth - 28);
+      drawLines(ctx, [heading], contentX + 14, cursorY + 25, innerWidth - 28, 18);
 
       ctx.fillStyle = palette.text;
       ctx.font = `400 13px ${fontStack}`;
-      let altY = cursorY + 46;
-      for (const line of block.altLines) {
-        ctx.fillText(line, contentX + 14, altY, innerWidth - 28);
-        altY += 18;
-      }
-      cursorY += block.blockHeight + 10;
+      drawLines(ctx, block.altLines, contentX + 14, cursorY + 46, innerWidth - 28, 18);
+      cursorY += block.blockHeight;
     }
   }
 
@@ -549,7 +576,7 @@ export function renderPostCardCanvas(
 
   ctx.fillStyle = palette.muted;
   ctx.font = `600 11px ${fontStack}`;
-  ctx.fillText("Aviary local post card", contentX, cursorY + 12);
+  ctx.fillText("Aviary", contentX, cursorY + 12);
 
   return canvas;
 }

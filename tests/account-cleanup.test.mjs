@@ -1198,6 +1198,11 @@ test("archive-before-delete captures posts tagged Deleted by cleanup before clic
   assert.ok(archived, "deleted post must be saved in the local library");
   assert.ok(archived.tags.includes("deleted-by-cleanup"));
   assert.equal(archived.folder, "Deleted by cleanup");
+  const article = { category: "posts", kind: "delete", article: {}, control: {}, author: "alice", id: "1003" };
+  await source.archiveCleanupTarget(savedStore, article, "Eliminadas en la limpieza");
+  assert.equal(savedStore.findByTweetId("1003").folder, "Eliminadas en la limpieza", "named in the reader's language");
+  await source.archiveCleanupTarget(savedStore, article, "Deleted by cleanup");
+  assert.equal(savedStore.findByTweetId("1003").folder, "Eliminadas en la limpieza", "a copy stays in its folder");
   assert.equal(archived.url, "https://x.com/alice/status/1001");
   assert.equal(savedStore.findByTweetId("1002"), null);
 });

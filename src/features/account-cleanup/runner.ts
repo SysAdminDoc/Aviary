@@ -1452,7 +1452,8 @@ function commandResult(ok: boolean, reason: string | undefined): AccountCleanupC
 
 export async function archiveCleanupTarget(
   store: BookmarkStore,
-  target: AccountCleanupTarget
+  target: AccountCleanupTarget,
+  folder = "Deleted by cleanup"
 ): Promise<CleanupCopyResult> {
   const record = extractAccountCleanupRecord(target);
   await store.load();
@@ -1469,7 +1470,7 @@ export async function archiveCleanupTarget(
     handle: record.handle,
     text: record.text,
     url: record.permalink,
-    folder: existing?.folder ?? "Deleted by cleanup",
+    folder: existing?.folder ?? folder,
     tags: [...new Set([...(existing?.tags ?? []), CLEANUP_COPY_TAG])],
     notes: mergedNotes
   });

@@ -1103,16 +1103,12 @@ function libraryStorageRows(ctx: PanelContext): HTMLElement[] {
     )
   ];
 
-  // One row, with the store names as data in its value. A store key is an identifier, not copy,
-  // and passing one as a row label puts it in the translation manifest and then demands eight
-  // translations of `aviary.library.bookmarks.v1`.
   if (breakdown.collections.length > 0) {
     rows.push(
       ctx.dataRow(
         "Largest collections",
-        breakdown.collections
-          .slice(0, 8)
-          .map((entry) => `${entry.key} ${ctx.formatBytes(entry.bytes)}`)
+        namedCollections(ctx, breakdown.collections)
+          .map(([name, bytes]) => `${name}: ${ctx.formatBytes(bytes)}`)
           .join(" · ")
       )
     );
@@ -1135,6 +1131,50 @@ function libraryStorageRows(ctx: PanelContext): HTMLElement[] {
 }
 
 /** Chromium names its storage types after the APIs behind them. */
+/** What a stored collection holds, or null for Aviary's own small records. */
+function collectionName(ctx: PanelContext, key: string): string | null {
+  switch (key.split(".")[1]) {
+    case "library":
+      return key.startsWith("aviary.library.bookmarks.") ? ctx.t("Saved posts") : null;
+    case "export":
+      return ctx.t("Captured posts");
+    case "archive":
+      return ctx.t("X archive");
+    case "media":
+      return key.startsWith("aviary.media.history.") ? ctx.t("Download history") : null;
+    case "catchUp":
+      return ctx.t("Catch up");
+    case "hiddenPosts":
+      return ctx.t("Hidden posts");
+    case "seenPosts":
+      return ctx.t("Seen posts");
+    case "semanticIndex":
+      return ctx.t("Semantic search");
+    case "snapshots":
+      return ctx.t("Follower snapshots");
+    case "userNotes":
+      return ctx.t("Notes");
+    default:
+      return null;
+  }
+}
+
+/** Collections by the names the panel uses, largest first, with everything unnamed in one entry. */
+function namedCollections(
+  ctx: PanelContext,
+  collections: readonly { key: string; bytes: number }[]
+): [string, number][] {
+  const named = new Map<string, number>();
+  let other = 0;
+  for (const { key, bytes } of collections) {
+    const name = collectionName(ctx, key);
+    if (name) named.set(name, (named.get(name) ?? 0) + bytes);
+    else other += bytes;
+  }
+  const rows = [...named].sort((left, right) => right[1] - left[1]);
+  return other > 0 ? [...rows, [ctx.t("Everything else"), other]] : rows;
+}
+
 function storageTypeName(ctx: PanelContext, name: string): string {
   switch (name) {
     case "indexedDB":
