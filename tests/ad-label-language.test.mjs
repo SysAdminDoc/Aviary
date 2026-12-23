@@ -61,7 +61,7 @@ async function check(lang) {
 }
 
 test("a language with labels reports as covered", async () => {
-  for (const lang of ["en", "es", "fr", "de", "ja", "ko", "pt", "ar", "he"]) {
+  for (const lang of ["en", "es", "fr", "de", "ja", "ko", "pt", "ar", "he", "it", "nl", "tr", "zh", "nb", "ms"]) {
     const result = await check(lang);
     assert.equal(result.supported, true, `${lang} has labels and must report covered`);
   }
@@ -70,11 +70,12 @@ test("a language with labels reports as covered", async () => {
 test("a region subtag does not change the answer", async () => {
   assert.equal((await check("en-GB")).supported, true);
   assert.equal((await check("pt-BR")).supported, true);
-  assert.equal((await check("it-IT")).supported, false);
+  assert.equal((await check("sw-KE")).supported, false);
 });
 
 test("a language with no labels is reported rather than silently unprotected", async () => {
-  for (const lang of ["it", "nl", "tr", "pl", "hi", "th"]) {
+  // X has no interface in these, except Urdu, where "Paid partnership" isn't translated yet.
+  for (const lang of ["sw", "is", "cy", "ur"]) {
     const result = await check(lang);
     assert.equal(result.supported, false, `${lang} has no labels and must say so`);
     assert.equal(result.language, lang);

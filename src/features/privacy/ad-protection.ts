@@ -1,10 +1,12 @@
 import type { FeatureContext, FeatureModule, FeatureStatus } from "../registry.ts";
 import { POST_TIME_SELECTOR } from "../../platform/x-dom-adapter.ts";
+import { AD_LABELS, VIDEO_AD_LINES, endsLikePromotedTrend, hasAdLabels, isPromotedTrendLine } from "./ad-labels.ts";
 
 const STYLE_ID = "av-ad-protection";
 const HIDDEN_ATTRIBUTE = "data-av-ad-hidden";
 const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
 const TREND_SELECTOR = '[data-testid="trend"]';
+const PLACEMENT_SELECTOR = '[data-testid="placementTracking"]';
 const VIDEO_SELECTOR = '[data-testid="videoPlayer"], [data-testid="videoComponent"]';
 const HOUSE_PROMO_SELECTOR = [
   'aside[aria-label="Subscribe to Premium"]',
@@ -14,75 +16,22 @@ const HOUSE_PROMO_SELECTOR = [
   'aside[role="complementary"]:has(a[href*="grok.com"])'
 ].join(", ");
 
-const AD_LABELS = new Set([
-  "Ad",
-  "Promoted",
-  "Sponsored",
-  "Paid partnership",
-  "Anuncio",
-  "Promocionado",
-  "Patrocinado",
-  "Colaboración pagada",
-  "Publicité",
-  "Sponsorisé",
-  "Partenariat rémunéré",
-  "Anzeige",
-  "Gesponsert",
-  "Bezahlte Partnerschaft",
-  "広告",
-  "プロモーション",
-  "タイアップ",
-  "광고",
-  "프로모션",
-  "유료 파트너십",
-  "Anúncio",
-  "Promovido",
-  "Parceria paga",
-  "إعلان",
-  "مُروَّج",
-  "شراكة مدفوعة",
-  "מודעה",
-  "מקודם",
-  "שותפות בתשלום"
-]);
-
-/**
- * The X UI languages whose ad labels are covered above.
- *
- * X ships far more UI languages than this. In an uncovered one, the label test can never match and
- * native sponsored posts are simply not suppressed — silently, which is the failure mode this
- * project keeps finding and fixing. `adLabelLanguageSupported` lets Trust say so out loud instead.
- *
- * Adding a language means adding its exact labels, and those cannot be invented: a guessed string
- * either never matches or matches ordinary prose. See Roadmap_Blocked.md.
- */
-const LABELLED_LANGUAGES = new Set(["en", "es", "fr", "de", "ja", "ko", "pt", "ar", "he"]);
-
 /** The X UI language, from the document element X itself sets. */
 export function documentLanguage(): string {
   const raw = document.documentElement.getAttribute("lang") ?? "";
   return raw.trim().toLowerCase().split("-")[0] ?? "";
 }
 
+/**
+ * In a language without labels the label test can never match and sponsored posts stay, silently.
+ * The settings panel reads this to say so out loud.
+ */
 export function adLabelLanguageSupported(language = documentLanguage()): boolean {
   // An absent lang attribute is not evidence of an unsupported language; do not cry wolf.
-  return language.length === 0 || LABELLED_LANGUAGES.has(language);
+  return language.length === 0 || hasAdLabels(language);
 }
 
-const PROMOTED_TREND_PREFIXES = [
-  "Promoted by",
-  "Sponsored by",
-  "Promocionado por",
-  "Patrocinado por",
-  "Sponsorisé par",
-  "Gesponsert von",
-  "プロモーション",
-  "프로모션",
-  "Promovido por",
-  "مُروَّج بواسطة",
-  "מקודם על ידי"
-];
-
+/** The older client and the countdowns; see VIDEO_AD_LINES for every other language. */
 const VIDEO_AD_MARKERS = [
   /Video will play after ad/i,
   /Skip Ad(?: in \d+ seconds?)?/i,
@@ -245,7 +194,7 @@ function isSponsoredArticle(article: Element): boolean {
   ) {
     return true;
   }
-  const structuralPlacement = article.querySelector('[data-testid="placementTracking"]') !== null;
+  const structuralPlacement = article.querySelector(PLACEMENT_SELECTOR) !== null;
   // X's rewritten client has no `<time>`; the DOM adapter marks the permalink in its place.
   const lacksTimestamp = article.querySelector(POST_TIME_SELECTOR) === null;
   return (structuralPlacement || lacksTimestamp) && containsExactLabel(article, AD_LABELS);
@@ -253,19 +202,32 @@ function isSponsoredArticle(article: Element): boolean {
 
 function isPromotedTrend(trend: Element): boolean {
   const lines = textLines(trend);
-  return lines.some((line) => PROMOTED_TREND_PREFIXES.some((prefix) => line.startsWith(prefix)));
+  if (lines.some(isPromotedTrendLine)) return true;
+  const last = lines.at(-1);
+  return (
+    last !== undefined &&
+    lines.length > 1 &&
+    endsLikePromotedTrend(last) &&
+    (trend.closest(PLACEMENT_SELECTOR) !== null || trend.querySelector(PLACEMENT_SELECTOR) !== null)
+  );
 }
 
+/** What someone wrote never counts: a post can say nothing but "Ad". */
 function containsExactLabel(root: Element, labels: ReadonlySet<string>): boolean {
-  if (labels.has((root.textContent ?? "").trim())) return true;
   for (const node of Array.from(root.querySelectorAll("span, div"))) {
-    if (labels.has((node.textContent ?? "").trim())) return true;
+    if (labels.has(squash(node.textContent ?? "")) && !node.closest('[data-testid="tweetText"]')) return true;
   }
   return false;
 }
 
+function squash(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function containsVideoAdMarker(video: Element): boolean {
-  return textLines(video).some((line) => VIDEO_AD_MARKERS.some((pattern) => pattern.test(line)));
+  return textLines(video).some(
+    (line) => VIDEO_AD_LINES.has(line) || VIDEO_AD_MARKERS.some((pattern) => pattern.test(line))
+  );
 }
 
 function textLines(root: Element): string[] {

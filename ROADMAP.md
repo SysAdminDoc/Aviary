@@ -57,7 +57,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - `F342`, `F115`, `F139` (old media layout through feature switches): the evidence now conflicts. The switches are gone from the new client in one tester's report (`QuantumDeus/x-media-grid-restore#2`), while two December 2026 projects report one switch still working. Test both clients in one signed-in session before writing any code.
 - `F367` (Following on Recent): Control Panel for Twitter now clicks X's own "Recent" menu item, so no request needs to change.
 - Hide "More From This Author": Control Panel for Twitter matches the block by its `/i/user/` "See more" link (`#904`).
-- `F132` (ad labels in more languages): X publishes its own translations, so no live captures are needed. Replaced by `F466`.
 - `F374` (ad request matcher): X's code sends signed-in requests to `x.com/i/api/…`, which the matcher covers. Only a live check is left.
 - Detect X's ad-blocker warning: X's code has a "client events are blocked" state and an ad-blocker notice with its own icon. Aviary now looks for it; seeing the real one is still owed.
 - `F439` (Firefox consent): required for new add-ons since 2025-11-03, not yet for updates to existing ones. Changing the add-on ID leaves every current library behind, see `F473`.
@@ -67,13 +66,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 ### P0
 
 ### P1
-
-- [ ] P1 — F466: Match ads using X's own wording
-  Why: In six of the nine languages Aviary says it covers, X's exact ad, promoted or partnership label isn't in the list, so ads can stay visible.
-  Evidence: X's published translations use "Publicités" (French), "الإعلان" (Arabic), "프로모션 중" (Korean), "מקוּדם" (Hebrew), "Gesponserte Partnerschaft" (German) and "有料パートナーシップ" (Japanese). `AD_LABELS` in `ad-protection.ts` needs an exact match and has none of these.
-  Touches: `ad-protection.ts`, the covered-language list, the ad test samples.
-  Acceptance: For each covered language, X's strings for Ad, Promoted and Paid partnership are matched and existing labels stay. Languages whose three strings are taken from X's catalogs are added to the covered list. Ordinary sentences containing those words don't match.
-  Complexity: S
 
 - [ ] P1 — F467: Write Obsidian exports Obsidian can read
   Why: The file has invalid properties, and only the first post in it could have any, so tags and fields don't work.

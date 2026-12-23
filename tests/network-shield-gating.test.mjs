@@ -223,7 +223,7 @@ test("every language the feature claims to cover really hides a labelled ad in i
 
 test("a language with no label is not claimed as covered", async () => {
   const claims = await page.evaluate(() =>
-    ["zz", "fi", "th", "tr"].map((code) => ({ code, supported: AviaryShield.adLabelLanguageSupported(code) }))
+    ["zz", "sw", "is", "cy"].map((code) => ({ code, supported: AviaryShield.adLabelLanguageSupported(code) }))
   );
   // Reporting protection that does not exist is worse than reporting none; Trust reads this to
   // tell the user whether label-based suppression applies on the page they are looking at.
