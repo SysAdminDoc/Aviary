@@ -997,7 +997,7 @@ function ytDlpFailureToast(
     );
   }
   if (errorText === undefined || isUnreachable(errorText)) return fallback;
-  return explainServiceError(ctx, errorText);
+  return explainServiceError((text) => ft(ctx, text), errorText);
 }
 
 async function waitForYtDlp(

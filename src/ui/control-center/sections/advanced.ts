@@ -538,11 +538,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
           if (result.ok) {
             ctx.setStatus("Aria2 reachable.");
           } else {
-            ctx.setStatusCopy("Couldn't reach Aria2. {error}", { error: explainServiceError(ctx, result.error) });
+            ctx.setStatusCopy("Couldn't reach Aria2. {error}", { error: explainServiceError(ctx.t, result.error) });
           }
         } catch (error) {
           ctx.options.onError("Aria2 connection test failed", error);
-          ctx.setStatusCopy("Couldn't reach Aria2. {error}", { error: explainServiceError(ctx, errorText(error)) });
+          ctx.setStatusCopy("Couldn't reach Aria2. {error}", { error: explainServiceError(ctx.t, errorText(error)) });
         }
       })
     );
@@ -594,7 +594,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                   await refresh();
                 } else {
                   ctx.setStatusCopy("Couldn't cancel that download. {error}", {
-                    error: explainServiceError(ctx, result.error)
+                    error: explainServiceError(ctx.t, result.error)
                   });
                 }
               } catch (error) {
@@ -604,7 +604,7 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
                   // Diagnostic reporting must not create a second rejected action.
                 }
                 ctx.setStatusCopy("Couldn't cancel that download. {error}", {
-                  error: explainServiceError(ctx, errorText(error))
+                  error: explainServiceError(ctx.t, errorText(error))
                 });
               } finally {
                 cancel.disabled = false;
@@ -812,11 +812,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               url: result.url ? ` ${result.url}` : ""
             });
           } else {
-            ctx.setStatusCopy("Couldn't post to Bluesky. {error}", { error: explainServiceError(ctx, result.error) });
+            ctx.setStatusCopy("Couldn't post to Bluesky. {error}", { error: explainServiceError(ctx.t, result.error) });
           }
         } catch (error) {
           ctx.options.onError("Bluesky crosspost failed", error);
-          ctx.setStatusCopy("Couldn't post to Bluesky. {error}", { error: explainServiceError(ctx, errorText(error)) });
+          ctx.setStatusCopy("Couldn't post to Bluesky. {error}", { error: explainServiceError(ctx.t, errorText(error)) });
         }
       })
     );
@@ -830,11 +830,11 @@ export function buildIntegrationRows(ctx: PanelContext): HTMLElement[] {
               url: result.url ? ` ${result.url}` : ""
             });
           } else {
-            ctx.setStatusCopy("Couldn't post to Mastodon. {error}", { error: explainServiceError(ctx, result.error) });
+            ctx.setStatusCopy("Couldn't post to Mastodon. {error}", { error: explainServiceError(ctx.t, result.error) });
           }
         } catch (error) {
           ctx.options.onError("Mastodon crosspost failed", error);
-          ctx.setStatusCopy("Couldn't post to Mastodon. {error}", { error: explainServiceError(ctx, errorText(error)) });
+          ctx.setStatusCopy("Couldn't post to Mastodon. {error}", { error: explainServiceError(ctx.t, errorText(error)) });
         }
       })
     );

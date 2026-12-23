@@ -8,8 +8,7 @@ import { explainServiceError, isUnreachable } from "../src/features/integrations
 import { cloneSettings, DEFAULT_SETTINGS } from "../src/platform/settings.ts";
 
 const realFetch = globalThis.fetch;
-const ctx = { settings: cloneSettings(DEFAULT_SETTINGS) };
-const explain = (raw) => explainServiceError(ctx, raw);
+const explain = (raw) => explainServiceError((text) => text, raw);
 
 /** Every message here comes from the real integration, so rewording one there fails here. */
 const integrations = () => cloneSettings(DEFAULT_SETTINGS).integrations;

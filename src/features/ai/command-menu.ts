@@ -316,7 +316,7 @@ function openMenu(article: Element, trigger: HTMLElement, ctx: FeatureContext): 
         } catch (error) {
           const message = String((error as Error)?.message ?? error);
           ctx.diagnostics.warn("AI provider call failed");
-          showFeatureToast(`${ft(ctx, command.label)}: ${explainServiceError(ctx, message)}`, { owner: FEATURE_ID, tone: "error", ctx });
+          showFeatureToast(`${ft(ctx, command.label)}: ${explainServiceError((text) => ft(ctx, text), message)}`, { owner: FEATURE_ID, tone: "error", ctx });
         } finally {
           aiRequestInFlight = false;
           if (triggerButton) {
@@ -602,7 +602,7 @@ function aiFailure(ctx: FeatureContext, result: AiProviderResponse): string {
     return ft(ctx, "This would go over your AI limit. You can raise it in Connections.");
   }
   if (!result.error) return ft(ctx, "The provider sent back an empty answer. Try again.");
-  return explainServiceError(ctx, result.error);
+  return explainServiceError((text) => ft(ctx, text), result.error);
 }
 
 async function copyToClipboard(text: string): Promise<void> {
