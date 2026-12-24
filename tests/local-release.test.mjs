@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { ensureSigningKey, packCrx3, verifyCrx3 } from "../tools/release-crx.mjs";
+import { ensureSigningKey, packCrx3, packCrx3File, verifyCrx3 } from "../tools/release-crx.mjs";
 import { assertAlignedVersions, hasResumableReleaseState, parseReleaseArgs, selectVerificationScript } from "../tools/release-local.mjs";
 import { missingReleaseReport, reconcileReleaseLedger } from "../tools/release-ledger.mjs";
 import { importSourceModule } from "./helpers/source-import.mjs";
@@ -78,6 +78,22 @@ test("local release CLI makes publishing explicit and supports historical rebuil
   assert.equal(parseReleaseArgs(["--publish", "--version=1.48.0"]).publish, true);
   assert.equal(parseReleaseArgs(["--publish", "--historical", "1.44.1"]).historical, "1.44.1");
   assert.throws(() => parseReleaseArgs(["--unknown"]), /Unknown release option/);
+  assert.equal(parseReleaseArgs(["--publish"]).crx, true);
+  assert.equal(parseReleaseArgs(["--publish", "--no-crx"]).crx, false);
+});
+
+test("a release refuses to sign with a key it would have to make, and makes none", async () => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), "aviary-release-nokey-test-"));
+  try {
+    const keyPath = path.join(temp, "Aviary-selfhost.pem");
+    await assert.rejects(
+      packCrx3File(path.join(temp, "extension.zip"), keyPath, path.join(temp, "extension.crx")),
+      /not found.*--no-crx/
+    );
+    await assert.rejects(access(keyPath), { code: "ENOENT" }, "a missing key is never replaced");
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
 });
 
 test("historical releases use the strongest verification script available at that commit", () => {

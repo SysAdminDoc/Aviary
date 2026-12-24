@@ -62,8 +62,28 @@ export function packCrx3(zipBytes, privateKeyInput) {
   return Buffer.concat([CRX_MAGIC, CRX_VERSION, headerSize, header, zipBytes]);
 }
 
+/**
+ * Load the existing signing key. A release never makes a new one: the key is the extension id, so a
+ * fresh key would hand every CRX install a different extension with empty storage.
+ */
+export async function loadSigningKey(keyPath) {
+  let pem;
+  try {
+    pem = await readFile(keyPath, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      throw new Error(
+        `CRX signing key not found at ${keyPath}. Restore it, or publish with --no-crx to leave the CRX out; ` +
+        "a new key would give CRX installs a different extension id."
+      );
+    }
+    throw new Error(`Cannot load CRX signing key ${keyPath}: ${error.message}`);
+  }
+  return createPrivateKey(pem);
+}
+
 export async function packCrx3File(zipPath, keyPath, outputPath) {
-  const { privateKey } = await ensureSigningKey(keyPath);
+  const privateKey = await loadSigningKey(keyPath);
   const zipBytes = await readFile(zipPath);
   const crxBytes = packCrx3(zipBytes, privateKey);
   await writeFile(outputPath, crxBytes);

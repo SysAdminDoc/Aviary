@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { artifactDigests, sourceFingerprint } from "./build-fingerprint.mjs";
-import { packCrx3File, verifyCrx3 } from "./release-crx.mjs";
+import { loadSigningKey, packCrx3File, verifyCrx3 } from "./release-crx.mjs";
 import {
   buildReleaseLedger,
   compareVersions,
@@ -47,7 +47,8 @@ export function parseReleaseArgs(args) {
     historical: null,
     version: null,
     stateDir: defaultStateDir(),
-    keyPath: defaultKeyPath()
+    keyPath: defaultKeyPath(),
+    crx: true
   };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -73,7 +74,8 @@ export function parseReleaseArgs(args) {
       index += 1;
     } else if (arg.startsWith("--key=")) {
       options.keyPath = path.resolve(validateFlagValue(arg.slice("--key=".length), "--key"));
-    } else if (arg === "--help" || arg === "-h") options.help = true;
+    } else if (arg === "--no-crx") options.crx = false;
+    else if (arg === "--help" || arg === "-h") options.help = true;
     else throw new Error(`Unknown release option: ${arg}`);
   }
   if (options.historical && !/^\d+\.\d+\.\d+$/.test(options.historical)) {
@@ -171,14 +173,15 @@ export async function prepareReleaseArtifacts({
     await copyFile(source, path.join(releaseDir, name));
   }
 
-  const chromeZip = path.join(releaseDir, `extension-chrome-v${version}.zip`);
-  const crxName = `extension-chrome-v${version}.crx`;
-  const crxPath = path.join(releaseDir, crxName);
-  const crxResult = await packCrx3File(chromeZip, keyPath, crxPath);
+  // Without a key path the CRX is left out on purpose (--no-crx); the ZIPs carry the same build.
+  const crxName = keyPath ? `extension-chrome-v${version}.crx` : null;
+  const crxResult = crxName
+    ? await packCrx3File(path.join(releaseDir, `extension-chrome-v${version}.zip`), keyPath, path.join(releaseDir, crxName))
+    : null;
   const ledgerName = `release-ledger-v${version}.json`;
   await writeFile(path.join(releaseDir, ledgerName), `${JSON.stringify(ledger, null, 2)}\n`, "utf8");
 
-  const signedAssets = [...baseNames, crxName, ledgerName];
+  const signedAssets = [...baseNames, ...(crxName ? [crxName] : []), ledgerName];
   const digests = await artifactDigests(releaseDir, signedAssets);
   const manifestName = `release-manifest-v${version}.json`;
   const manifest = {
@@ -188,11 +191,9 @@ export async function prepareReleaseArtifacts({
     commit,
     historical,
     sourceFingerprint: await sourceFingerprint(buildRoot),
-    crx3: {
-      asset: crxName,
-      keyFingerprint: crxResult.keyFingerprint,
-      signature: "RSA-SHA256"
-    },
+    crx3: crxResult
+      ? { asset: crxName, keyFingerprint: crxResult.keyFingerprint, signature: "RSA-SHA256" }
+      : null,
     artifacts: digests,
     checksumsFile: `SHA256SUMS-v${version}.txt`
   };
@@ -213,7 +214,7 @@ export async function prepareReleaseArtifacts({
     checksumsName,
     assets,
     digests: allDigests,
-    keyFingerprint: crxResult.keyFingerprint,
+    keyFingerprint: crxResult?.keyFingerprint ?? null,
     manifest
   };
 }
@@ -260,7 +261,8 @@ async function main() {
       "       npm run release:local -- --publish --historical 1.44.1",
       "",
       "--plan prints the version ledger without building or publishing.",
-      "--publish runs the full release gate, signs a secondary CRX3, and resumes by phase."
+      "--publish runs the full release gate, signs a secondary CRX3, and resumes by phase.",
+      "--no-crx leaves the CRX out, for when the signing key is unavailable. A missing key is never replaced."
     ].join("\n"));
     return;
   }
@@ -290,6 +292,8 @@ async function publishCurrentRelease({ root: projectRoot, options, plan }) {
   validateState(state, { version, commit: plan.commit });
 
   if (!hasResumableReleaseState(state, { version, commit: plan.commit })) {
+    // Before the gate, which takes the better part of an hour, rather than after it.
+    if (options.crx) await loadSigningKey(options.keyPath);
     await runNpm(["run", "verify:release"], { cwd: projectRoot, inherit: true });
     if ((await gitStatus(projectRoot)).trim() !== "") {
       throw new Error("The release gate changed tracked files. Commit the generated build before publishing.");
@@ -298,7 +302,7 @@ async function publishCurrentRelease({ root: projectRoot, options, plan }) {
       buildRoot: projectRoot,
       version,
       commit: plan.commit,
-      keyPath: options.keyPath,
+      keyPath: options.crx ? options.keyPath : null,
       ledger: plan.ledger
     });
     await verifyReleaseArtifacts(prepared.releaseDir, prepared.assets, prepared.digests);
@@ -367,7 +371,7 @@ async function publishHistoricalRelease({ root: projectRoot, options, plan }) {
       releaseRoot: projectRoot,
       version,
       commit: ledgerEntry.commit,
-      keyPath: options.keyPath,
+      keyPath: options.crx ? options.keyPath : null,
       ledger: plan.ledger,
       historical: true
     });
