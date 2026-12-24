@@ -685,9 +685,10 @@ try {
 
   // A local snapshot mutation must repaint its count while the panel stays open.
   await clickAction(page, "snapshots", "Capture followers from this view");
+  // The count is pluralized, so one capture reads "1 entry".
   await page.waitForFunction(
     () => [...(document.querySelector("#av-control-center")?.shadowRoot?.querySelectorAll(".av-row") ?? [])]
-      .some((row) => row.querySelector(".av-row-label")?.textContent === "Snapshots stored" && row.textContent?.includes("1 entries")),
+      .some((row) => row.querySelector(".av-row-label")?.textContent === "Snapshots stored" && row.textContent?.includes("1 entry")),
     null,
     { timeout: 8_000 }
   );

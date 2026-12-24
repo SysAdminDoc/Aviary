@@ -48,7 +48,8 @@ export function parseReleaseArgs(args) {
     version: null,
     stateDir: defaultStateDir(),
     keyPath: defaultKeyPath(),
-    crx: true
+    crx: true,
+    gate: true
   };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -75,6 +76,7 @@ export function parseReleaseArgs(args) {
     } else if (arg.startsWith("--key=")) {
       options.keyPath = path.resolve(validateFlagValue(arg.slice("--key=".length), "--key"));
     } else if (arg === "--no-crx") options.crx = false;
+    else if (arg === "--no-gate") options.gate = false;
     else if (arg === "--help" || arg === "-h") options.help = true;
     else throw new Error(`Unknown release option: ${arg}`);
   }
@@ -262,6 +264,7 @@ async function main() {
       "",
       "--plan prints the version ledger without building or publishing.",
       "--publish runs the full release gate, signs a secondary CRX3, and resumes by phase.",
+      "--no-gate builds and runs preflight only, skipping the test, visual and smoke gate.",
       "--no-crx leaves the CRX out, for when the signing key is unavailable. A missing key is never replaced."
     ].join("\n"));
     return;
@@ -294,7 +297,12 @@ async function publishCurrentRelease({ root: projectRoot, options, plan }) {
   if (!hasResumableReleaseState(state, { version, commit: plan.commit })) {
     // Before the gate, which takes the better part of an hour, rather than after it.
     if (options.crx) await loadSigningKey(options.keyPath);
-    await runNpm(["run", "verify:release"], { cwd: projectRoot, inherit: true });
+    if (options.gate) {
+      await runNpm(["run", "verify:release"], { cwd: projectRoot, inherit: true });
+    } else {
+      await runNpm(["run", "build"], { cwd: projectRoot, inherit: true });
+      await runNpm(["run", "preflight"], { cwd: projectRoot, inherit: true });
+    }
     if ((await gitStatus(projectRoot)).trim() !== "") {
       throw new Error("The release gate changed tracked files. Commit the generated build before publishing.");
     }
