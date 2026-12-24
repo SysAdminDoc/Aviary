@@ -380,6 +380,8 @@ export interface AviarySettings {
     selfRepost: FilterAction;
     /** Every repost. Structural: the repost icon in the row above the post. */
     reposts: FilterAction;
+    /** Someone quoting their own post. Read in JS: the quoted author's handle against the author's. */
+    selfQuote: FilterAction;
     /** Posts that quote another post. Structural — see features/filtering/predicates.ts. */
     quotePosts: FilterAction;
     /** Posts X itself labels as made with AI. Never judged from the text or the picture. */
@@ -602,6 +604,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     blockedAccounts: "off",
     selfRepost: "off",
     reposts: "off",
+    selfQuote: "off",
     quotePosts: "off",
     aiMadePosts: "off",
     hideMediaReplies: false,
@@ -1070,6 +1073,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
       ),
       selfRepost: enumValue(filter.selfRepost, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.selfRepost),
       reposts: enumValue(filter.reposts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.reposts),
+      selfQuote: enumValue(filter.selfQuote, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.selfQuote),
       quotePosts: enumValue(filter.quotePosts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.quotePosts),
       aiMadePosts: enumValue(filter.aiMadePosts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.aiMadePosts),
       hideMediaReplies: booleanValue(

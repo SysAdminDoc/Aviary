@@ -197,7 +197,7 @@ The Control Center **Content filters** page exposes:
 - Whitelist of handles that are never filtered.
 - Premium/verified action selector (off / hide / dim).
 - The same choice for posts X labels "Made with AI" or "Made with Grok Imagine". Rules can ask for the label too (`ai is true`).
-- Off, hide or dim for reposts, read from X's repost icon so it works in every language. Quote posts and your pinned post aren't touched. A separate choice catches people reposting their own posts to bump them.
+- Off, hide or dim for reposts, read from X's repost icon so it works in every language. Quote posts and your pinned post aren't touched. Two more choices catch people bumping their own posts, by reposting them or by quoting them.
 - Photo, video, and GIF media-type filters.
 - Per-route activation chips (Home, Status, Profile, Search, Notifications, Messages).
 

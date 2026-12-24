@@ -1001,6 +1001,19 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
 
   rows.push(
     ctx.selectRow(
+      "Quotes of their own posts",
+      ctx.options.settings.filter.selfQuote,
+      FILTER_ACTION_OPTIONS,
+      async (value) => {
+        ctx.options.settings.filter.selfQuote = ctx.coerceFilterAction(value);
+        await ctx.save("Self-quote filter saved.");
+      },
+      "When someone quotes a post they wrote, usually to bump it. Quotes of anyone else stay."
+    )
+  );
+
+  rows.push(
+    ctx.selectRow(
       "Posts made with AI",
       ctx.options.settings.filter.aiMadePosts,
       FILTER_ACTION_OPTIONS,

@@ -28,12 +28,13 @@ const pinnedRow = (name) => `
     <span class="text-secondary flex w-10 shrink-0 justify-end"><svg data-icon="icon-pin-fill" viewBox="0 0 24 24" aria-hidden="true" class="size-4"><path d="M1 1"></path></svg></span>
     <span>Pinned</span>
   </div>`;
-const embedded = `
-  <div data-slot="embedded-tweet-frame" role="link" tabindex="0" data-href="/erin/status/1900000000000000003">
-    <a aria-hidden="true" href="/erin/status/1900000000000000003" tabindex="-1"></a>
-    <article><div class="x-middot-group"><div data-anchor-to-hovered-child=""><div dir="auto">Erin</div><span dir="ltr">@erin</span></div><span>5h</span></div>
+const quoteOf = (handle) => `
+  <div data-slot="embedded-tweet-frame" role="link" tabindex="0" data-href="/${handle}/status/1900000000000000003">
+    <a aria-hidden="true" href="/${handle}/status/1900000000000000003" tabindex="-1"></a>
+    <article><div class="x-middot-group"><div data-anchor-to-hovered-child=""><div dir="auto">Name</div><span dir="ltr">@${handle}</span></div><span>5h</span></div>
       <div dir="auto" lang="en"><span>Quoted body</span></div></article>
   </div>`;
+const embedded = quoteOf("erin");
 
 let count = 0;
 /** One post on X's rebuilt client, before Aviary has looked at it. */
@@ -118,12 +119,13 @@ const timeline = () =>
     rebuilt("self", { above: repostRow("self", "Alice") }),
     rebuilt("pinned", { above: pinnedRow("pinned") }),
     rebuilt("quote", { below: embedded }),
+    rebuilt("selfquote", { below: quoteOf("ALICE") }),
     rebuilt("plain")
   ].join("")}</ul></section></main>`;
 
 test("reposts go by X's repost row, and a pinned post or a quote post stays", async () => {
   const html = timeline();
-  const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", plain: "shown" };
+  const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", selfquote: "shown", plain: "shown" };
   assert.deepEqual(states(await look(html, { reposts: "hide" })), { ...shown, repost: "hidden", self: "hidden" });
   assert.deepEqual(states(await look(html, { reposts: "dim" })), { ...shown, repost: "dimmed", self: "dimmed" });
   assert.deepEqual(states(await look(html, {})), shown, "off until someone turns it on");
@@ -131,10 +133,19 @@ test("reposts go by X's repost row, and a pinned post or a quote post stays", as
 
 test("only a repost of the author's own post counts as a self-repost, and the reason says so", async () => {
   const html = timeline();
-  const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", plain: "shown" };
+  const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", selfquote: "shown", plain: "shown" };
   assert.deepEqual(states(await look(html, { selfRepost: "hide" })), { ...shown, self: "hidden" });
   const dimmed = await look(html, { selfRepost: "dim", showReason: "dimmed" });
   assert.deepEqual(states(dimmed), { ...shown, self: "dimmed" });
   assert.equal(dimmed.self.reason, '"Dimmed: the author reposted their own post"');
   assert.deepEqual(states(await look(html, { selfRepost: "hide", whitelist: ["alice"] })), shown, "the allowlist outranks it");
+});
+
+test("a quote of the author's own post is a self-quote, and a quote of anyone else stays", async () => {
+  const html = timeline();
+  const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", selfquote: "shown", plain: "shown" };
+  assert.deepEqual(states(await look(html, { selfQuote: "hide" })), { ...shown, selfquote: "hidden" });
+  const dimmed = await look(html, { selfQuote: "dim", showReason: "dimmed" });
+  assert.deepEqual(states(dimmed), { ...shown, selfquote: "dimmed" });
+  assert.equal(dimmed.selfquote.reason, '"Dimmed: the author quoted their own post"');
 });

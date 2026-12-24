@@ -40,6 +40,7 @@ export interface CompiledFilters {
   aiMadePosts: FilterAction;
   reposts: FilterAction;
   selfReposts: FilterAction;
+  selfQuotes: FilterAction;
   hideGrokReplies: boolean;
   engagement: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
@@ -191,6 +192,8 @@ export interface FilterInput {
   aiMade?: boolean;
   /** Whether the author reposted their own post. Absent on older callers. */
   selfRepost?: boolean;
+  /** Whether the post quotes one of the author's own posts. Absent on older callers. */
+  selfQuote?: boolean;
   /** Reply, repost and like counts. Absent on older callers. */
   engagement?: EngagementCounts;
 }
@@ -203,6 +206,7 @@ export interface TweetSignal {
   hasLink: boolean;
   aiMade: boolean;
   selfRepost: boolean;
+  selfQuote: boolean;
   engagement: EngagementCounts;
 }
 
@@ -217,6 +221,7 @@ export function compileFilters(input: {
   aiMadePosts?: FilterAction;
   reposts?: FilterAction;
   selfReposts?: FilterAction;
+  selfQuotes?: FilterAction;
   hideGrokReplies?: boolean;
   engagement?: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
@@ -263,6 +268,7 @@ export function compileFilters(input: {
     aiMadePosts: input.aiMadePosts ?? "off",
     reposts: input.reposts ?? "off",
     selfReposts: input.selfReposts ?? "off",
+    selfQuotes: input.selfQuotes ?? "off",
     hideGrokReplies: Boolean(input.hideGrokReplies),
     engagement: input.engagement ?? { action: "off", metric: "likes", min: 0 },
     generation: input.generation
@@ -282,6 +288,7 @@ export function isExempt(signal: FilterInput, filters: CompiledFilters): boolean
 export type FilterCause =
   | { kind: "grok" }
   | { kind: "selfRepost" }
+  | { kind: "selfQuote" }
   | { kind: "rule"; label: string }
   | { kind: "keyword"; label: string }
   | { kind: "regex"; label: string }
@@ -310,6 +317,10 @@ export function judge(signal: FilterInput, filters: CompiledFilters): FilterVerd
 
   if (filters.selfReposts !== "off" && signal.selfRepost) {
     return { action: filters.selfReposts, cause: { kind: "selfRepost" } };
+  }
+
+  if (filters.selfQuotes !== "off" && signal.selfQuote) {
+    return { action: filters.selfQuotes, cause: { kind: "selfQuote" } };
   }
 
   if (filters.rules.length > 0) {
@@ -437,6 +448,7 @@ export function extractTweetSignal(article: Element): TweetSignal {
   let hasLink: boolean | undefined;
   let aiMade: boolean | undefined;
   let selfRepost: boolean | undefined;
+  let selfQuote: boolean | undefined;
   let engagement: EngagementCounts | undefined;
 
   return {
@@ -463,6 +475,9 @@ export function extractTweetSignal(article: Element): TweetSignal {
     },
     get selfRepost() {
       return (selfRepost ??= readSelfRepost(article, this.handle));
+    },
+    get selfQuote() {
+      return (selfQuote ??= readSelfQuote(article, this.handle));
     },
     get engagement() {
       return (engagement ??= readEngagement(article));
@@ -533,6 +548,17 @@ function readSelfRepost(article: Element, handle: string | null): boolean {
   const row = article.querySelector(REPOST_ROW_ICON)?.closest('[data-testid="socialContext"]');
   const reposter = handleFromHref(row?.querySelector("a[href]")?.getAttribute("href") ?? null);
   return reposter !== null && reposter === handle;
+}
+
+/** A post quoting one of its author's own posts. The rebuilt frame names its post in `data-href`. */
+function readSelfQuote(article: Element, handle: string | null): boolean {
+  if (!handle) return false;
+  const quote = quotedPost(article);
+  if (!quote) return false;
+  const quoted =
+    handleFromHref(quote.getAttribute("data-href")) ??
+    handleFromHref(quote.querySelector('[data-testid="User-Name"] a[href]')?.getAttribute("href") ?? null);
+  return quoted !== null && quoted === handle;
 }
 
 function readHandle(article: Element): string | null {
