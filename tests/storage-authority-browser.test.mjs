@@ -198,11 +198,11 @@ test("a verified host migration keeps booting while an old tab blocks deletion",
         copied: copied.get("aviary.profile.inactive.userNotes.v1")
       };
     });
-    assert.deepEqual(retried.migration, {
-      databaseFound: true,
-      recordsCopied: 1,
-      databaseDeleted: true
-    });
+    // The close above reaches the database process on its own schedule. A retry that still saw it
+    // open reports databaseDeleted false and finishes the delete once it closes, so what counts is
+    // the fresh copy and that the database goes.
+    const { databaseDeleted: _deletedAtOnce, ...retriedMigration } = retried.migration;
+    assert.deepEqual(retriedMigration, { databaseFound: true, recordsCopied: 1 });
     assert.deepEqual(retried.copied, { alice: "written after first copy" });
     await newTab.waitForFunction(async () => {
       const databases = await indexedDB.databases();

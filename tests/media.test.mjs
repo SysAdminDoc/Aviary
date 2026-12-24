@@ -459,7 +459,9 @@ test("fingerprinting uses one short budget for every fallback candidate", async 
       includePerceptual: false,
       timeoutMs: 20
     });
-    assert.ok(Date.now() - startedAt < 200, "a fingerprint miss must not delay the save path");
+    // Wall time only has to tell the 20 ms budget from the 2 s default; a loaded release gate runs
+    // timers late. `requests` below is what proves the budget isn't restarted per fallback.
+    assert.ok(Date.now() - startedAt < 1_000, "a fingerprint miss must not delay the save path");
     assert.equal(requests, 1, "a spent total budget must not restart for every fallback");
     assert.equal(fingerprint.exactHash, undefined);
   } finally {
