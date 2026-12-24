@@ -88,6 +88,15 @@ export function buildAppearanceRows(ctx: PanelContext): HTMLElement[] {
         }
       ),
       ctx.toggleRow(
+        "Show who follows you",
+        "Puts \"Follows you\" or \"Mutual\" beside the name of an author who follows you. It goes by what X already sent about each account, so Aviary never asks X for anything.",
+        ctx.options.settings.appearance.relationshipBadges,
+        async (checked) => {
+          ctx.options.settings.appearance.relationshipBadges = checked;
+          await ctx.save(checked ? "Follower badges on." : "Follower badges off.");
+        }
+      ),
+      ctx.toggleRow(
         "Hide engagement counts",
         "The main switch for the four numbers below. The buttons still work, and screen readers still read the totals.",
         ctx.options.settings.appearance.hideCounts,

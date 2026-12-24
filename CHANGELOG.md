@@ -4,6 +4,7 @@
 
 ### Added
 
+- **See who follows you.** Turn on "Show who follows you" in Look & feel and an author who follows you gets "Follows you" beside their name, or "Mutual" when you follow them back. X already sends that with every post, so Aviary never asks for it.
 - **Spot photos posted without a description.** Turn on "Label photos without a description" under Downloads and a photo with no alt text gets a small "No description" tag, which screen readers announce too. Filter rules can ask for it as well, with `alt is missing` or `alt is present`. It's off by default.
 - **Hide people quoting their own posts.** A new filter choice hides or dims posts that quote the author's own post, the other common way people bump something back up your timeline. Quotes of anyone else are left alone.
 - **Hide or dim reposts.** Filters can do it now, plus a separate choice for people reposting their own posts to bump them back up your timeline. Both go by X's repost icon, so they work in any language, and quote posts stay put.

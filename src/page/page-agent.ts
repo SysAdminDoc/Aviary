@@ -42,6 +42,8 @@ export interface PageAgentConfig {
   captureViewCounts?: boolean;
   /** Which posts X marked as ads. Absent means off, for the same reason. */
   captureAdMarks?: boolean;
+  /** Who follows the viewer, for the author badges. Absent means off. */
+  captureRelationships?: boolean;
   cleanCopiedLinks?: boolean;
   forceVideoQuality: boolean;
 }
@@ -1357,13 +1359,14 @@ function parseGraphqlRoute(
   return { href: url.href, operation: match[2] ?? "" };
 }
 
-/** Four features read X's responses. Any one of them is reason enough to pass them on. */
+/** Five features read X's responses. Any one of them is reason enough to pass them on. */
 function wantsResponses(config: PageAgentConfig): boolean {
   return (
     config.captureGraphql ||
     config.captureMediaMetadata ||
     config.captureViewCounts === true ||
-    config.captureAdMarks === true
+    config.captureAdMarks === true ||
+    config.captureRelationships === true
   );
 }
 
@@ -1376,6 +1379,7 @@ function normalizeConfig(payload: unknown): PageAgentConfig {
     captureMediaMetadata: value.captureMediaMetadata === true,
     captureViewCounts: value.captureViewCounts === true,
     captureAdMarks: value.captureAdMarks === true,
+    captureRelationships: value.captureRelationships === true,
     cleanCopiedLinks: value.cleanCopiedLinks === true,
     forceVideoQuality: value.forceVideoQuality === true
   };

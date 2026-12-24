@@ -19,6 +19,7 @@ import {
 import type { Diagnostics } from "./diagnostics.ts";
 import { extractAdMarks, type AdPlacement } from "./ad-marks.ts";
 import { extractViewCounts } from "./view-counts.ts";
+import { extractRelationships, type Relationship } from "./relationships.ts";
 
 /**
  * The isolated-world half of the page bridge.
@@ -81,6 +82,9 @@ export const VIEW_COUNT_LIMIT = 4_000;
 /** The same for which posts were ads. */
 export const AD_MARK_LIMIT = 4_000;
 
+/** The same for who follows whom, by author handle. */
+export const RELATIONSHIP_LIMIT = 4_000;
+
 export interface PageBridge {
   status(): PageScopeStatus;
   reason(): PageScopeReason;
@@ -103,6 +107,11 @@ export interface PageBridge {
   /** Called after new view counts arrive. Says nothing about which posts they belong to. */
   onViewCounts(handler: () => void): void;
   offViewCounts(handler: () => void): void;
+  /** Whether an author follows the viewer, by lowercase handle, or undefined when X hasn't said. */
+  relationship(handle: string): Relationship | undefined;
+  /** Called after a response changes who follows whom. Says nothing about which accounts. */
+  onRelationships(handler: () => void): void;
+  offRelationships(handler: () => void): void;
   /** How X placed a post, or undefined when it has never sent it as an ad. */
   adPlacement(postId: string): AdPlacement | undefined;
   /** Called as soon as a response changes how any post was placed. Says nothing about which. */
@@ -223,6 +232,10 @@ export function createPageBridge(options: {
   const viewCounts = new Map<string, number>();
   const viewCountHandlers = new Set<() => void>();
 
+  let relationshipsWanted: boolean | undefined;
+  const relationships = new Map<string, Relationship>();
+  const relationshipHandlers = new Set<() => void>();
+
   let adMarksWanted = false;
   const adMarks = new Map<string, { ad: boolean; ordinary: boolean }>();
   const adMarkHandlers = new Set<() => void>();
@@ -296,6 +309,42 @@ export function createPageBridge(options: {
       viewCounts.clear();
     }
     viewCountsWanted = next;
+  }
+
+  function noteRelationships(payloads: readonly unknown[]): void {
+    let changed = false;
+    for (const payload of payloads) {
+      for (const [handle, next] of extractRelationships(payload)) {
+        const known = relationships.get(handle);
+        changed ||= known?.followsYou !== next.followsYou || known.youFollow !== next.youFollow;
+        relationships.delete(handle);
+        relationships.set(handle, next);
+      }
+    }
+    for (const handle of relationships.keys()) {
+      if (relationships.size <= RELATIONSHIP_LIMIT) break;
+      relationships.delete(handle);
+    }
+    if (!changed) return;
+    for (const handler of relationshipHandlers) {
+      try {
+        handler();
+      } catch (error) {
+        options.diagnostics.error("Page bridge relationship handler failed", {
+          message: error instanceof Error ? error.message : String(error)
+        });
+      }
+    }
+  }
+
+  function setRelationshipsWanted(next: boolean): void {
+    if (next && relationshipsWanted === undefined && earlyResponses) {
+      noteRelationships(earlyResponses);
+    }
+    if (!next) {
+      relationships.clear();
+    }
+    relationshipsWanted = next;
   }
 
   function holdEarlyResponse(payload: SanitizedCapturedGraphqlPayload): void {
@@ -477,6 +526,9 @@ export function createPageBridge(options: {
       if (viewCountsWanted ?? (listening || !earlyResponses)) {
         noteViewCounts([sanitized]);
       }
+      if (relationshipsWanted ?? (listening || !earlyResponses)) {
+        noteRelationships([sanitized]);
+      }
       if (adMarksWanted) {
         noteAdMarks([sanitized]);
       }
@@ -586,6 +638,7 @@ export function createPageBridge(options: {
       if (!provisional) {
         // Before the held responses go: they carry the counts of the first posts on the page.
         setViewCountsWanted(config.captureViewCounts === true);
+        setRelationshipsWanted(config.captureRelationships === true);
       }
       // Ad blocking is on before the settings are read, so this one doesn't wait for them.
       setAdMarksWanted(config.captureAdMarks === true);
@@ -611,6 +664,9 @@ export function createPageBridge(options: {
         const held = takeEarlyResponses();
         if (viewCountsWanted === undefined) {
           noteViewCounts(held);
+        }
+        if (relationshipsWanted === undefined) {
+          noteRelationships(held);
         }
         for (const payload of held) {
           deliver(kind, handler, payload);
@@ -649,6 +705,13 @@ export function createPageBridge(options: {
     offViewCounts(handler) {
       viewCountHandlers.delete(handler);
     },
+    relationship: (handle) => relationships.get(handle),
+    onRelationships(handler) {
+      relationshipHandlers.add(handler);
+    },
+    offRelationships(handler) {
+      relationshipHandlers.delete(handler);
+    },
     adPlacement(postId) {
       const known = adMarks.get(postId);
       return known?.ad ? (known.ordinary ? "both" : "ad") : undefined;
@@ -681,6 +744,8 @@ export function createPageBridge(options: {
       mediaMetadataHandlers.clear();
       viewCountHandlers.clear();
       viewCounts.clear();
+      relationshipHandlers.clear();
+      relationships.clear();
       adMarkHandlers.clear();
       adMarks.clear();
       clearMediaMetadataReplay();

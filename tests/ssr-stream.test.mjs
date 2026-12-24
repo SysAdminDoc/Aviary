@@ -322,3 +322,34 @@ test("capture taking the first posts doesn't cost view counts their share", asyn
     assert.equal(bridge.viewCount(SAVED_POST), 4);
   });
 });
+
+test("who follows you is read from the first posts' authors, in both of X's user shapes", async () => {
+  const author = (screen, perspectives, legacy = false) => ({
+    __typename: "User",
+    ...(legacy ? { legacy: { screen_name: screen } } : { core: { screen_name: screen } }),
+    relationship_perspectives: perspectives
+  });
+  const timeline = JSON.stringify({ data: { home: { entries: [
+    { core: { user_results: { result: author("Fan_One", { followed_by: true, following: false }) } } },
+    { core: { user_results: { result: author("pal", { followed_by: true, following: true }, true) } } },
+    { core: { user_results: { result: author("stranger", {}) } } }
+  ] } } });
+  const target = pageWindow();
+  target.$R = { tsr: [
+    { kind: 0, requestId: 1, key: "Q1", name: "HomeTimeline" },
+    { kind: 1, requestId: 1, key: "Q1", result: { kind: 0, value: timeline } }
+  ] };
+  await withUserscriptBridge(target, (bridge) => {
+    bridge.configure(config(false), { provisional: true });
+    let told = 0;
+    bridge.onRelationships(() => { told += 1; });
+    bridge.configure({ ...config(false), captureRelationships: true });
+    assert.deepEqual(bridge.relationship("fan_one"), { followsYou: true, youFollow: false });
+    assert.deepEqual(bridge.relationship("pal"), { followsYou: true, youFollow: true });
+    assert.deepEqual(bridge.relationship("stranger"), { followsYou: false, youFollow: false });
+    assert.equal(bridge.relationship("nobody"), undefined);
+    assert.equal(told, 1);
+    bridge.configure(config(false));
+    assert.equal(bridge.relationship("fan_one"), undefined, "turning it off forgets them");
+  });
+});

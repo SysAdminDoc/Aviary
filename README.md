@@ -81,7 +81,7 @@ Every preset shows the changes it will apply.
 ![The current Look and feel controls, with Noir and Wide selected by default](docs/marketing/appearance.png)
 
 **Look & feel** starts with Noir. Choose Off when you want X's styling, switch to a denser timeline,
-or hide engagement counts. **Show view counts** puts back the number X took off its posts. Wide expands X's real post lane, then centers it on large displays while
+or hide engagement counts. **Show view counts** puts back the number X took off its posts. **Show who follows you** tags the authors who follow you, and your mutuals. Wide expands X's real post lane, then centers it on large displays while
 keeping profile headers and media at practical sizes. **Content filters** adds keyword and media
 rules with hide or dim actions. Saved hidden posts can be restored, including from the Undo action
 after hiding one.

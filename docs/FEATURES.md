@@ -58,6 +58,10 @@ are treated as one frame so their tiles do not widen independently.
   and like buttons. It never asks for a count itself. A post X hasn't sent a number for shows
   nothing, and **Hide view counts** wins when both are on. The numbers stay in memory and go when the
   tab closes.
+- **Show who follows you**, off by default. An author who follows you gets "Follows you" beside their
+  name, or "Mutual" when you follow them back. X sends that with every author in a timeline, so it's
+  read from those responses the same way as view counts and never asked for. The Follow button isn't
+  read, and an account X hasn't sent shows nothing. Blocking and muting are never looked at.
 
 ## Focused Home
 
