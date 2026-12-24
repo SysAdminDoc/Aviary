@@ -736,6 +736,15 @@ export function readProfilePostCount(documentObject: Document = document): numbe
       }
     }
   }
+  // X's rebuilt client prints the count in the page's top bar beside the Back button, with no
+  // heading near it. The display name shares that bar, and X renders typed names `dir="auto"`.
+  const barRoots = new Set<Element>();
+  for (const button of Array.from(column.querySelectorAll('button[data-slot="xds-button"]'))) {
+    const bar = button.parentElement;
+    if (!bar || bar === column || bar.closest('article, [role="article"], li[data-index]')) continue;
+    barRoots.add(bar);
+    headerRoots.push(bar);
+  }
   const visited = new Set<Element>();
   for (const root of headerRoots) {
     if (!root || visited.has(root) || root.closest('article[data-testid="tweet"]')) continue;
@@ -743,6 +752,7 @@ export function readProfilePostCount(documentObject: Document = document): numbe
     const candidates = Array.from(root.querySelectorAll<HTMLElement>("div, span, p"));
     for (const node of candidates) {
       if (node.closest('article[data-testid="tweet"]') || node.closest('[data-testid="UserDescription"]')) continue;
+      if (barRoots.has(root) && node.closest('[dir="auto"]')) continue;
       if (node.children.length > 0) continue;
       const text = node.textContent?.trim() ?? "";
       if (!text || text.length > 48) continue;

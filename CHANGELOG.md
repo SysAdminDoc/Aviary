@@ -46,6 +46,7 @@
 
 ### Fixed
 
+Account cleanup reads your post count again on X's rebuilt profile page, where it moved into the top bar next to the Back button. The before and after counts in a cleanup summary were coming up empty.
 - **Download all visible media works on a profile's Photos tab again.** X turned that tab into a grid of photos with no posts around them, so the download found nothing there.
 - **Strict grid and Stacked work on X's new photo carousel.** X now shows a post's photos as a sideways carousel, and both layouts were doing nothing there. Strict grid puts the photos two across in one box again, and Stacked puts them one per row.
 - **The network shield blocks X's ad-impression report again on X's new site.** X moved that report to a new address, so only the in-page guard was still catching it.

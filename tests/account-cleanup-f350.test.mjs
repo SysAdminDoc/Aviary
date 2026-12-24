@@ -89,6 +89,20 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
         <div data-testid="UserDescription"><span>999 posts</span></div>
       `;
       const countNumericName = readProfilePostCount(document);
+      // X's rebuilt profile: the count sits in the top bar beside Back, with no heading, and a
+      // numeric display name in that bar must not be read as the count.
+      const legacyHeader = document.getElementById("profile-header");
+      legacyHeader.remove();
+      const rebuiltBar = document.createElement("div");
+      rebuiltBar.innerHTML = `<div>
+        <button data-slot="xds-button" aria-label="Back" type="button"><span></span></button>
+        <div><div><span><div dir="auto">12 posts</div></span></div><div>74.6K posts</div></div>
+        <button data-slot="xds-button" aria-label="Search" type="button"><span></span></button>
+      </div>`;
+      document.querySelector("main").prepend(rebuiltBar);
+      const countRebuiltBar = readProfilePostCount(document);
+      rebuiltBar.remove();
+      document.querySelector("main").prepend(legacyHeader);
 
       // 2. findStatusPageDeleteTarget matches exact status id + author
       const statusTargetHit = findStatusPageDeleteTarget("1900000000000000020", "alice", document);
@@ -377,6 +391,7 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
         countDe,
         countKo,
         countNumericName,
+        countRebuiltBar,
         statusTargetHitId: statusTargetHit?.id ?? null,
         statusTargetWrongId,
         statusTargetWrongAuthor,
@@ -410,6 +425,7 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
     assert.equal(out.countDe, 1);
     assert.equal(out.countKo, 1234);
     assert.equal(out.countNumericName, 5);
+    assert.equal(out.countRebuiltBar, 74600);
     assert.equal(out.statusTargetHitId, "1900000000000000020");
     assert.equal(out.statusTargetWrongId, null);
     assert.equal(out.statusTargetWrongAuthor, null);
