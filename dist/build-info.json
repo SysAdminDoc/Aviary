@@ -3,10 +3,10 @@
   "product": "Aviary",
   "target": "userscript",
   "version": "1.55.0",
-  "sourceFingerprint": "sha256:f057691cc9f0c7c48b89db863a32f1ff6cf54f0a7ad164617e9a24fce007a6a0",
+  "sourceFingerprint": "sha256:cbce8eefc0a4340f213769552bbe9fbafa98368adacdee4de17dd4fef3dc8385",
   "artifacts": {
     "README.md": "sha256:673b869724ef9285ea7d0239bae3940ea4e616b6305eb3f4b550a185f633c867",
     "aviary.meta.js": "sha256:9ff24e2e13af2908624929e7b6ec79f26c73f66b9b544abdba627113c3c7338a",
-    "aviary.user.js": "sha256:39ef33cc25b8a18e44ae3384df875317404cdb88e650ad2abc90cf1a4801ae2b"
+    "aviary.user.js": "sha256:37ee41e1f074afc1823bb8f9a1c5b3cd07374450b5696232e7e200c7b963f99d"
   }
 }

@@ -13840,11 +13840,14 @@ a.av-button {
 }
 
 /* Descriptions are never clamped: some carry syntax a reader needs in full, such as the filter
-   rule grammar, and a clamp gave no way to expand them. The a11y sweep fails on any clipping. */
+   rule grammar, and a clamp gave no way to expand them. The a11y sweep fails on any clipping.
+   overflow-wrap: anywhere lets a long address (Ollama's endpoint) break, so at 320px it can't widen the grid
+   track and push the row sideways. */
 .av-row-description {
   color: var(--av-muted, rgb(132, 139, 145));
   font-size: 13px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
   text-wrap: pretty;
 }
 
