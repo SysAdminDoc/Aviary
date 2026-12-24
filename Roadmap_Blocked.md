@@ -16,8 +16,6 @@ the repository.
 
 ## F439: Ship Firefox `data_collection_permissions` and per-integration consent gates to `main`
 
-Mozilla requires `browser_specific_settings.gecko.data_collection_permissions` on AMO for all new and updated add-on submissions in 2026 (`extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/`). Uncommitted local WIP (`src/features/integrations/data-consent.ts`, `tools/data-consent-map.mjs`, `tests/data-consent.test.mjs`, `tests/smoke/firefox-web-ext-lint.smoke.mjs`, and consent hunks in `manifest.firefox.json`, `extension-options.ts`, and integration modules) is intentionally held unstaged in the main checkout per `CLAUDE.md`, and unlisted AMO signing also requires replacing the placeholder Gecko ID `aviary@example.local` with a permanent add-on ID.
-
 Recommendation: Pick the permanent Gecko add-on ID, review the uncommitted consent WIP in the working tree, and land it as its own dedicated commit so Firefox builds pass `web-ext lint` and AMO signing cleanly.
 
 Mozilla requires `browser_specific_settings.gecko.data_collection_permissions` on AMO for all new and updated add-on submissions in 2026 (`extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/`). Uncommitted local WIP (`src/features/integrations/data-consent.ts`, `tools/data-consent-map.mjs`, `tests/data-consent.test.mjs`, `tests/smoke/firefox-web-ext-lint.smoke.mjs`, and consent hunks in `manifest.firefox.json`, `extension-options.ts`, and integration modules) is intentionally held unstaged in the main checkout per the repo notes, and unlisted AMO signing also requires replacing the placeholder Gecko ID `aviary@example.local` with a permanent add-on ID.
@@ -36,8 +34,6 @@ Re-tested 2026-12-24: nothing changed; still a support-floor decision.
 
 Unit tests, source contracts, Playwright visual/reflow/a11y suites, and clean-worktree preflight all pass, but this environment has no live signed-in `x.com` rebuilt-client browser session, live `yt-dlp` binary, live external endpoints (Aria2, Bluesky, Mastodon, Anthropic/OpenAI), or manual NVDA/VoiceOver screen-reader pass (`src/platform/x-dom-adapter.ts`, `tools/yt-dlp-helper.mjs`, `src/features/integrations/`, `src/ui/control-center.ts`).
 
-Recommendation: Run a periodic signed-in headless Brave probe (per `CLAUDE.md`) plus a real screen-reader spot check before cutting `v1.55.0`.
-
 Also owed here: open a repost on a signed-in Home timeline and note whether X keeps the engagement row inside or outside the original's `<article>`. `postOf()` handles a flat repost and both nested shapes in tests, so this only says which one X really uses.
 
 Also owed on the same session:
@@ -49,7 +45,7 @@ Also owed on the same session:
 - **Show the original of translated posts** (Layout, on both clients): on a profile that writes in another language, posts X translated by itself should switch back. Press "Show translation" on one and scroll away and back. It should stay translated. The older client's exact button wording comes from X's text files and hasn't been seen on screen.
 - **Save GIFs as GIF files** (Downloads, on both clients): press the GIF button on a post, then the post's own Download, and check that a looping `.gif` lands and the MP4 still saves with the setting off. Tests use X's address format, its content policy and real clips, but nobody has pressed it on a signed-in page.
 
-Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check before cutting `v1.55.0`.
+Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check on the released `v1.55.0` build, since these weren't seen live before it shipped.
 
 Re-tested 2026-12-24: the rebuilt-client half of the old 2026-12-18 list is done (network shield matchers, carousel grid, Following sort, cleanup keep rules all checked on a signed-in session). Still open from that list: a real `yt-dlp` binary through `tools/yt-dlp-helper.mjs`, live Aria2, Bluesky, Mastodon, Anthropic, OpenAI and embedding servers, and NVDA/VoiceOver walkthroughs.
 
