@@ -115,8 +115,9 @@ const DELIVERY_BUDGETS = [
   { file: "extension-firefox/chunks/extension-panel.js", maxBytes: 1_560_000 },
   { file: "extension-chrome/chunks/extension-panel-i18n.js", maxBytes: 1_200_000 },
   { file: "extension-firefox/chunks/extension-panel-i18n.js", maxBytes: 1_200_000 },
-  { file: "extension-chrome/chunks/extension-panel-data.js", maxBytes: 140_000 },
-  { file: "extension-firefox/chunks/extension-panel-data.js", maxBytes: 140_000 },
+  // 1.55.0 put the "Label photos without a description" row on the Downloads page (140.5 kB).
+  { file: "extension-chrome/chunks/extension-panel-data.js", maxBytes: 150_000 },
+  { file: "extension-firefox/chunks/extension-panel-data.js", maxBytes: 150_000 },
   { file: "extension-chrome/chunks/extension-panel-more.js", maxBytes: 130_000 },
   { file: "extension-firefox/chunks/extension-panel-more.js", maxBytes: 130_000 },
   // F438 TanStack Router SSR passive observer adds ~1.6 kB (measured 29,573 bytes).
