@@ -714,7 +714,10 @@ const PROFILE_POST_COUNT_RE =
   /^\s*(?:([\d.,\s\u00A0]+(?:\s*(?:[KMBkmb万萬千]|mil|Tsd\.?|Mio\.?))?)\s*(?:posts?|tweets?|publicaciones?|publicações?|publications?|beitr(?:ag|äge)|件のポスト|件のツイート|条?帖子|則?貼文|게시물|منشورات?|منشور|פוסטים?)|(?:게시물)\s*([\d.,\s\u00A0]+(?:\s*[만천KMBkmb])?)\s*개?)\s*$/i;
 
 const STATUS_MISSING_RE =
-  /this (?:post|page) (?:doesn't|does not) exist|this post was deleted|post is unavailable|hmm\.\.\.this page doesn't exist/i;
+  /this (?:post|page) (?:doesn['’]t|does not) exist|this post was deleted|post is unavailable/i;
+
+/** X's rebuilt client marks its "this page doesn't exist" state, in every language. */
+const NOT_FOUND_STATE = "[data-not-found]";
 
 /**
  * Reads the profile header's declared post count (e.g. "3,412 posts" or "4.2K posts") from the
@@ -821,7 +824,8 @@ export function isStatusPageMissing(documentObject: Document = document, statusI
   if (!primary) return false;
   const articles = Array.from(primary.querySelectorAll('article[data-testid="tweet"]'));
   if (articles.length === 0) {
-    return STATUS_MISSING_RE.test(primaryTextExcludingProfileIdentity(primary));
+    return Boolean(primary.querySelector(NOT_FOUND_STATE))
+      || STATUS_MISSING_RE.test(primaryTextExcludingProfileIdentity(primary));
   }
   if (!statusId) {
     return false;
@@ -841,6 +845,8 @@ export function isStatusPageMissing(documentObject: Document = document, statusI
   if (hasFocalArticle) {
     return false;
   }
+  const notFound = primary.querySelector(NOT_FOUND_STATE);
+  if (notFound && !notFound.closest('article[data-testid="tweet"]')) return true;
   // In a conversation thread where a parent or reply tweet is still live, the focal deleted post
   // renders as a non-article tombstone inside primaryColumn (e.g. emptyState or tombstone cell).
   const emptyState = primary.querySelector('[data-testid="emptyState"]');

@@ -346,6 +346,11 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       const transientErrorNotMissing = isStatusPageMissing(document);
       document.querySelector('[data-testid="primaryColumn"]').innerHTML = '<div data-testid="error-detail">Hmm...this page doesn\'t exist.</div>';
       const missingDetected = isStatusPageMissing(document);
+      // X's rebuilt client: no error-detail, a curly apostrophe, and a data-not-found state.
+      document.querySelector('[data-testid="primaryColumn"]').innerHTML = '<div><h2>Post</h2></div><div data-not-found><div>Hmm...this page doesn’t exist. Try searching for something else.</div></div>';
+      const rebuiltMissing = isStatusPageMissing(document, "1900000000000000020");
+      document.querySelector('[data-testid="primaryColumn"]').innerHTML = '<div data-not-found><div>Esta página no existe.</div></div>';
+      const rebuiltMissingOtherLanguage = isStatusPageMissing(document, "1900000000000000020");
 
       // 6. Control Center Delete X activity renders unreachable notice, archive pass button, and per-id outcomes
       const settings = cloneSettings(DEFAULT_SETTINGS);
@@ -412,6 +417,8 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
         },
         transientErrorNotMissing,
         missingDetected,
+        rebuiltMissing,
+        rebuiltMissingOtherLanguage,
         unreachableText,
         archiveSummary,
         startedArchiveIds: startedArchiveOpts?.archiveIds ?? null
@@ -454,6 +461,8 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
     assert.deepEqual(out.postsOnly, { status: "complete", unreachable: null, kept: 1, completed: 1 });
     assert.equal(out.transientErrorNotMissing, false);
     assert.equal(out.missingDetected, true);
+    assert.equal(out.rebuiltMissing, true);
+    assert.equal(out.rebuiltMissingOtherLanguage, true);
     assert.match(out.unreachableText, /300.*unreachable/i);
     assert.match(out.archiveSummary, /1 deleted.*1 already gone.*1 kept/i);
     assert.deepEqual(out.startedArchiveIds, ["1900000000000000020", "1900000000000000021"]);

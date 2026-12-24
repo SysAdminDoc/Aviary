@@ -46,6 +46,7 @@
 
 ### Fixed
 
+On X's rebuilt site, a post that no longer exists is recognized again. Account cleanup's archive pass was counting already-deleted posts as failures and could stop after a few in a row, and saved posts that vanished weren't being marked as gone in your library.
 Account cleanup reads your post count again on X's rebuilt profile page, where it moved into the top bar next to the Back button. The before and after counts in a cleanup summary were coming up empty.
 - **Download all visible media works on a profile's Photos tab again.** X turned that tab into a grid of photos with no posts around them, so the download found nothing there.
 - **Strict grid and Stacked work on X's new photo carousel.** X now shows a post's photos as a sideways carousel, and both layouts were doing nothing there. Strict grid puts the photos two across in one box again, and Stacked puts them one per row.
