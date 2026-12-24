@@ -199,11 +199,12 @@ The Control Center **Content filters** page exposes:
 - The same choice for posts X labels "Made with AI" or "Made with Grok Imagine". Rules can ask for the label too (`ai is true`).
 - Off, hide or dim for reposts, read from X's repost icon so it works in every language. Quote posts and your pinned post aren't touched. Two more choices catch people bumping their own posts, by reposting them or by quoting them.
 - Photo, video, and GIF media-type filters.
+- Rules can ask whether a post's photos have a description: `alt is missing` matches a post with at least one photo posted without alt text, `alt is present` one whose photos all have it. Posts without photos match neither.
 - Per-route activation chips (Home, Status, Profile, Search, Notifications, Messages).
 
 Filters process only tweet articles added by MutationObserver and re-evaluate existing tweets when rules change. Disabling the master toggle removes every visible filter effect without a reload. Portable sets keep titles and expiry windows, and the same rules remain part of settings exports and full library backups.
 
-Blocked-account (F032) and self-repost (F033) filters are deferred until an authenticated fixture capture lands; their settings keys are reserved.
+The blocked-account filter (F032) is deferred until an authenticated fixture capture lands; its settings key is reserved.
 
 ## Post opening
 
@@ -402,6 +403,7 @@ original media URLs.
 The Media section also exposes:
 
 - **Media layout**, Default, Stacked (full-width images, one per row), or Strict grid (`auto-fit` columns).
+- **Label photos without a description** (Downloads, off by default) adds a "No description" tag to each photo X shows without an ALT button. The tag sits outside the photo's link, so a click still opens the photo, and screen readers read it as a note.
 
 Reshaping applies to the post being read, with the 960px and viewport-height limits described
 above. Media inside a quoted post, and inside a reply under a conversation, keeps X's tighter size

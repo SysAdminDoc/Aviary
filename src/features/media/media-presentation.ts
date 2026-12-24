@@ -1,4 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
+import { ft } from "../core/feature-i18n.ts";
+import { ALT_BADGE_CSS, clearAltBadges, syncAltBadges } from "./photo-alt.ts";
 
 const STYLE_ID = "av-media-presentation";
 
@@ -15,6 +17,10 @@ const STYLE_ID = "av-media-presentation";
  * media entirely to X, whose own filter is the one thing here that actually knows which posts are
  * sensitive. Roadmap_Blocked.md records what a capture would unblock.
  */
+function altBadgeLabel(ctx: FeatureContext): string {
+  return ctx.settings.media.altBadge === true ? ft(ctx, "No description") : "";
+}
+
 export const mediaPresentationFeature: FeatureModule = {
   id: "media.presentation",
   title: "Media presentation",
@@ -24,6 +30,7 @@ export const mediaPresentationFeature: FeatureModule = {
     ensurePresentationStyle();
     applyPresentationClasses(ctx);
     syncCarousels(ctx, document);
+    syncAltBadges(document, ctx.settings.media.altBadge === true, altBadgeLabel(ctx));
     ctx.diagnostics.info("Media presentation initialized", {
       layout: ctx.settings.media.layout
     });
@@ -33,12 +40,14 @@ export const mediaPresentationFeature: FeatureModule = {
     ensurePresentationStyle();
     applyPresentationClasses(ctx);
     syncCarousels(ctx, root ?? document);
+    syncAltBadges(root ?? document, ctx.settings.media.altBadge === true, altBadgeLabel(ctx));
   },
 
   destroy(ctx) {
     document.getElementById(STYLE_ID)?.remove();
     clearLayoutClasses();
     unmarkCarousels();
+    clearAltBadges();
     ctx.diagnostics.info("Media presentation destroyed");
   }
 };
@@ -123,7 +132,7 @@ function ensurePresentationStyle(): void {
   }
   const style = document.createElement("style");
   style.id = STYLE_ID;
-  style.textContent = PRESENTATION_CSS;
+  style.textContent = PRESENTATION_CSS + ALT_BADGE_CSS;
   (document.head ?? document.documentElement).append(style);
 }
 

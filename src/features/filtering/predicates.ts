@@ -1,3 +1,4 @@
+import { postAltMissing } from "../media/photo-alt.ts";
 import { quotedPost } from "../media/extract.ts";
 import { normalizeHandle } from "../../platform/handles.ts";
 import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
@@ -194,6 +195,8 @@ export interface FilterInput {
   selfRepost?: boolean;
   /** Whether the post quotes one of the author's own posts. Absent on older callers. */
   selfQuote?: boolean;
+  /** Whether a photo of the post's own lacks alt text, null with no photo. Absent on older callers. */
+  altMissing?: boolean | null;
   /** Reply, repost and like counts. Absent on older callers. */
   engagement?: EngagementCounts;
 }
@@ -207,6 +210,7 @@ export interface TweetSignal {
   aiMade: boolean;
   selfRepost: boolean;
   selfQuote: boolean;
+  altMissing: boolean | null;
   engagement: EngagementCounts;
 }
 
@@ -425,6 +429,9 @@ function asRuleSignal(signal: FilterInput): RuleSignal {
     get aiMade() {
       return signal.aiMade === true;
     },
+    get altMissing() {
+      return signal.altMissing ?? null;
+    },
     get engagement() {
       return signal.engagement ?? EMPTY_ENGAGEMENT;
     }
@@ -449,6 +456,7 @@ export function extractTweetSignal(article: Element): TweetSignal {
   let aiMade: boolean | undefined;
   let selfRepost: boolean | undefined;
   let selfQuote: boolean | undefined;
+  let altMissing: boolean | null | undefined;
   let engagement: EngagementCounts | undefined;
 
   return {
@@ -478,6 +486,10 @@ export function extractTweetSignal(article: Element): TweetSignal {
     },
     get selfQuote() {
       return (selfQuote ??= readSelfQuote(article, this.handle));
+    },
+    get altMissing() {
+      if (altMissing === undefined) altMissing = postAltMissing(article);
+      return altMissing;
     },
     get engagement() {
       return (engagement ??= readEngagement(article));

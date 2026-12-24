@@ -4,8 +4,9 @@
 
 ### Added
 
-A new filter choice hides or dims posts that quote the author's own post, the other common way people bump something back up your timeline. Quotes of anyone else are left alone.
-Filters can hide or dim reposts now, plus a separate choice for people reposting their own posts to bump them back up your timeline. Both go by X's repost icon, so they work in any language, and quote posts stay put.
+- **Spot photos posted without a description.** Turn on "Label photos without a description" under Downloads and a photo with no alt text gets a small "No description" tag, which screen readers announce too. Filter rules can ask for it as well, with `alt is missing` or `alt is present`. It's off by default.
+- **Hide people quoting their own posts.** A new filter choice hides or dims posts that quote the author's own post, the other common way people bump something back up your timeline. Quotes of anyone else are left alone.
+- **Hide or dim reposts.** Filters can do it now, plus a separate choice for people reposting their own posts to bump them back up your timeline. Both go by X's repost icon, so they work in any language, and quote posts stay put.
 - **View counts are back.** X stopped showing how many times a post was seen. Turn on "Show view counts" in Look & feel and the number returns beside the reply and like buttons. It comes from what X already sends, so Aviary never asks X for anything extra.
 - **Right-click a photo or video and get your browser's menu.** X's new site opens its own menu there, so Save image and "Download media with Aviary" were out of reach. There's a switch for it in Downloads. Right-clicking anything else, X Chat included, works as before.
 - **See when you last backed up.** Backup & reset shows the date and how much you've saved since. After a month with 50 or more new items you get one message with a button to the backup page, and there's a switch to turn it off.
@@ -48,9 +49,9 @@ Filters can hide or dim reposts now, plus a separate choice for people reposting
 
 ### Fixed
 
-Account cleanup's archive pass now honors "Keep pinned post". A post's own page doesn't say it's pinned, so the pass reads your profile once first and then leaves that post alone. If the profile won't load, the run stops rather than guess.
-On X's rebuilt site, a post that no longer exists is recognized again. Account cleanup's archive pass was counting already-deleted posts as failures and could stop after a few in a row, and saved posts that vanished weren't being marked as gone in your library.
-Account cleanup reads your post count again on X's rebuilt profile page, where it moved into the top bar next to the Back button. The before and after counts in a cleanup summary were coming up empty.
+- **Account cleanup's archive pass honors "Keep pinned post" again.** A post's own page doesn't say it's pinned, so the pass reads your profile once first and then leaves that post alone. If the profile won't load, the run stops rather than guess.
+- **Deleted posts are recognized on X's new site.** Account cleanup's archive pass was counting already-deleted posts as failures and could stop after a few in a row, and saved posts that vanished weren't being marked as gone in your library.
+- **Account cleanup reads your post count again.** On X's new profile page it moved into the top bar next to the Back button. The before and after counts in a cleanup summary were coming up empty.
 - **Download all visible media works on a profile's Photos tab again.** X turned that tab into a grid of photos with no posts around them, so the download found nothing there.
 - **Strict grid and Stacked work on X's new photo carousel.** X now shows a post's photos as a sideways carousel, and both layouts were doing nothing there. Strict grid puts the photos two across in one box again, and Stacked puts them one per row.
 - **The network shield blocks X's ad-impression report again on X's new site.** X moved that report to a new address, so only the in-page guard was still catching it.

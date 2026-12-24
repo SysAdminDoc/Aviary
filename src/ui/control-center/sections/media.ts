@@ -29,6 +29,18 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   );
   rows.push(
     ctx.toggleRow(
+      "Label photos without a description",
+      "Adds \"No description\" to photos posted without alt text. Screen readers announce it too.",
+      ctx.options.settings.media.altBadge,
+      async (checked) => {
+        ctx.options.settings.media.altBadge = checked;
+        await ctx.save(checked ? "Missing alt text labels on." : "Missing alt text labels off.");
+      }
+    )
+  );
+
+  rows.push(
+    ctx.toggleRow(
       "Show post image card button",
       "Adds a Card button that turns a post into a PNG picture with its author, time, link and alt text.",
       ctx.options.settings.media.postCardButton,

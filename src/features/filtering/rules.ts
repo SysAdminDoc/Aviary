@@ -30,7 +30,7 @@ import type { FilterDecision, FilterInput } from "./predicates.ts";
  * mode this repository has fixed repeatedly elsewhere.
  */
 
-export const RULE_FIELDS = ["text", "handle", "media", "verified", "link", "ai"] as const;
+export const RULE_FIELDS = ["text", "handle", "media", "verified", "link", "ai", "alt"] as const;
 export type RuleField = (typeof RULE_FIELDS)[number];
 
 export const RULE_OPERATORS = ["contains", "is", "starts", "ends", "matches"] as const;
@@ -543,6 +543,9 @@ function parseCondition(clause: string): RuleCondition {
   if (field === "media" && !MEDIA_VALUES.has(value.toLowerCase() as FilterMediaKey)) {
     throw new RuleProblemError(ruleProblem("Media can be photo, video or gif, not \"{value}\".", { value }));
   }
+  if (field === "alt" && !["missing", "present"].includes(value.toLowerCase())) {
+    throw new RuleProblemError(ruleProblem("Alt can be missing or present, not \"{value}\".", { value }));
+  }
   if (BOOLEAN_FIELDS.has(field) && !["true", "false"].includes(value.toLowerCase())) {
     throw new RuleProblemError(
       ruleProblem("{word} can be true or false, not \"{value}\".", { word: field, value })
@@ -588,6 +591,8 @@ export interface RuleSignal extends FilterInput {
   hasLink: boolean;
   /** Whether X labels the post as made with AI. */
   aiMade: boolean;
+  /** Whether any of the post's own photos lacks alt text; null when it has no photo. */
+  altMissing: boolean | null;
 }
 
 export function evaluateRules(signal: RuleSignal, rules: readonly CompiledRule[]): FilterDecision {
@@ -642,6 +647,11 @@ function evaluateCondition(signal: RuleSignal, condition: RuleCondition): boolea
   }
   if (condition.field === "ai") {
     return signal.aiMade === (condition.value.toLowerCase() === "true");
+  }
+  if (condition.field === "alt") {
+    // A post with no photo has nothing to describe, so neither value matches it.
+    if (signal.altMissing === null) return false;
+    return signal.altMissing === (condition.value.toLowerCase() === "missing");
   }
 
   const haystack = condition.field === "handle" ? (signal.handle ?? "") : signal.text;
