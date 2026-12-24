@@ -613,7 +613,10 @@ async function checkBundles() {
       if (content.includes("function createIndexedDbStorageBackend") || content.includes("class IndexedDbStorageBackend")) {
         failures.push(`${target}: content bundle contains the active IndexedDB backend`);
       }
-      if (content.includes("PANEL_STRINGS") || content.includes("panelCatalog")) {
+      // Timeline controls translate through `ft()`, which brings the small lazy accessor from
+      // `src/extension/i18n-catalog-lazy.ts` (it has a `panelCatalog` function) into this bundle.
+      // That's expected. The catalog itself must stay in its own chunk.
+      if (content.includes("PANEL_STRINGS") || content.includes("src/platform/i18n-catalog.ts")) {
         failures.push(`${target}: document-start content bundle contains the deferred translation catalog`);
       }
       if (!content.includes("chunks/extension-panel.js")) {
