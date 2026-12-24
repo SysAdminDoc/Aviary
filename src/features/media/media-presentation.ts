@@ -23,22 +23,78 @@ export const mediaPresentationFeature: FeatureModule = {
   init(ctx) {
     ensurePresentationStyle();
     applyPresentationClasses(ctx);
+    syncCarousels(ctx, document);
     ctx.diagnostics.info("Media presentation initialized", {
       layout: ctx.settings.media.layout
     });
   },
 
-  apply(ctx) {
+  apply(ctx, root) {
     ensurePresentationStyle();
     applyPresentationClasses(ctx);
+    syncCarousels(ctx, root ?? document);
   },
 
   destroy(ctx) {
     document.getElementById(STYLE_ID)?.remove();
     clearLayoutClasses();
+    unmarkCarousels();
     ctx.diagnostics.info("Media presentation destroyed");
   }
 };
+
+/**
+ * X's rebuilt client (2026-12-16) shows a post's photos as one horizontal carousel: a flex
+ * scroller marked `data-scroll-fade`, one slide per photo, inside a box whose height comes from an
+ * inline `padding-bottom`. No stylesheet rule can reach that box without guessing at X's nesting,
+ * so the scroller, the box, the layer between them and the scroller's bleed wrapper are marked
+ * here and the layouts below restyle the marked elements. The legacy client has no such scroller,
+ * so nothing is marked there and its rules are unchanged.
+ */
+const CAROUSEL_ATTR = "data-av-carousel";
+const CAROUSEL_BOX_ATTR = "data-av-carousel-box";
+const CAROUSEL_LAYER_ATTR = "data-av-carousel-layer";
+const CAROUSEL_BLEED_ATTR = "data-av-carousel-bleed";
+const CAROUSEL_ATTRS = [CAROUSEL_ATTR, CAROUSEL_BOX_ATTR, CAROUSEL_LAYER_ATTR, CAROUSEL_BLEED_ATTR];
+const BORROWED_HOST =
+  '[data-testid="quoteTweet"], [aria-labelledby="quoted"], div[role="link"][tabindex="0"], [data-av-conversation-role="reply"]';
+
+function syncCarousels(ctx: FeatureContext, root: ParentNode): void {
+  if (ctx.settings.media.layout === "default") {
+    unmarkCarousels();
+    return;
+  }
+  for (const scroller of Array.from(
+    root.querySelectorAll<HTMLElement>('article[data-testid="tweet"] [data-scroll-fade]')
+  )) {
+    if (scroller.hasAttribute(CAROUSEL_ATTR) || scroller.closest(BORROWED_HOST)) continue;
+    const slides = scroller.children.length;
+    if (slides < 2 || !scroller.querySelector('[data-testid="tweetPhoto"]')) continue;
+    const post = scroller.closest('article[data-testid="tweet"]');
+    let layer: HTMLElement = scroller;
+    let box: HTMLElement | null = null;
+    for (let node = scroller.parentElement; node && node !== post; node = node.parentElement) {
+      if (node.style.paddingBottom) {
+        box = node;
+        break;
+      }
+      layer = node;
+    }
+    if (!box) continue;
+    scroller.setAttribute(CAROUSEL_ATTR, String(Math.min(slides, 4)));
+    box.setAttribute(CAROUSEL_BOX_ATTR, "");
+    if (layer !== scroller) layer.setAttribute(CAROUSEL_LAYER_ATTR, "");
+    const bleed = scroller.parentElement;
+    if (bleed && bleed !== box && bleed !== layer) bleed.setAttribute(CAROUSEL_BLEED_ATTR, "");
+  }
+}
+
+function unmarkCarousels(): void {
+  const selector = CAROUSEL_ATTRS.map((name) => `[${name}]`).join(", ");
+  for (const node of Array.from(document.querySelectorAll(selector))) {
+    for (const name of CAROUSEL_ATTRS) node.removeAttribute(name);
+  }
+}
 
 function applyPresentationClasses(ctx: FeatureContext): void {
   clearLayoutClasses();
@@ -106,5 +162,71 @@ html.av-media-layout-grid article[data-testid="tweet"] [data-testid="tweetPhoto"
   display: grid !important;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
   gap: 6px !important;
+}
+
+html:is(.av-media-layout-grid, .av-media-layout-stacked) [${CAROUSEL_BLEED_ATTR}] {
+  margin-inline: 0 !important;
+}
+
+html:is(.av-media-layout-grid, .av-media-layout-stacked) [${CAROUSEL_ATTR}] {
+  overflow: hidden !important;
+  scroll-snap-type: none !important;
+  padding-inline: 0 !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_BOX_ATTR}] {
+  padding-bottom: 56.25% !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_ATTR}] {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-auto-rows: minmax(0, 1fr) !important;
+  gap: 2px !important;
+  height: 100% !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_ATTR}] > * {
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  aspect-ratio: auto !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_ATTR}="3"] > :first-child {
+  grid-row: span 2;
+}
+
+html.av-media-layout-stacked [${CAROUSEL_BOX_ATTR}] {
+  padding-bottom: 0 !important;
+  height: auto !important;
+}
+
+html.av-media-layout-stacked [${CAROUSEL_LAYER_ATTR}] {
+  position: relative !important;
+  inset: auto !important;
+}
+
+html.av-media-layout-stacked [${CAROUSEL_ATTR}] {
+  display: flex !important;
+  flex-direction: column !important;
+  height: auto !important;
+  gap: 8px !important;
+}
+
+/* The theme caps a media frame at part of the viewport height, and a stack of photos needs all of
+   it. The box in the selector outranks the theme's rule whichever stylesheet loads first. */
+html.av-media-layout-stacked [${CAROUSEL_BOX_ATTR}] [${CAROUSEL_ATTR}] {
+  max-block-size: none !important;
+}
+
+html.av-media-layout-stacked [${CAROUSEL_ATTR}] > * {
+  width: 100% !important;
+  height: auto !important;
+}
+
+html.av-media-layout-stacked [${CAROUSEL_ATTR}] [data-testid="tweetPhoto"] {
+  margin: 0 !important;
 }
 `;
