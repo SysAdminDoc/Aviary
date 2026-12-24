@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- **Download all visible media works on a profile's Photos tab again.** X turned that tab into a grid of photos with no posts around them, so the download found nothing there.
 - **Strict grid and Stacked work on X's new photo carousel.** X now shows a post's photos as a sideways carousel, and both layouts were doing nothing there. Strict grid puts the photos two across in one box again, and Stacked puts them one per row.
 - **The network shield blocks X's ad-impression report again on X's new site.** X moved that report to a new address, so only the in-page guard was still catching it.
 - **Hiding a post closes the gap it leaves.** On X's new site the post went away but its space stayed blank. The next post now moves up, and the same goes for blocked ads, filtered posts and hidden media replies.

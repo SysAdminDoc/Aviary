@@ -103,6 +103,45 @@ export function quotedPost(article: Element): Element | null {
   return null;
 }
 
+/**
+ * A tile of the profile media tab's Photos view on X's rebuilt client (seen 2026-12-24): a grid of
+ * `div[role=link][data-href=/<handle>/status/<id>]` holding `a[href=.../photo/<n>]` and its image,
+ * with no post, author line or text around it. The Videos view is still a timeline of posts.
+ */
+export const PHOTO_GRID_TILE_SELECTOR = '[role="listitem"] > [role="link"][data-href*="/status/"]';
+
+/** Reads a Photos grid tile as a post with only its photos; the owner comes from the tile's link. */
+export function extractPhotoGridTile(tile: Element, options: ExtractTweetOptions = {}): ExtractedTweet | null {
+  const href = tile.getAttribute("data-href");
+  const tweetId = tweetIdFromHref(href);
+  if (!tweetId) return null;
+  const handle = handleFromProfileHref(href, { lowercase: false });
+  const postDate = snowflakeTime(tweetId);
+  const owner: MediaOwner = { scope: "post", tweetId, handle, text: "" };
+  const imageOptions = { preferOriginal: options.preferOriginalImages ?? true };
+  const media: ExtractedMedia[] = [];
+  for (const img of Array.from(tile.querySelectorAll<HTMLImageElement>('a[href*="/photo/"] img'))) {
+    const normalized = normalizeImageUrl(img.src, imageOptions);
+    if (!normalized) continue;
+    const captured = options.mediaMetadata?.({
+      tweetId,
+      mediaId: normalized.mediaId,
+      poster: normalized.url,
+      includePhoto: true
+    });
+    const altText = describedAlt(img.alt);
+    media.push({
+      kind: "photo",
+      source: img,
+      image: normalizeImageUrl(img.src, { ...imageOptions, uploadedAs: captured?.poster ?? null }) ?? normalized,
+      ...(altText ? { altText } : {}),
+      owner,
+      ownerPostDate: postDate
+    });
+  }
+  return media.length > 0 ? { article: tile, tweetId, handle, text: "", postDate, media } : null;
+}
+
 export function extractTweet(article: Element, options: ExtractTweetOptions = {}): ExtractedTweet {
   const tweetId = readTweetId(article);
   const handle = readHandle(article);

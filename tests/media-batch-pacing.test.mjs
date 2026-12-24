@@ -1051,3 +1051,41 @@ test("turning Aviary off stops a running batch, and its files wait for Resume", 
     "completed", "completed", ...Array(observed.total - 2).fill("queued")
   ]);
 });
+
+/**
+ * X's rebuilt client draws the profile Photos view (seen live 2026-12-24) as a grid of links with
+ * no post around them, so a batch that only read posts found nothing to save there.
+ */
+test("a batch on the profile Photos grid saves every photo tile", async () => {
+  const grid = `<main><div role="list">${[0, 1, 2].map((i) => `
+    <div role="listitem"><div role="link" tabindex="0" data-href="/alice/status/190000000000000002${i}">
+      <a aria-hidden="true" href="/alice/status/190000000000000002${i}" tabindex="-1"></a>
+      <a href="/alice/status/190000000000000002${i}/photo/1"><div>
+        <img alt="Image" src="https://pbs.twimg.com/media/AviaryFixtureGrid${i}?format=jpg&name=small">
+      </div></a>
+    </div></div>`).join("")}</div></main>`;
+  await page.setContent(`<!doctype html><meta charset=utf-8><body>${grid}</body>`);
+  await page.addScriptTag({ path: path.join(temp, "bundle.js") });
+  await page.evaluate(() => AviaryBatch.setLocalOnlyPolicy(() => false));
+  const { attempts, result } = await page.evaluate(async () => {
+    const settings = AviaryBatch.cloneSettings(AviaryBatch.DEFAULT_SETTINGS);
+    settings.media.downloadHistory = false;
+    const urls = [];
+    globalThis.chrome = { runtime: { async sendMessage(message) { urls.push(message.url); return { ok: true }; } } };
+    const result = await AviaryBatch.runMediaBatch({
+      settings,
+      route: { surface: "profile", path: "/alice/media" },
+      limiter: { async waitForToken() {} },
+      auditLog: { async record() {} },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    });
+    return { attempts: [...new Set(urls)], result };
+  });
+  assert.equal(result.total, 3, "one task per tile");
+  assert.equal(result.enqueued, 3);
+  assert.deepEqual(
+    attempts.map((url) => new URL(url).pathname).sort(),
+    ["/media/AviaryFixtureGrid0", "/media/AviaryFixtureGrid1", "/media/AviaryFixtureGrid2"]
+  );
+  assert.ok(attempts.every((url) => /name=orig/.test(url)), "the full-size photo, not the grid thumbnail");
+});

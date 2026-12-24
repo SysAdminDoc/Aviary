@@ -1,7 +1,9 @@
 import { renderFilename } from "./template.ts";
 import {
+  extractPhotoGridTile,
   extractTweet,
   mediaIdentity,
+  PHOTO_GRID_TILE_SELECTOR,
   type ExtractedTweet,
   type ExtractedMedia,
   type ExtractTweetOptions
@@ -1242,8 +1244,16 @@ function collectArticles(
       : Array.from(root.querySelectorAll<Element>('article[data-testid="tweet"]'));
   const seen = new Set<string>();
   const tweets: ExtractedTweet[] = [];
-  for (const article of articles) {
-    const tweet = extractTweet(article, extractOptions);
+  const tiles =
+    root instanceof Element && root.matches(PHOTO_GRID_TILE_SELECTOR)
+      ? [root]
+      : Array.from(root.querySelectorAll<Element>(PHOTO_GRID_TILE_SELECTOR));
+  const found = [
+    ...articles.map((article) => extractTweet(article, extractOptions)),
+    // The rebuilt client's Photos view draws no posts at all, only these tiles.
+    ...tiles.flatMap((tile) => extractPhotoGridTile(tile, extractOptions) ?? [])
+  ];
+  for (const tweet of found) {
     const key = `${tweet.tweetId ?? "noid"}:${tweet.handle ?? "noh"}`;
     if (seen.has(key) || tweet.media.length === 0) continue;
     seen.add(key);
