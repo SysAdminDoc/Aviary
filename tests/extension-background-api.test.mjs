@@ -475,7 +475,7 @@ test("a service-worker start prunes stale session rules before any browser event
 
 function dnrRuleCondition() {
   return {
-    regexFilter: "^https://[^/]+/i/api/1[.]1/promoted_content/log[.]json([?].*)?$",
+    regexFilter: "^https://(?:api[.]x[.]com|[^/]+/i/api)/1[.]1/promoted_content/log[.]json([?].*)?$",
     requestDomains: ["x.com"],
     resourceTypes: ["xmlhttprequest"]
   };

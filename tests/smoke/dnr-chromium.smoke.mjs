@@ -139,7 +139,7 @@ try {
     const diagnostics = await worker.evaluate(async () => ({
       rules: await chrome.declarativeNetRequest.getSessionRules(),
       regex: await chrome.declarativeNetRequest.isRegexSupported({
-        regex: "^https://[^/]+/i/api/1[.]1/promoted_content/log[.]json([?].*)?$"
+        regex: "^https://(?:api[.]x[.]com|[^/]+/i/api)/1[.]1/promoted_content/log[.]json([?].*)?$"
       })
     }));
     throw new Error(`${error.message}: ${JSON.stringify(diagnostics)}`);

@@ -64,19 +64,21 @@ export interface AdRuleSyncResult {
  * Native sponsored records share HomeTimeline with organic posts, so the mixed GraphQL transport
  * must remain reachable. This rule covers only the independently requestable logger, on the same
  * exact X/Twitter hosts and path as `page-agent.ts`, and only for request-like resource classes.
+ * X's rebuilt web client (2026-12-16) posts it to `api.x.com/1.1/...` instead of `x.com/i/api/1.1/...`.
  */
 export const AD_LOGGER_RULE: DynamicNetRequestRule = {
   id: AD_LOGGER_RULE_ID,
   priority: 1,
   action: { type: "block" },
   condition: {
-    regexFilter: "^https://[^/]+/i/api/1[.]1/promoted_content/log[.]json([?].*)?$",
+    regexFilter: "^https://(?:api[.]x[.]com|[^/]+/i/api)/1[.]1/promoted_content/log[.]json([?].*)?$",
     requestDomains: [
       "x.com",
       "www.x.com",
       "twitter.com",
       "www.twitter.com",
       "pro.x.com",
+      "api.x.com",
     ],
     resourceTypes: ["xmlhttprequest", "ping", "other"]
   }

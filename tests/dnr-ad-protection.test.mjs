@@ -18,7 +18,9 @@ test("the promoted-logger rule matches only the separable endpoint", async () =>
     "https://x.com/i/api/1.1/promoted_content/log.json",
     "https://www.x.com/i/api/1.1/promoted_content/log.json?event=impression",
     "https://twitter.com/i/api/1.1/promoted_content/log.json?event=click&item=1",
-    "https://pro.x.com/i/api/1.1/promoted_content/log.json"
+    "https://pro.x.com/i/api/1.1/promoted_content/log.json",
+    // X's rebuilt web client sends it to the API host with no /i/api prefix.
+    "https://api.x.com/1.1/promoted_content/log.json"
   ]) {
     assert.equal(matches(url), true, url);
   }
@@ -30,6 +32,9 @@ test("the promoted-logger rule matches only the separable endpoint", async () =>
     "https://x.com/i/api/1.1/promoted_content/log.json.bak",
     "https://x.com/i/api/1.1/promoted_content/content.json",
     "https://x.com/i/api/graphql/query/HomeTimeline",
+    "https://api.x.com/graphql/query/HomeTimeline",
+    "https://api.x.com/1.1/promoted_content/content.json",
+    "https://api.x.com/i/api/1.1/promoted_content/log.json.bak",
     "https://video.twimg.com/ext_tw_video/fixture.mp4",
     // Retired by X in 2023: both are redirect-only hosts that never serve a document, so a
     // rule naming them widens the install prompt for a request that cannot happen.
@@ -45,7 +50,8 @@ test("the promoted-logger rule matches only the separable endpoint", async () =>
     "www.x.com",
     "twitter.com",
     "www.twitter.com",
-    "pro.x.com"
+    "pro.x.com",
+    "api.x.com"
   ]);
 });
 
@@ -230,6 +236,9 @@ test("both extension packages request only host-scoped DNR and Firefox has a rea
 // so it should be provably clear of both probes. Asserting that is the difference between safe by
 // design and safe by luck.
 const DETECTION_PROBES = [
+  // The two requests the rebuilt client's own ad-blocker detector counts (read from X's script).
+  "https://api.x.com/1.1/flow/timeline.json",
+  "https://api.x.com/1.1/session/update.json",
   "https://x.com/i/api/1.1/flow/viewer.json",
   "https://x.com/i/api/1.1/flow/viewer.json?flow_name=login",
   "https://x.com/i/api/2/viewer_context.json",

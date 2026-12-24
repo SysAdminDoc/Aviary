@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- **The network shield blocks X's ad-impression report again on X's new site.** X moved that report to a new address, so only the in-page guard was still catching it.
 - **Hiding a post closes the gap it leaves.** On X's new site the post went away but its space stayed blank. The next post now moves up, and the same goes for blocked ads, filtered posts and hidden media replies.
 - **Long messages are easier to read.** A message with a button beside it was squeezed into a narrow column, up to nine lines tall in German. The button now moves under a long message, and a short one still keeps it on the same line.
 - **X's tabs keep their place on a phone.** Where X puts its tabs in a bar along the bottom, the Aviary button took over that bar and squeezed them out. It now floats just above it. The welcome notice doesn't cover the button any more either.
