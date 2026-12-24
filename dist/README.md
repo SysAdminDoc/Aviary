@@ -1,8 +1,8 @@
 ![Aviary, a quieter way to read X and keep a local media library](https://github.com/SysAdminDoc/Aviary/raw/main/docs/marketing/social-preview.png)
 
-# Aviary v1.54.0
+# Aviary v1.55.0
 
-![Version](https://img.shields.io/badge/version-1.54.0-2f81f7) [![License](https://img.shields.io/badge/license-MIT-3fb950)](https://github.com/SysAdminDoc/Aviary/blob/main/LICENSE) ![Platform](https://img.shields.io/badge/platform-Chrome%20%7C%20Firefox%20%7C%20userscript-8b5cf6) ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)
+![Version](https://img.shields.io/badge/version-1.55.0-2f81f7) [![License](https://img.shields.io/badge/license-MIT-3fb950)](https://github.com/SysAdminDoc/Aviary/blob/main/LICENSE) ![Platform](https://img.shields.io/badge/platform-Chrome%20%7C%20Firefox%20%7C%20userscript-8b5cf6) ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)
 
 <p align="center">
   <a href="https://ko-fi.com/X8K126YVER">
@@ -25,11 +25,11 @@ The Control Center opens on **Quick setup**, with direct paths for quieting X, f
 downloading media and deleting account activity. Eight commonly used pages stay visible. Seven
 specialist pages sit under **More tools** until you need them.
 
-[Download v1.54.0](https://github.com/SysAdminDoc/Aviary/releases/tag/v1.54.0) · [Installation guide](https://github.com/SysAdminDoc/Aviary/blob/main/docs/INSTALL.md) · [Feature reference](https://github.com/SysAdminDoc/Aviary/blob/main/docs/FEATURES.md) · [Privacy](https://github.com/SysAdminDoc/Aviary/blob/main/docs/PRIVACY.md)
+[Download the latest release](https://github.com/SysAdminDoc/Aviary/releases/latest) · [Installation guide](https://github.com/SysAdminDoc/Aviary/blob/main/docs/INSTALL.md) · [Feature reference](https://github.com/SysAdminDoc/Aviary/blob/main/docs/FEATURES.md) · [Privacy](https://github.com/SysAdminDoc/Aviary/blob/main/docs/PRIVACY.md)
 
 ![Aviary's Quick setup page with four common tasks and six ready-made setups](https://github.com/SysAdminDoc/Aviary/raw/main/docs/marketing/presets.png)
 
-*Captured from the built v1.54.0 extension in an isolated browser. The screenshot content is
+*Captured from the built v1.54.3 extension in an isolated browser. The screenshot content is
 synthetic. The layout was also checked separately against a signed-in X account.*
 
 ## Install
@@ -39,13 +39,14 @@ Use the Chromium extension for the most complete installation path.
 
 | Your browser | Download | Installation |
 | --- | --- | --- |
-| Chrome, Edge or Brave | [Chromium ZIP](https://github.com/SysAdminDoc/Aviary/releases/download/v1.54.0/extension-chrome-v1.54.0.zip) | Extract it to a folder you'll keep. Open your browser's extensions page, enable **Developer mode**, then choose **Load unpacked** and select the folder containing `manifest.json`. |
-| Firefox | [Firefox ZIP](https://github.com/SysAdminDoc/Aviary/releases/download/v1.54.0/extension-firefox-v1.54.0.zip) | Extract it. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, then select `manifest.json`. This unsigned add-on disappears when Firefox restarts. |
+| Chrome, Edge or Brave | [Chromium ZIP](https://github.com/SysAdminDoc/Aviary/releases/latest) | Download the `extension-chrome` ZIP from that page and extract it to a folder you'll keep, since updates go in the same one. Open your browser's extensions page, enable **Developer mode**, then choose **Load unpacked** and select the folder containing `manifest.json`. |
+| Firefox | [Firefox ZIP](https://github.com/SysAdminDoc/Aviary/releases/latest) | Download the `extension-firefox` ZIP from that page and extract it. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, then select `manifest.json`. Firefox unloads it on every restart, so load it again then. Your library stays unless you choose **Remove**. |
 | A userscript manager | [Install userscript](https://raw.githubusercontent.com/SysAdminDoc/Aviary/main/dist/aviary.user.js) | Open the link in Tampermonkey or Violentmonkey and review the manager's install prompt. On Chromium 138 and later, first turn on **Allow User Scripts** on the manager's extension details page. Read the limitation below before choosing this route. |
 
 The Firefox manifest still has a **placeholder add-on id**. It isn't an AMO-signed permanent
 installation. The secondary Chromium CRX3 is self-signed, not store approval; use the ZIP above
-for developer loading. Neither path removes your browser's developer or signing restrictions.
+for developer loading. Version 1.55.0 ships without the CRX, since the key that signed earlier
+ones isn't available, and the ZIP is the same build. Neither path removes your browser's developer or signing restrictions.
 
 **Userscript limitation:** Violentmonkey's content mode cannot install Aviary's page-world observer.
 Structural ad removal and local controls still work, but promoted logging refusal, broader analytics
@@ -67,7 +68,8 @@ to enable them.
 
 - **Save media from a post.** Download photos, or the best direct video URL Aviary has observed.
   Media history helps prevent duplicate downloads. Adaptive video can use an optional local
-  yt-dlp helper; it isn't required for direct MP4 downloads.
+  yt-dlp helper; it isn't required for direct MP4 downloads. X stores GIFs as video, and Aviary can
+  save them as real GIF files if you turn that on.
 - Aviary removes recognized ad containers and closes their gaps. The extension also blocks X's
   separate promoted-content logging endpoint. It does **not** remove sponsored bytes from a
   timeline response that also contains ordinary posts.
@@ -80,7 +82,7 @@ Every preset shows the changes it will apply.
 ![The current Look and feel controls, with Noir and Wide selected by default](https://github.com/SysAdminDoc/Aviary/raw/main/docs/marketing/appearance.png)
 
 **Look & feel** starts with Noir. Choose Off when you want X's styling, switch to a denser timeline,
-or hide engagement counts. Wide expands X's real post lane, then centers it on large displays while
+or hide engagement counts. **Show view counts** puts back the number X took off its posts. **Show who follows you** tags the authors who follow you, and your mutuals. Wide expands X's real post lane, then centers it on large displays while
 keeping profile headers and media at practical sizes. **Content filters** adds keyword and media
 rules with hide or dim actions. Saved hidden posts can be restored, including from the Undo action
 after hiding one.
@@ -93,6 +95,12 @@ Two optional reading aids handle common X navigation problems. **Expand long pos
 opens an outer post's own Show more control after scrolling settles. **Restore position after
 Back** returns to the same visible post, then stops immediately if you scroll. The Quiet Reader
 preset enables both.
+
+**Show the original of translated posts** switches a post X has translated back to its author's own
+words. It's off by default, and "Show translation" on a post still works.
+
+A search can open on Latest, replies can start with the newest or most liked, and a profile's Media
+can open on photos. Aviary picks each one through X's own tab or menu, and you can still switch.
 
 Switches and fields wait until you choose **Save**. Action buttons run immediately and say what
 they will do. **Revert** restores the saved values. The detailed
@@ -123,7 +131,7 @@ Save local bookmarks with notes and tags, then search them alongside captured po
 records you've collected as JSON, CSV, Markdown, HTML or XLSX. The ZIP includes an offline viewer.
 WARC and WACZ are available for preservation workflows.
 
-The Media page can add **Copy links** beside Download. It places the best direct URL for each of the
+The Media page can add **Copy media links** beside Download. It places the best direct URL for each of the
 post's own media files on the clipboard, one per line. Quoted-post and link-card media stay with
 their actual owner.
 
@@ -140,7 +148,7 @@ The default build sends no telemetry and loads no remote code. Text search, book
 backups don't require a provider account. Media downloads contact the selected media URL.
 Optional integrations can send data to an endpoint you configure; they are off by default.
 
-The **Local AI command menu is off by default**. On its own it builds a prompt locally. A separately
+The **Local AI command menu is off by default**. On its own it builds a prompt locally, and in Chrome 138 or later on a computer it can translate a post on your device with no key. A separately
 configured provider runner can send it after disclosure. Semantic search also uses an optional
 provider; ordinary text search does not. [Read the complete network and storage map](https://github.com/SysAdminDoc/Aviary/blob/main/docs/PRIVACY.md).
 
@@ -150,13 +158,12 @@ userscript-manager retention follows the manager. Aviary doesn't encrypt browser
 
 ## Compatibility and help
 
-The extension targets Chromium 111+ and Firefox 140+. Use a maintained browser release.
-X changes frequently. The v1.54.0 layout was checked on September 23, 2026 against signed-in Home,
+The extension targets Chromium 111+ and Firefox 153+. Use a maintained browser release.
+X changes frequently, and on December 16, 2026 it replaced its web app outright. Aviary was checked against the new one that day on signed-in Home, a conversation, a profile, search, explore and notifications. The v1.54.0 layout was checked on September 23, 2026 against signed-in Home,
 Profile, post-detail, and long comment routes at 1280 and 1920 pixel desktop widths. Account cleanup was
 authenticated live-tested on September 20, 2026 with
 2,868 Like removals plus controlled Repost and Post actions. Its fresh final route checks were
-empty. The broader DOM reference was captured on May 19, 2026; its existing freshness waiver
-expires September 30, 2026.
+empty. The broader DOM reference was captured on May 19, 2026 from the old web app. The rebuilt app's structure, which Aviary now translates into that reference, was recorded on December 16, 2026.
 
 If controls disappear after an X change, open **More tools → Privacy & diagnostics → Selector health** and copy the redacted
 diagnostics. Include your browser, install method and Aviary version in a
@@ -170,13 +177,17 @@ Don't attach your credentials, account archive or private posts.
 Use the Node version in `.node-version`, then run:
 
 ```sh
-npm ci --ignore-scripts
+npm ci
 npm run verify:fast
 ```
 
+`.npmrc` keeps install scripts off and skips any package version less than a week old, which needs
+npm 11.10 or newer.
+
 This builds `dist/aviary.user.js`, reloadable Chrome and Firefox directories, and the ZIP packages.
-Before releasing, run `npm run verify:release` for the serial visual and browser smoke lanes too.
-The compact `aviary-source-v1.54.0.zip` includes code and runtime icons for a clean build;
+Before releasing, run `npm run verify:release`. It adds `npm audit signatures`, which checks each
+package against the registry's signature, and the serial visual and browser smoke lanes.
+The compact `aviary-source-v1.55.0.zip` includes code and runtime icons for a clean build;
 use the full Git checkout for screenshot baselines and repository-level verification.
 [Build and release details](https://github.com/SysAdminDoc/Aviary/blob/main/docs/INSTALL.md#reproduce-the-source-archive-on-linux-arm64).
 
@@ -185,7 +196,7 @@ use the full Git checkout for screenshot baselines and repository-level verifica
 <!-- Generated by tools/docs-facts.mjs from the manifests and the panel's own metadata.
      Edit those, then run `npm run docs:facts`. -->
 
-Aviary 1.54.0 registers 34 feature modules, draws 15 Control Center destinations, and watches 21 selector surfaces on X.
+Aviary 1.55.0 registers 46 feature modules, draws 15 Control Center destinations, and watches 21 selector surfaces on X.
 
 <!-- docs-facts:end -->
 

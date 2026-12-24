@@ -1,8 +1,8 @@
 # Aviary ROADMAP
 
-Version: `1.54.3`
+Version: `1.55.0`
 
-Date: 2026-12-21
+Date: 2026-12-24
 
 Actionable incomplete work only. `Roadmap_Blocked.md` remains the source for tasks that require a fresh authenticated X capture, distribution identity, or another external environment.
 
