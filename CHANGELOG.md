@@ -46,6 +46,7 @@
 
 ### Fixed
 
+Account cleanup's archive pass now honors "Keep pinned post". A post's own page doesn't say it's pinned, so the pass reads your profile once first and then leaves that post alone. If the profile won't load, the run stops rather than guess.
 On X's rebuilt site, a post that no longer exists is recognized again. Account cleanup's archive pass was counting already-deleted posts as failures and could stop after a few in a row, and saved posts that vanished weren't being marked as gone in your library.
 Account cleanup reads your post count again on X's rebuilt profile page, where it moved into the top bar next to the Back button. The before and after counts in a cleanup summary were coming up empty.
 - **Download all visible media works on a profile's Photos tab again.** X turned that tab into a grid of photos with no posts around them, so the download found nothing there.

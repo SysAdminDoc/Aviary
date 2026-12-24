@@ -38,6 +38,7 @@ import {
   isStatusPageMissing,
   performAccountCleanupTarget,
   readAccountCleanupTargetMetrics,
+  readProfilePinnedPostIds,
   readProfilePostCount,
   scrollAccountCleanupForMore,
   shouldKeepAccountCleanupTarget,
@@ -60,6 +61,7 @@ export interface AccountCleanupRunnerDependencies {
   findStatusTarget: typeof findStatusPageDeleteTarget;
   isStatusMissing: typeof isStatusPageMissing;
   readProfilePostCount: typeof readProfilePostCount;
+  readPinnedPostIds: typeof readProfilePinnedPostIds;
   performTarget: typeof performAccountCleanupTarget;
   scrollForMore: typeof scrollAccountCleanupForMore;
   isChallengePresent: typeof isAccountCleanupChallengePresent;
@@ -295,6 +297,7 @@ export class AccountCleanupRunner {
       findStatusTarget: findStatusPageDeleteTarget,
       isStatusMissing: isStatusPageMissing,
       readProfilePostCount,
+      readPinnedPostIds: readProfilePinnedPostIds,
       performTarget: performAccountCleanupTarget,
       scrollForMore: scrollAccountCleanupForMore,
       isChallengePresent: isAccountCleanupChallengePresent,
@@ -520,6 +523,8 @@ export class AccountCleanupRunner {
       run = stored;
       if (category === "posts") {
         run.profilePostCountAfter = this.#dependencies.readProfilePostCount(this.#document);
+        // The pinned post leads the profile, so a whole posts pass that kept none means there is none.
+        if (run.settings.keepRules.keepPinned) run.pinnedIds ??= [];
       }
       run.stepIndex += 1;
       run.phase = "category_complete";
@@ -571,6 +576,48 @@ export class AccountCleanupRunner {
     );
   }
 
+  /**
+   * A post's own page carries no "Pinned" label, so before visiting archived posts one at a time
+   * the profile is opened once and its pinned post goes with the run. A profile that never draws a
+   * post stops the run rather than guessing, unless it says it has none.
+   */
+  async #learnPinnedPosts(
+    run: AccountCleanupRun,
+    signal: AbortSignal
+  ): Promise<"complete" | "blocked" | "navigating"> {
+    if (!accountCleanupRouteMatches("posts", run.account, this.#location.pathname)) {
+      if (run.pinnedLookupNavigated) {
+        await this.#blockRun("rate_limited");
+        return "blocked";
+      }
+      run.pinnedLookupNavigated = true;
+      run.phase = "navigating";
+      run.reason = "posts";
+      await this.#save(run);
+      throwIfAborted(signal);
+      this.#emit("navigation", run, cleanupCopy("Opening {category}.", { category: "posts" }));
+      this.#stopRenewal();
+      this.#location.assign(new URL(accountCleanupRouteFor("posts", run.account), this.#navigationOrigin()).href);
+      return "navigating";
+    }
+    const ids = await this.#dependencies.waitForValue(
+      () => this.#dependencies.readPinnedPostIds(run.account, this.#document),
+      { timeoutMs: ACCOUNT_CLEANUP_TIMING.actionTimeoutMs, intervalMs: 250, signal }
+    );
+    throwIfAborted(signal);
+    if (ids) {
+      run.pinnedIds = ids;
+    } else if (this.#dependencies.readProfilePostCount(this.#document) === 0) {
+      run.pinnedIds = [];
+    } else {
+      await this.#blockRun("rate_limited");
+      return "blocked";
+    }
+    run.pinnedLookupNavigated = false;
+    await this.#save(run);
+    return "complete";
+  }
+
   async #processArchiveIds(
     run: AccountCleanupRun,
     signal: AbortSignal
@@ -586,6 +633,12 @@ export class AccountCleanupRunner {
     ]);
     let handleMissingSince: number | null = null;
     run.archiveConsecutiveFailures ??= 0;
+
+    if (run.settings.keepRules.keepPinned && !Array.isArray(run.pinnedIds)) {
+      const learned = await this.#learnPinnedPosts(run, signal);
+      if (learned !== "complete") return learned;
+    }
+    const pinnedIds = new Set(run.settings.keepRules.keepPinned ? (run.pinnedIds ?? []) : []);
 
     while (run.archiveIndex < run.archiveIds.length) {
       throwIfAborted(signal);
@@ -731,11 +784,9 @@ export class AccountCleanupRunner {
         }
       } else {
         let target = probe.target;
-        const keepReason = this.#dependencies.evaluateKeepRules(
-          target,
-          run.settings.keepRules,
-          this.#clock()
-        );
+        const keepReason = pinnedIds.has(statusId)
+          ? "pinned"
+          : this.#dependencies.evaluateKeepRules(target, run.settings.keepRules, this.#clock());
         if (keepReason) {
           recordAccountCleanupArchiveOutcome(run, statusId, "kept");
           this.#countOnce(run, "posts", "kept", statusId);
@@ -943,6 +994,7 @@ export class AccountCleanupRunner {
       if (keepReason) {
         processed.add(target.id);
         run.processed[category] = boundedIds(processed);
+        if (keepReason === "pinned") run.pinnedIds = [...new Set([...(run.pinnedIds ?? []), target.id])].slice(-10);
         this.#countOnce(run, category, "kept", target.id);
         scrollsSinceAction = 0;
         await this.#save(run);

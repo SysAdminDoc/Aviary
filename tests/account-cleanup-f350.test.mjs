@@ -246,6 +246,55 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
       }
       const finalRun2 = await runner2.load();
 
+      // 4a. An archive-only pass with keep pinned learns the pinned post from the profile first: a
+      //     post's own page carries no "Pinned" label, so the status page alone would delete it.
+      const storePinned = makeMemoryStorage();
+      let pathnamePinned = "/alice/status/1900000000000000099";
+      const pinnedVisits = [];
+      const pinnedDeletes = [];
+      const runnerPinned = new AccountCleanupRunner({
+        storage: storePinned,
+        sessionStorageObject: makeSession(),
+        locationObject: {
+          get pathname() { return pathnamePinned; },
+          assign(url) { pathnamePinned = new URL(url).pathname; pinnedVisits.push(pathnamePinned); }
+        },
+        dependencies: {
+          getActiveHandle: () => "alice",
+          isChallengePresent: () => false,
+          readPinnedPostIds: () => (pathnamePinned === "/alice" ? ["1900000000000000030"] : null),
+          findStatusTarget: (id) => ({
+            category: "posts",
+            kind: "delete",
+            article: document.querySelector('article[data-testid="tweet"]'),
+            control: document.querySelector('[data-testid="caret"]'),
+            author: "alice",
+            id
+          }),
+          isStatusMissing: () => false,
+          evaluateKeepRules: () => null,
+          performTarget: async (target) => { pinnedDeletes.push(target.id); return { status: "success" }; },
+          sleep: async () => {},
+          waitForValue: async (fn) => fn()
+        }
+      });
+      const noCategories = Object.fromEntries(Object.keys(defaultAccountCleanupCategories()).map((key) => [key, false]));
+      await runnerPinned.start("cleanup", "alice", {
+        categories: noCategories,
+        pacing: "balanced",
+        maxActions: 0,
+        archiveBeforeDelete: false,
+        keepRules: { ...defaultAccountCleanupKeepRules(), keepPinned: true },
+        archiveIds: ["1900000000000000030", "1900000000000000031"]
+      });
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+        const st = await runnerPinned.load();
+        if (st?.status === "complete") break;
+        await runnerPinned.resume({ automatic: true });
+      }
+      const finalPinned = await runnerPinned.load();
+
       // 4b. Replies-only pass does NOT report profile's total posts as unreachable
       const store3 = makeMemoryStorage();
       const session3 = makeSession();
@@ -417,6 +466,12 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
         },
         transientErrorNotMissing,
         missingDetected,
+        pinnedArchive: {
+          firstVisit: pinnedVisits[0] ?? null,
+          deletes: pinnedDeletes,
+          status: finalPinned?.status ?? null,
+          outcomes: finalPinned?.archiveOutcomes ?? null
+        },
         rebuiltMissing,
         rebuiltMissingOtherLanguage,
         unreachableText,
@@ -461,6 +516,10 @@ export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platfo
     assert.deepEqual(out.postsOnly, { status: "complete", unreachable: null, kept: 1, completed: 1 });
     assert.equal(out.transientErrorNotMissing, false);
     assert.equal(out.missingDetected, true);
+    assert.equal(out.pinnedArchive.firstVisit, "/alice", "the profile is read before any archived post");
+    assert.deepEqual(out.pinnedArchive.deletes, ["1900000000000000031"], "the pinned post must never receive a delete click");
+    assert.equal(out.pinnedArchive.status, "complete");
+    assert.equal(out.pinnedArchive.outcomes["1900000000000000030"], "kept");
     assert.equal(out.rebuiltMissing, true);
     assert.equal(out.rebuiltMissingOtherLanguage, true);
     assert.match(out.unreachableText, /300.*unreachable/i);

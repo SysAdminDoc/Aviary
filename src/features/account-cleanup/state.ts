@@ -205,6 +205,10 @@ export interface AccountCleanupRun {
   archiveIndex: number;
   /** Status ID currently being navigated to, so an X redirect never loops reloads. */
   archiveNavigatedId: string | null;
+  /** The account's pinned posts, once a profile visit has shown them. Null until then. */
+  pinnedIds?: string[] | null;
+  /** The archive pass opened the profile to read the pinned post, so a redirect never loops. */
+  pinnedLookupNavigated?: boolean;
   /** Consecutive failures in the archive pass, persisted across per-status reloads so the circuit breaker trips. */
   archiveConsecutiveFailures?: number;
   /** Per-id outcome recorded during an archive-driven status-page pass (bounded to 5,000 entries). */
@@ -538,6 +542,8 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
     archiveNavigatedId: typeof source.archiveNavigatedId === "string" && /^\d{1,25}$/.test(source.archiveNavigatedId)
       ? source.archiveNavigatedId
       : null,
+    pinnedIds: Array.isArray(source.pinnedIds) ? normalizeArchiveIds(source.pinnedIds).slice(0, 10) : null,
+    pinnedLookupNavigated: source.pinnedLookupNavigated === true,
     archiveConsecutiveFailures: clampInteger(
       source.archiveConsecutiveFailures,
       0,
@@ -599,6 +605,8 @@ export function createAccountCleanupRun(input: {
     archiveIds,
     archiveIndex: 0,
     archiveNavigatedId: null,
+    pinnedIds: null,
+    pinnedLookupNavigated: false,
     archiveConsecutiveFailures: 0,
     archiveOutcomes: {},
     archiveDeletedCount: 0,

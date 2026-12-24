@@ -597,6 +597,23 @@ export function readAccountCleanupTargetMetrics(
   };
 }
 
+/**
+ * The account's pinned posts as its profile shows them, or null until the profile has drawn a
+ * post. A post's own page carries no "Pinned" label, so an archive pass reads this first.
+ */
+export function readProfilePinnedPostIds(handle: string, documentObject: Document = document): string[] | null {
+  if (!documentObject || typeof documentObject.querySelectorAll !== "function") return null;
+  const articles = Array.from(documentObject.querySelectorAll<HTMLElement>('article[data-testid="tweet"]'));
+  if (articles.length === 0) return null;
+  const ids: string[] = [];
+  for (const article of articles) {
+    const status = getPrimaryAccountCleanupStatus(article);
+    if (!status || !sameAccountCleanupHandle(status.author, handle)) continue;
+    if (readAccountCleanupTargetMetrics({ article, id: status.id }).pinned) ids.push(status.id);
+  }
+  return ids;
+}
+
 export function shouldKeepAccountCleanupTarget(
   category: AccountCleanupCategory,
   metrics: AccountCleanupTargetMetrics,
