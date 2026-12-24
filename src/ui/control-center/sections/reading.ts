@@ -975,6 +975,32 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
 
   rows.push(
     ctx.selectRow(
+      "Reposts",
+      ctx.options.settings.filter.reposts,
+      FILTER_ACTION_OPTIONS,
+      async (value) => {
+        ctx.options.settings.filter.reposts = ctx.coerceFilterAction(value);
+        await ctx.save("Repost filter saved.");
+      },
+      "Posts in your timeline because someone reposted them. Quote posts aren't reposts."
+    )
+  );
+
+  rows.push(
+    ctx.selectRow(
+      "Reposts of their own posts",
+      ctx.options.settings.filter.selfRepost,
+      FILTER_ACTION_OPTIONS,
+      async (value) => {
+        ctx.options.settings.filter.selfRepost = ctx.coerceFilterAction(value);
+        await ctx.save("Self-repost filter saved.");
+      },
+      "When someone reposts a post they wrote to push it back up your timeline."
+    )
+  );
+
+  rows.push(
+    ctx.selectRow(
       "Posts made with AI",
       ctx.options.settings.filter.aiMadePosts,
       FILTER_ACTION_OPTIONS,

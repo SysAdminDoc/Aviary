@@ -167,6 +167,8 @@ function refreshCompiled(ctx: FeatureContext): void {
     media: ctx.settings.filter.mediaTypes,
     quotePosts: ctx.settings.filter.quotePosts,
     aiMadePosts: ctx.settings.filter.aiMadePosts,
+    reposts: ctx.settings.filter.reposts,
+    selfReposts: ctx.settings.filter.selfRepost,
     hideGrokReplies: ctx.settings.filter.hideGrokReplies,
     engagement: {
       action: ctx.settings.filter.engagementRule,
@@ -197,6 +199,8 @@ function filterSignature(ctx: FeatureContext): string {
     filter.mediaTypes,
     filter.quotePosts,
     filter.aiMadePosts,
+    filter.reposts,
+    filter.selfRepost,
     filter.hideGrokReplies,
     filter.engagementRule,
     filter.engagementMetric,
@@ -277,6 +281,8 @@ function describeCause(ctx: FeatureContext, cause: FilterCause, action: FilterDe
   switch (cause.kind) {
     case "grok":
       return ft(ctx, "Hidden: reply from @grok");
+    case "selfRepost":
+      return ft(ctx, dimmed ? "Dimmed: the author reposted their own post" : "Hidden: the author reposted their own post");
     case "rule":
       return labelled(ft(ctx, dimmed ? "Dimmed by your rule" : "Hidden by your rule"), cause.label, locale);
     case "keyword":
@@ -321,6 +327,8 @@ function structuralCopy(ctx: FeatureContext, key: StructuralKey): string {
       return ft(ctx, "Hidden: this post quotes another");
     case "ai":
       return ft(ctx, "Hidden: X labels this post as made with AI");
+    case "repost":
+      return ft(ctx, "Hidden: this is a repost");
   }
 }
 

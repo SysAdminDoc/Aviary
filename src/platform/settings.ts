@@ -376,7 +376,10 @@ export interface AviarySettings {
     regexRules: string[];
     premiumRule: FilterAction;
     blockedAccounts: FilterAction;
+    /** Someone reposting their own post. Read in JS: the reposter's handle against the author's. */
     selfRepost: FilterAction;
+    /** Every repost. Structural: the repost icon in the row above the post. */
+    reposts: FilterAction;
     /** Posts that quote another post. Structural — see features/filtering/predicates.ts. */
     quotePosts: FilterAction;
     /** Posts X itself labels as made with AI. Never judged from the text or the picture. */
@@ -597,9 +600,8 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     // blocked-account markup before a predicate can be written; until then a default of "hide"
     // is a filter the settings claim to apply and the engine never applies.
     blockedAccounts: "off",
-    // Same shape, different capture. F033 needs one containing a self-repost before a predicate
-    // can tell one apart from an ordinary repost. "off" until then, so nothing is claimed.
     selfRepost: "off",
+    reposts: "off",
     quotePosts: "off",
     aiMadePosts: "off",
     hideMediaReplies: false,
@@ -1067,6 +1069,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
         DEFAULT_SETTINGS.filter.blockedAccounts
       ),
       selfRepost: enumValue(filter.selfRepost, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.selfRepost),
+      reposts: enumValue(filter.reposts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.reposts),
       quotePosts: enumValue(filter.quotePosts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.quotePosts),
       aiMadePosts: enumValue(filter.aiMadePosts, FILTER_ACTIONS, DEFAULT_SETTINGS.filter.aiMadePosts),
       hideMediaReplies: booleanValue(

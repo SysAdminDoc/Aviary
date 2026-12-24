@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+
+/**
+ * Reposts, and people reposting their own posts.
+ *
+ * The row above a repost is copied from a signed-in Home timeline on X's rebuilt client
+ * (2026-12-24): the repost icon in a span, then a link to whoever reposted it. A pinned post's row
+ * has no link and no repost icon, and a quote post has no row at all, so both must stay.
+ */
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const abs = (file) => path.resolve(root, file).replace(/\\/g, "/");
+
+const repostRow = (name, reposter) => `
+  <div class="text-secondary flex items-center" id="_r_${name}_-social">
+    <span class="text-secondary flex w-10 shrink-0 justify-end"><svg xmlns="http://www.w3.org/2000/svg" fill="none" data-icon="icon-repost-fill" viewBox="0 0 24 24" display="flex" role="img" aria-hidden="true" width="1em" height="1em" class="size-4"><path d="M1 1"></path></svg></span>
+    <div><a href="/${reposter}">Someone reposted</a></div>
+  </div>`;
+const pinnedRow = (name) => `
+  <div class="text-secondary flex items-center" id="_r_${name}_-social">
+    <span class="text-secondary flex w-10 shrink-0 justify-end"><svg data-icon="icon-pin-fill" viewBox="0 0 24 24" aria-hidden="true" class="size-4"><path d="M1 1"></path></svg></span>
+    <span>Pinned</span>
+  </div>`;
+const embedded = `
+  <div data-slot="embedded-tweet-frame" role="link" tabindex="0" data-href="/erin/status/1900000000000000003">
+    <a aria-hidden="true" href="/erin/status/1900000000000000003" tabindex="-1"></a>
+    <article><div class="x-middot-group"><div data-anchor-to-hovered-child=""><div dir="auto">Erin</div><span dir="ltr">@erin</span></div><span>5h</span></div>
+      <div dir="auto" lang="en"><span>Quoted body</span></div></article>
+  </div>`;
+
+let count = 0;
+/** One post on X's rebuilt client, before Aviary has looked at it. */
+function rebuilt(name, { above = "", below = "", handle = "alice" } = {}) {
+  const id = `19000000000000000${String(40 + (count += 1))}`;
+  const p = `_r_${name}_`;
+  return `
+  <li data-index="${count}" id="${name}">
+    <div id="${p}" role="article" tabindex="0" data-navigation-stop="" data-href="/${handle}/status/${id}"
+      aria-labelledby="${p}-promoted ${p}-social ${p}-author ${p}-time ${p}-text ${p}-attachments ${p}-counts">
+      <a aria-hidden="true" href="/${handle}/status/${id}" tabindex="-1"></a>
+      <article class="flex flex-col" role="none">${above}
+        <div class="x-middot-group"><div data-anchor-to-hovered-child="">
+          <div id="${p}-author"><span><a href="/${handle}"><div dir="auto">Name</div></a></span><span><a href="/${handle}" tabindex="-1"><span dir="ltr">@${handle}</span></a></span></div>
+        </div><span><a id="${p}-time" href="/${handle}/status/${id}">2h</a></span></div>
+        <div dir="auto" lang="en"><span id="${p}-text"><span>A post</span></span></div>${below}
+        <div id="${p}-counts" role="group"><div data-engagement-action="like"><button type="button" aria-pressed="false"><svg></svg></button></div></div>
+      </article>
+    </div>
+  </li>`;
+}
+
+let browser;
+let page;
+let temp;
+
+before(async () => {
+  temp = await mkdtemp(path.join(tmpdir(), "aviary-reposts-"));
+  const entry = path.join(temp, "entry.ts");
+  await writeFile(
+    entry,
+    [
+      `export { filterEngineFeature } from ${JSON.stringify(abs("src/features/filtering/filter-engine.ts"))};`,
+      `export { adaptXDom } from ${JSON.stringify(abs("src/platform/x-dom-adapter.ts"))};`,
+      `export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};`
+    ].join("\n"),
+    "utf8"
+  );
+  const bundle = path.join(temp, "bundle.js");
+  await build({ entryPoints: [entry], outfile: bundle, bundle: true, format: "iife", globalName: "Aviary", platform: "browser", target: "es2022", logLevel: "silent" });
+  browser = await chromium.launch({ headless: true });
+  page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.addScriptTag({ path: bundle });
+});
+
+after(async () => {
+  await browser?.close();
+  await rm(temp, { recursive: true, force: true });
+});
+
+/** What the reader sees of each post: "shown", "dimmed" or "hidden", and the reason it carries. */
+async function look(html, filter) {
+  return page.evaluate(
+    ({ html, filter }) => {
+      document.body.innerHTML = html;
+      Aviary.adaptXDom(document);
+      const settings = Aviary.cloneSettings(Aviary.DEFAULT_SETTINGS);
+      settings.filter.enabled = true;
+      Object.assign(settings.filter, filter);
+      const ctx = { settings, route: { surface: "home", path: "/home" }, diagnostics: { info() {}, warn() {}, error() {} } };
+      Aviary.filterEngineFeature.init(ctx);
+      const seen = {};
+      for (const holder of document.querySelectorAll("li[id]")) {
+        const post = holder.querySelector('[data-testid="tweet"]');
+        const style = getComputedStyle(post);
+        seen[holder.id] = {
+          state: style.display === "none" ? "hidden" : Number(getComputedStyle(post.firstElementChild).opacity) < 1 ? "dimmed" : "shown",
+          reason: getComputedStyle(post, "::before").content
+        };
+      }
+      Aviary.filterEngineFeature.destroy(ctx);
+      return seen;
+    },
+    { html, filter }
+  );
+}
+
+const states = (seen) => Object.fromEntries(Object.entries(seen).map(([name, value]) => [name, value.state]));
+const timeline = () =>
+  `<main><section aria-label="Timeline"><ul>${[
+    rebuilt("repost", { above: repostRow("repost", "bob") }),
+    rebuilt("self", { above: repostRow("self", "Alice") }),
+    rebuilt("pinned", { above: pinnedRow("pinned") }),
+    rebuilt("quote", { below: embedded }),
+    rebuilt("plain")
+  ].join("")}</ul></section></main>`;
+
+test("reposts go by X's repost row, and a pinned post or a quote post stays", async () => {
+  const html = timeline();
+  const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", plain: "shown" };
+  assert.deepEqual(states(await look(html, { reposts: "hide" })), { ...shown, repost: "hidden", self: "hidden" });
+  assert.deepEqual(states(await look(html, { reposts: "dim" })), { ...shown, repost: "dimmed", self: "dimmed" });
+  assert.deepEqual(states(await look(html, {})), shown, "off until someone turns it on");
+});
+
+test("only a repost of the author's own post counts as a self-repost, and the reason says so", async () => {
+  const html = timeline();
+  const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", plain: "shown" };
+  assert.deepEqual(states(await look(html, { selfRepost: "hide" })), { ...shown, self: "hidden" });
+  const dimmed = await look(html, { selfRepost: "dim", showReason: "dimmed" });
+  assert.deepEqual(states(dimmed), { ...shown, self: "dimmed" });
+  assert.equal(dimmed.self.reason, '"Dimmed: the author reposted their own post"');
+  assert.deepEqual(states(await look(html, { selfRepost: "hide", whitelist: ["alice"] })), shown, "the allowlist outranks it");
+});

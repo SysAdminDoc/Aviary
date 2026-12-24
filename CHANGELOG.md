@@ -4,6 +4,7 @@
 
 ### Added
 
+Filters can hide or dim reposts now, plus a separate choice for people reposting their own posts to bump them back up your timeline. Both go by X's repost icon, so they work in any language, and quote posts stay put.
 - **View counts are back.** X stopped showing how many times a post was seen. Turn on "Show view counts" in Look & feel and the number returns beside the reply and like buttons. It comes from what X already sends, so Aviary never asks X for anything extra.
 - **Right-click a photo or video and get your browser's menu.** X's new site opens its own menu there, so Save image and "Download media with Aviary" were out of reach. There's a switch for it in Downloads. Right-clicking anything else, X Chat included, works as before.
 - **See when you last backed up.** Backup & reset shows the date and how much you've saved since. After a month with 50 or more new items you get one message with a button to the backup page, and there's a switch to turn it off.

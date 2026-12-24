@@ -38,6 +38,8 @@ export interface CompiledFilters {
   media: Record<FilterMediaKey, boolean>;
   quotePosts: FilterAction;
   aiMadePosts: FilterAction;
+  reposts: FilterAction;
+  selfReposts: FilterAction;
   hideGrokReplies: boolean;
   engagement: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
@@ -66,7 +68,10 @@ export type FilterDecision = "show" | "hide" | "dim";
  * subtree, add it to `STRUCTURAL_SELECTORS` and it is both read and emitted from that one table.
  * Otherwise it belongs in `decide`.
  */
-export type StructuralKey = FilterMediaKey | "premium" | "quote" | "ai";
+export type StructuralKey = FilterMediaKey | "premium" | "quote" | "ai" | "repost";
+
+/** The row above a repost: X's repost icon, then a link to whoever reposted it. Pinned has no link. */
+const REPOST_ROW_ICON = '[data-testid="socialContext"] [data-icon="icon-repost-fill"]';
 
 /**
  * Places X draws the label's sparkle for something else: the line above a post ("Bob reposted",
@@ -99,7 +104,8 @@ export const STRUCTURAL_SELECTORS: Record<StructuralKey, readonly string[]> = {
     `[data-icon="icon-sparkles-fill"]${NOT_A_LABEL} + span`,
     `span > [data-icon="icon-sparkles-fill"]${NOT_A_LABEL}`,
     `svg path[d^="M14 2c0 3.35.74 5.53 2.1 6.9"]${NOT_A_LABEL}`
-  ]
+  ],
+  repost: [REPOST_ROW_ICON]
 };
 
 /**
@@ -135,6 +141,11 @@ export function structuralFilterPlan(filters: CompiledFilters): {
     hide.push("ai");
   } else if (filters.aiMadePosts === "dim") {
     dim.push("ai");
+  }
+  if (filters.reposts === "hide") {
+    hide.push("repost");
+  } else if (filters.reposts === "dim") {
+    dim.push("repost");
   }
   return { hide, dim };
 }
@@ -178,6 +189,8 @@ export interface FilterInput {
   hasLink?: boolean;
   /** Whether X labels the post as made with AI. Absent on older callers. */
   aiMade?: boolean;
+  /** Whether the author reposted their own post. Absent on older callers. */
+  selfRepost?: boolean;
   /** Reply, repost and like counts. Absent on older callers. */
   engagement?: EngagementCounts;
 }
@@ -189,6 +202,7 @@ export interface TweetSignal {
   media: Record<FilterMediaKey, boolean>;
   hasLink: boolean;
   aiMade: boolean;
+  selfRepost: boolean;
   engagement: EngagementCounts;
 }
 
@@ -201,6 +215,8 @@ export function compileFilters(input: {
   media: Record<string, boolean>;
   quotePosts?: FilterAction;
   aiMadePosts?: FilterAction;
+  reposts?: FilterAction;
+  selfReposts?: FilterAction;
   hideGrokReplies?: boolean;
   engagement?: { action: FilterAction; metric: EngagementMetric; min: number };
   generation: number;
@@ -245,6 +261,8 @@ export function compileFilters(input: {
     },
     quotePosts: input.quotePosts ?? "off",
     aiMadePosts: input.aiMadePosts ?? "off",
+    reposts: input.reposts ?? "off",
+    selfReposts: input.selfReposts ?? "off",
     hideGrokReplies: Boolean(input.hideGrokReplies),
     engagement: input.engagement ?? { action: "off", metric: "likes", min: 0 },
     generation: input.generation
@@ -263,6 +281,7 @@ export function isExempt(signal: FilterInput, filters: CompiledFilters): boolean
  */
 export type FilterCause =
   | { kind: "grok" }
+  | { kind: "selfRepost" }
   | { kind: "rule"; label: string }
   | { kind: "keyword"; label: string }
   | { kind: "regex"; label: string }
@@ -287,6 +306,10 @@ export function judge(signal: FilterInput, filters: CompiledFilters): FilterVerd
 
   if (filters.hideGrokReplies && signal.handle?.toLowerCase() === "grok") {
     return { action: "hide", cause: { kind: "grok" } };
+  }
+
+  if (filters.selfReposts !== "off" && signal.selfRepost) {
+    return { action: filters.selfReposts, cause: { kind: "selfRepost" } };
   }
 
   if (filters.rules.length > 0) {
@@ -413,6 +436,7 @@ export function extractTweetSignal(article: Element): TweetSignal {
   let media: Record<FilterMediaKey, boolean> | undefined;
   let hasLink: boolean | undefined;
   let aiMade: boolean | undefined;
+  let selfRepost: boolean | undefined;
   let engagement: EngagementCounts | undefined;
 
   return {
@@ -436,6 +460,9 @@ export function extractTweetSignal(article: Element): TweetSignal {
     },
     get aiMade() {
       return (aiMade ??= hasStructural(article, "ai"));
+    },
+    get selfRepost() {
+      return (selfRepost ??= readSelfRepost(article, this.handle));
     },
     get engagement() {
       return (engagement ??= readEngagement(article));
@@ -498,6 +525,14 @@ function readHasLink(article: Element): boolean {
     }
   }
   return false;
+}
+
+/** A repost whose row links to the post's own author: someone bumping their own post. */
+function readSelfRepost(article: Element, handle: string | null): boolean {
+  if (!handle) return false;
+  const row = article.querySelector(REPOST_ROW_ICON)?.closest('[data-testid="socialContext"]');
+  const reposter = handleFromHref(row?.querySelector("a[href]")?.getAttribute("href") ?? null);
+  return reposter !== null && reposter === handle;
 }
 
 function readHandle(article: Element): string | null {
