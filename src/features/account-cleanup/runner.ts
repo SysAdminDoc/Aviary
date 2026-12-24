@@ -505,8 +505,15 @@ export class AccountCleanupRunner {
         run.categoryVerificationPasses === 0 &&
         run.stats.posts.completed === 0
       ) {
-        const before = this.#dependencies.readProfilePostCount(this.#document);
-        if (before !== null) run.profilePostCountBefore = before;
+        // Right after a page load X may not have drawn the header yet. Zero is a count, so it's boxed.
+        const before = await this.#dependencies.waitForValue(
+          () => {
+            const count = this.#dependencies.readProfilePostCount(this.#document);
+            return count === null ? null : { count };
+          },
+          { timeoutMs: ACCOUNT_CLEANUP_TIMING.menuTimeoutMs, intervalMs: 250, signal }
+        );
+        if (before) run.profilePostCountBefore = before.count;
       }
       await this.#save(run);
       this.#emit(

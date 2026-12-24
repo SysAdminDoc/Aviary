@@ -1402,6 +1402,46 @@ test("keep-rules protect pinned, recent, and high-engagement posts without ever 
   assert.equal(run.stats.posts.completed, 1);
 });
 
+test("the profile post count is read once X draws it, not only at the first look", async () => {
+  const storage = memoryStorage();
+  const assigned = [];
+  const counts = [null, null, 0];
+  const runner = new source.AccountCleanupRunner({
+    storage,
+    documentObject: {},
+    windowObject: {},
+    locationObject: { pathname: "/alice", assign(url) { assigned.push(url); } },
+    sessionStorageObject: sessionStorageStub(),
+    dependencies: {
+      getActiveHandle: () => "alice",
+      waitForValue: async (read) => {
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const value = read();
+          if (value) return value;
+        }
+        return null;
+      },
+      readProfilePostCount: () => (counts.length > 0 ? counts.shift() : 0),
+      isChallengePresent: () => false,
+      findTargets: () => [],
+      evaluateKeepRules: () => null,
+      captureBeforeDelete: async () => true,
+      performTarget: async () => ({ status: "success" }),
+      scrollForMore: async () => ({ changed: false, visible: 0 }),
+      sleep: async () => {}
+    }
+  });
+  await runner.start("cleanup", "alice", {
+    categories: selected("posts"),
+    pacing: "brisk",
+    maxActions: 0,
+    keepRules: { minAgeDays: 0, minLikes: 0, minReposts: 0, keepPinned: false }
+  });
+  const run = await waitForRun(runner, (current) => current?.profilePostCountBefore !== null || assigned.length > 0);
+  runner.teardown();
+  assert.equal(run.profilePostCountBefore, 0, "a header drawn a moment late, even one saying zero, is still read");
+});
+
 test("pause and stop mid-capture never fire destructive clicks or overwrite status back to running (F379)", async () => {
   for (const action of ["pause", "stop"]) {
     const storage = memoryStorage();
