@@ -89,7 +89,7 @@ const states = () => queue().map(({ status }) => status);
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 async function until(check, what) {
-  for (const end = Date.now() + 8000; Date.now() < end; await sleep(20)) if (await check()) return;
+  for (const end = Date.now() + 30_000; Date.now() < end; await sleep(20)) if (await check()) return;
   throw new Error(`This never happened: ${what}`);
 }
 

@@ -288,11 +288,20 @@ test("host migration copies a late write committed before the seal", { timeout: 
     });
     releaseCopy();
     const result = await migrating;
-    assert.deepEqual(result.migration, {
-      databaseFound: true,
-      recordsCopied: 1,
-      databaseDeleted: true
-    });
+    const { databaseDeleted, ...migration } = result.migration;
+    assert.deepEqual(migration, { databaseFound: true, recordsCopied: 1 });
+    // The close above reaches the database process on its own schedule. A delete that still saw it
+    // open reports false and completes once it closes, so what counts is that the database goes.
+    const gone = await newTab.evaluate(async (deletedAtOnce) => {
+      for (let tries = 0; tries < 500; tries += 1) {
+        const names = (await indexedDB.databases()).map((entry) => entry.name);
+        if (!names.includes("aviary.durable.v1")) return true;
+        if (deletedAtOnce) return false;
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+      }
+      return false;
+    }, databaseDeleted);
+    assert.equal(gone, true, "the legacy database is removed once the old tab lets go");
     assert.deepEqual(result.copied.at(-1), {
       key: "aviary.profile.inactive.userNotes.v1",
       value: { alice: "late" }

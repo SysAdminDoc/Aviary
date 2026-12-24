@@ -42,6 +42,8 @@ async function runRegexSentinelInWorker(patterns, timeoutMs = REGEX_WORKER_BUDGE
   );
   let timer;
   try {
+    // A loaded machine can take seconds just to start a worker; the budget is for the matching.
+    await once(worker, "online");
     const result = await Promise.race([
       once(worker, "message").then(([message]) => message),
       new Promise((_, reject) => {
@@ -401,6 +403,10 @@ test("a small bounded repetition of an ambiguous group is allowed, a large one i
   assert.notEqual(checkRegexBudget("(\\S+){4}").reason, null, "four are not");
   assert.equal(checkRegexBudget("(cat|dog){8}").reason, null, "eight branch choices are countable");
   assert.notEqual(checkRegexBudget("(cat|dog){9}").reason, null, "nine are not");
+});
+
+test("the worker budget catches a pattern that backtracks without end", async () => {
+  await assert.rejects(runRegexSentinelInWorker(["(a+)+$"]), /regex sentinel exceeded/);
 });
 
 test("a seeded regex mutation corpus stays inside the worker budget", async () => {

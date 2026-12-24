@@ -422,6 +422,10 @@ test("yt-dlp helper sanitizes % templates, rejects Windows reserved names, caps 
       body: JSON.stringify(req)
     });
     assert.equal(fifth.status, 429);
+    // Each job creates its output folder before it starts yt-dlp, so the last start can trail its 202.
+    for (let tries = 0; spawned.length < 4 && tries < 500; tries += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
   } finally {
     await helper.close();
   }

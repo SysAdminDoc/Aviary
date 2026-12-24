@@ -186,6 +186,8 @@ function readVideo(page, points) {
       for (let tries = 0, at = null; at !== starts; tries += 1) {
         if (tries === 200) throw new Error(`the player stayed at ${at}, not ${starts}`);
         await new Promise((resolve) => { setTimeout(resolve, 10); });
+        // Mid-seek the element holds no frame (readyState below HAVE_CURRENT_DATA) and VideoFrame throws.
+        if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) continue;
         const frame = new VideoFrame(video);
         at = Math.round(frame.timestamp / 1000);
         frame.close();
