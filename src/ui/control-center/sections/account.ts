@@ -359,6 +359,13 @@ function actionWorkspace(ctx: PanelContext, input: {
     "av-cleanup-guidance av-cleanup-irreversible",
     ctx.t("Deleted posts and replies can't be restored. Aviary can't bring back removed likes, reposts or bookmarks.")
   ));
+  // The same rules list scripting X's website among the things not to do, with suspension as the
+  // penalty, and a cleanup is exactly that. The quote is X's own wording.
+  workspace.append(ctx.el(
+    "span",
+    "av-cleanup-guidance av-cleanup-suspension",
+    ctx.t("X’s rules forbid scripting its website and warn that it “may result in the permanent suspension of your account”, so a cleanup can get your account suspended.")
+  ));
 
   if (
     input.run?.status === "complete" &&

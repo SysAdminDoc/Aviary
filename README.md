@@ -112,6 +112,8 @@ Choose posts, replies, reposts, likes or bookmarks in **Delete X activity**, the
 Deletion starts immediately. There is no preview, arming phrase or confirmation step. Pacing and
 batch controls stay under **Advanced options** until you need them.
 
+X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid "scripting the 𝕏 website" and warn that it "may result in the permanent suspension of your account", so X may suspend an account for running a cleanup.
+
 Cleanup removes saved activity before authored content, with short randomized waits. Balanced is
 the default speed. The status line shows when X is loading older items, when Aviary is taking a
 brief automatic rest, and when work continues. You can pause, resume or stop from the Control

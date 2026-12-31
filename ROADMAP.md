@@ -82,15 +82,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - External live verification: gains checks for `F497`, `F498`, `F500`, `F501` and `F506`, plus bookmarks opened from `/i/history`. Huntly's `d27a139` names the operations there (`bookmarkSearchQuery`, `bookmarkCollectionQuery`), and `isBookmarkOperation` (`src/features/library/bookmark-capture.ts:17`) already matches them by name, so only the live check is owed.
 - `F449` (Chromium floor): Chrome 160 reaches stable on 2027-01-05. Nothing else changed.
 
-### P1
-
-- [ ] P1 — F505: Say plainly that X's rules forbid scripting its site and cleanup can cost the account
-  Why: X's automation rules list "Use non-API-based forms of automation, such as scripting the 𝕏 website" under Don't, and warn it "may result in the permanent suspension of your account". Delete X activity does exactly that in bulk. The README and the cleanup page explain pacing and that deletions are permanent, but never this risk.
-  Evidence: `https://help.x.com/en/rules-and-policies/x-automation` (updated April 2026), Ground Rules, Don't. `README.md:109-124` and `docs/FEATURES.md:547-557` mention no suspension risk, and no cleanup string in `src/` does either.
-  Touches: `README.md` (Clear account activity deliberately), `docs/FEATURES.md` (Delete X activity), the cleanup page's notice in `src/features/account-cleanup/` with its translations appended in place in `src/platform/i18n-catalog.ts` (don't run a full `tools/i18n-sync.mjs` before `F439` lands).
-  Acceptance: Both docs and the cleanup page say, in one plain sentence, that X's rules forbid scripted actions on its website and that X may suspend an account for bulk cleanup, using X's own wording for the quote. Reading features stay described as they are, since they act on nothing.
-  Complexity: S
-
 ### P2
 
 - [ ] P2 — F499: Read the newer ad markers

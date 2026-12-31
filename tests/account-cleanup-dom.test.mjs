@@ -323,7 +323,7 @@ test("cleanup progress renders in the reader's language, category labels include
   assert.match(result.he[1], /לייקים: הוסרו 12/);
 });
 
-test("the page states that deletion cannot be undone while idle and while running", async () => {
+test("the page states that deletion cannot be undone and can cost the account, idle and running", async () => {
   const result = await page.evaluate(() => {
     document.body.replaceChildren();
     const profile = document.createElement("a");
@@ -347,7 +347,7 @@ test("the page states that deletion cannot be undone while idle and while runnin
     const shadow = document.querySelector("#av-control-center").shadowRoot;
     shadow.querySelector(".av-launcher").click();
     shadow.querySelector('[data-av-section="account"]').click();
-    const statement = () => [...shadow.querySelectorAll(".av-cleanup-workspace .av-cleanup-irreversible")]
+    const statement = () => [...shadow.querySelectorAll(".av-cleanup-workspace :is(.av-cleanup-irreversible, .av-cleanup-suspension)")]
       .map((node) => node.textContent);
     const idle = statement();
     run = {
@@ -377,7 +377,8 @@ test("the page states that deletion cannot be undone while idle and while runnin
   });
 
   const expected = [
-    "Deleted posts and replies can't be restored. Aviary can't bring back removed likes, reposts or bookmarks."
+    "Deleted posts and replies can't be restored. Aviary can't bring back removed likes, reposts or bookmarks.",
+    "X’s rules forbid scripting its website and warn that it “may result in the permanent suspension of your account”, so a cleanup can get your account suspended."
   ];
   assert.deepEqual(result.idle, expected);
   assert.deepEqual(result.running, expected);

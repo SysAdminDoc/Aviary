@@ -559,6 +559,11 @@ It can remove bookmarks and likes, undo reposts, then delete replies and posts.
   you pick at least one category. The page says in every state that deleted posts and replies
   can't be restored and that Aviary can't bring back removed likes, reposts or bookmarks, which X's
   automation rules require of bulk-delete tools.
+- The page also says that X's
+  [automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid "scripting the 𝕏
+  website" and warn that it "may result in the permanent suspension of your account". A cleanup is
+  that kind of scripting, so X may suspend an account for running one. The reading features don't
+  act on X, so this doesn't apply to them.
 - The signed-in handle comes from X's profile navigation or account switcher. It is checked before
   the pass and while each category is scanned. A changed account blocks the run. If X stops showing
   the signed-in account mid-pass, nothing is deleted while it's missing, and the run blocks as

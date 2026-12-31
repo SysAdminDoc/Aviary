@@ -6,6 +6,10 @@
 
 - **Cap the size of saved videos.** "Video download quality" on the Media page can stop direct video downloads at 1080p or 720p, which helps on a slow or metered connection. Save, the post's Download action, copied media links and batches all follow it, and if every file is bigger than the limit Aviary saves the smallest. It stays on Best unless you change it, and HLS and yt-dlp downloads aren't affected.
 
+### Changed
+
+- **Delete X activity now warns that it can cost you the account.** X's automation rules forbid scripting its website and say that "may result in the permanent suspension of your account". The cleanup page says so next to the note that deletions are permanent, and the README and feature guide do too.
+
 ### Fixed
 
 - **Timeline rules keep up when X reuses a row for another post.** X's timeline now empties a row and fills it with a different post while it stays on the page, sometimes keeping the post's frame too. The new post gets its own hide, dim and ad check, its rows fold shut properly, and it gets its own download buttons. A hidden ad or a filtered post no longer leaves its row hidden for whatever X shows there next, and buttons from the post before are gone.
