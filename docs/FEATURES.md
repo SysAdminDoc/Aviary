@@ -170,6 +170,9 @@ discovery are unavailable. See [INSTALL.md](INSTALL.md) before choosing the user
 - Closes the Premium offer X opens after you post by pressing X's own secondary button, once per
   opening and only when that modal's own footer holds the sign-up link. Focus goes back to the
   composer, or to the main column when the composer closed too.
+- On the phone layout, closes the "See this post in the app" sheet by pressing its own dismiss
+  button, once per sheet and only when the sheet links to X's app store page. X then lifts its
+  scroll lock itself, and focus goes to the post column. Login and other dialogs are left alone.
 - Re-runs after client-side navigation and delayed timeline insertion, and reverses cleanly when
   disabled.
 - A minimal synthetic corpus in `tests/fixtures/ad-corpus/` locks those structures without storing

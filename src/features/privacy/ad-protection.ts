@@ -51,7 +51,7 @@ let hiddenPlacements = 0;
 let suppressedVideoAds = 0;
 
 let marks: PageBridge | undefined;
-/** Premium offers already dismissed, so each opening gets one click. */
+/** Premium offers and app sheets already dismissed, so each opening gets one click. */
 let dismissedUpsells = new WeakSet<Element>();
 let marksObserver: MutationObserver | undefined;
 
@@ -149,6 +149,7 @@ function applyAdProtection(
   }
   readMarks(ctx.pageBridge);
   dismissPostingUpsell();
+  dismissAppSheet();
 
   const scopes: ParentNode[] = addedNodes && addedNodes.length > 0 ? addedNodes : [root];
   for (const scope of scopes) {
@@ -232,17 +233,36 @@ function dismissPostingUpsell(): void {
     if (!upgrade || !later || later.disabled) continue;
     dismissedUpsells.add(surface);
     later.click();
-    focusAfterUpsell(surface, 30);
+    focusAfterDismiss(surface, 30, true);
   }
 }
 
-/** Once the modal has gone, focus goes back to the composer, or to the column when it closed too. */
-function focusAfterUpsell(surface: Element, frames: number): void {
+/**
+ * The phone layout covers the post and its replies with a sheet pushing X's app. It has its own
+ * dismiss button, which works before the page hydrates, and pressing it lets X undo its own scroll
+ * lock and inert background; hiding the sheet would leave those behind. Same selector as AdGuard's
+ * rule for it (AdguardFilters 21ebefe, https://github.com/AdguardTeam/AdguardFilters).
+ */
+const APP_SHEET_DISMISS =
+  'main > div[role="dialog"]:has(a[href^="https://m.x.com/"][href*="?launch_app_store=true"]) > button[data-dismiss-before-hydration]';
+
+function dismissAppSheet(): void {
+  for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>(APP_SHEET_DISMISS))) {
+    const sheet = button.parentElement;
+    if (!sheet || dismissedUpsells.has(sheet) || button.disabled) continue;
+    dismissedUpsells.add(sheet);
+    button.click();
+    focusAfterDismiss(sheet, 30, false);
+  }
+}
+
+/** Once the modal has gone, focus goes back to the composer if asked, else to the main column. */
+function focusAfterDismiss(surface: Element, frames: number, composerFirst: boolean): void {
   if (surface.isConnected && frames > 0) {
-    requestAnimationFrame(() => focusAfterUpsell(surface, frames - 1));
+    requestAnimationFrame(() => focusAfterDismiss(surface, frames - 1, composerFirst));
     return;
   }
-  const composer = document.querySelector<HTMLElement>("[data-composer] textarea");
+  const composer = composerFirst ? document.querySelector<HTMLElement>("[data-composer] textarea") : null;
   if (composer) {
     composer.focus({ preventScroll: true });
     return;

@@ -256,6 +256,56 @@ test("the Premium offer after posting gets one press of X's own later button, an
   assert.deepEqual(result, { clicks: { offer: 1 }, focused: "TEXTAREA" });
 });
 
+test("the phone layout's open-in-app sheet gets one press of its own dismiss button, and a login dialog none", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const phone = await context.newPage();
+    await phone.setContent(`<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width">
+      <body style="margin:0;overflow:hidden"><main>
+        <div role="dialog" aria-modal="true" data-sheet="app"><a href="https://m.x.com/i/status/1900000000000000040?launch_app_store=true">Open app</a><button data-dismiss-before-hydration type="button">Not now</button></div>
+        <div role="dialog" data-sheet="login"><a href="/i/flow/login">Log in</a><button data-dismiss-before-hydration type="button">Close</button></div>
+        <div id="thread" inert aria-hidden="true"><article tabindex="-1" style="height:1400px">The post</article><article tabindex="-1" style="height:1400px">A reply</article></div>
+      </main></body>`);
+    await phone.addScriptTag({ path: path.join(dir, "bundle.js") });
+    const result = await phone.evaluate(async () => {
+      const clicks = {};
+      for (const sheet of document.querySelectorAll("[data-sheet]")) {
+        sheet.querySelector("button").addEventListener("click", () => {
+          clicks[sheet.dataset.sheet] = (clicks[sheet.dataset.sheet] ?? 0) + 1;
+          if (sheet.dataset.sheet !== "app") return;
+          // What X's own handler does: the sheet goes and the page it covered is released.
+          sheet.remove();
+          const thread = document.getElementById("thread");
+          thread.removeAttribute("inert");
+          thread.removeAttribute("aria-hidden");
+          document.body.style.overflow = "";
+        });
+      }
+      const ctx = { settings: { privacy: { blockAds: true } }, diagnostics: { info() {}, warn() {}, error() {} } };
+      await Ads.adProtectionFeature.init(ctx);
+      await Ads.adProtectionFeature.apply(ctx, document);
+      for (let frame = 0; frame < 10; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+      const focusInMain = Boolean(document.activeElement?.closest("main"));
+      const leftover = document.querySelectorAll("main [inert], main [aria-hidden='true']").length;
+      Ads.adProtectionFeature.destroy(ctx);
+      return { clicks, focusInMain, leftover, login: document.querySelector('[data-sheet="login"]') !== null };
+    });
+    const cdp = await context.newCDPSession(phone);
+    // A finger dragged up the screen, the way a phone scrolls.
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 195, y: 700 }] });
+    for (let y = 680; y >= 200; y -= 20) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 195, y }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await phone.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const scrolled = await phone.evaluate(() => window.scrollY);
+    assert.deepEqual(result, { clicks: { app: 1 }, focusInMain: true, leftover: 0, login: true });
+    assert.ok(scrolled > 100, `the page didn't scroll by touch (scrollY ${scrolled})`);
+  } finally {
+    await context.close();
+  }
+});
+
 test("turning ad blocking off brings the ads back and forgets which they were", async () => {
   await page.evaluate(async () => { window.boot(); await Ads.adProtectionFeature.init(window.ctx); });
   await respond(timeline(item(post(AD), mark())), AD, "ad");

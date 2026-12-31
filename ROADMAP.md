@@ -93,13 +93,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F501: Dismiss X's "See this post in the app" sheet on phones
-  Why: On the mobile layout X covers the post and replies with a sheet pushing its app. Firefox for Android is a declared Aviary target.
-  Evidence: AdGuard Filters #250373 (bot-reproduced 2026-12-21). Its first proposal hid the dialog with CSS, but the rule it shipped on 2026-12-25 (`21ebefe`) clicks X's own dismiss button instead: `main > div[role="dialog"]:has(a[href^="https://m.x.com/"][href*="?launch_app_store=true"]) > button[data-dismiss-before-hydration]`. Hiding alone can leave X's scroll lock, focus trap or inert background in place. Aviary has no match for `launch_app_store` in `src/`, and `src/extension/manifest.firefox.json` declares `gecko_android` 142.
-  Touches: `src/features/privacy/ad-protection.ts` (the module that already owns X's upsells), tests.
-  Acceptance: On a phone-width test page built from that markup, the dialog's own dismiss button gets one click, once per sheet. Afterward the page scrolls by touch, the post and replies take focus and nothing in the background is left `inert` or `aria-hidden`. Login and other dialogs stay.
-  Complexity: S
-
 - [ ] P3 — F502: Exclude Node 26 releases with the JSON.parse flaw, and refresh lint
   Why: `engines` allows Node 26.5.1 through 26.15.0, which carry a critical JSON.parse flaw. The yt-dlp helper parses request bodies under whatever Node starts it. typescript-eslint 8.79.0 is out.
   Evidence: the Node.js advisory: "Node.js 26, up to 26.15.0, is affected. The fix is available in 26.15.1." Node 22 and 24 aren't affected. `package.json` has `"node": "^22.23.2 || ^24.18.1 || >=26.5.1"`. `tools/yt-dlp-helper.mjs:164` parses the body after its Host, Origin and token checks. typescript-eslint 8.79.0 came out on 2026-12-28, and its blog says TypeScript 7 typed linting "generally isn't faster" than 6 yet.

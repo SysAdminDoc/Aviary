@@ -413,7 +413,7 @@ Every control Aviary offers, by Control Center page. 184 controls across 15 page
 
 | Control | What it does |
 | --- | --- |
-| Ad-free mode | Hides sponsored posts, paid partnerships, promoted trends, X's own promos and ads before videos. It also presses X's own button to close the Premium offer X opens after you post. |
+| Ad-free mode | Hides sponsored posts, paid partnerships, promoted trends, X's own promos and ads before videos. It also presses X's own button to close the Premium offer X opens after you post, and the sheet on phones that pushes X's app. |
 | Refuse X's ad logging call | Works with Ad-free mode. Aviary refuses exactly one request, the one X uses to log ad views, and nothing else. If X complains, turn this off. Ads stay hidden either way. |
 | Hide right sidebar | Removes trends, suggestions and footer links. |
 | Hide trends | Removes trending topics and news. |

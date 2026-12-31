@@ -245,7 +245,7 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
   const rows = [
       ctx.toggleRow(
         "Ad-free mode",
-        "Hides sponsored posts, paid partnerships, promoted trends, X's own promos and ads before videos. It also presses X's own button to close the Premium offer X opens after you post.",
+        "Hides sponsored posts, paid partnerships, promoted trends, X's own promos and ads before videos. It also presses X's own button to close the Premium offer X opens after you post, and the sheet on phones that pushes X's app.",
         ctx.options.settings.privacy.blockAds,
         async (checked) => {
           ctx.options.settings.privacy.blockAds = checked;
