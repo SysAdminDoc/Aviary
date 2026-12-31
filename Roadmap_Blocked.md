@@ -45,6 +45,14 @@ Also owed on the same session:
 - **Show the original of translated posts** (Layout, on both clients): on a profile that writes in another language, posts X translated by itself should switch back. Press "Show translation" on one and scroll away and back. It should stay translated. The older client's exact button wording comes from X's text files and hasn't been seen on screen.
 - **Save GIFs as GIF files** (Downloads, on both clients): press the GIF button on a post, then the post's own Download, and check that a looping `.gif` lands and the MP4 still saves with the setting off. Tests use X's address format, its content policy and real clips, but nobody has pressed it on a signed-in page.
 
+Added 2026-12-31 for the research items in ROADMAP.md:
+- **F497, the JSON request stream**: with view counts and raw capture turned on, open a post in a new tab. Its view count should show and the post should land in capture with no scrolling. Also open a profile and `/i/bookmarks` and note whether their first page uses the stream too.
+- **F498, reused rows**: with a filter hiding several posts, scroll Home for two minutes. No blank gaps, no post showing another post's hide state or buttons. Note whether scroll jumps happen with Aviary on and off (Control Panel #1035), since Aviary won't touch X's virtualizer to fix them.
+- **F500, Premium upsell**: post from a non-Premium test account only (never the maintainer's own), and check the upgrade dialog closes once and focus lands in the column.
+- **F501, the app sheet**: on Firefox for Android, open a post. The sheet should go away, and the page should scroll and take taps.
+- **F506, userscript install**: on Chrome stable in a throwaway profile, open the README's userscript link with Tampermonkey stable, then Violentmonkey stable.
+- **`/i/history` bookmarks**: open bookmarks from `/i/history` and check they mirror into the library like `/i/bookmarks` does.
+
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check on the released `v1.55.0` build, since these weren't seen live before it shipped.
 
 Re-tested 2026-12-24: the rebuilt-client half of the old 2026-12-18 list is done (network shield matchers, carousel grid, Following sort, cleanup keep rules all checked on a signed-in session). Still open from that list: a real `yt-dlp` binary through `tools/yt-dlp-helper.mjs`, live Aria2, Bluesky, Mastodon, Anthropic, OpenAI and embedding servers, and NVDA/VoiceOver walkthroughs.
