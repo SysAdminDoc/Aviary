@@ -221,6 +221,41 @@ test("a trend row that links as a promoted trend hides with no label in any lang
   assert.deepEqual(hidden, { Paid: "trend", Plain: null });
 });
 
+test("the Premium offer after posting gets one press of X's own later button, and lookalikes none", async () => {
+  const result = await page.evaluate(async () => {
+    window.boot();
+    document.querySelector("main").innerHTML = '<div data-composer="v1"><textarea aria-label="Post text"></textarea></div>';
+    const footer = (link, later = "") =>
+      `<div data-slot="xds-modal-footer-actions">${link ? '<a data-slot="xds-button" href="/i/premium_sign_up?ref=post">Get Premium</a>' : ""}<button data-slot="xds-button" class="bg-btn-secondary" type="button" ${later}>Later</button></div>`;
+    const surface = (name, body, foot) =>
+      `<div data-slot="xds-modal-surface" role="dialog" data-open="" data-modal="${name}"><div>${body}</div>${foot}</div>`;
+    const portal = document.createElement("div");
+    portal.innerHTML =
+      surface("offer", "<p>Upgrade</p>", footer(true)) +
+      surface("body-link", '<a data-slot="xds-button" href="/i/premium_sign_up">Premium</a>', footer(false)) +
+      surface("disabled", "<p>Upgrade</p>", footer(true, "disabled")) +
+      `<div role="dialog">${surface("nested", "<p>Upgrade</p>", footer(true))}</div>`;
+    const clicks = {};
+    for (const button of portal.querySelectorAll("button")) {
+      const modal = button.closest("[data-modal]");
+      button.addEventListener("click", () => {
+        clicks[modal.dataset.modal] = (clicks[modal.dataset.modal] ?? 0) + 1;
+        if (modal.dataset.modal === "offer") setTimeout(() => modal.remove(), 30);
+      });
+    }
+    document.body.append(portal);
+    await Ads.adProtectionFeature.apply(window.ctx, document);
+    await Ads.adProtectionFeature.apply(window.ctx, document);
+    for (let frame = 0; frame < 20 && document.activeElement?.tagName !== "TEXTAREA"; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    const focused = document.activeElement?.tagName ?? null;
+    portal.remove();
+    return { clicks, focused };
+  });
+  assert.deepEqual(result, { clicks: { offer: 1 }, focused: "TEXTAREA" });
+});
+
 test("turning ad blocking off brings the ads back and forgets which they were", async () => {
   await page.evaluate(async () => { window.boot(); await Ads.adProtectionFeature.init(window.ctx); });
   await respond(timeline(item(post(AD), mark())), AD, "ad");

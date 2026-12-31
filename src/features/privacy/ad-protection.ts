@@ -51,6 +51,8 @@ let hiddenPlacements = 0;
 let suppressedVideoAds = 0;
 
 let marks: PageBridge | undefined;
+/** Premium offers already dismissed, so each opening gets one click. */
+let dismissedUpsells = new WeakSet<Element>();
 let marksObserver: MutationObserver | undefined;
 
 export interface AdMarkerCounts {
@@ -96,6 +98,7 @@ export const adProtectionFeature: FeatureModule = {
     document.getElementById(STYLE_ID)?.remove();
     hiddenPlacements = 0;
     suppressedVideoAds = 0;
+    dismissedUpsells = new WeakSet();
     ctx.diagnostics.info("Ad protection destroyed");
   },
 
@@ -145,6 +148,7 @@ function applyAdProtection(
     return;
   }
   readMarks(ctx.pageBridge);
+  dismissPostingUpsell();
 
   const scopes: ParentNode[] = addedNodes && addedNodes.length > 0 ? addedNodes : [root];
   for (const scope of scopes) {
@@ -206,6 +210,50 @@ function stopReadingMarks(): void {
 function hideMarkedPosts(): void {
   hideMarkedIn(document.documentElement);
   showUnmarkedPosts();
+}
+
+const MODAL_SURFACE = '[data-slot="xds-modal-surface"]';
+
+/**
+ * X opens a Premium offer after a post goes out, for accounts without Premium. It is a modal whose
+ * own footer holds the sign-up link and a secondary "later" button, and that button is X's own way
+ * to close it, so Aviary presses it once per opening (as sort-order and force-following press X's
+ * own controls). A modal inside another dialog, a Premium link anywhere but the footer, or a missing
+ * or disabled button leaves the modal alone. Adapted from Control Panel for Twitter's
+ * `dismissPremiumUpsellModal` (https://github.com/insin/control-panel-for-twitter, d2aa335).
+ */
+function dismissPostingUpsell(): void {
+  for (const surface of Array.from(document.querySelectorAll(`${MODAL_SURFACE}[role="dialog"][data-open]`))) {
+    if (dismissedUpsells.has(surface) || surface.parentElement?.closest('[role="dialog"]')) continue;
+    const actions = surface.querySelector('[data-slot="xds-modal-footer-actions"]');
+    if (!actions || actions.closest(MODAL_SURFACE) !== surface) continue;
+    const upgrade = actions.querySelector(':scope > a[data-slot="xds-button"][href^="/i/premium_sign_up"]');
+    const later = actions.querySelector<HTMLButtonElement>(':scope > button[data-slot="xds-button"].bg-btn-secondary');
+    if (!upgrade || !later || later.disabled) continue;
+    dismissedUpsells.add(surface);
+    later.click();
+    focusAfterUpsell(surface, 30);
+  }
+}
+
+/** Once the modal has gone, focus goes back to the composer, or to the column when it closed too. */
+function focusAfterUpsell(surface: Element, frames: number): void {
+  if (surface.isConnected && frames > 0) {
+    requestAnimationFrame(() => focusAfterUpsell(surface, frames - 1));
+    return;
+  }
+  const composer = document.querySelector<HTMLElement>("[data-composer] textarea");
+  if (composer) {
+    composer.focus({ preventScroll: true });
+    return;
+  }
+  const main = document.querySelector<HTMLElement>("main");
+  if (!main) return;
+  if (!main.hasAttribute("tabindex")) {
+    main.setAttribute("tabindex", "-1");
+    main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  }
+  main.focus({ preventScroll: true });
 }
 
 const EMBEDDED_POST_PARENT = 'article, [data-testid="quoteTweet"], [data-slot="embedded-tweet-frame"]';

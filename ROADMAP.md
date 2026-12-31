@@ -84,13 +84,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F500: Dismiss the Premium upsell that opens after posting
-  Why: For accounts without Premium, X opens an upgrade dialog after a post goes out. Aviary hides the sidebar and navigation upsells but not this one.
-  Evidence: Control Panel for Twitter `d2aa335` (2026-12-30), `dismissPremiumUpsellModal`, acts only when the footer actions belong to the open modal surface (`$actions?.closest('[data-slot="xds-modal-surface"]') != $surface`), the footer holds a direct `a[data-slot="xds-button"][href^="/i/premium_sign_up"]`, and an enabled secondary "later" button is present (`if (!$upgrade || !$later || $later.disabled) return`). Aviary matches only the sidebar section and `super-upsell` (`src/features/privacy/ad-protection.ts:22-23`, `:400-401`).
-  Touches: `src/features/privacy/ad-protection.ts`, behind the existing `privacy.blockAds` switch (`:139`), and its description in the options strings, tests.
-  Acceptance: With ad protection on, an open modal whose own footer holds the sign-up link and an enabled secondary button gets one click on that button, once per opening. A nested modal inside an unrelated dialog, a dialog with a Premium link only in its body, or one missing any marker is left alone. Focus goes to the composer if it's still there, else to the main column. This clicks X's own button, as `sort-order.ts` and `force-following.ts` already do, so the setting's description says so.
-  Complexity: S
-
 - [ ] P2 — F506: Check the userscript install link on current Chrome
   Why: Tampermonkey's Chrome beta notes say "Chrome 152+ no longer handles .user.js URLs" and add an inline install method. Chrome stable is 159. The README's userscript row is a link to the raw `.user.js` file with "Open the link in Tampermonkey or Violentmonkey".
   Evidence: `https://www.tampermonkey.net/changelog.php?show=gcal` (5.6.6242, 2026-09-29). Stable Tampermonkey is 5.5.1 (2026-10-01) and Violentmonkey stable is 2.50.0. `README.md:44` and `docs/INSTALL.md:31-32`.

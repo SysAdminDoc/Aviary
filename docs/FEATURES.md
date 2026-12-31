@@ -166,6 +166,10 @@ discovery are unavailable. See [INSTALL.md](INSTALL.md) before choosing the user
   through page `fetch`, XHR, or `sendBeacon` in the extension and page-world-capable userscript managers.
 - Removes native `Ad` units, paid partnerships, promoted trends, Grok/Premium house promos, and
   visible video-ad containers, then collapses the owning timeline cell so no reserved gap remains.
+  A promoted trend is also known by its `src=promoted_trend_click` link, in any language.
+- Closes the Premium offer X opens after you post by pressing X's own secondary button, once per
+  opening and only when that modal's own footer holds the sign-up link. Focus goes back to the
+  composer, or to the main column when the composer closed too.
 - Re-runs after client-side navigation and delayed timeline insertion, and reverses cleanly when
   disabled.
 - A minimal synthetic corpus in `tests/fixtures/ad-corpus/` locks those structures without storing

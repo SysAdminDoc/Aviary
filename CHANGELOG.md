@@ -5,6 +5,7 @@
 ### Added
 
 - **Cap the size of saved videos.** "Video download quality" on the Media page can stop direct video downloads at 1080p or 720p, which helps on a slow or metered connection. Save, the post's Download action, copied media links and batches all follow it, and if every file is bigger than the limit Aviary saves the smallest. It stays on Best unless you change it, and HLS and yt-dlp downloads aren't affected.
+- **Ad-free mode closes the Premium offer that pops up after you post.** If your account doesn't have Premium, X opens an upgrade window once a post goes out. Aviary presses X's own button to close it and puts you back in the composer. It uses the same checks as [Control Panel for Twitter](https://github.com/insin/control-panel-for-twitter), which found this first.
 
 ### Changed
 
@@ -12,8 +13,8 @@
 
 ### Fixed
 
-- **Ads named under X's late-November field name are caught, and so are promoted trends in any language.** For a week X called the ad field `promotion`, and answers cached from then now count too. A promoted trend is also recognized by the link X gives it, so it hides even when its label isn't in a language Aviary knows.
-- **Timeline rules keep up when X reuses a row for another post.** X's timeline now empties a row and fills it with a different post while it stays on the page, sometimes keeping the post's frame too. The new post gets its own hide, dim and ad check, its rows fold shut properly, and it gets its own download buttons. A hidden ad or a filtered post no longer leaves its row hidden for whatever X shows there next, and buttons from the post before are gone.
+- **Ads named under X's late-November field name are caught, and so are promoted trends in any language.** For a week X called the ad field `promotion`, and answers cached from then now count too. A promoted trend is also recognized by the link X gives it, so it hides even when its label isn't in a language Aviary knows. Thanks to [uBlock Origin's filter maintainers](https://github.com/uBlockOrigin/uAssets/issues/20792), who tracked each rename.
+- **Timeline rules keep up when X reuses a row for another post.** X's timeline now empties a row and fills it with a different post while it stays on the page, sometimes keeping the post's frame too. The new post gets its own hide, dim and ad check, its rows fold shut properly, and it gets its own download buttons. A hidden ad or a filtered post no longer leaves its row hidden for whatever X shows there next, and buttons from the post before are gone. [Control Panel for Twitter](https://github.com/insin/control-panel-for-twitter) spotted the reused rows first.
 - **The first screen of a page you open directly gets read again.** X now puts the first answers for that page (the post, its replies, ad marks) in JSON inside the page itself, and Aviary only looked at the older router data. It reads both now, so capture and view counts see those posts without a scroll. A request X never finished, or one that failed, is left out.
 
 ## 1.55.0 (2026-12-24)
