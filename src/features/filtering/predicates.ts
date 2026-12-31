@@ -44,6 +44,8 @@ export interface CompiledFilters {
   selfQuotes: FilterAction;
   hideGrokReplies: boolean;
   engagement: { action: FilterAction; metric: EngagementMetric; min: number };
+  /** The account whose own profile is open, when its posts are exempt from handle-only rules. */
+  ownProfile: string | null;
   generation: number;
 }
 
@@ -228,6 +230,7 @@ export function compileFilters(input: {
   selfQuotes?: FilterAction;
   hideGrokReplies?: boolean;
   engagement?: { action: FilterAction; metric: EngagementMetric; min: number };
+  ownProfile?: string | null;
   generation: number;
 }): CompiledFilters {
   const keywords = input.keywords
@@ -275,6 +278,7 @@ export function compileFilters(input: {
     selfQuotes: input.selfQuotes ?? "off",
     hideGrokReplies: Boolean(input.hideGrokReplies),
     engagement: input.engagement ?? { action: "off", metric: "likes", min: 0 },
+    ownProfile: input.ownProfile ?? null,
     generation: input.generation
   };
 }
@@ -328,7 +332,7 @@ export function judge(signal: FilterInput, filters: CompiledFilters): FilterVerd
   }
 
   if (filters.rules.length > 0) {
-    const ruled = judgeRules(asRuleSignal(signal), filters.rules);
+    const ruled = judgeRules(asRuleSignal(signal), filters.rules, filters.ownProfile);
     if (ruled.action !== "show" && ruled.rule) {
       return {
         action: ruled.action,

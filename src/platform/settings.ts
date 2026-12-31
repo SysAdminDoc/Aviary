@@ -400,6 +400,8 @@ export interface AviarySettings {
     hideMediaReplies: boolean;
     /** Hide posts authored by @grok (case-insensitive) on every filtered surface. */
     hideGrokReplies: boolean;
+    /** On an account's own profile, a rule that only names that account doesn't hide its posts. */
+    ownPostsOnProfile: boolean;
     /** Whether a suppressed post names what caught it. */
     showReason: FilterReasonMode;
     /** Posts under `engagementMin` on `engagementMetric`. Off unless the minimum is above zero. */
@@ -617,6 +619,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     aiMadePosts: "off",
     hideMediaReplies: false,
     hideGrokReplies: false,
+    ownPostsOnProfile: false,
     showReason: "dimmed",
     engagementRule: "off",
     engagementMetric: "likes",
@@ -1095,6 +1098,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
         filter.hideGrokReplies,
         DEFAULT_SETTINGS.filter.hideGrokReplies
       ),
+      ownPostsOnProfile: booleanValue(filter.ownPostsOnProfile, DEFAULT_SETTINGS.filter.ownPostsOnProfile),
       showReason: enumValue(
         filter.showReason,
         [...FILTER_REASON_MODES],

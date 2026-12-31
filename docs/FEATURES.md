@@ -209,6 +209,10 @@ The Control Center **Content filters** page exposes:
 - Photo, video, and GIF media-type filters.
 - Rules can ask whether a post's photos have a description: `alt is missing` matches a post with at least one photo posted without alt text, `alt is present` one whose photos all have it. Posts without photos match neither.
 - Per-route activation chips (Home, Status, Profile, Search, Notifications, Messages).
+- **Show an account's own posts on its profile** (off by default). On `/<handle>` and its posts,
+  replies, media, highlights and articles tabs, a rule made only of `handle is` checks stops hiding
+  that account's own posts. A rule that also asks about words or media still applies, and pages like
+  Home, Explore or anything under `/i/` never count as a profile.
 
 Filters process only tweet articles added by MutationObserver and re-evaluate existing tweets when rules change. Disabling the master toggle removes every visible filter effect without a reload. Portable sets keep titles and expiry windows, and the same rules remain part of settings exports and full library backups.
 

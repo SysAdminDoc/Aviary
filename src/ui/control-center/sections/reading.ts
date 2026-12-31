@@ -1059,6 +1059,18 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
   );
 
   rows.push(
+    ctx.toggleRow(
+      "Show an account's own posts on its profile",
+      "On someone's profile and its tabs, a rule that only names that account stops hiding their posts. Rules that also check words or media still apply.",
+      ctx.options.settings.filter.ownPostsOnProfile,
+      async (checked) => {
+        ctx.options.settings.filter.ownPostsOnProfile = checked;
+        await ctx.save(checked ? "Own posts shown on profiles." : "Handle rules apply on profiles again.");
+      }
+    )
+  );
+
+  rows.push(
     ctx.selectRow(
       "Say why a post was filtered",
       ctx.options.settings.filter.showReason,

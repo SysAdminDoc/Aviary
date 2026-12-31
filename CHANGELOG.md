@@ -4,6 +4,7 @@
 
 ### Added
 
+- **See an account's own posts on its profile, even when a rule hides them elsewhere.** Turn on "Show an account's own posts on its profile" under Content filters, and a rule that only names an account (`handle is someone`) stops hiding their posts on their own profile and its tabs. Rules that also check words or media still apply. It's off unless you turn it on. The idea comes from a request on [X-Posed](https://github.com/xaitax/x-account-location-device/issues/114).
 - **Cap the size of saved videos.** "Video download quality" on the Media page can stop direct video downloads at 1080p or 720p, which helps on a slow or metered connection. Save, the post's Download action, copied media links and batches all follow it, and if every file is bigger than the limit Aviary saves the smallest. It stays on Best unless you change it, and HLS and yt-dlp downloads aren't affected.
 - **Ad-free mode closes the Premium offer that pops up after you post.** If your account doesn't have Premium, X opens an upgrade window once a post goes out. Aviary presses X's own button to close it and puts you back in the composer. It uses the same checks as [Control Panel for Twitter](https://github.com/insin/control-panel-for-twitter), which found this first.
 

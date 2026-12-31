@@ -81,6 +81,14 @@ const RESERVED_ROOT_PATHS = new Set([
   "privacy"
 ]);
 
+const PROFILE_PATH = /^\/([A-Za-z0-9_]{1,15})(?:\/(?:with_replies|media|highlights|articles))?\/?$/i;
+
+/** The account whose own posts `path` shows (its profile or one of its post tabs), lowercased. */
+export function profileOwner(path: string): string | null {
+  const handle = PROFILE_PATH.exec(path)?.[1]?.toLowerCase();
+  return handle && !RESERVED_ROOT_PATHS.has(handle) ? handle : null;
+}
+
 /** Nav destinations the legacy client labelled `AppTabBar_*`. Matched by path, never by label. */
 const NAV_PATHS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/home\/?$/, "AppTabBar_Home_Link"],

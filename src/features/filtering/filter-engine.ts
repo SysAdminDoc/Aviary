@@ -16,6 +16,7 @@ import { labelled } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { foldedRowCss } from "../../platform/folded-row.ts";
+import { profileOwner } from "../../platform/x-dom-adapter.ts";
 import { compileRules, type CompiledRule } from "./rules.ts";
 
 const STYLE_ID = "av-filter-engine";
@@ -176,6 +177,7 @@ function refreshCompiled(ctx: FeatureContext): void {
       metric: ctx.settings.filter.engagementMetric,
       min: ctx.settings.filter.engagementMin
     },
+    ownProfile: ownProfile(ctx),
     generation
   });
 
@@ -189,9 +191,17 @@ function refreshCompiled(ctx: FeatureContext): void {
   }
 }
 
+/** Whose posts handle-only rules leave alone here: the profile's owner, when that switch is on. */
+function ownProfile(ctx: FeatureContext): string | null {
+  return ctx.settings.filter.ownPostsOnProfile ? profileOwner(ctx.route.path ?? "") : null;
+}
+
 function filterSignature(ctx: FeatureContext): string {
   const filter = ctx.settings.filter;
   return JSON.stringify([
+    // The page, through the profile it shows: an article X keeps across a navigation must be
+    // judged again when the owner's exemption starts or stops.
+    ownProfile(ctx),
     filter.rules,
     filter.keywordRules,
     filter.regexRules,

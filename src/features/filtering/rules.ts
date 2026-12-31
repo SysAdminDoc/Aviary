@@ -606,12 +606,20 @@ export function evaluateRules(signal: RuleSignal, rules: readonly CompiledRule[]
  */
 export function judgeRules(
   signal: RuleSignal,
-  rules: readonly CompiledRule[]
+  rules: readonly CompiledRule[],
+  ownProfile: string | null = null
 ): { action: FilterDecision; rule: CompiledRule | null } {
   // "hide" wins over "dim" when both match: the stronger action is the one the user asked for.
   let action: FilterDecision = "show";
   let decidedBy: CompiledRule | null = null;
+  // On an account's own profile, a rule that does nothing but name accounts is set aside for that
+  // account's posts: you went there to read them. A rule that also asks about words or media stays.
+  const author = signal.handle?.toLowerCase().replace(/^@/, "") ?? null;
+  const ownPosts = ownProfile !== null && author === ownProfile;
   for (const rule of rules) {
+    if (ownPosts && namesOnlyAccounts(rule)) {
+      continue;
+    }
     const results = rule.conditions.map((condition) => matches(signal, condition));
     const matched = rule.combinator === "and" ? results.every(Boolean) : results.some(Boolean);
     if (!matched) {
@@ -627,6 +635,13 @@ export function judgeRules(
     }
   }
   return { action, rule: decidedBy };
+}
+
+function namesOnlyAccounts(rule: CompiledRule): boolean {
+  return (
+    rule.conditions.length > 0 &&
+    rule.conditions.every((condition) => condition.field === "handle" && condition.operator === "is" && !condition.negate)
+  );
 }
 
 function matches(signal: RuleSignal, condition: RuleCondition): boolean {
