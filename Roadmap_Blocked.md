@@ -30,6 +30,12 @@ Recommendation: Raise `CHROME_FLOOR` to `"136"` at the next minor release unless
 
 Re-tested 2026-12-24: nothing changed; still a support-floor decision.
 
+## F502 (remainder): Refresh typescript-eslint to 8.79.0, from 2027-01-04
+
+Waits on the repo's own `.npmrc` hold (`min-release-age=7`), which lifts only for urgent security fixes. typescript-eslint 8.79.0 was published 2026-12-28 at 20:50 UTC, so npm takes it from 2027-01-04 at 3:50 PM EST. The Node half of F502 shipped on 2026-12-31: `engines` now reads `>=26.15.1` on the 26 line, and `tools/yt-dlp-helper.mjs` refuses Node 26.0 to 26.15.0 through `nodeVersionProblem`.
+
+Recommend: on or after 2027-01-04, set `@typescript-eslint/eslint-plugin` and `@typescript-eslint/parser` to `8.79.0` in `package.json` (exact pins, preflight checks that), run `npm install --package-lock-only`, then `npm ci` in a clean worktree and `npm run lint` there and on the old lock. Accept it when both report the same findings on the TypeScript 6 path. The blog post for 8.79.0 says TypeScript 7 typed linting "generally isn't faster" yet, so lint stays on TypeScript 6. If 8.79.0 is pulled or adds findings, stay on 8.77.0 and look at the next release.
+
 ## External live-environment verification (2026-12-22)
 
 Unit tests, source contracts, Playwright visual/reflow/a11y suites, and clean-worktree preflight all pass, but this environment has no live signed-in `x.com` rebuilt-client browser session, live `yt-dlp` binary, live external endpoints (Aria2, Bluesky, Mastodon, Anthropic/OpenAI), or manual NVDA/VoiceOver screen-reader pass (`src/platform/x-dom-adapter.ts`, `tools/yt-dlp-helper.mjs`, `src/features/integrations/`, `src/ui/control-center.ts`).

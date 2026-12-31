@@ -16,6 +16,18 @@ const MAX_CONCURRENT_JOBS = 4;
 const RESERVED_FILE_NAMES = /^(?:CON|PRN|AUX|NUL|CLOCK\$|COM[1-9²³¹]|LPT[1-9²³¹])(?:\.|$)/i;
 
 /**
+ * Node 26 up to 26.15.0 carries a critical JSON.parse flaw (fixed in 26.15.1), and the helper
+ * parses request bodies. Returns why this Node can't run the helper, or null when it can.
+ */
+export function nodeVersionProblem(version = process.versions.node) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(version));
+  if (!match) return null;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  if (major !== 26 || minor > 15 || (minor === 15 && patch >= 1)) return null;
+  return `Node ${version} has a critical JSON.parse flaw, fixed in Node 26.15.1. Update to Node 26.15.1 or later, or use Node 24 or 22, then start the helper again.`;
+}
+
+/**
  * Small companion service for the optional browser handoff. It accepts an observed X manifest,
  * never a post URL or browser credential, and launches yt-dlp without a shell. The browser-facing
  * API is intentionally boring so a local firewall or a separate process manager can wrap it.
@@ -365,6 +377,11 @@ function writeJson(response, status, value) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const problem = nodeVersionProblem();
+  if (problem) {
+    console.error(problem);
+    process.exit(1);
+  }
   const token = process.env.AVIARY_YTDLP_TOKEN;
   const port = Number(process.env.AVIARY_YTDLP_PORT ?? DEFAULT_PORT);
   const outputDir = process.env.AVIARY_YTDLP_OUTPUT ? path.resolve(process.env.AVIARY_YTDLP_OUTPUT) : DEFAULT_OUTPUT;

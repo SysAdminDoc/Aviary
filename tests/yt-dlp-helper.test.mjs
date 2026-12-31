@@ -293,6 +293,15 @@ test("the local helper refuses a rebound Host, a foreign Origin and a near-miss 
   assert.match(source, /timingSafeEqual\(received, expected\)/, "the token must be compared in constant time");
 });
 
+test("the helper won't start on a Node 26 release with the JSON.parse flaw", () => {
+  for (const version of ["26.0.0", "26.5.1", "26.15.0", "v26.9.3"]) {
+    assert.match(helperTool.nodeVersionProblem(version) ?? "", /26\.15\.1/, `${version} must be refused`);
+  }
+  for (const version of ["26.15.1", "26.16.0", "27.0.0", "24.18.1", "22.23.2"]) {
+    assert.equal(helperTool.nodeVersionProblem(version), null, `${version} must start`);
+  }
+});
+
 /** A `yt-dlp --version` that prints `text`, or one that can't be started when `text` is an Error. */
 function answerVersion(text, args) {
   assert.deepEqual(args, ["--ignore-config", "--version"]);

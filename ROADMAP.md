@@ -93,9 +93,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F502: Exclude Node 26 releases with the JSON.parse flaw, and refresh lint
-  Why: `engines` allows Node 26.5.1 through 26.15.0, which carry a critical JSON.parse flaw. The yt-dlp helper parses request bodies under whatever Node starts it. typescript-eslint 8.79.0 is out.
-  Evidence: the Node.js advisory: "Node.js 26, up to 26.15.0, is affected. The fix is available in 26.15.1." Node 22 and 24 aren't affected. `package.json` has `"node": "^22.23.2 || ^24.18.1 || >=26.5.1"`. `tools/yt-dlp-helper.mjs:164` parses the body after its Host, Origin and token checks. typescript-eslint 8.79.0 came out on 2026-12-28, and its blog says TypeScript 7 typed linting "generally isn't faster" than 6 yet.
-  Touches: `package.json`, `package-lock.json`, `tools/yt-dlp-helper.mjs` (a startup version check).
-  Acceptance: The 26 line reads `>=26.15.1`. The helper refuses to start on Node 26.0 to 26.15.0 with a message naming the fixed version. `npm ci` and `npm run lint` pass with typescript-eslint 8.79.0 on the TypeScript 6 path, and lint reports the same findings as before.
-  Complexity: S
