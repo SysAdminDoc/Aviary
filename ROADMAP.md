@@ -84,13 +84,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F499: Read the newer ad markers
-  Why: X has used three names for the response's ad field since 2026-11-30, and promoted trends now carry a link marker. Aviary reads two of the names, and finds promoted trends by label text only.
-  Evidence: uAssets #20792 comments `7298582963` (2026-11-30, `promoted_metadata` became `promotion`), `7502157664` (2026-12-07, `promotion` became `promotedMetadata`, today's name) and `8155078199` (2026-12-28, promoted trends link with `src=promoted_trend_click`). In Aviary, `extractAdMarks` (`src/platform/ad-marks.ts:35-38`) reads `item.promotedMetadata ?? item.promoted_metadata` on the object that holds `tweet_results`, and `isPromotedTrend` (`src/features/privacy/ad-protection.ts:318`) checks text lines and placement only. The adapter's `TREND_ROW` (`src/platform/x-dom-adapter.ts:344`, `[data-href*="trend_click"]`) already matches promoted trend rows, so it needs no change.
-  Touches: `src/platform/ad-marks.ts`, `src/features/privacy/ad-protection.ts`, tests.
-  Acceptance: A response with the marker under `promotion` beside `tweet_results` marks its post as an ad, kept for answers cached from that week, and one with `disclosure_type: "earned"` still doesn't. A trend row whose own `data-href` has the query parameter `src=promoted_trend_click` hides with no "Promoted" text in any language, and an ordinary `src=trend_click` row stays.
-  Complexity: S
-
 - [ ] P2 — F500: Dismiss the Premium upsell that opens after posting
   Why: For accounts without Premium, X opens an upgrade dialog after a post goes out. Aviary hides the sidebar and navigation upsells but not this one.
   Evidence: Control Panel for Twitter `d2aa335` (2026-12-30), `dismissPremiumUpsellModal`, acts only when the footer actions belong to the open modal surface (`$actions?.closest('[data-slot="xds-modal-surface"]') != $surface`), the footer holds a direct `a[data-slot="xds-button"][href^="/i/premium_sign_up"]`, and an enabled secondary "later" button is present (`if (!$upgrade || !$later || $later.disabled) return`). Aviary matches only the sidebar section and `super-upsell` (`src/features/privacy/ad-protection.ts:22-23`, `:400-401`).

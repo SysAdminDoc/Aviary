@@ -322,6 +322,9 @@ function isSponsoredArticle(article: Element): boolean {
 }
 
 function isPromotedTrend(trend: Element): boolean {
+  // The rewritten client's trend row links with `src=promoted_trend_click` when it's paid for, in
+  // every language (seen 2026-12-28); an ordinary one says `src=trend_click`.
+  if (/[?&]src=promoted_trend_click(?:&|#|$)/.test(trend.getAttribute("data-href") ?? "")) return true;
   const lines = textLines(trend);
   if (lines.some(isPromotedTrendLine)) return true;
   const last = lines.at(-1);

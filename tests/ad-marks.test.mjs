@@ -43,6 +43,15 @@ test("a repost carries its original, a quoted post doesn't count, and an earned 
   assert.deepEqual(extractAdMarks({ body: timeline(item(post(POST), mark({ disclosure_type: "Earned" }))) }), [[POST, false]]);
 });
 
+test("the week-old `promotion` name still marks an ad, and an earned one still isn't", async () => {
+  const { extractAdMarks } = await importSourceModule("src/platform/ad-marks.ts");
+  const body = timeline(
+    item(post(AD), { promotion: { impression_id: "abc" } }),
+    item(post(POST), { promotion: { impression_id: "def", disclosure_type: "earned" } })
+  );
+  assert.deepEqual(new Map(extractAdMarks({ body })), new Map([[AD, true], [POST, false]]));
+});
+
 test("a body that can't be read marks nothing", async () => {
   const { extractAdMarks } = await importSourceModule("src/platform/ad-marks.ts");
   for (const bad of [null, {}, { body: 4 }, { body: "" }, { body: '{"tweet_results"' }, { body: timeline(item(post("x"), mark())) }]) {
@@ -191,6 +200,25 @@ test("opening an advertiser's post shows it", async () => {
   await respond(timeline(item(post(AD), mark())), AD, "ad");
   await page.evaluate(([AD]) => window.draw(window.rewritten(AD)), [AD]);
   assert.deepEqual(await page.evaluate(() => window.shown()), { 1: true });
+});
+
+test("a trend row that links as a promoted trend hides with no label in any language", async () => {
+  const hidden = await page.evaluate(async () => {
+    window.boot();
+    await Ads.adProtectionFeature.init(window.ctx);
+    const rail = document.createElement("aside");
+    const row = (name, src) =>
+      `<div role="link" tabindex="0" data-testid="trend" data-trend="${name}" data-href="/search?q=%23${name}&src=${src}"><span>Inayovuma</span><span>#${name}</span></div>`;
+    rail.innerHTML = row("Paid", "promoted_trend_click") + row("Plain", "trend_click");
+    document.body.append(rail);
+    await Ads.adProtectionFeature.apply(window.ctx, document);
+    const result = Object.fromEntries(
+      [...rail.querySelectorAll("[data-trend]")].map((el) => [el.dataset.trend, el.getAttribute("data-av-ad-hidden")])
+    );
+    rail.remove();
+    return result;
+  });
+  assert.deepEqual(hidden, { Paid: "trend", Plain: null });
 });
 
 test("turning ad blocking off brings the ads back and forgets which they were", async () => {

@@ -7,7 +7,9 @@ export type AdPlacement = "ad" | "both";
  * Which posts X placed as ads, read from the timeline responses it already sent.
  *
  * X puts `promotedMetadata` beside the post on the timeline item, never on the post itself, so the
- * same post can be an ad in one response and an ordinary one in the next. Both are reported: `true`
+ * same post can be an ad in one response and an ordinary one in the next. The field was
+ * `promoted_metadata`, then `promotion` from 2026-11-30 and `promotedMetadata` from 2026-12-07, and
+ * all three are read for answers cached under an older name. Both are reported: `true`
  * for an ad, `false` for an ordinary placement. An `earned` mark is somebody's own repost of an ad,
  * which X shows with no ad label, so it counts as ordinary.
  */
@@ -35,7 +37,7 @@ export function extractAdMarks(payload: unknown): Array<[string, boolean]> {
       const result = asFields(asFields(item.tweet_results)?.result);
       const post = asFields(result?.tweet) ?? result;
       if (post) {
-        const ad = isAdMark(item.promotedMetadata ?? item.promoted_metadata);
+        const ad = isAdMark(item.promotedMetadata ?? item.promotion ?? item.promoted_metadata);
         // A repost is drawn under the original's own link.
         for (const id of [post.rest_id, readRepostedPost(post)?.rest_id]) {
           if (typeof id === "string" && POST_ID.test(id)) found.push([id, ad]);

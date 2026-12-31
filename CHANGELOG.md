@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- **Ads named under X's late-November field name are caught, and so are promoted trends in any language.** For a week X called the ad field `promotion`, and answers cached from then now count too. A promoted trend is also recognized by the link X gives it, so it hides even when its label isn't in a language Aviary knows.
 - **Timeline rules keep up when X reuses a row for another post.** X's timeline now empties a row and fills it with a different post while it stays on the page, sometimes keeping the post's frame too. The new post gets its own hide, dim and ad check, its rows fold shut properly, and it gets its own download buttons. A hidden ad or a filtered post no longer leaves its row hidden for whatever X shows there next, and buttons from the post before are gone.
 - **The first screen of a page you open directly gets read again.** X now puts the first answers for that page (the post, its replies, ad marks) in JSON inside the page itself, and Aviary only looked at the older router data. It reads both now, so capture and view counts see those posts without a scroll. A request X never finished, or one that failed, is left out.
 
