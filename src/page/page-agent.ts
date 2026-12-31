@@ -414,6 +414,20 @@ export interface PageAgentTarget {
   removeEventListener(type: string, listener: (event: unknown) => void): void;
   location?: { origin?: string };
   $R?: unknown;
+  /** Only read for X's JSON request stream while the page is still being parsed. */
+  document?: {
+    readyState?: string;
+    querySelectorAll?(selectors: string): ArrayLike<unknown>;
+    addEventListener?(type: string, listener: () => void): void;
+    removeEventListener?(type: string, listener: () => void): void;
+  };
+  MutationObserver?: new (
+    callback: (records: ArrayLike<{ addedNodes: ArrayLike<unknown>; removedNodes: ArrayLike<unknown> }>) => void
+  ) => {
+    observe(target: unknown, options: { childList: boolean; subtree: boolean }): void;
+    takeRecords?(): ArrayLike<{ addedNodes: ArrayLike<unknown>; removedNodes: ArrayLike<unknown> }>;
+    disconnect(): void;
+  };
 }
 
 const INITIAL_CONFIG: PageAgentConfig = {
@@ -981,6 +995,29 @@ const SSR_EARLY_RECORD_LIMIT = SSR_PENDING_NAME_LIMIT;
 const SSR_INDEX_PATTERN = /^(?:0|[1-9]\d*)$/;
 const SSR_OPERATION_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 const SSR_QUERY_ID_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
+const SSR_STREAM_SELECTOR = 'script[type="application/json"][data-graphql-request-stream]';
+/** A whole stream script past this is not parsed at all; one answer past the payload cap still is, and is reported as truncated. */
+const SSR_STREAM_TEXT_LIMIT = 8 * MAX_GRAPHQL_PAYLOAD_BYTES;
+
+interface StreamScript {
+  nodeName: string;
+  textContent: string | null;
+  getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
+}
+
+function isStreamScript(node: unknown): node is StreamScript {
+  if (!isRecord(node) || node.nodeName !== "SCRIPT") {
+    return false;
+  }
+  const script = node as unknown as StreamScript;
+  return (
+    typeof script.getAttribute === "function" &&
+    typeof script.hasAttribute === "function" &&
+    script.getAttribute("type") === "application/json" &&
+    script.hasAttribute("data-graphql-request-stream")
+  );
+}
 
 function buildSsrGraphqlUrl(
   baseOrigin: string | undefined,
@@ -1038,7 +1075,8 @@ function installSsrObserver(
   const wrappedRoots = new WeakSet<object>();
   const tsrRestorers: Array<() => boolean> = [];
 
-  const observeMessage = (msg: unknown): void => {
+  // The router stream and X's JSON request stream number their requests separately.
+  const observeMessage = (msg: unknown, names: Map<number, string> = pendingNames): void => {
     if (state !== ownState || !isRecord(msg) || observedMessages.has(msg)) {
       return;
     }
@@ -1053,25 +1091,36 @@ function installSsrObserver(
       if (!SSR_OPERATION_PATTERN.test(name)) {
         return;
       }
-      if (pendingNames.size >= SSR_PENDING_NAME_LIMIT) {
-        const oldest = pendingNames.keys().next().value;
+      if (names.size >= SSR_PENDING_NAME_LIMIT) {
+        const oldest = names.keys().next().value;
         if (oldest !== undefined) {
-          pendingNames.delete(oldest);
+          names.delete(oldest);
         }
       }
-      pendingNames.set(requestId, name);
+      names.set(requestId, name);
       return;
     }
     if (msg.kind !== 1) {
       return;
     }
-    const operation = pendingNames.get(requestId);
-    pendingNames.delete(requestId);
+    const operation = names.get(requestId);
+    names.delete(requestId);
     if (!operation || !isRecord(msg.result) || msg.result.kind !== 0) {
       return;
     }
-    const body = msg.result.value;
-    if (typeof body !== "string" || body.length === 0) {
+    // The router stream carries the answer as JSON text; the request stream as the parsed object.
+    const value = msg.result.value;
+    let body = "";
+    if (typeof value === "string") {
+      body = value;
+    } else if (isRecord(value)) {
+      try {
+        body = JSON.stringify(value);
+      } catch {
+        return;
+      }
+    }
+    if (body.length === 0) {
       return;
     }
     if (!wantsResponses(ownState.config)) {
@@ -1217,6 +1266,111 @@ function installSsrObserver(
     }
   };
 
+  /**
+   * X's JSON request stream: `<script type="application/json" data-graphql-request-stream>` arrays
+   * of the same `kind: 0` / `kind: 1` messages, with each answer as an object. A start and its
+   * answer can sit in different scripts, and an inline script removes each one right after it is
+   * parsed. A script is read once its text parses: when it is added if it already does, otherwise
+   * when X removes it, by which time all of its text has arrived. Only watched while the document
+   * is still loading; client-side navigations fetch their data.
+   */
+  const streamNames = new Map<number, string>();
+  const readStreamScripts = new WeakSet<object>();
+  const doc = target.document;
+  let streamObserver: InstanceType<NonNullable<PageAgentTarget["MutationObserver"]>> | undefined;
+  let streamDone: (() => void) | undefined;
+
+  const readStreamScript = (node: unknown): void => {
+    if (state !== ownState || !isStreamScript(node) || readStreamScripts.has(node)) {
+      return;
+    }
+    const text = node.textContent;
+    if (typeof text !== "string" || text.length === 0 || text.length > SSR_STREAM_TEXT_LIMIT) {
+      return;
+    }
+    let entries: unknown;
+    try {
+      entries = JSON.parse(text);
+    } catch {
+      // Still arriving. It is read again when X removes it.
+      return;
+    }
+    readStreamScripts.add(node);
+    if (!Array.isArray(entries)) {
+      return;
+    }
+    for (const entry of entries) {
+      if (state !== ownState) {
+        return;
+      }
+      try {
+        observeMessage(entry, streamNames);
+      } catch {
+        // Never interrupt the page on an unexpected entry shape.
+      }
+    }
+  };
+
+  const readStreamRecords = (
+    records: ArrayLike<{ addedNodes: ArrayLike<unknown>; removedNodes: ArrayLike<unknown> }>
+  ): void => {
+    for (const record of Array.from(records)) {
+      for (const node of Array.from(record.addedNodes)) readStreamScript(node);
+      for (const node of Array.from(record.removedNodes)) readStreamScript(node);
+    }
+  };
+
+  const scanStreamScripts = (): void => {
+    try {
+      const found = doc?.querySelectorAll?.(SSR_STREAM_SELECTOR);
+      if (found) {
+        for (const node of Array.from(found)) readStreamScript(node);
+      }
+    } catch {
+      // A page stand-in without selectors: nothing to read.
+    }
+  };
+
+  const stopStream = (deliverPending: boolean): void => {
+    const observer = streamObserver;
+    streamObserver = undefined;
+    if (observer) {
+      try {
+        const pending = deliverPending ? observer.takeRecords?.() : undefined;
+        if (pending) readStreamRecords(pending);
+      } catch {
+        // Nothing left to deliver.
+      }
+      observer.disconnect();
+    }
+    if (streamDone) {
+      doc?.removeEventListener?.("DOMContentLoaded", streamDone);
+      streamDone = undefined;
+    }
+  };
+
+  const StreamObserver = target.MutationObserver;
+  if (doc && typeof StreamObserver === "function" && doc.readyState === "loading") {
+    try {
+      const observer = new StreamObserver((records) => {
+        try {
+          readStreamRecords(records);
+        } catch {
+          // Never interrupt the page's own parsing.
+        }
+      });
+      observer.observe(doc, { childList: true, subtree: true });
+      streamObserver = observer;
+      streamDone = () => {
+        stopStream(true);
+        scanStreamScripts();
+      };
+      doc.addEventListener?.("DOMContentLoaded", streamDone);
+    } catch {
+      stopStream(false);
+    }
+  }
+
   const targetObj = target as unknown as Record<string, unknown>;
   const rootDesc = Object.getOwnPropertyDescriptor(targetObj, "$R");
   let currentRoot: unknown = targetObj.$R;
@@ -1255,12 +1409,15 @@ function installSsrObserver(
 
   return {
     scanInitial() {
+      scanStreamScripts();
       if (state !== ownState || !isRecord(currentRoot)) {
         return;
       }
       scanTsr(rawOf(currentRoot.tsr));
     },
     cleanup() {
+      stopStream(false);
+      streamNames.clear();
       pendingNames.clear();
       let wrappedByAnother = false;
       for (const restoreTsr of tsrRestorers) {

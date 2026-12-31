@@ -82,15 +82,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - External live verification: gains checks for `F497`, `F498`, `F500`, `F501` and `F506`, plus bookmarks opened from `/i/history`. Huntly's `d27a139` names the operations there (`bookmarkSearchQuery`, `bookmarkCollectionQuery`), and `isBookmarkOperation` (`src/features/library/bookmark-capture.ts:17`) already matches them by name, so only the live check is owed.
 - `F449` (Chromium floor): Chrome 160 reaches stable on 2027-01-05. Nothing else changed.
 
-### P0
-
-- [ ] P0 — F497: Read the page data X now streams as JSON
-  Why: On X's rebuilt client, a server-rendered page's first answers (the opened post and its replies, the viewer, ad markers) now arrive in `<script type="application/json" data-graphql-request-stream>` elements instead of on `$R.tsr`. Aviary's observer reads only `$R.tsr` and only string bodies, so first-page capture, view counts, bookmarks and ad marks get nothing from them.
-  Evidence: meoyawn's fixture `twitter/internal/service/testdata/x-web-post-stream.html` (commit `fb30dde`, 2026-12-30) has two stream scripts holding six starts (`viewerQuery`, `sidebarPaymentsQuery`, `pinnedTimelinesQuery`, `TweetResultByRestId`, `TweetDetail`, `sidebarTrendsQuery`), four successful results, one failed result and one request that never finishes. An inline script removes each stream script after it, and `$R.tsr` carries only the router's match list. uAssets #20792 (2026-12-30) says X's ad data is "hardcoded into the HTML" there. feedsieve's changelog (2026-12-31) and Twitter Web Exporter #19 and #161 describe the same channel. In Aviary, `src/page/page-agent.ts:1073` returns unless `result.value` is a string, and nothing in `src/` mentions `data-graphql-request-stream`.
-  Touches: `src/page/page-agent.ts` (a stream reader beside `installSsrObserver` that shares its early buffer, `SSR_PENDING_NAME_LIMIT`, `MAX_GRAPHQL_PAYLOAD_BYTES` and uninstall path), the page-agent size budget in `tools/preflight.mjs` (38,000 bytes per build, with about 2 KB left), a scrubbed copy of the fixture under `tests/`. The reader scans stream scripts already in the document when it installs, then reads each new one once its text is complete (when the following inline script removes it, or at the end of parsing), never from a half-arrived node. It checks the text length before `JSON.parse`, and counts entries read and skipped where capture diagnostics already count oversize bodies.
-  Acceptance: Replaying the fixture's two scripts yields exactly four `emitCapturedGraphql` calls, one per successful result, each with the body as JSON text and a URL that keeps X's own operation name (`TweetDetail`, `viewerQuery`). The failed and unfinished requests produce nothing. It still works when the scripts arrive before the extension's `hello`, skips malformed or oversize entries, and never moves or edits the page's nodes. The `$R.tsr` path keeps passing its tests.
-  Complexity: M
-
 ### P1
 
 - [ ] P1 — F498: Keep timeline rules working when X reuses rows

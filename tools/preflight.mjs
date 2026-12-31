@@ -122,8 +122,9 @@ const DELIVERY_BUDGETS = [
   { file: "extension-firefox/chunks/extension-panel-more.js", maxBytes: 130_000 },
   // F438 TanStack Router SSR passive observer adds ~1.6 kB (measured 29,573 bytes).
   // Reading the rebuilt client's own responses and refusing its new report addresses: 35,843 bytes.
-  { file: "extension-chrome/page.js", maxBytes: 38_000 },
-  { file: "extension-firefox/page.js", maxBytes: 38_000 },
+  // F497 reading X's JSON request stream adds ~3.3 kB (measured 39,267 bytes).
+  { file: "extension-chrome/page.js", maxBytes: 41_500 },
+  { file: "extension-firefox/page.js", maxBytes: 41_500 },
   { file: "extension-chrome/background.js", maxBytes: 120_000 },
   { file: "extension-firefox/background.js", maxBytes: 120_000 },
   { file: "extension-chrome/options.js", maxBytes: 165_000 },

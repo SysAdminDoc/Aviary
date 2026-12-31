@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The first screen of a page you open directly gets read again.** X now puts the first answers for that page (the post, its replies, ad marks) in JSON inside the page itself, and Aviary only looked at the older router data. It reads both now, so capture and view counts see those posts without a scroll. A request X never finished, or one that failed, is left out.
+
 ## 1.55.0 (2026-12-24)
 
 ### Added
