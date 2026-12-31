@@ -1,5 +1,6 @@
 import type { FeatureModule } from "../registry.ts";
 import { adaptEngagementButton, adaptXDom, revertXDom } from "../../platform/x-dom-adapter.ts";
+import { forgetPostIds, releaseReusedPosts } from "../../platform/article-dom.ts";
 
 /**
  * Keeps X's rewritten client speaking the DOM contract every other feature reads.
@@ -8,6 +9,9 @@ import { adaptEngagementButton, adaptXDom, revertXDom } from "../../platform/x-d
  * are plain attributes on X's own elements: nothing is inserted, moved or removed, so React's
  * reconciliation never meets a node it doesn't own. Engagement state changes arrive as
  * `aria-pressed` flips rather than added nodes, so a small attribute observer restamps those.
+ *
+ * Being first also makes this the place a reused article lets go of the post it showed before
+ * (`releaseReusedPosts`): only Aviary's own controls and markers are removed, never X's nodes.
  */
 
 let pressedObserver: MutationObserver | undefined;
@@ -29,6 +33,7 @@ export const xDomAdapterFeature: FeatureModule = {
 
   apply(_ctx, root, addedNodes) {
     const result = adaptXDom(root, addedNodes);
+    releaseReusedPosts(addedNodes && addedNodes.length > 0 ? addedNodes : [root]);
     if (result.rewritten) rewritten = true;
     stampedTotal += result.stamped;
   },
@@ -37,6 +42,7 @@ export const xDomAdapterFeature: FeatureModule = {
     pressedObserver?.disconnect();
     pressedObserver = undefined;
     const removed = revertXDom(document);
+    forgetPostIds(document);
     stampedTotal = 0;
     rewritten = false;
     ctx.diagnostics.info("X page compatibility destroyed", { removed });

@@ -9,6 +9,7 @@ import {
 } from "./state.ts";
 import {
   POST_TIME_SELECTOR,
+  TIMELINE_ROW_SELECTOR,
   postOf,
   postPermalink,
   postStatusId,
@@ -761,7 +762,7 @@ export function readProfilePostCount(documentObject: Document = document): numbe
   const barRoots = new Set<Element>();
   for (const button of Array.from(column.querySelectorAll('button[data-slot="xds-button"]'))) {
     const bar = button.parentElement;
-    if (!bar || bar === column || bar.closest('article, [role="article"], li[data-index]')) continue;
+    if (!bar || bar === column || bar.closest(`article, [role="article"], ${TIMELINE_ROW_SELECTOR}`)) continue;
     barRoots.add(bar);
     headerRoots.push(bar);
   }

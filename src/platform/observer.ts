@@ -64,18 +64,39 @@ export function observeAddedElements(root: Element, onAdded: AddedNodeHandler): 
     timer = setTimeout(flush, wait > 0 ? wait : FLUSH_DELAY_MS);
   };
 
+  const add = (node: Element): void => {
+    if (overflowed) return;
+    if (pending.size >= MAX_BATCH_NODES) {
+      overflowed = true;
+      pending.clear();
+      return;
+    }
+    pending.add(node);
+  };
+
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
+      if (mutation.type === "attributes") {
+        // X's list can keep an article and put another post in it: its permalink then points at a
+        // different status. Hand the whole post back so every feature reads it again.
+        const target = mutation.target;
+        if (
+          target instanceof Element &&
+          !isAviaryOwnedChrome(target) &&
+          statusIdIn(target.getAttribute(mutation.attributeName ?? "")) !== statusIdIn(mutation.oldValue)
+        ) {
+          add(outermostArticle(target) ?? target);
+        }
+        continue;
+      }
       for (const node of Array.from(mutation.addedNodes)) {
         if (!(node instanceof Element) || isAviaryOwnedChrome(node)) {
           continue;
         }
-        if (pending.size >= MAX_BATCH_NODES) {
-          overflowed = true;
-          pending.clear();
-          break;
-        }
-        pending.add(node);
+        add(node);
+        // A new permalink inside an article that stayed is the same swap, made by replacing nodes.
+        const article = node.parentElement ? outermostArticle(node.parentElement) : null;
+        if (article && (node.matches(STATUS_LINK) || node.querySelector(STATUS_LINK))) add(article);
       }
     }
 
@@ -87,7 +108,10 @@ export function observeAddedElements(root: Element, onAdded: AddedNodeHandler): 
 
   observer.observe(root, {
     childList: true,
-    subtree: true
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["href", "data-href"],
+    attributeOldValue: true
   });
 
   return () => {
@@ -96,6 +120,21 @@ export function observeAddedElements(root: Element, onAdded: AddedNodeHandler): 
     cancelScheduled();
     pending = new Set();
   };
+}
+
+const STATUS_LINK = 'a[href*="/status/"]';
+
+function statusIdIn(href: string | null | undefined): string | null {
+  return href?.match(/\/status\/(\d+)/)?.[1] ?? null;
+}
+
+/** A repost or a quote nests articles; the post the reader sees is the outermost one. */
+function outermostArticle(node: Element): Element | null {
+  let article = node.closest("article");
+  for (let outer = article?.parentElement?.closest("article") ?? null; outer; outer = outer.parentElement?.closest("article") ?? null) {
+    article = outer;
+  }
+  return article;
 }
 
 function isAviaryOwnedChrome(node: Element): boolean {

@@ -21,8 +21,10 @@
  *   so parts are resolved through that attribute, never by guessing the prefix.
  * - Engagement buttons sit inside `[data-engagement-action="reply|retweet|like|bookmark|share"]`
  *   (sometimes on the button itself) and report state through `aria-pressed`.
- * - Timeline rows are `li[data-index]` in a virtualized `ul`; the column is `main`, the right rail
- *   is `aside`, the composer is a plain `textarea` inside `[data-composer]`.
+ * - Timeline rows are `li[data-index]` in a virtualized `ul`, or pooled `li[data-key]` rows with no
+ *   index that X empties and fills with another post while they stay mounted (late December 2026).
+ *   The column is `main`, the right rail is `aside`, the composer is a plain `textarea` inside
+ *   `[data-composer]`.
  * - A poll, a link card and a Community Note have no name of their own. A poll choice carries its
  *   share in `--poll-choice-share` and its words in `[data-label]`; a link card is the one link in a
  *   post that opens a new tab and holds blocks; a note lies under an empty, labelled link to itself.
@@ -44,6 +46,9 @@ export const X_DOM_STAMP_ATTRIBUTE = "data-av-x";
 export const X_DOM_PART_ATTRIBUTE = "data-av-x-part";
 /** A post's timestamp in either client: the legacy `<time>` or the rewritten client's permalink. */
 export const POST_TIME_SELECTOR = `time, [${X_DOM_PART_ATTRIBUTE}="time"]`;
+/** A row of the rewritten client's timeline list, indexed or pooled. */
+export const TIMELINE_ROW_SELECTOR = "li[data-index], li[data-key]";
+const UNSTAMPED_ROW = `li[data-index]:not([${X_DOM_STAMP_ATTRIBUTE}]), li[data-key]:not([${X_DOM_STAMP_ATTRIBUTE}])`;
 
 const LEGACY_POST = 'article[data-testid="tweet"]';
 const ACTION_ATTRIBUTE = "data-engagement-action";
@@ -147,12 +152,10 @@ function adaptPageIncremental(doc: Document, scopes: readonly ParentNode[]): num
       needsFullChrome = true;
       break;
     }
-    if (
-      scope.matches(`li[data-index]:not([${X_DOM_STAMP_ATTRIBUTE}])`)
-    ) {
+    if (scope.matches(UNSTAMPED_ROW)) {
       stamped += stamp(scope, "cellInnerDiv");
     }
-    for (const row of Array.from(scope.querySelectorAll(`li[data-index]:not([${X_DOM_STAMP_ATTRIBUTE}])`))) {
+    for (const row of Array.from(scope.querySelectorAll(UNSTAMPED_ROW))) {
       stamped += stamp(row, "cellInnerDiv");
     }
     if (
@@ -305,7 +308,7 @@ function adaptPage(doc: Document): number {
   const main = doc.querySelector("main");
   stamped += stamp(main, "primaryColumn");
   if (main) {
-    for (const row of Array.from(main.querySelectorAll(`li[data-index]:not([${X_DOM_STAMP_ATTRIBUTE}])`))) {
+    for (const row of Array.from(main.querySelectorAll(UNSTAMPED_ROW))) {
       stamped += stamp(row, "cellInnerDiv");
     }
     // Home's For you / Following strip. Its tabs say which pinned timeline they open; profile and
@@ -524,7 +527,7 @@ function adaptLiveBroadcastBar(main: Element): number {
       if (cur.querySelector('article, [data-testid="tweet"], [role="tablist"], [data-composer], ul')) {
         break;
       }
-      if (cur.matches('[role="region"], section, [role="list"], [data-slot], li[data-index]')) {
+      if (cur.matches(`[role="region"], section, [role="list"], [data-slot], ${TIMELINE_ROW_SELECTOR}`)) {
         best = cur;
       }
     }
@@ -589,7 +592,7 @@ function toolbarOf(article: Element): Element | null {
 function adaptPost(article: Element): number {
   let stamped = stamp(article, "tweet");
   const toolbar = toolbarOf(article);
-  stamped += stamp(article.closest("li[data-index]"), "cellInnerDiv");
+  stamped += stamp(article.closest(TIMELINE_ROW_SELECTOR), "cellInnerDiv");
   // The engagement row keeps its own markup: the legacy `toolBar` id named the composer's row.
   if (toolbar) stamped += adaptToolbar(toolbar);
   stamped += markPart(postPermalink(article), "time");

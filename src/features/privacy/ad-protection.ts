@@ -3,6 +3,7 @@ import type { PageBridge } from "../../platform/page-bridge.ts";
 import { foldedRowCss } from "../../platform/folded-row.ts";
 import {
   POST_TIME_SELECTOR,
+  TIMELINE_ROW_SELECTOR,
   X_DOM_STAMP_ATTRIBUTE,
   adaptXDom,
   postOf,
@@ -224,14 +225,19 @@ function hideMarkedIn(root: Element): void {
   }
   for (const article of articles) {
     // On X's rewritten client the row and the time are only known once they've been stamped.
-    adaptXDom(document, [article.closest("li[data-index]") ?? article]);
+    adaptXDom(document, [article.closest(TIMELINE_ROW_SELECTOR) ?? article]);
     if (isMarkedArticle(article)) hidePlacement(article, "marked");
   }
 }
 
-/** A post X turns out to show normally too, or a row it reused for another post, comes back. */
+/**
+ * A post X turns out to show normally too, or a row it reused for another post, comes back. Runs
+ * before each pass's detection, so a row still holding an ad is hidden again in the same pass.
+ */
 function showUnmarkedPosts(): void {
-  for (const hidden of Array.from(document.querySelectorAll(`[${HIDDEN_ATTRIBUTE}="marked"]`))) {
+  for (const hidden of Array.from(
+    document.querySelectorAll(`[${HIDDEN_ATTRIBUTE}="marked"], [${HIDDEN_ATTRIBUTE}="post"]`)
+  )) {
     const article = hidden.matches("article") ? hidden : hidden.querySelector("article");
     if (!article || !isSponsoredArticle(article)) hidden.removeAttribute(HIDDEN_ATTRIBUTE);
   }
