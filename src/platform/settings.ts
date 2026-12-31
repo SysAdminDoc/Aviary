@@ -133,6 +133,7 @@ export type FilterAction = "off" | "hide" | "dim";
 /** How an opened post's replies are sorted. `default` leaves X's own order alone. */
 export type ReplyOrder = "default" | "recent" | "likes";
 export type MediaLayout = "default" | "stacked" | "grid";
+export type VideoDownloadHeight = "best" | "1080" | "720";
 export type MediaSidecarFormat = "off" | "text" | "json";
 export type FilterSurface =
   | "home"
@@ -156,6 +157,7 @@ export const FILTER_SURFACES: FilterSurface[] = [
   "messages"
 ];
 const MEDIA_LAYOUTS: MediaLayout[] = ["default", "stacked", "grid"];
+const VIDEO_DOWNLOAD_HEIGHTS: VideoDownloadHeight[] = ["best", "1080", "720"];
 const MEDIA_SIDECAR_FORMATS: MediaSidecarFormat[] = ["off", "text", "json"];
 export const COUNT_METRICS = ["replies", "reposts", "likes", "views"] as const;
 export type CountMetric = (typeof COUNT_METRICS)[number];
@@ -429,6 +431,7 @@ export interface AviarySettings {
     /** Right-clicking post media opens the browser's menu instead of X's. */
     browserContextMenu: boolean;
     preferOriginalImages: boolean;
+    videoDownloadHeight: VideoDownloadHeight;
     /** Saves a GIF post as a GIF, made on this device from the MP4 X keeps. */
     convertGifs: boolean;
     inlineOriginalImages: boolean;
@@ -639,6 +642,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     altBadge: false,
     browserContextMenu: false,
     preferOriginalImages: true,
+    videoDownloadHeight: "best",
     convertGifs: false,
     inlineOriginalImages: false,
     filenameTemplate: "{handle}_{tweetId}_{index}",
@@ -1122,6 +1126,11 @@ export function normalizeSettings(input: unknown): AviarySettings {
       altBadge: booleanValue(media.altBadge, DEFAULT_SETTINGS.media.altBadge),
       browserContextMenu: booleanValue(media.browserContextMenu, DEFAULT_SETTINGS.media.browserContextMenu),
       preferOriginalImages: booleanValue(media.preferOriginalImages, DEFAULT_SETTINGS.media.preferOriginalImages),
+      videoDownloadHeight: enumValue(
+        media.videoDownloadHeight,
+        VIDEO_DOWNLOAD_HEIGHTS,
+        DEFAULT_SETTINGS.media.videoDownloadHeight
+      ),
       convertGifs: booleanValue(media.convertGifs, DEFAULT_SETTINGS.media.convertGifs),
       inlineOriginalImages: booleanValue(media.inlineOriginalImages, DEFAULT_SETTINGS.media.inlineOriginalImages),
       filenameTemplate: stringValue(media.filenameTemplate, DEFAULT_SETTINGS.media.filenameTemplate, 160),

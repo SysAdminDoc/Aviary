@@ -73,6 +73,24 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
     )
   );
   rows.push(
+    ctx.selectRow(
+      "Video download quality",
+      ctx.options.settings.media.videoDownloadHeight,
+      [
+        ["best", "Best"],
+        ["1080", "Up to 1080p"],
+        ["720", "Up to 720p"]
+      ],
+      async (value) => {
+        if (value === "best" || value === "1080" || value === "720") {
+          ctx.options.settings.media.videoDownloadHeight = value;
+          await ctx.save("Video download quality saved.");
+        }
+      },
+      "Limits direct video downloads. If all files are larger, Aviary saves the smallest. HLS and yt-dlp ignore this limit."
+    )
+  );
+  rows.push(
     ctx.toggleRow(
       "Save GIFs as GIF files",
       "X keeps GIFs as MP4 video. This turns them back into looping GIFs on this device, up to 640 pixels wide or tall. GIF files are much bigger.",

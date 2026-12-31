@@ -312,6 +312,10 @@ The Control Center "Media" section exposes:
 - Optional **Copy media links** action that places the best direct URL for each owned media asset on the
   clipboard, one per line. It uses the same quality and ownership rules as Download, so quoted-post
   and card media are excluded.
+- **Video download quality** (Best by default). Up to 1080p or Up to 720p makes Save, the post action,
+  Copy media links and batches take the largest direct MP4 at or under that height, even when a smaller
+  file has a higher bitrate. When every file is taller, or its height is unknown, the smallest known one
+  is saved. HLS and yt-dlp downloads ignore the limit.
 - Original-quality preference (`name=orig` first, then `4096x4096` only if the original transfer fails).
   Transient network, timeout, and server errors retry `orig` first. A cancellation never starts a
   fallback, and PNG, JPEG, and WebP source formats stay intact when the URL has no `format=` query.

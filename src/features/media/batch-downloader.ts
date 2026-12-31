@@ -21,7 +21,8 @@ import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
 import { claimSave, findSaved, type SavedAlready, type SaveItem } from "./claim-save.ts";
 import { expectedFilename, historyMediaId } from "./gif-save.ts";
 import { getAria2History, getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
-import { isSaveableVariantUrl } from "./video-extract.ts";
+import { isSaveableVariantUrl, pickDownloadVariant } from "./video-extract.ts";
+import type { VideoDownloadHeight } from "../../platform/settings.ts";
 import { holdJobs, type HeldJobs } from "./job-locks.ts";
 import { isWaiting, type DownloadJob } from "./queue.ts";
 import type { FeatureContext } from "../registry.ts";
@@ -205,7 +206,7 @@ export async function runMediaBatch(
   for (const tweet of tweets) {
     tweet.media.forEach((media, index) => {
       if (filterKind !== "all" && media.kind !== filterKind) return;
-      const target = resolveTarget(media);
+      const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight);
       if (!target) return;
       const identity = mediaIdentity(tweet, media);
       tasks.push({
@@ -226,7 +227,7 @@ export async function runMediaBatch(
               candidate.source === media.source &&
               (media.kind !== "subtitle" || candidate.subtitle?.track.url === media.subtitle?.track.url)
           );
-          return refreshed ? resolveTarget(refreshed) : null;
+          return refreshed ? resolveTarget(refreshed, ctx.settings.media.videoDownloadHeight) : null;
         }
       });
     });
@@ -1262,15 +1263,15 @@ function collectArticles(
   return tweets.map((tweet) => ({ ...tweet, surface }));
 }
 
-export function resolveTarget(media: ExtractedMedia): ResolvedTarget | null {
+export function resolveTarget(media: ExtractedMedia, limit?: VideoDownloadHeight): ResolvedTarget | null {
   if (media.kind === "video" && media.video?.preferred) {
-    const url = media.video.preferred.url;
+    const variant = pickDownloadVariant(media.video.variants, media.video.preferred, limit);
+    const url = variant.url;
     // A MediaSource blob cannot be handed to any downloader; skipping it keeps the batch
     // counters honest instead of recording saves that never happened.
-    if (!isSaveableVariantUrl(url, media.video.preferred.type)) {
+    if (!isSaveableVariantUrl(url, variant.type)) {
       return null;
     }
-    const variant = media.video.preferred;
     return {
       url,
       quality: normalizeDownloadQuality({

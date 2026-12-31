@@ -1,3 +1,4 @@
+import type { VideoDownloadHeight } from "../../platform/settings.ts";
 import {
   compareStable,
   mergeVideoVariant,
@@ -294,6 +295,26 @@ function compareKnown(left: number | null, right: number | null): number {
   if (left === null) return -1;
   if (right === null) return 1;
   return left - right;
+}
+
+/**
+ * The direct MP4 a download saves under the reader's height limit: the best one at or under it, else
+ * the smallest of known height. `best` stays the uncapped choice that playback and the adaptive
+ * comparison use.
+ */
+export function pickDownloadVariant(
+  variants: readonly VideoVariant[],
+  best: VideoVariant,
+  limit: VideoDownloadHeight = "best"
+): VideoVariant {
+  if (limit === "best") return best;
+  const height = Number(limit);
+  if (best.height !== null && best.height <= height) return best;
+  const known = variants
+    .filter((variant) => (variant.height ?? 0) > 0 && isSaveableVariantUrl(variant.url, variant.type))
+    .sort((left, right) => compareVariantQuality(right, left));
+  // An unknown height can't satisfy a limit, but it might be the only file available.
+  return known.find((variant) => variant.height! <= height) ?? known.at(-1) ?? best;
 }
 
 export function pickPreferred(variants: VideoVariant[]): VideoVariant {

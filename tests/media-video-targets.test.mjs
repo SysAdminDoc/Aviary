@@ -73,6 +73,51 @@ test("the best progressive MP4 wins over a higher-bitrate streaming manifest", a
   );
 });
 
+test("direct and batch video downloads respect the height limit before bitrate", async () => {
+  const { pickDownloadVariant, pickPreferred } = await importSourceModule("src/features/media/video-extract.ts");
+  const { resolveTarget } = await importSourceModule("src/features/media/batch-downloader.ts");
+  const mp4 = (height, bitrate) => ({
+    url: `https://video.twimg.com/vid/video-${height}.mp4`,
+    type: "video/mp4",
+    width: null,
+    height,
+    bitrate
+  });
+  const small = mp4(720, 4_000_000);
+  const large = mp4(1080, 2_000_000);
+  const unknown = mp4(null, 8_000_000);
+  const manifest = { ...small, url: "https://video.twimg.com/live/playlist.m3u8", type: "application/x-mpegURL" };
+  const variants = [manifest, unknown, large, small];
+  const preferred = pickPreferred(variants);
+  const media = { kind: "video", video: { variants, preferred } };
+
+  assert.equal(resolveTarget(media).url, large.url);
+  assert.equal(pickDownloadVariant(variants, preferred, "720"), small);
+  assert.equal(resolveTarget(media, "720").url, small.url);
+  assert.equal(resolveTarget(media, "720").quality.height, 720);
+  assert.equal(resolveTarget(media, "1080").url, large.url);
+  assert.equal(media.video.preferred, large);
+
+  const taller = mp4(1440, 5_000_000);
+  media.video = { variants: [manifest, unknown, taller, large], preferred: taller };
+  assert.equal(resolveTarget(media, "720").url, large.url);
+  assert.equal(resolveTarget(media, "1080").url, large.url);
+  assert.equal(pickDownloadVariant([unknown], unknown, "720"), unknown);
+});
+
+test("a 1.55.0 backup without a video height limit restores Best", async () => {
+  const { DEFAULT_SETTINGS, normalizeSettings } = await importSourceModule("src/platform/settings.ts");
+  const { buildSettingsExport, parseSettingsImport } = await importSourceModule("src/features/core/settings-migration.ts");
+  const current = normalizeSettings({ media: { videoDownloadHeight: "720" } });
+  assert.equal(current.media.videoDownloadHeight, "720");
+  const backup = buildSettingsExport(DEFAULT_SETTINGS);
+  delete backup.settings.media.videoDownloadHeight;
+  const restored = parseSettingsImport(JSON.stringify(backup), current);
+  assert.equal(restored.applied, true);
+  assert.equal(restored.settings.media.videoDownloadHeight, "best");
+  assert.equal(normalizeSettings({ media: { videoDownloadHeight: "invalid" } }).media.videoDownloadHeight, "best");
+});
+
 test("resolveTarget refuses a blob-only video instead of reporting a save", async () => {
   const { resolveTarget } = await importSourceModule("src/features/media/batch-downloader.ts");
 

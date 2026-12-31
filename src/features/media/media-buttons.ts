@@ -19,6 +19,7 @@ import {
 } from "../../extension/media-context-menu.ts";
 import type { CapturedGraphqlPayload } from "../../page/page-agent.ts";
 import type { PageBridge } from "../../platform/page-bridge.ts";
+import type { VideoDownloadHeight } from "../../platform/settings.ts";
 import {
   createDownloader,
   DownloadPermissionError,
@@ -33,6 +34,7 @@ import { DOWNLOAD_BUTTON_TIMEOUT_MS, sharedDownloadWatcher } from "./download-wa
 import {
   compareVariantQuality,
   isSaveableVariantUrl,
+  pickDownloadVariant,
   postMediaAt,
   VIDEO_CONTAINER_SELECTOR,
   type VideoVariant
@@ -127,6 +129,7 @@ let history: MediaHistory | undefined;
 let aria2History: Aria2History | undefined;
 let queue: DownloadQueue | undefined;
 let appliedPreferOriginalImages: boolean | undefined;
+let appliedVideoDownloadHeight: VideoDownloadHeight | undefined;
 let appliedCopyMediaLinks: boolean | undefined;
 let appliedConvertGifs: boolean | undefined;
 /** The word on the buttons, which changes with the language and when its translations arrive. */
@@ -199,6 +202,7 @@ export const mediaButtonsFeature: FeatureModule = {
     installContextDownload(ctx);
     applyToggleClass(ctx);
     appliedPreferOriginalImages = ctx.settings.media.preferOriginalImages;
+    appliedVideoDownloadHeight = ctx.settings.media.videoDownloadHeight;
     appliedCopyMediaLinks = ctx.settings.media.copyMediaLinks;
     appliedConvertGifs = ctx.settings.media.convertGifs;
     appliedLabel = ft(ctx, "Download");
@@ -228,6 +232,7 @@ export const mediaButtonsFeature: FeatureModule = {
       clearDecorations();
       pendingContextTarget = undefined;
       appliedPreferOriginalImages = undefined;
+      appliedVideoDownloadHeight = undefined;
       appliedCopyMediaLinks = undefined;
       appliedConvertGifs = undefined;
       appliedLabel = undefined;
@@ -237,8 +242,9 @@ export const mediaButtonsFeature: FeatureModule = {
     subscribeToMediaMetadata(ctx);
     let needsFullScan = false;
     if (
-      appliedPreferOriginalImages !== undefined &&
-      appliedPreferOriginalImages !== ctx.settings.media.preferOriginalImages
+      (appliedPreferOriginalImages !== undefined &&
+        appliedPreferOriginalImages !== ctx.settings.media.preferOriginalImages) ||
+      appliedVideoDownloadHeight !== ctx.settings.media.videoDownloadHeight
     ) {
       // The extracted media object is captured by each button's click handler. Rebuild when the
       // preference changes so an already-rendered Save button cannot keep the old URL choice.
@@ -276,6 +282,7 @@ export const mediaButtonsFeature: FeatureModule = {
       applyToggleClass(ctx);
     }
     appliedPreferOriginalImages = ctx.settings.media.preferOriginalImages;
+    appliedVideoDownloadHeight = ctx.settings.media.videoDownloadHeight;
     appliedCopyMediaLinks = ctx.settings.media.copyMediaLinks;
     appliedConvertGifs = ctx.settings.media.convertGifs;
     appliedLabel = ft(ctx, "Download");
@@ -316,6 +323,7 @@ export const mediaButtonsFeature: FeatureModule = {
     await queue?.flush();
     queue = undefined;
     appliedPreferOriginalImages = undefined;
+    appliedVideoDownloadHeight = undefined;
     appliedCopyMediaLinks = undefined;
     appliedConvertGifs = undefined;
     appliedLabel = undefined;
@@ -662,7 +670,8 @@ function decoratePostAction(tweet: ExtractedTweet, ctx: FeatureContext): void {
   }
   if (!group) return;
 
-  const assets = primaryDownloadAssets(tweet);
+  const limit = ctx.settings.media.videoDownloadHeight;
+  const assets = primaryDownloadAssets(tweet, limit);
   const adaptiveAssets = primaryAdaptiveAssets(tweet);
   const hasPendingVideo =
     tweet.media.some((media) => media.kind === "video" && resolveTarget(media) === null) ||
@@ -703,7 +712,7 @@ function findActionGroup(article: Element): HTMLElement | null {
  * article's subtree. Saving them from here is what named another author's media after the account
  * that quoted them. Each still carries its own Save control, attributed correctly.
  */
-function primaryDownloadAssets(tweet: ExtractedTweet): PrimaryDownloadAsset[] {
+function primaryDownloadAssets(tweet: ExtractedTweet, limit?: VideoDownloadHeight): PrimaryDownloadAsset[] {
   const assets: PrimaryDownloadAsset[] = [];
   tweet.media.forEach((media, index) => {
     if (
@@ -717,7 +726,7 @@ function primaryDownloadAssets(tweet: ExtractedTweet): PrimaryDownloadAsset[] {
     if (media.owner.scope !== "post") {
       return;
     }
-    const target = resolveTarget(media);
+    const target = resolveTarget(media, limit);
     if (target && !target.helperOnly) {
       assets.push({ media, index, target });
     }
@@ -749,7 +758,8 @@ function buildPostAction(
   button.type = "button";
   button.className = "av-media-action";
   button.setAttribute(ACTION_ATTR, "1");
-  const idleLabel = primaryAdaptiveAssets(tweet).length > 0
+  const best = (ctx.settings.media.videoDownloadHeight ?? "best") === "best";
+  const idleLabel = best && primaryAdaptiveAssets(tweet).length > 0
     ? ft(ctx, "Download · Best direct MP4")
     : ft(ctx, "Download");
   // Say so rather than quietly saving fewer files than the post appears to hold. The excluded
@@ -1106,7 +1116,7 @@ async function handlePendingPostDownload(
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const refreshed = extractTweetForContext(article, ctx);
-    const assets = primaryDownloadAssets(refreshed);
+    const assets = primaryDownloadAssets(refreshed, ctx.settings.media.videoDownloadHeight);
     const stillWaiting =
       refreshed.media.some((media) => media.kind === "video" && resolveTarget(media) === null) ||
       (article.querySelector(VIDEO_CONTAINER_SELECTOR) !== null &&
@@ -1225,7 +1235,7 @@ function buildButton(
   label.textContent = idleLabel;
   button.replaceChildren(icon, label);
 
-  const target = resolveTarget(media);
+  const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight);
   if (target) {
     const receipt = downloadReceipt(media.kind, target, ctx);
     setDownloadedMarker(button, receipt !== null, ctx, receipt);
@@ -1277,7 +1287,7 @@ async function handleDownload(
     return;
   }
 
-  const target = resolveTarget(media);
+  const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight);
   if (!target) {
     setButtonFeedback(button, {
       label: ft(ctx, "Unavailable"),
@@ -1887,7 +1897,7 @@ function saveSidecarOrWarn(
   ctx.diagnostics.warn("Media sidecar could not be saved", { mediaFilename });
 }
 
-function resolveTarget(media: ExtractedMedia): ResolvedTarget | null {
+function resolveTarget(media: ExtractedMedia, limit?: VideoDownloadHeight): ResolvedTarget | null {
   if (media.kind === "video" && media.video?.preferred) {
     const direct = media.video.variants
       .filter((variant) => isSaveableVariantUrl(variant.url, variant.type))
@@ -1907,8 +1917,8 @@ function resolveTarget(media: ExtractedMedia): ResolvedTarget | null {
       };
     }
     if (!direct) return null;
-    const url = direct.url;
-    const variant = direct;
+    const variant = pickDownloadVariant(media.video.variants, direct, limit);
+    const url = variant.url;
     return {
       url,
       quality: qualityForVariant(variant, "best-direct"),

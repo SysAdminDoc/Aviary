@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Cap the size of saved videos.** "Video download quality" on the Media page can stop direct video downloads at 1080p or 720p, which helps on a slow or metered connection. Save, the post's Download action, copied media links and batches all follow it, and if every file is bigger than the limit Aviary saves the smallest. It stays on Best unless you change it, and HLS and yt-dlp downloads aren't affected.
+
 ### Fixed
 
 - **The first screen of a page you open directly gets read again.** X now puts the first answers for that page (the post, its replies, ad marks) in JSON inside the page itself, and Aviary only looked at the older router data. It reads both now, so capture and view counts see those posts without a scroll. A request X never finished, or one that failed, is left out.
