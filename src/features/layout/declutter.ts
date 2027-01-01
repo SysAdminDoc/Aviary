@@ -2,6 +2,7 @@ import { ft } from "../core/feature-i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { HOVER_CARD_SELECTOR, postOf } from "../../platform/x-dom-adapter.ts";
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 
 const STYLE_ID = "av-layout-declutter";
 /** Where a removed native `title` is parked so teardown can put X's own text back. */
@@ -660,7 +661,7 @@ html.av-collapse-long-posts [data-av-long-post="collapsed"] {
   border: 1px solid var(--av-border, rgba(239, 243, 244, 0.28));
   background: var(--av-surface-raised, rgba(255, 255, 255, 0.08));
   color: var(--av-text, rgb(239, 243, 244));
-  font-family: inherit;
+  font-family: ${UI_FONT_STACK};
   font-size: 0.85em;
   font-weight: 600;
   line-height: 1.4;

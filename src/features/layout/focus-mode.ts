@@ -1,6 +1,7 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 
 const HOST_ID = "av-focus-mode";
 const STYLE_ID = "av-focus-mode-style";
@@ -270,7 +271,7 @@ const PANEL_CSS = `
   border-radius: 10px;
   background: var(--av-surface, #16181c);
   color: var(--av-text, #e7e9ea);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: ${UI_FONT_STACK};
   text-align: center;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
 }

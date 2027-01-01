@@ -31,6 +31,7 @@ import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { NETWORK_TIMEOUTS } from "../../platform/network.ts";
 import { formatSize } from "../../platform/size.ts";
 import { postActionBar } from "../../platform/x-dom-adapter.ts";
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 
 const STYLE_ID = "av-ai-command-menu";
 const FEATURE_ID = "ai.commandMenu";
@@ -756,6 +757,8 @@ const AI_CSS = `
   border-radius: 10px;
   background: var(--av-surface, rgb(15, 20, 25));
   color: var(--av-text, rgb(239, 243, 244));
+  /* Appended to <body>, which X gives no font: without this it renders in the serif default. */
+  font-family: ${UI_FONT_STACK};
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
 

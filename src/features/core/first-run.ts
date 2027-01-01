@@ -2,6 +2,7 @@ import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { localeDirection } from "../../platform/i18n-runtime.ts";
 import { countEveryProfile } from "./backup-reminder.ts";
 import { ft } from "./feature-i18n.ts";
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 
 export const FIRST_RUN_KEY = "aviary.firstRun.v1";
 const HOST_ID = "av-first-run";
@@ -136,7 +137,7 @@ function mountNotice(ctx: FeatureContext): void {
       border-radius: 10px;
       background: var(--av-surface, #16181c);
       color: var(--av-text, #e7e9ea);
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-family: ${UI_FONT_STACK};
       font-size: 13px;
       line-height: 1.4;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);

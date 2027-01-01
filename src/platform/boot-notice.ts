@@ -1,4 +1,5 @@
 import type { AviaryBuild } from "./page-claim.ts";
+import { UI_FONT_STACK } from "./ui-font.ts";
 
 const NOTICE_ID = "av-boot-notice";
 
@@ -73,7 +74,7 @@ function showNotice({ title: heading, copy: message, reason }: {
       border-radius: 10px;
       background: #15181c;
       color: #e7e9ea;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-family: ${UI_FONT_STACK};
       font-size: 13px;
       line-height: 1.45;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
