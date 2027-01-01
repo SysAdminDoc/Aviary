@@ -121,10 +121,12 @@ export async function showSummary(ctx: FeatureContext, plan: SummaryPlan, trigge
   const api = summarizerApi();
   const stop = new AbortController();
   let pending: Promise<BrowserSummarizer> | undefined;
-  let say: ((words: string, share?: string) => void) | undefined;
+  // Filled in once the panel is up.
+  const panel: { say?: (words: string, share?: string) => void } = {};
   // The first progress report can come before the panel is up, so the latest one is kept.
   let loaded: number | undefined;
   const showProgress = (): void => {
+    const say = panel.say;
     if (!say || loaded === undefined || !plan.needsDownload) return;
     if (loaded >= 1) say(ft(ctx, "Summarizing…"));
     else {
@@ -178,11 +180,12 @@ export async function showSummary(ctx: FeatureContext, plan: SummaryPlan, trigge
     if (trigger.isConnected) trigger.focus({ preventScroll: true });
   }));
   block.append(text, foot);
-  say = (words, share = "") => {
+  const say = (words: string, share = ""): void => {
     if (!shown.has(block)) return;
     stage.textContent = words;
     percent.textContent = share;
   };
+  panel.say = say;
   textElement.after(block);
   shown.set(block, { textElement, original, stop });
   say(plan.needsDownload ? ft(ctx, "Downloading the summary model…") : ft(ctx, "Summarizing…"));
