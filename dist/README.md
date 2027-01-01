@@ -1,8 +1,8 @@
 ![Aviary, a quieter way to read X and keep a local media library](https://github.com/SysAdminDoc/Aviary/raw/main/docs/marketing/social-preview.png)
 
-# Aviary v1.55.0
+# Aviary v1.56.0
 
-![Version](https://img.shields.io/badge/version-1.55.0-2f81f7) [![License](https://img.shields.io/badge/license-MIT-3fb950)](https://github.com/SysAdminDoc/Aviary/blob/main/LICENSE) ![Platform](https://img.shields.io/badge/platform-Chrome%20%7C%20Firefox%20%7C%20userscript-8b5cf6) ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)
+![Version](https://img.shields.io/badge/version-1.56.0-2f81f7) [![License](https://img.shields.io/badge/license-MIT-3fb950)](https://github.com/SysAdminDoc/Aviary/blob/main/LICENSE) ![Platform](https://img.shields.io/badge/platform-Chrome%20%7C%20Firefox%20%7C%20userscript-8b5cf6) ![Runtime dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)
 
 <p align="center">
   <a href="https://ko-fi.com/X8K126YVER">
@@ -41,11 +41,11 @@ Use the Chromium extension for the most complete installation path.
 | --- | --- | --- |
 | Chrome, Edge or Brave | [Chromium ZIP](https://github.com/SysAdminDoc/Aviary/releases/latest) | Download the `extension-chrome` ZIP from that page and extract it to a folder you'll keep, since updates go in the same one. Open your browser's extensions page, enable **Developer mode**, then choose **Load unpacked** and select the folder containing `manifest.json`. |
 | Firefox | [Firefox ZIP](https://github.com/SysAdminDoc/Aviary/releases/latest) | Download the `extension-firefox` ZIP from that page and extract it. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, then select `manifest.json`. Firefox unloads it on every restart, so load it again then. Your library stays unless you choose **Remove**. |
-| A userscript manager | [Install userscript](https://raw.githubusercontent.com/SysAdminDoc/Aviary/main/dist/aviary.user.js) | Open the link in Tampermonkey or Violentmonkey and review the manager's install prompt. On Chromium 138 and later, first turn on **Allow User Scripts** on the manager's extension details page. Read the limitation below before choosing this route. |
+| A userscript manager | [Install userscript](https://raw.githubusercontent.com/SysAdminDoc/Aviary/main/dist/aviary.user.js) | Violentmonkey shows its install prompt when you open the link. If Tampermonkey shows the file's text instead of its install page, open its **Dashboard**, go to **Utilities**, paste the link under **Import from URL** and choose **Install**. On Chromium 138 and later, first turn on **Allow User Scripts** on the manager's extension details page. Read the limitation below before choosing this route. |
 
 The Firefox manifest still has a **placeholder add-on id**. It isn't an AMO-signed permanent
 installation. The secondary Chromium CRX3 is self-signed, not store approval; use the ZIP above
-for developer loading. Version 1.55.0 ships without the CRX, since the key that signed earlier
+for developer loading. Version 1.56.0 ships without the CRX, since the key that signed earlier
 ones isn't available, and the ZIP is the same build. Neither path removes your browser's developer or signing restrictions.
 
 **Userscript limitation:** Violentmonkey's content mode cannot install Aviary's page-world observer.
@@ -111,6 +111,8 @@ they will do. **Revert** restores the saved values. The detailed
 Choose posts, replies, reposts, likes or bookmarks in **Delete X activity**, then press **Run**.
 Deletion starts immediately. There is no preview, arming phrase or confirmation step. Pacing and
 batch controls stay under **Advanced options** until you need them.
+
+X's [automation rules](https://help.x.com/en/rules-and-policies/x-automation) forbid "scripting the 𝕏 website" and warn that it "may result in the permanent suspension of your account", so X may suspend an account for running a cleanup.
 
 Cleanup removes saved activity before authored content, with short randomized waits. Balanced is
 the default speed. The status line shows when X is loading older items, when Aviary is taking a
@@ -187,7 +189,7 @@ npm 11.10 or newer.
 This builds `dist/aviary.user.js`, reloadable Chrome and Firefox directories, and the ZIP packages.
 Before releasing, run `npm run verify:release`. It adds `npm audit signatures`, which checks each
 package against the registry's signature, and the serial visual and browser smoke lanes.
-The compact `aviary-source-v1.55.0.zip` includes code and runtime icons for a clean build;
+The compact `aviary-source-v1.56.0.zip` includes code and runtime icons for a clean build;
 use the full Git checkout for screenshot baselines and repository-level verification.
 [Build and release details](https://github.com/SysAdminDoc/Aviary/blob/main/docs/INSTALL.md#reproduce-the-source-archive-on-linux-arm64).
 
@@ -196,7 +198,7 @@ use the full Git checkout for screenshot baselines and repository-level verifica
 <!-- Generated by tools/docs-facts.mjs from the manifests and the panel's own metadata.
      Edit those, then run `npm run docs:facts`. -->
 
-Aviary 1.55.0 registers 47 feature modules, draws 15 Control Center destinations, and watches 21 selector surfaces on X.
+Aviary 1.56.0 registers 47 feature modules, draws 15 Control Center destinations, and watches 21 selector surfaces on X.
 
 <!-- docs-facts:end -->
 

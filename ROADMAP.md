@@ -1,6 +1,6 @@
 # Aviary ROADMAP
 
-Version: `1.55.0`
+Version: `1.56.0`
 
 Date: 2026-12-31
 
