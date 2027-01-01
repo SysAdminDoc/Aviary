@@ -102,13 +102,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F510: Take minimatch 11.0.33 under the security exception
-  Why: Two advisories published only on minimatch's own repository cover the 11.0.25 in the lock, and `npm audit` doesn't show them yet.
-  Evidence: GHSA-58cg-cf7x-xrp8 (medium, 2026-12-31) and GHSA-j45f-28x4-x885 (low, 2026-12-29) on isaacs/minimatch. The fix is 11.0.33, published 2026-12-31 at 4:46 PM ET, inside the release-age window. `d326da9` took a security fix inside the window the same way.
-  Touches: `package-lock.json` only. minimatch is a dev dependency, so nothing shipped changes. Install with `--min-release-age=0 --before=` set a minute after 11.0.33's publish time, as `d326da9` did.
-  Acceptance: `npm ls minimatch` shows 11.0.33 everywhere. Lint and the touched tests pass.
-  Complexity: S
-
 - [ ] P2 — F513: A repeatable live probe for both clients
   Why: The `F497` and `F498` checks need the rebuilt client, which the maintainer's account doesn't get now, and every research pass writes its probe from scratch.
   Evidence: Control Panel's `script.js` (branch `v5`) sends its `/i/xweb` link to `/i/oauth2/authorize`, which loads the rebuilt client for that tab and then moves within the page to `/home`. Its v4.99.10 notes say "it goes away if you refresh or close the tab". This pass's probes were throwaway scripts run against a copied browser profile.
