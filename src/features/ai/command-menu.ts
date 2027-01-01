@@ -25,6 +25,14 @@ import {
   translationHint,
   type TranslationPlan
 } from "./on-device-translation.ts";
+import {
+  clearSummaries,
+  dropStaleSummaries,
+  planSummary,
+  showSummary,
+  summaryHint,
+  type SummaryPlan
+} from "./on-device-summarize.ts";
 import { labelled, localeDirection } from "../../platform/i18n-runtime.ts";
 import { errorDetails } from "../../platform/errors.ts";
 import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
@@ -98,6 +106,7 @@ export const aiCommandMenuFeature: FeatureModule = {
     }
     ensureStyle();
     dropStaleTranslations();
+    dropStaleSummaries();
     if (!addedNodes || addedNodes.length === 0) {
       for (const trigger of document.querySelectorAll(`[${TRIGGER_ATTR}]`)) {
         trigger.setAttribute("aria-label", ft(ctx, "Open Aviary AI command menu"));
@@ -128,6 +137,7 @@ function clearDecorations(): void {
   closeAiReview = undefined;
   closeOpenMenu();
   clearTranslations();
+  clearSummaries();
   removeFeatureToast(FEATURE_ID);
   releasePostControlStyle(FEATURE_ID);
   document.getElementById(STYLE_ID)?.remove();
@@ -180,15 +190,16 @@ function decorate(ctx: FeatureContext, root: ParentNode | Element): void {
     trigger.addEventListener("click", (event) => {
       event.stopPropagation();
       event.preventDefault();
-      const plan = planTranslation(article, ctx);
+      const translationPlan = planTranslation(article, ctx);
+      const summaryPlan = planSummary(article, ctx);
       const request = ++menuRequest;
-      if (!plan) {
+      if (!translationPlan && !summaryPlan) {
         openMenu(article, trigger, ctx);
         return;
       }
-      void plan.then((translation) => {
+      void Promise.all([translationPlan, summaryPlan]).then(([translation, summary]) => {
         // Another button was pressed meanwhile, or X took the post away.
-        if (request === menuRequest && trigger.isConnected) openMenu(article, trigger, ctx, translation);
+        if (request === menuRequest && trigger.isConnected) openMenu(article, trigger, ctx, translation, summary);
       });
     });
     addPostControl(toolbar, trigger, POST_CONTROL_ORDER.ai);
@@ -236,7 +247,8 @@ function openMenu(
   article: Element,
   trigger: HTMLElement,
   ctx: FeatureContext,
-  translation?: TranslationPlan
+  translation?: TranslationPlan,
+  summary?: SummaryPlan
 ): void {
   closeOpenMenu();
   const menu = document.createElement("div");
@@ -265,8 +277,8 @@ function openMenu(
     ? ft(ctx, "Sends the post to {host} after you confirm.")
         .replace("{host}", () => endpointHost(aiEndpoint(ctx.settings.integrations.ai)))
     : ft(ctx, "Copies a prompt to paste into your AI assistant.");
+  // The note is about the commands below it, and these neither copy nor send.
   if (translation) {
-    // The note is about the commands below it, and this one neither copies nor sends.
     const item = menuOption(menu, "device", ft(ctx, "Translate on this device"), translationHint(ctx, translation));
     item.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -275,15 +287,27 @@ function openMenu(
       void showTranslation(ctx, translation, trigger);
     });
     menu.append(item);
-  } else {
-    menu.setAttribute("aria-describedby", note.id);
   }
+  if (summary) {
+    const item = menuOption(menu, "device-summary", ft(ctx, "Summarize on this device"), summaryHint(ctx, summary));
+    item.addEventListener("click", (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      closeOpenMenu();
+      // Straight from the press: it's what lets the browser start a model download.
+      void showSummary(ctx, summary, trigger);
+    });
+    menu.append(item);
+  }
+  const onDevice = Boolean(translation || summary);
+  if (!onDevice) menu.setAttribute("aria-describedby", note.id);
   menu.append(note);
   for (const command of AI_COMMANDS) {
-    // Copying a translation prompt is only a stand-in for the translation offered above.
+    // Copying a prompt is only a stand-in for the same thing done on this device, offered above.
     if (translation && !aiEnabled && command.id === "translate") continue;
+    if (summary && !aiEnabled && command.id === "summarize") continue;
     const item = menuOption(menu, command.id, ft(ctx, command.label), ft(ctx, command.hint));
-    if (translation) item.setAttribute("aria-describedby", `${menu.id}-description-${command.id} ${note.id}`);
+    if (onDevice) item.setAttribute("aria-describedby", `${menu.id}-description-${command.id} ${note.id}`);
     item.addEventListener("click", async (event) => {
       event.stopPropagation();
       event.preventDefault();

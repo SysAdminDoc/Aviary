@@ -296,7 +296,7 @@ function joined(pieces: LinePiece[]): string {
   return line;
 }
 
-function footButton(label: string, onClick: () => void): HTMLButtonElement {
+export function footButton(label: string, onClick: () => void): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = POST_CONTROL_CLASS;

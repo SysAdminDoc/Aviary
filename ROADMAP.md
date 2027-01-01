@@ -125,13 +125,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F521: Summarize on the device in the AI menu
-  Why: The AI menu's Summarize is a copied prompt or a paid provider call. Chrome can now summarize on the device for free, the way "Translate on this device" already works.
-  Evidence: Chrome's Summarizer API runs from Chrome 138 in pages and extensions. It "accepts "en", "ja", "es", "de", and "fr"" and needs "At least 22 GB of free space" for the model. `src/features/ai/command-menu.ts:40-72` builds Summarize as a prompt. `src/features/ai/on-device-translation.ts` uses only `Translator`.
-  Touches: new `src/features/ai/on-device-summarize.ts` beside the translator, `command-menu.ts`, AI tests. The API works only in the top frame, and whether x.com's Permissions-Policy allows it wasn't checked (Open Questions in RESEARCH.md).
-  Acceptance: With a stub `Summarizer` reporting "available", Summarize shows the result in the panel and makes no network call. "downloadable" or "downloading" starts the model download only from the user's click (creating the summarizer then needs a user gesture) and shows progress. "unavailable", or a post in a language the API doesn't take, keeps the prompt path.
-  Complexity: M
-
 - [ ] P3 — F522: Detect the language of untagged posts before translating on the device
   Why: X tags some posts `und` or with its own `q` codes. Those reach the on-device translator with no real source language, so no translation is offered.
   Evidence: `normalizePostLanguage` (`src/features/export/language.ts:6`) passes `und` and `q` codes through, and `on-device-translation.ts:75-90` hands the result to `Translator.availability` as the source. Chrome's Language Detector API "works in Chrome on desktop (Windows, macOS, Linux, and ChromeOS) from Chrome 138", and MDN lists Edge 148 too.
