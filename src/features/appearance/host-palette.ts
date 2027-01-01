@@ -1,8 +1,8 @@
 /**
  * Repaints X's own palette with the selected Aviary theme's tokens.
  *
- * X paints its colours two ways. Static ones are React Native Web atomic classes (`.r-14lw9ot {
- * background-color: rgb(255, 255, 255) }`) in `#react-native-stylesheet`; theme colours that
+ * X paints its colours two ways. Static ones are React Native Web atomic classes (an `r-` class
+ * holding `background-color: rgb(255, 255, 255)`) in `#react-native-stylesheet`; theme colours that
  * depend on the reader's X display setting are often written inline (`style="color: rgb(15, 20,
  * 25)"`), which no ordinary stylesheet rule outranks. An authored theme that only paints the shell
  * therefore left X's light mode as dark text on a dark canvas, and left X's black surfaces as
