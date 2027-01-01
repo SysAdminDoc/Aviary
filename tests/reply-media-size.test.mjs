@@ -210,11 +210,12 @@ async function measure(url, body, selectors, viewportWidth = 1280) {
       });
     });
     return await page.evaluate((wanted) => {
-      const out = { roles: {}, heights: {}, maxInlineSizes: {} };
+      const out = { roles: {}, heights: {}, tops: {}, maxInlineSizes: {} };
       for (const [name, selector] of Object.entries(wanted)) {
         const node = document.querySelector(selector);
         out[name] = node ? Math.round(node.getBoundingClientRect().width) : null;
         out.heights[name] = node ? Math.round(node.getBoundingClientRect().height) : null;
+        out.tops[name] = node ? Math.round(node.getBoundingClientRect().top) : null;
         out.maxInlineSizes[name] = node ? getComputedStyle(node).maxInlineSize : null;
       }
       out.roles.focal = document.querySelectorAll('article[data-av-conversation-role="focal"]').length;
@@ -422,6 +423,11 @@ test("media in the signed-in client's flex columns keeps its size instead of col
   assert.ok(seen.frame > 900, `the frame collapsed to ${seen.frame}px wide`);
   assert.ok(seen.frame <= seen.primaryMediaCeiling + 2, `the frame passed its cap at ${seen.frame}px`);
   assert.ok(seen.heights.video > 400, `the video collapsed to ${seen.heights.video}px tall`);
+  assert.ok(
+    // Noir draws a 1px border on the frame and on each nested media box; a stacked 16px gap is the bug.
+    seen.tops.video - seen.tops.frame <= 4,
+    `the video starts ${seen.tops.video - seen.tops.frame}px below the top of its frame`
+  );
 });
 
 test("a stale host height cannot make wide media taller than the viewport ceiling", async () => {

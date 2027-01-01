@@ -962,12 +962,13 @@ html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="
   line-height: 1.36;
 }
 
+/* The gap above the focal post's media goes on the outermost box only. X's signed-in layout nests
+   tweetPhoto, videoPlayer and videoComponent inside each other and inside the clipped frame, so a
+   gap on each stacked up as empty strips across the top of the video. */
 html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="focal"]
-  [data-testid="tweetPhoto"],
+  [${MEDIA_FRAME_ATTRIBUTE}],
 html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="focal"]
-  [data-testid="videoPlayer"],
-html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="focal"]
-  [data-testid="videoComponent"] {
+  :is(${MEDIA_SELECTOR}):not([${MEDIA_FRAME_ATTRIBUTE}] *, :is(${MEDIA_SELECTOR}) *) {
   margin-block-start: 16px;
 }
 
