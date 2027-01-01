@@ -1,3 +1,5 @@
+import { isReservedXPath } from "./handles.ts";
+
 export type RouteSurface =
   | "home"
   | "status"
@@ -130,6 +132,8 @@ function detectSurface(path: string): RouteSurface {
   if (path.startsWith("/settings")) return "settings";
   if (path.startsWith("/search")) return "search";
   if (path.startsWith("/i/grok")) return "grok";
+  // `/explore`, `/compose/post`, `/tos` and X's other own pages share the shape of a profile.
+  if (isReservedXPath(path.split("/")[1] ?? "")) return "unknown";
   if (
     /^\/[^/]+(?:\/(?:followers|following|verified_followers|with_replies|media|likes|highlights|articles))\/?$/.test(
       path

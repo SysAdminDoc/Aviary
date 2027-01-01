@@ -153,6 +153,10 @@ test("profile collection subroutes keep profile-scoped features active", async (
     assert.equal(readRoute({ href: `https://x.com${pathname}`, pathname }).surface, "profile", pathname);
   }
   assert.equal(readRoute({ href: "https://x.com/alice/communities", pathname: "/alice/communities" }).surface, "unknown");
+  // X's own pages have a profile's shape but no account behind them.
+  for (const pathname of ["/explore", "/Explore/", "/tos", "/compose", "/i"]) {
+    assert.equal(readRoute({ href: `https://x.com${pathname}`, pathname }).surface, "unknown", pathname);
+  }
   for (const pathname of ["/messages", "/i/chat", "/i/chat/pin/recovery", "/i/chat/123-456"]) {
     assert.equal(readRoute({ href: `https://x.com${pathname}`, pathname }).surface, "messages", pathname);
   }

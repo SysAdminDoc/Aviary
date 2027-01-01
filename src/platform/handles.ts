@@ -40,6 +40,11 @@ const RESERVED_X_PATHS = new Set([
   "share"
 ]);
 
+/** X's own first path segments (`/explore`, `/compose`, `/tos` and the like), never an account. */
+export function isReservedXPath(segment: string): boolean {
+  return RESERVED_X_PATHS.has(segment.toLowerCase());
+}
+
 /**
  * Extracts a valid X account handle from a relative or absolute profile link while filtering out
  * reserved first-party route segments (`/i/`, `/home`, `/search`, `/intent`, etc.).
