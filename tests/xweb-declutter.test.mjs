@@ -59,6 +59,7 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
             <a id="nav-calls-path" href="/i/calls">Calls</a>
             <a id="nav-calls-sub" href="https://call.x.com/join">Call room</a>
             <a id="nav-articles" href="/compose/articles">Articles</a>
+            <a id="nav-premium" href="/i/premium_sign_up">Premium</a>
             <a id="nav-profile" href="/carol">Profile</a>
             <a id="nav-external" href="https://example.com/alice">External</a>
           </nav>
@@ -83,6 +84,7 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
                       <a id="post-money-link" href="/i/money/info">About Money</a>
                       <a id="post-call-link" href="https://call.x.com/room">Join call</a>
                       <a id="post-space-link" href="/i/spaces/999">Space link</a>
+                      <a id="post-premium-link" href="/i/premium_sign_up">Get Premium</a>
                     </p>
                     <div role="group">
                       <div data-engagement-action="like"><button type="button" aria-pressed="false">1</button></div>
@@ -113,6 +115,8 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
       callsPath: document.getElementById("nav-calls-path").getAttribute("data-testid"),
       callsSub: document.getElementById("nav-calls-sub").getAttribute("data-testid"),
       articles: document.getElementById("nav-articles").getAttribute("data-testid"),
+      premium: document.getElementById("nav-premium").getAttribute("data-testid"),
+      postPremium: document.getElementById("post-premium-link").getAttribute("data-testid"),
       profile: document.getElementById("nav-profile").getAttribute("data-testid"),
       external: document.getElementById("nav-external").getAttribute("data-testid"),
       switcher: document.getElementById("nav-switcher").getAttribute("data-testid"),
@@ -130,7 +134,8 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
         hideArticlesNav: true,
         hideAccountSwitcher: true,
         hideLiveBroadcastBar: true,
-        hideChatDrawerBadge: true
+        hideChatDrawerBadge: true,
+        hideNavItems: ["premium"]
       }
     });
     const ctx = {
@@ -148,6 +153,7 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
       "nav-calls-path",
       "nav-calls-sub",
       "nav-articles",
+      "nav-premium",
       "nav-profile",
       "nav-external",
       "nav-switcher",
@@ -157,6 +163,7 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
       "post-money-link",
       "post-call-link",
       "post-space-link",
+      "post-premium-link",
       "xweb-chat-dock",
       "xweb-chat-btn",
       "xweb-chat-badge",
@@ -215,6 +222,8 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
   assert.equal(result.stamps.callsPath, "AppTabBar_Calls_Link");
   assert.equal(result.stamps.callsSub, "AppTabBar_Calls_Link");
   assert.equal(result.stamps.articles, "AppTabBar_Articles_Link");
+  assert.equal(result.stamps.premium, "premium-signup-tab");
+  assert.equal(result.stamps.postPremium, null, "a Premium link inside a post isn't the nav item");
   assert.equal(result.stamps.profile, "AppTabBar_Profile_Link");
   assert.equal(result.stamps.external, null, "external host must not be stamped as profile link");
   assert.equal(result.stamps.switcher, "SideNav_AccountSwitcher_Button");
@@ -234,6 +243,7 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
     "nav-calls-path",
     "nav-calls-sub",
     "nav-articles",
+    "nav-premium",
     "nav-switcher",
     "xweb-live-bar",
     "xweb-chat-badge"
@@ -247,6 +257,7 @@ test("F441: all six x-web surfaces hide via opt-in toggles without affecting unr
     "post-money-link",
     "post-call-link",
     "post-space-link",
+    "post-premium-link",
     "xweb-chat-dock",
     "xweb-chat-btn",
     "xweb-open-unread"

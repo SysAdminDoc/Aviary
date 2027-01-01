@@ -98,7 +98,9 @@ const NAV_PATHS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/i\/connect_people\/?$/, "AppTabBar_Follow_Link"],
   [/^\/i\/money(?:\/|$)/, "AppTabBar_Money_Link"],
   [/^\/i\/calls(?:\/|$)/, "AppTabBar_Calls_Link"],
-  [/^\/(?:compose\/articles|i\/articles)(?:\/|$)/, "AppTabBar_Articles_Link"]
+  [/^\/(?:compose\/articles|i\/articles)(?:\/|$)/, "AppTabBar_Articles_Link"],
+  // The legacy client's Premium item wasn't an AppTabBar link, but it had an id of its own.
+  [/^\/i\/premium_sign_up\/?$/, "premium-signup-tab"]
 ];
 
 export interface XDomAdapterResult {
