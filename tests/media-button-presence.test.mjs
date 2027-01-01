@@ -500,3 +500,120 @@ test("a batch marks each job, skips what was already saved, and files each outco
     "a batch skip must not flood the bounded action log"
   );
 });
+
+/**
+ * X's full-screen photo viewer: the photos in a dialog outside the post, the second one on show,
+ * X's own action bar beside them, and the post (without its photos) in a side panel.
+ */
+const VIEWER_FIXTURE = `
+<main data-testid="primaryColumn">
+  <article data-testid="tweet">
+    <a href="/alice/status/1900000000000003"><time datetime="2026-08-18T10:02:00.000Z">now</time></a>
+    <div data-testid="User-Name"><a href="/alice"><span>@alice</span></a></div>
+    <div data-testid="tweetPhoto" style="width: 240px; height: 140px;">
+      <img src="https://pbs.twimg.com/media/viewerA?format=jpg&name=small" style="width:100%; height:100%;" alt="">
+    </div>
+    <div data-testid="tweetPhoto" style="width: 240px; height: 140px;">
+      <img src="https://pbs.twimg.com/media/viewerB?format=jpg&name=small" style="width:100%; height:100%;" alt="">
+    </div>
+  </article>
+</main>
+<div role="dialog" aria-modal="true" id="viewer" style="position: fixed; inset: 0; overflow: hidden;">
+  <ul style="display: flex; margin: 0; padding: 0; width: 2560px; transform: translateX(-1280px);">
+    <li style="list-style: none; width: 1280px; height: 800px;">
+      <img src="https://pbs.twimg.com/media/viewerA?format=jpg&name=large" style="width:100%; height:100%;" alt="">
+    </li>
+    <li style="list-style: none; width: 1280px; height: 800px;">
+      <img src="https://pbs.twimg.com/media/viewerB?format=jpg&name=large" style="width:100%; height:100%;" alt="">
+    </li>
+  </ul>
+  <div role="group" id="viewer-bar"><button aria-label="Reply">r</button><button aria-label="Share post">s</button></div>
+  <aside>
+    <article data-testid="tweet">
+      <a href="/alice/status/1900000000000003">now</a>
+      <div data-testid="tweetText">The post beside the photo</div>
+      <div role="group"><button aria-label="Like">l</button></div>
+    </article>
+  </aside>
+</div>`;
+
+test("the full-screen photo viewer gets one Download button that saves the photo on show, and loses it on close (F520)", async () => {
+  const viewerPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await viewerPage.route("https://x.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: `<!doctype html><meta charset=utf-8><body>${VIEWER_FIXTURE}</body>` })
+    );
+    await viewerPage.goto("https://x.com/alice/status/1900000000000003/photo/2");
+    await viewerPage.addScriptTag({ path: path.join(temp, "bundle.js") });
+    const result = await viewerPage.evaluate(async () => {
+      const messages = [];
+      globalThis.chrome = {
+        runtime: {
+          async sendMessage(message) {
+            messages.push(message);
+            return { ok: true };
+          }
+        }
+      };
+      const settings = AviaryMedia.cloneSettings(AviaryMedia.DEFAULT_SETTINGS);
+      settings.media.downloadHistory = false;
+      const ctx = {
+        settings,
+        route: { surface: "status", path: location.pathname },
+        storage: { async get(_key, fallback) { return fallback; }, async set() {}, async remove() {} },
+        auditLog: { async record() {} },
+        limiter: { async waitForToken() {} },
+        diagnostics: { info() {}, warn() {}, error() {} }
+      };
+      const feature = AviaryMedia.mediaButtonsFeature;
+      await feature.init(ctx);
+      await feature.apply(ctx, document, []);
+      const viewerButtons = [...document.querySelectorAll("[data-av-media-viewer]")];
+      const inBar = viewerButtons[0]?.parentElement?.id ?? null;
+      viewerButtons[0]?.click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const fromViewer = messages.at(-1) ?? null;
+
+      // The same photo saved from the post itself, for the file name it would normally get.
+      const postButtons = [...document.querySelectorAll("main [data-av-media-button]")];
+      postButtons[1]?.click();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const fromPost = messages.at(-1) ?? null;
+
+      history.pushState(null, "", "/alice/status/1900000000000003");
+      await feature.apply(ctx, document, []);
+      const afterLeaving = document.querySelectorAll("[data-av-media-viewer]").length;
+      history.pushState(null, "", "/alice/status/1900000000000003/photo/2");
+      await feature.apply(ctx, document, []);
+      const reopened = document.querySelectorAll("[data-av-media-viewer]").length;
+      document.getElementById("viewer").remove();
+      await feature.apply(ctx, document, []);
+      const afterClosing = document.querySelectorAll("[data-av-media-viewer]").length;
+      await feature.destroy(ctx);
+      return {
+        viewerButtons: viewerButtons.length,
+        inBar,
+        postButtons: postButtons.length,
+        messages: messages.length,
+        fromViewer,
+        fromPost,
+        afterLeaving,
+        reopened,
+        afterClosing
+      };
+    });
+
+    assert.equal(result.viewerButtons, 1, "exactly one Download button in the viewer");
+    assert.equal(result.inBar, "viewer-bar", "it sits in the viewer's own action bar, not the side panel post's");
+    assert.equal(result.postButtons, 2);
+    assert.equal(result.messages, 2);
+    assert.match(result.fromViewer.url, /\/media\/viewerB\?/, "the photo on show is saved, not the first one");
+    assert.match(result.fromViewer.url, /name=orig/, "at full size");
+    assert.equal(result.fromViewer.filename, result.fromPost.filename, "under the same file name the post's own button uses");
+    assert.equal(result.afterLeaving, 0, "leaving the viewer's address removes the button");
+    assert.equal(result.reopened, 1);
+    assert.equal(result.afterClosing, 0, "closing the dialog takes the button with it");
+  } finally {
+    await viewerPage.close();
+  }
+});

@@ -366,6 +366,12 @@ A quoted post's photos and a link card's preview belong to somebody else: each k
 control, saved under the account that actually published it, and the post action says in its
 accessible label that it is saving only the post's own media. It remains labeled on desktop and contracts to
 a 44-pixel icon action on narrow touch screens. The per-asset overlay remains for selective saves.
+
+X's full-screen photo viewer shows the photos in a dialog outside the post, so none of those controls
+reach it. The viewer gets one Download button of its own, in X's action bar under the photo, or in the
+top corner when the viewer has no bar. It saves the photo on show at full size, under the same file
+name the post's own button would use, and it reads which photo that is when you press it, so swiping
+to the next one never saves the last. Closing the viewer takes the button with it.
 Both controls report resolving, Saving, Started, Saved, Queued, Allow, or Retry in place, expose
 busy state to assistive technology, preserve completed assets across a partial retry, and return to
 their original action after feedback. **Started** and **Saved** are separate for a reason: the

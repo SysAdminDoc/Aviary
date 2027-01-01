@@ -132,13 +132,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F520: Download from X's full-screen media viewer
-  Why: The full-screen viewer is where people look at photos closely, and Aviary's download buttons don't show there.
-  Evidence: x-downloader `47e2ace` (2027-01-01) added downloads "next to Share" in X's full-screen photo viewer. feedsieve had to handle that viewer's Share button sitting outside the post. Nothing in `src/features/media` handles the viewer dialog.
-  Touches: `src/features/media/media-buttons.ts` (a button in the viewer that resolves the post from the dialog's status link), `src/features/media/downloader.ts`, media button tests.
-  Acceptance: A viewer fixture (a modal dialog with the photo and the post's status link) gets one download button that saves the shown image at full size with the usual file name. Closing the dialog removes the button. Live check owed on both clients.
-  Complexity: M
-
 - [ ] P3 — F521: Summarize on the device in the AI menu
   Why: The AI menu's Summarize is a copied prompt or a paid provider call. Chrome can now summarize on the device for free, the way "Translate on this device" already works.
   Evidence: Chrome's Summarizer API runs from Chrome 138 in pages and extensions. It "accepts "en", "ja", "es", "de", and "fr"" and needs "At least 22 GB of free space" for the model. `src/features/ai/command-menu.ts:40-72` builds Summarize as a prompt. `src/features/ai/on-device-translation.ts` uses only `Translator`.

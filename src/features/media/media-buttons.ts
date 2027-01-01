@@ -28,7 +28,13 @@ import {
   type Downloader
 } from "./downloader.ts";
 import { mediaIdentityHash } from "../export/assets.ts";
-import { extractTweet, mediaIdentity, type ExtractedMedia, type ExtractedTweet } from "./extract.ts";
+import {
+  extractMediaViewer,
+  extractTweet,
+  mediaIdentity,
+  type ExtractedMedia,
+  type ExtractedTweet
+} from "./extract.ts";
 import { MediaMetadataCache, type CapturedMediaMetadata } from "./media-metadata.ts";
 import { DOWNLOAD_BUTTON_TIMEOUT_MS, sharedDownloadWatcher } from "./download-watch.ts";
 import {
@@ -76,6 +82,8 @@ const HELPER_SLOT_ATTR = "data-av-media-helper-slot";
 const HELPER_ACTION_ATTR = "data-av-media-helper-action";
 const PROCESSED_ATTR = "data-av-media-processed";
 const DOWNLOADED_ATTR = "data-av-downloaded";
+/** On the one Download button in X's full-screen photo viewer; the value is the viewer address it was made for. */
+const VIEWER_ATTR = "data-av-media-viewer";
 const MEDIA_HOST_SELECTOR =
   '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"], audio';
 const MEDIA_MUTATION_SELECTOR =
@@ -208,6 +216,7 @@ export const mediaButtonsFeature: FeatureModule = {
     appliedLabel = ft(ctx, "Download");
     appliedMetadataVersion = mediaMetadataCache.version;
     scanArticles(document, ctx);
+    decorateMediaViewer(ctx);
     ctx.diagnostics.info("Media buttons initialized", { history: history.size() });
   },
 
@@ -288,6 +297,7 @@ export const mediaButtonsFeature: FeatureModule = {
     appliedLabel = ft(ctx, "Download");
     appliedMetadataVersion = mediaMetadataCache.version;
     ensureMediaStyle();
+    decorateMediaViewer(ctx);
     if (needsFullScan || !addedNodes || addedNodes.length === 0) {
       scanArticles(root, ctx);
       return;
@@ -640,6 +650,47 @@ function needsMutationReconcile(node: Element): boolean {
     );
   }
   return node.matches(MEDIA_MUTATION_SELECTOR) || node.querySelector(MEDIA_MUTATION_SELECTOR) !== null;
+}
+
+/**
+ * X's full-screen photo viewer draws the photo in a dialog outside the post, so the per-photo
+ * buttons never reach it. This keeps one Download button in the viewer: in its own action bar
+ * when it has one, otherwise pinned to the top corner. The photo is read again at click time,
+ * since swiping to the next one changes the address but can leave the DOM untouched.
+ */
+function decorateMediaViewer(ctx: FeatureContext): void {
+  const path = location.pathname;
+  const viewer = extractViewerForContext(path, ctx);
+  for (const stale of Array.from(document.querySelectorAll<HTMLElement>(`[${VIEWER_ATTR}]`))) {
+    if (viewer && stale.getAttribute(VIEWER_ATTR) === path && viewer.dialog.contains(stale)) return;
+    stale.remove();
+  }
+  const media = viewer?.tweet.media[0];
+  if (!viewer || !media || !resolveTarget(media)) return;
+  const button = buildButton(media, viewer.index, viewer.tweet, ctx, () => {
+    const current = extractViewerForContext(location.pathname, ctx);
+    const shown = current?.tweet.media[0];
+    return current && shown ? { media: shown, index: current.index, tweet: current.tweet } : null;
+  });
+  button.setAttribute(VIEWER_ATTR, path);
+  const bar = Array.from(viewer.dialog.querySelectorAll<HTMLElement>('[role="group"]'))
+    .find((group) => !group.closest("article"));
+  if (bar) {
+    button.dataset.avViewerPlacement = "bar";
+    bar.append(button);
+  } else {
+    button.dataset.avViewerPlacement = "corner";
+    viewer.dialog.append(button);
+  }
+}
+
+function extractViewerForContext(path: string, ctx: FeatureContext): ReturnType<typeof extractMediaViewer> {
+  if (!ctx.settings.media.buttons) return null;
+  return extractMediaViewer(document, path, {
+    preferOriginalImages: ctx.settings.media.preferOriginalImages,
+    mediaMetadata: ({ tweetId, mediaId, poster, includePhoto }) =>
+      mediaMetadataCache.find(tweetId, mediaId, poster, includePhoto === true)
+  });
 }
 
 function decorateArticle(tweet: ExtractedTweet, ctx: FeatureContext): void {
@@ -1209,7 +1260,9 @@ function buildButton(
   media: ExtractedMedia,
   index: number,
   tweet: ExtractedTweet,
-  ctx: FeatureContext
+  ctx: FeatureContext,
+  /** Re-reads what to save at click time; null means there's nothing on show any more. */
+  resolve?: () => { media: ExtractedMedia; index: number; tweet: ExtractedTweet } | null
 ): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -1245,7 +1298,9 @@ function buildButton(
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     event.preventDefault();
-    void handleDownload(media, index, tweet, ctx, button);
+    const current = resolve ? resolve() : { media, index, tweet };
+    if (!current) return;
+    void handleDownload(current.media, current.index, current.tweet, ctx, button);
   });
 
   return button;
@@ -2183,6 +2238,20 @@ html:not(.av-media-buttons-enabled) [${ACTION_SLOT_ATTR}] {
 
 html[data-av-page-tone="light"] [${BUTTON_ATTR}] {
   box-shadow: 0 2px 8px rgba(15, 20, 25, 0.16);
+}
+
+[${VIEWER_ATTR}][data-av-viewer-placement="bar"] {
+  position: static;
+  align-self: center;
+  margin-inline-start: 8px;
+  box-shadow: none;
+}
+
+[${VIEWER_ATTR}][data-av-viewer-placement="corner"] {
+  position: fixed;
+  top: 12px;
+  inset-inline-end: 64px;
+  z-index: 2;
 }
 
 [${BUTTON_ATTR}] .av-media-button-icon {

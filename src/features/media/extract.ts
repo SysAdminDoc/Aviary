@@ -143,6 +143,85 @@ export function extractPhotoGridTile(tile: Element, options: ExtractTweetOptions
   return media.length > 0 ? { article: tile, tweetId, handle, text: "", postDate, media } : null;
 }
 
+/** The address X gives its full-screen photo viewer: the post, then which of its photos. */
+const MEDIA_VIEWER_PATH = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})\/photo\/([1-9]\d*)\/?$/;
+const VIEWER_PHOTO_SELECTOR = 'img[src*="pbs.twimg.com/media/"]';
+
+export interface ExtractedMediaViewer {
+  dialog: Element;
+  tweet: ExtractedTweet;
+  /** The photo on show, 0-based, as the post's own buttons number it. */
+  index: number;
+}
+
+/**
+ * Reads X's full-screen photo viewer as a post with the one photo it is showing. The viewer draws
+ * photos in a dialog outside the post (the post itself sits in a side panel, without them), so
+ * the post comes from the viewer's address. The photo on show is the one taking up the most of
+ * the screen. Without layout, the address's photo number picks it.
+ */
+export function extractMediaViewer(
+  root: ParentNode,
+  pathname: string,
+  options: ExtractTweetOptions = {}
+): ExtractedMediaViewer | null {
+  const address = MEDIA_VIEWER_PATH.exec(pathname);
+  if (!address) return null;
+  const handle = address[1] ?? null;
+  const tweetId = address[2] ?? null;
+  const index = Number(address[3]) - 1;
+  for (const dialog of Array.from(root.querySelectorAll('[role="dialog"]'))) {
+    const photos = Array.from(dialog.querySelectorAll<HTMLImageElement>(VIEWER_PHOTO_SELECTOR))
+      .filter((img) => !img.closest("article"));
+    const shown = mostVisible(photos) ?? photos[index] ?? photos[0];
+    if (!shown) continue;
+    const imageOptions = { preferOriginal: options.preferOriginalImages ?? true };
+    const normalized = normalizeImageUrl(shown.src, imageOptions);
+    if (!normalized) continue;
+    const captured = options.mediaMetadata?.({
+      tweetId,
+      mediaId: normalized.mediaId,
+      poster: normalized.url,
+      includePhoto: true
+    });
+    const postDate = tweetId ? snowflakeTime(tweetId) : null;
+    const owner: MediaOwner = { scope: "post", tweetId, handle: captured?.authorHandle ?? handle, text: "" };
+    const altText = describedAlt(shown.alt);
+    const media: ExtractedMedia = {
+      kind: "photo",
+      source: shown,
+      image: normalizeImageUrl(shown.src, { ...imageOptions, uploadedAs: captured?.poster ?? null }) ?? normalized,
+      ...(altText ? { altText } : {}),
+      owner,
+      ownerPostDate: postDate
+    };
+    return {
+      dialog,
+      index,
+      tweet: { article: dialog, tweetId, handle: owner.handle, text: "", postDate, media: [media] }
+    };
+  }
+  return null;
+}
+
+function mostVisible(images: HTMLImageElement[]): HTMLImageElement | undefined {
+  const view = images[0]?.ownerDocument.defaultView;
+  if (!view) return undefined;
+  let best: HTMLImageElement | undefined;
+  let bestArea = 0;
+  for (const img of images) {
+    const box = img.getBoundingClientRect();
+    const width = Math.min(box.right, view.innerWidth) - Math.max(box.left, 0);
+    const height = Math.min(box.bottom, view.innerHeight) - Math.max(box.top, 0);
+    const area = width > 0 && height > 0 ? width * height : 0;
+    if (area > bestArea) {
+      best = img;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
 export function extractTweet(article: Element, options: ExtractTweetOptions = {}): ExtractedTweet {
   const tweetId = readTweetId(article);
   const handle = readHandle(article);

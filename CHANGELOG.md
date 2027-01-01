@@ -5,6 +5,7 @@
 ### Added
 
 - **Pick what Delete X activity removes by its text, and protect posts by link.** Advanced options has a text rule that takes words or phrases, or a regular expression between slashes, and either deletes only the items that match or keeps them. **Never delete these posts** takes post links or IDs, one per line, and those stay whatever the other rules say. A pattern that doesn't work, or a line that isn't a post, is flagged under its field and stops **Run** until you fix it.
+- **Download from X's full-screen photo viewer.** Opening a photo full screen used to leave you with no Aviary button. The viewer now has one Download button that saves the photo you're looking at, at full size and with the usual file name.
 
 ### Changed
 
