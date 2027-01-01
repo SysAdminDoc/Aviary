@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Noir looks like one surface.** The side menu, header and timeline share one background, the composer lost its boxed field, photos and videos no longer get a second border inside X's own, and action rows and media line up with the post text instead of sitting off to one side. The search box is styled on X's current layout, and Get verified is a plain button beside Edit profile rather than a bright filled one.
+- **The Aviary button in X's menu looks the same before and after the panel loads.** The extension showed a plain text box until you opened the panel once. It's now the same icon button the panel uses, follows your theme's colors, and shrinks to just the icon when X collapses its menu.
+
+### Fixed
+
+- **Noir's Hide button is easy to see.** It had no edge and, on some posts, fell back to a serif font, so on a dark timeline it almost vanished. It now has an eye icon, a visible outline and X's own font, like Aviary's other post buttons. The same serif fallback hit the reading marker, the timeline's "Show more" row, the "Show full post" button on long posts, note badges and the AI review window, and they all use X's font now.
+- **Dark themes work when X is in light mode.** With X set to light, Noir and the other dark themes painted a dark page but left X's text near black. Aviary now reads which display mode X is in and repaints X's text, surfaces and dividers with the theme's colors. Links, badges and media keep X's own colors.
+
 ## 1.56.1 (2027-01-01)
 
 ### Fixed
