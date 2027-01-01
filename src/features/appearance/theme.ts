@@ -1003,6 +1003,17 @@ html[data-av-theme][data-av-surface="conversation"] [data-testid^="tweetTextarea
   min-height: 40px !important;
 }
 
+/* An unread notification on X's rebuilt client shows its entry's ::before tint at full opacity
+   (\`before:opacity-100\`, read from X's public scripts on 2027-01-01), and a read one fades it
+   out. That tint is a faint grey on X's light palette and a 14% brand wash on its dark one, so
+   under a theme an unread row could look read. It keeps a light accent tint and gains an edge
+   bar, both on X's own pseudo-element, so they fade with X's state. The bar is a border because
+   forced colours keeps borders and drops tints. */
+html[data-av-theme] [class~="before:opacity-100"][class~="dark:before:bg-brand/14"]::before {
+  background-color: color-mix(in srgb, var(--av-accent) 12%, var(--av-bg));
+  border-inline-start: 3px solid var(--av-accent);
+}
+
 /* Noir is Aviary's authored premium desktop skin. One canvas colour runs under navigation, the
    reading column and X's own surfaces (host-palette.ts maps those onto it), so regions are told
    apart by their dividers rather than by near-identical blacks that never quite matched. */
@@ -1623,6 +1634,10 @@ html.av-reduce-motion *::after {
   html[data-av-theme] article[data-av-conversation-role="focal"] {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
+  }
+
+  html[data-av-theme] [class~="before:opacity-100"][class~="dark:before:bg-brand/14"]::before {
+    border-inline-start-color: Highlight;
   }
 }
 `;

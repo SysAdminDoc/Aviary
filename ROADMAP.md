@@ -112,13 +112,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F525: A stronger unread highlight on Notifications
-  Why: X's unread tint is too faint for some readers to see.
-  Evidence: r/Twitter 1y9ufh2: the unread highlight "was so soft it was basically unnoticeable". `src/features/appearance/theme.ts` has no notification rule.
-  Touches: `src/features/appearance/theme.ts` (a rule on X's unread marker, once a live check finds it), theme tests.
-  Acceptance: An unread notification fixture gets an edge bar, drawn as a border so it survives forced-colors mode, with at least 3:1 contrast against the row's background in each theme. The unread row keeps a light tint, so its text, muted text and links stay at 4.5:1 or better. Read rows don't change. Live check owed for the unread marker.
-  Complexity: S
-
 - [ ] P3 — F527: Keep imported rule sets as layers
   Why: An imported rule set merges into one flat list, so it can't later be switched off, updated or removed as a unit.
   Evidence: Bluesky's moderation lets users stack lists and labelers, "layering them like building blocks on top of the Bluesky app's foundation" (2024-03-12). Aviary's import merges into `filter.rules` (`src/features/filtering/rule-import.ts`), and the only modes are `add` and `replace` (`src/features/filtering/rules.ts:105`). Titles, expiry and a preview exist, but the set's identity is lost on import.

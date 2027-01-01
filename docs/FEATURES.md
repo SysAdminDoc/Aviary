@@ -53,6 +53,11 @@ media stays within 720px or any tighter size X supplied. A profile's identity bl
 reading lane, with a 160px avatar on desktop and 112px on compact screens. Multi-image galleries
 are treated as one frame so their tiles do not widen independently.
 
+Under any theme, an unread notification on X's rebuilt client gets an accent bar along its
+leading edge and a light accent tint. Both sit on X's own unread layer, so they fade when X marks
+the row read, and the bar is a border, which forced-colors mode keeps. Text, secondary text and
+links stay at 4.5:1 or better on the tint in all six themes. Read rows are left as X draws them.
+
 - **Show view counts**, off by default. X took the number off its posts in December 2026 but still
   sends it, so Aviary reads it from the responses X already asked for and puts it beside the reply
   and like buttons. It never asks for a count itself. A post X hasn't sent a number for shows
