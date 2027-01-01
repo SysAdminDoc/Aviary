@@ -9,6 +9,7 @@ const SOURCE_FILES = [
   "package-lock.json",
   "tools/build.mjs",
   "tools/build-fingerprint.mjs",
+  "tools/packed-catalog.mjs",
   "tools/release-readme.mjs",
   "tools/source-archive.mjs",
   "tools/userscript-meta.mjs"

@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import esbuild from "esbuild";
 
 import { artifactDigests, sourceFingerprint } from "./build-fingerprint.mjs";
+import { packedCatalogSource } from "./packed-catalog.mjs";
 import { ignoredPaths, isExcludedSourcePath } from "./source-archive.mjs";
 import { releaseReadme } from "./release-readme.mjs";
 import { repositoryUrl, userscriptUrls } from "./userscript-meta.mjs";
@@ -62,6 +63,31 @@ const extensionCatalogChunkPlugin = {
   }
 };
 
+/**
+ * The userscript has to stay one file, so it keeps every language, but each one is packed and
+ * only the language in use gets unpacked (`src/userscript/packed-catalog.ts`). The packed data
+ * comes from the same catalog module the rest of the build reads, in the same run.
+ */
+function userscriptPackedCatalogPlugin(packedSource) {
+  return {
+    name: "aviary-userscript-packed-catalog",
+    setup(build) {
+      const replacements = new Map([
+        [path.join(root, "src/platform/i18n-catalog.ts"), path.join(root, "src/userscript/i18n-catalog-packed.ts")],
+        [path.join(root, "src/platform/i18n-load.ts"), path.join(root, "src/userscript/i18n-load-packed.ts")]
+      ]);
+      build.onResolve({ filter: /i18n-(catalog|load)\.ts$/ }, (args) => {
+        const replacement = replacements.get(path.resolve(args.resolveDir, args.path));
+        return replacement ? { path: replacement } : undefined;
+      });
+      const dataFile = path.join(root, "src/userscript/i18n-catalog-data.ts");
+      build.onLoad({ filter: /i18n-catalog-data\.ts$/ }, (args) =>
+        path.resolve(args.path) === dataFile ? { contents: packedSource, loader: "ts" } : undefined
+      );
+    }
+  };
+}
+
 const extensionI18nRuntimePlugin = {
   name: "aviary-extension-i18n-runtime",
   setup(build) {
@@ -93,6 +119,10 @@ const extensionI18nRuntimePlugin = {
  * the page is enough to carry its translations across.
  */
 async function loadPanelCatalog() {
+  return (await loadPanelCatalogModule()).catalog;
+}
+
+async function loadPanelCatalogModule() {
   const catalogSource = await readFile(path.join(root, "src/platform/i18n-catalog.ts"), "utf8");
   const outfile = path.join(dist, ".panel-catalog.mjs");
   await esbuild.build({
@@ -105,7 +135,7 @@ async function loadPanelCatalog() {
   });
   const module = await import(`${pathToFileURL(outfile).href}?v=${catalogSource.length}`);
   await rm(outfile, { force: true });
-  return module.panelCatalog();
+  return { strings: [...module.PANEL_STRINGS], catalog: module.panelCatalog() };
 }
 
 async function loadNativeI18nCopy() {
@@ -191,7 +221,8 @@ function decodeHtmlEntities(value) {
 await rm(dist, { force: true, recursive: true });
 await mkdir(dist, { recursive: true });
 const nativeI18nCopy = await loadNativeI18nCopy();
-const panelCatalog = await loadPanelCatalog();
+const panelCatalogModule = await loadPanelCatalogModule();
+const panelCatalog = panelCatalogModule.catalog;
 
 // WACZ assembly hashes and copies every captured byte. Inline a dedicated worker into both
 // delivery targets so the export never needs a hosted script and never runs that work on X's UI
@@ -238,7 +269,8 @@ await esbuild.build({
   legalComments: "inline",
   banner: {
     js: userscriptBanner(pkg.version)
-  }
+  },
+  plugins: [userscriptPackedCatalogPlugin(packedCatalogSource(panelCatalogModule))]
 });
 
 // The metadata-only companion userscript managers poll. Byte-identical to the banner the full

@@ -1,7 +1,9 @@
 /**
- * When the translation catalog is available. The userscript carries it inline, so there is
- * nothing to wait for. The extension build swaps this module for `extension/i18n-load-lazy.ts`,
- * which fetches the catalog chunk the first time something other than English is needed.
+ * When the translation catalog is available. Imported straight from source (tests, tools) the
+ * catalog is already parsed, so there is nothing to wait for. Both builds swap this module: the
+ * extension for `extension/i18n-load-lazy.ts`, which fetches the catalog chunk the first time
+ * something other than English is needed, and the userscript for
+ * `userscript/i18n-load-packed.ts`, which unpacks just the language in use from the file itself.
  */
 export function translationsReady(_locale: string): boolean {
   return true;
