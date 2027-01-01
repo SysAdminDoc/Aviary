@@ -87,7 +87,8 @@ export const SELECTOR_COMPARISON: readonly SelectorComparison[] = [
 /**
  * A Grok button on a post: the rebuilt client's header "Explain this post" and action-bar Grok
  * controls hold X's Grok icon. X's translate control uses the same icon but leaves it loose beside
- * the button, so a control that holds the icon is always Grok's own.
+ * the button, so a control that holds the icon is always Grok's own. Reported by Stevo's AI
+ * Blocklist (Stevoisiak/Stevos-AI-Blocklist#397).
  */
 export const POST_GROK_BUTTON_SELECTOR =
   'article :is(button, [role="button"]):has([data-icon="icon-logo-grok"], [data-icon^="icon-grok"])';

@@ -26,7 +26,8 @@ const HOUSE_PROMOS = [
   '[data-testid="sidebarColumn"] section:has(> * > a[href^="/i/premium_sign_up"])',
   '[data-testid^="super-upsell"]',
   'aside[role="complementary"]:has(a[href*="grok.com"])',
-  // The Grok Bot offer, known by where it links: its rail box is an aside with no label.
+  // The Grok Bot offer, known by where it links: its rail box is an aside with no label. Stevo's
+  // AI Blocklist found its return (Stevoisiak/Stevos-AI-Blocklist@9910eaf).
   '[data-testid="sidebarColumn"] aside:has(a[href*="referring_page=grok-bot-offer"])'
 ];
 /** The same offer as a timeline prompt. A prompt that links anywhere else is X's own and stays. */
