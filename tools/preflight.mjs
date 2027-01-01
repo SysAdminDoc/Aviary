@@ -99,7 +99,10 @@ const DELIVERY_BUDGETS = [
   // measured 3,103,940 bytes including working-tree consent; 3,280,000 keeps ~5.7% headroom.
   // F450-F494 (failure messages, storage recovery and exports, about 300 new strings in 10 languages):
   // measured 3,643,016 bytes; 3,720,000 keeps ~2% headroom.
-  { file: "aviary.user.js", maxBytes: 3_720_000 },
+  // The theme repaint of X's own palette, then F507 and F509 (Delete X activity stops at identity
+  // checks, Cloudflare's 1015 page and lost connections, six new sentences in 10 languages):
+  // measured 3,738,398 bytes; 3,810,000 keeps ~1.9% headroom.
+  { file: "aviary.user.js", maxBytes: 3_810_000 },
   { file: "aviary.meta.js", maxBytes: 4_000 },
   // F298 keeps the document-start bootstrap below half of the previous 2.42 MB ceiling. The
   // panel, archive, WACZ worker, viewer, and translated catalog live in the separately budgeted
