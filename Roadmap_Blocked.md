@@ -56,7 +56,6 @@ Added 2026-12-31 for the research items in ROADMAP.md:
 - **F498, reused rows**: with a filter hiding several posts, scroll Home for two minutes. No blank gaps, no post showing another post's hide state or buttons. Note whether scroll jumps happen with Aviary on and off (Control Panel #1035), since Aviary won't touch X's virtualizer to fix them.
 - **F500, Premium upsell**: post from a non-Premium test account only (never the maintainer's own), and check the upgrade dialog closes once and focus lands in the column.
 - **F501, the app sheet**: on Firefox for Android, open a post. The sheet should go away, and the page should scroll and take taps.
-- **F506, userscript install**: on Chrome stable in a throwaway profile, open the README's userscript link with Tampermonkey stable, then Violentmonkey stable.
 - **`/i/history` bookmarks**: open bookmarks from `/i/history` and check they mirror into the library like `/i/bookmarks` does.
 
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check on the released `v1.55.0` build, since these weren't seen live before it shipped.

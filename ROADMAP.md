@@ -79,17 +79,10 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 - `F439` (Firefox consent): Mozilla's page, updated 2026-10-18, gives add-ons created before 2025-11-03 until "a later date", with no date set. That grace doesn't help Aviary, which has never been on AMO (its ID is still `aviary@example.local`), so its first submission counts as new and needs consent from the start. The consent work now sits merged onto v1.55.0 in the checkout, and its typecheck and touched tests pass.
 - `F431` (web-ext pin): web-ext 10.10.0 (2026-12-11) is the newest, against the 10.6.0 pin in the consent smoke test.
-- External live verification: gains checks for `F497`, `F498`, `F500`, `F501` and `F506`, plus bookmarks opened from `/i/history`. Huntly's `d27a139` names the operations there (`bookmarkSearchQuery`, `bookmarkCollectionQuery`), and `isBookmarkOperation` (`src/features/library/bookmark-capture.ts:17`) already matches them by name, so only the live check is owed.
+- External live verification: gains checks for `F497`, `F498`, `F500` and `F501`, plus bookmarks opened from `/i/history`. Huntly's `d27a139` names the operations there (`bookmarkSearchQuery`, `bookmarkCollectionQuery`), and `isBookmarkOperation` (`src/features/library/bookmark-capture.ts:17`) already matches them by name, so only the live check is owed.
 - `F449` (Chromium floor): Chrome 160 reaches stable on 2027-01-05. Nothing else changed.
 
 ### P2
-
-- [ ] P2 — F506: Check the userscript install link on current Chrome
-  Why: Tampermonkey's Chrome beta notes say "Chrome 152+ no longer handles .user.js URLs" and add an inline install method. Chrome stable is 159. The README's userscript row is a link to the raw `.user.js` file with "Open the link in Tampermonkey or Violentmonkey".
-  Evidence: `https://www.tampermonkey.net/changelog.php?show=gcal` (5.6.6242, 2026-09-29). Stable Tampermonkey is 5.5.1 (2026-10-01) and Violentmonkey stable is 2.50.0. `README.md:44` and `docs/INSTALL.md:31-32`.
-  Touches: `README.md`, `docs/INSTALL.md`, and the "Install userscript" link if a better target exists.
-  Acceptance: On Chrome stable with Tampermonkey stable and with Violentmonkey stable, opening the README link either shows the manager's install page or the docs give the steps that do (for example Tampermonkey's own install-from-URL), checked on a throwaway browser profile.
-  Complexity: S
 
 ### P3
 

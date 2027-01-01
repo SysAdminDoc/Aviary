@@ -29,7 +29,10 @@ below. Aviary isn't listed in a browser extension store.
    extensions list and turn on **Allow User Scripts**. Chromium ships that switch off for each
    userscript manager, and until it's on the manager installs scripts that never run.
 3. Open the [raw userscript](https://raw.githubusercontent.com/SysAdminDoc/Aviary/main/dist/aviary.user.js)
-   in the manager. Its repository path is `dist/aviary.user.js`.
+   in the manager. Its repository path is `dist/aviary.user.js`. Violentmonkey opens its install
+   prompt straight from the link. Tampermonkey 5.5 on current Chrome just shows the file, so copy the
+   link, open Tampermonkey's **Dashboard**, go to **Utilities**, paste it under **Import from URL**
+   and choose **Install**.
 4. Review and confirm the install prompt.
 
 The userscript declares only the grants it uses:
