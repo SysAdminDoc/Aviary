@@ -1,0 +1,6 @@
+# Aviary features that X has broken. The extension reads this file from the main branch once a day,
+# only for people who turned on "Switch off features X has broken", and keeps each listed feature
+# off until the version given. A row is a feature id, the Aviary issue number (or nothing) and the
+# first version that works again. It can't carry anything else, and core.* and privacy.* features
+# can't be listed. Delete a row once the fixed version is out.
+feature,issue,fixed_in

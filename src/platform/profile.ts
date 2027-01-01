@@ -38,6 +38,7 @@ export const PROFILE_MIGRATION_KEYS = [
   "aviary.userNotes.v1",
   "aviary.audit.v1",
   "aviary.firstRun.v1",
+  "aviary.featureSwitch.told.v1",
   "aviary.diagnostics.v1",
   "aviary.adObservations.v1",
   "aviary.library.bookmarks.v1",

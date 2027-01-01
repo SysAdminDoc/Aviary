@@ -126,13 +126,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: Importing two sets and switching one off stops only its rules from matching. Importing the same set again replaces only its own lines. Settings from before the change load with every existing rule in one "My rules" layer and filter exactly as before.
   Complexity: L
 
-- [ ] P3 — F529: Switch off a broken feature through the opt-in update check
-  Why: When X breaks a feature, users wait for a release to stop it misbehaving. A data-only list can switch it off sooner.
-  Evidence: Refined GitHub keeps `broken-features.csv` ("Feature name, Issue describing bug, Minimum working version"), read by `hotfix.tsx` (2026-12-14), and its options page says "This feature was disabled until version…". Aviary's opt-in update check (`src/extension/update-check.ts`) already reads one file from GitHub, so a list needs no new permission.
-  Touches: `src/extension/update-check.ts`, `src/features/registry.ts` (feature ids), `src/features/core/update-notice.ts` (the notice), a `broken-features.csv` in the repo, `tests/update-check.test.mjs`. The list only ever names known feature ids and versions. It never carries code. It gets its own opt-in switch, separate from the update check, since people who turned on update notices didn't agree to remote changes. A fixed list of features can never be switched off this way (ad and privacy protection, cleanup's safety stops), and each switched-off feature offers "Turn on anyway". Extension only: the userscript has no update fetch of its own.
-  Acceptance: With the switch on, a list naming a feature with a minimum version above the running one keeps that feature off and shows why, and "Turn on anyway" brings it back. A newer running version ignores the entry. Unknown ids, protected ids and malformed rows are skipped. With the switch off, the list is never fetched, even when the update check is on.
-  Complexity: M
-
 - [ ] P3 — F530: Export to Obsidian only what's new
   Why: Every Obsidian export is a full ZIP, so keeping a vault current means importing everything again.
   Evidence: The x-bookmarks-sync Obsidian plugin adds only bookmarks the vault doesn't have, and "when it can't, the next one re-scans in full rather than assuming". Aviary's Obsidian export builds a fresh `aviary-obsidian.zip` every time (`src/features/export/external-targets.ts:58-104`). `src/features/library/snapshots.ts` already tracks whether a scan reached the end (`reachedEnd`).

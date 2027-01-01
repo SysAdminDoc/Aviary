@@ -536,6 +536,10 @@ export interface AviarySettings {
     auditLog: boolean;
     /** The extension reads its latest version number from GitHub once a day. */
     updateCheck: boolean;
+    /** The extension reads the list of features X has broken from GitHub once a day and keeps those off. */
+    featureSwitch: boolean;
+    /** `feature@version` rows the reader turned on anyway. */
+    featureSwitchOverrides: string[];
   };
   accessibility: {
     reduceMotion: ReduceMotionMode;
@@ -712,7 +716,9 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     // is a change to how the site behaves and is the user's call to make, not a default.
     blockAnalyticsBeacons: false,
     auditLog: true,
-    updateCheck: false
+    updateCheck: false,
+    featureSwitch: false,
+    featureSwitchOverrides: []
   },
   accessibility: {
     reduceMotion: "system",
@@ -1237,7 +1243,11 @@ export function normalizeSettings(input: unknown): AviarySettings {
         DEFAULT_SETTINGS.privacy.blockAnalyticsBeacons
       ),
       auditLog: booleanValue(privacy.auditLog, DEFAULT_SETTINGS.privacy.auditLog),
-      updateCheck: booleanValue(privacy.updateCheck, DEFAULT_SETTINGS.privacy.updateCheck)
+      updateCheck: booleanValue(privacy.updateCheck, DEFAULT_SETTINGS.privacy.updateCheck),
+      featureSwitch: booleanValue(privacy.featureSwitch, DEFAULT_SETTINGS.privacy.featureSwitch),
+      featureSwitchOverrides: stringArray(privacy.featureSwitchOverrides, { maxItems: 100, maxLength: 100 }).filter((entry) =>
+        /^[a-z][A-Za-z0-9.]{0,81}@\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(entry)
+      )
     },
     accessibility: {
       reduceMotion: enumValue(

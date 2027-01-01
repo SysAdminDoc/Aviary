@@ -1,4 +1,10 @@
-import { UPDATE_ORIGINS, checkForUpdate, isUpdateCheckRequest } from "../extension/update-check.ts";
+import {
+  UPDATE_ORIGINS,
+  checkForUpdate,
+  isFeatureSwitchRequest,
+  isUpdateCheckRequest,
+  readFeatureSwitch
+} from "../extension/update-check.ts";
 import {
   clearSessionAdRule,
   isAdRuleSyncMessage,
@@ -328,6 +334,17 @@ runtime?.onMessage?.addListener((message, sender, sendResponse) => {
     checkForUpdate({
       backend: durableStorageBackend,
       currentVersion: runtime?.getManifest?.()?.version,
+      hasAccess: async () => (await globalThis.chrome?.permissions?.contains({ origins: UPDATE_ORIGINS })) === true,
+      now: () => new Date()
+    }).then(
+      (answer) => sendResponse(answer),
+      (error: unknown) => sendResponse({ ok: false, error: errorMessage(error) })
+    );
+    return true;
+  }
+  if (isFeatureSwitchRequest(message)) {
+    readFeatureSwitch({
+      backend: durableStorageBackend,
       hasAccess: async () => (await globalThis.chrome?.permissions?.contains({ origins: UPDATE_ORIGINS })) === true,
       now: () => new Date()
     }).then(

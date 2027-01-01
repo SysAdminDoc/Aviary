@@ -5,6 +5,7 @@ import { faviconFeature } from "./features/appearance/favicon.ts";
 import { customCssFeature } from "./features/appearance/custom-css.ts";
 import { backupReminderFeature } from "./features/core/backup-reminder.ts";
 import { updateNoticeFeature } from "./features/core/update-notice.ts";
+import { featureSwitchFeature } from "./features/core/feature-switch.ts";
 import { controlCenterFeature } from "./features/core/control-center.ts";
 import { controlCenterLauncherFeature } from "./extension/control-center-launcher.ts";
 import { optionalFeatureModules } from "./features/core/optional-features.ts";
@@ -519,6 +520,8 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   // collapse. Its markers remain in the DOM, so the health sample immediately after still sees
   // the exact structural contracts without retaining any content.
   registry.register(adProtectionFeature);
+  // Right after ad protection, so the broken-feature list is read before the features it names start.
+  if (options.source === "extension") registry.register(featureSwitchFeature);
   registry.register(selectorHealthFeature);
   registry.register(layoutDeclutterFeature);
   registry.register(threadRecommendationsFeature);

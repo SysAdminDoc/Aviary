@@ -82,6 +82,7 @@ import type { IntegrationUsageStatus } from "../features/integrations/usage.ts";
 import type { ExportAudienceSummary } from "../features/export/audience.ts";
 import type { CaptureHealth } from "../features/export/capture-health.ts";
 import type { BisectStatus, BisectVerdict } from "../features/core/feature-bisect.ts";
+import type { SwitchedOffFeature } from "../extension/broken-features.ts";
 import {
   defaultAccountCleanupCategories,
   defaultAccountCleanupKeepRules,
@@ -262,6 +263,8 @@ export interface ControlCenterOptions {
   copyStructuralObservation?: () => Promise<void>;
   /** Only the extension: a userscript manager updates by itself. */
   canCheckForUpdates?: boolean;
+  /** What the broken-feature list has switched off on this page. */
+  switchedOffFeatures?: () => readonly SwitchedOffFeature[];
   exportSettings?: () => Promise<void>;
   /** `undefined` while it's being counted, `null` when the library couldn't be read. */
   getBackupStatus?: () => { lastAt: string | null; added: number; total: number } | null | undefined;

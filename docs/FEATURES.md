@@ -141,6 +141,14 @@ notice, network status, and budget before provider work begins. Per-request and 
 limits are configurable in Integrations; profile-scoped usage history stores counters only, never
 API keys or raw prompts. Local-only mode and disabled integrations make zero provider requests.
 
+The extension can switch off a feature X has broken before a fixed version reaches you. With
+**Switch off features X has broken** on in Privacy & diagnostics, the background reads
+`broken-features.csv` from Aviary's GitHub repository once a day, over the same GitHub access the
+version check uses. Each row names a feature id, an optional issue number and the version that
+fixes it. A listed feature never starts on an older version, a toast says which one and why, and
+**Turn on anyway** keeps it on for that row. Core and privacy features are never switched off, an
+unknown id is ignored, and Local-only mode stops the read. The userscript has no such list.
+
 Aviary can also refuse X's usage and speed reports, the ones sent as you scroll, click and pause.
 It covers the old site and the rebuilt one, and only the reports themselves: reading the timeline
 from the same address still works. X gets an empty "delivered" answer, because a failed report is

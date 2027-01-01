@@ -33,6 +33,7 @@ import {
 import { getSelectorFeatureIds } from "../../platform/selectors.ts";
 import { applyPreset, describePresetDelta, getPreset, listPresets } from "./presets.ts";
 import { describeBisectResult, FeatureBisect, type BisectVerdict } from "./feature-bisect.ts";
+import { switchedOffFeatures } from "./feature-switch.ts";
 import { observeStructure } from "./structural-observation.ts";
 import {
   exportStandaloneHtmlSnapshot,
@@ -551,6 +552,7 @@ export const controlCenterFeature: FeatureModule = {
         void ctx.auditLog.record("diagnostics.selectorBreak.copy");
       },
       canCheckForUpdates: Boolean(globalThis.chrome?.runtime?.id),
+      switchedOffFeatures,
       async copyStructuralObservation() {
         const observation = observeStructure(document, window, {
           now: new Date(),

@@ -214,6 +214,14 @@ test("every durable store key declared in src is registered everywhere it must b
       profile: "when this browser last looked for a new version, not profile data",
       backup: "when this browser last looked for a new version, not user data"
     },
+    // The background's copy of the public broken-feature list and when it was read, like the
+    // version check above. Rebuilt from GitHub, never about the user.
+    "aviary.featureSwitch.v1": {
+      profile: "the background's copy of a public list, not profile data",
+      backup: "a copy of a public list, not user data"
+    },
+    // Which broken-feature notices this profile has seen. A restored backup should say them again.
+    "aviary.featureSwitch.told.v1": { backup: "notice flags, deliberately not carried" },
     // The private WACZ signing key has its own explicit export. Sweeping it into a routine library
     // backup would turn a data backup into an unmarked identity credential.
     "aviary.waczSigning.v1": { backup: "private signing identity, explicitly exported only" }

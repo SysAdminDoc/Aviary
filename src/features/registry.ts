@@ -117,6 +117,11 @@ export class FeatureRegistry {
    * nothing else -- a feature that was already off because its own setting is off must stay off.
    */
   readonly #suspended = new Set<string>();
+  /**
+   * Kept off by the broken-feature list. Apart from `#suspended`, so the feature search resuming
+   * what it paused never turns one of these back on.
+   */
+  readonly #switchedOff = new Set<string>();
 
   constructor(options: FeatureRegistryOptions = {}) {
     this.#instrumentationEnabled = options.instrumentation !== false;
@@ -145,6 +150,9 @@ export class FeatureRegistry {
   async initFeature(ctx: FeatureContext, id: string): Promise<boolean> {
     if (this.#active.has(id)) {
       return true;
+    }
+    if (this.#switchedOff.has(id)) {
+      return false;
     }
     const feature = this.#features.get(id);
     if (!feature) {
@@ -186,6 +194,39 @@ export class FeatureRegistry {
   /** Features currently held off by `suspend`, in registration order. */
   suspendedIds(): string[] {
     return this.ids().filter((id) => this.#suspended.has(id));
+  }
+
+  switchedOffIds(): string[] {
+    return this.ids().filter((id) => this.#switchedOff.has(id));
+  }
+
+  /** Tears these down and keeps them off, through later inits and resumes, until `switchOn`. */
+  async switchOff(ctx: FeatureContext, ids: Iterable<string>): Promise<string[]> {
+    const wanted = new Set(ids);
+    const targets = this.ids().filter((id) => wanted.has(id) && !this.#switchedOff.has(id)).reverse();
+    for (const id of targets) {
+      this.#switchedOff.add(id);
+      if (!this.#active.has(id)) continue;
+      this.#active.delete(id);
+      try {
+        await this.#features.get(id)?.destroy(ctx);
+      } catch (error) {
+        ctx.diagnostics.error(`Feature failed to destroy: ${id}`, errorDetails(error));
+      }
+    }
+    return targets.reverse();
+  }
+
+  /** Lets these run again. One the feature search still has paused stays paused. */
+  async switchOn(ctx: FeatureContext, ids: Iterable<string>): Promise<string[]> {
+    const wanted = new Set(ids);
+    const started: string[] = [];
+    for (const id of this.ids().filter((id) => wanted.has(id) && this.#switchedOff.has(id))) {
+      this.#switchedOff.delete(id);
+      if (this.#suspended.has(id)) continue;
+      if (await this.initFeature(ctx, id)) started.push(id);
+    }
+    return started;
   }
 
   /** A bounded, content-free view of feature apply cost for the current page. */
@@ -239,7 +280,7 @@ export class FeatureRegistry {
     const resumed: string[] = [];
     for (const id of targets) {
       const feature = this.#features.get(id);
-      if (!feature) {
+      if (!feature || this.#switchedOff.has(id)) {
         this.#suspended.delete(id);
         continue;
       }
@@ -258,6 +299,8 @@ export class FeatureRegistry {
 
   async initAll(ctx: FeatureContext): Promise<void> {
     for (const feature of this.#features.values()) {
+      // The switch is registered early and may have named later features while it started.
+      if (this.#switchedOff.has(feature.id)) continue;
       try {
         await feature.init(ctx);
         this.#active.add(feature.id);
@@ -364,6 +407,7 @@ export class FeatureRegistry {
     // Suspended features were already destroyed on the way in; the record of them goes with the
     // rest of the teardown so a later boot does not inherit a half-finished search.
     this.#suspended.clear();
+    this.#switchedOff.clear();
   }
 
   statuses(): FeatureStatus[] {

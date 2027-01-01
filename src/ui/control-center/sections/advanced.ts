@@ -2,6 +2,7 @@ import { explainServiceError } from "../../../features/integrations/service-erro
 import { INTEGRATION_BUDGET_CEILINGS } from "../../../platform/settings.ts";
 import { jobStatusName } from "../job-names.ts";
 import type { PanelContext } from "../panel-context.ts";
+import { FEATURE_SWITCH_ROW } from "../../../extension/broken-features.ts";
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -17,7 +18,7 @@ const AI_PROVIDER_NAMES = {
 export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
   const localOnlyRow = ctx.toggleRow(
         "Local-only mode",
-        "Blocks Aria2, crossposting, AI, embedding and version check requests. Photos and videos still come from X. Turning on a connection turns this off.",
+        "Blocks Aria2, crossposting, AI, embedding, version check and broken-feature list requests. Photos and videos still come from X. Turning on a connection turns this off.",
         ctx.options.settings.privacy.localOnly,
         async (checked) => {
           // Set by hand, so nothing that's turned off later changes it back.
@@ -31,7 +32,7 @@ export function buildTrustRows(ctx: PanelContext): HTMLElement[] {
       ctx.storageStatusRow(),
       ctx.storageHealthRow(),
       localOnlyRow,
-      ...(ctx.options.canCheckForUpdates ? [updateCheckRow(ctx)] : []),
+      ...(ctx.options.canCheckForUpdates ? [updateCheckRow(ctx), ...featureSwitchRows(ctx)] : []),
       ctx.toggleRow(
         "Refuse X's analytics beacons",
         "Stops the usage and speed reports X sends as you scroll, click and pause, on its old site and its new one. Nothing else is refused, so posts, media and signing in work as usual.",
@@ -334,6 +335,40 @@ function updateCheckRow(ctx: PanelContext): HTMLElement {
       await ctx.save(checked ? "New version messages on." : "New version messages off.");
     }
   );
+}
+
+function featureSwitchRows(ctx: PanelContext): HTMLElement[] {
+  const rows = [
+    ctx.toggleRow(
+      FEATURE_SWITCH_ROW,
+      "Reads a short list on GitHub once a day of Aviary features that X has broken, and keeps those off until a version that fixes them. The list names features only and can't change anything else. Turning this on turns Local-only mode off.",
+      ctx.options.settings.privacy.featureSwitch,
+      async (checked) => {
+        ctx.options.settings.privacy.featureSwitch = checked;
+        holdLocalOnlyOff(ctx, "featureSwitch", checked);
+        await ctx.save(checked ? "Broken-feature list on." : "Broken-feature list off.");
+      }
+    )
+  ];
+  for (const feature of ctx.options.switchedOffFeatures?.() ?? []) {
+    const values = { feature: feature.title, version: feature.fixedIn };
+    rows.push(
+      ctx.actionRow(
+        "Turn on anyway",
+        feature.issue === null
+          ? { source: "{feature} is off until version {version}, because X broke it.", values }
+          : { source: "{feature} is off until version {version}, because X broke it (issue {issue}).", values: { ...values, issue: feature.issue } },
+        async () => {
+          const overrides = ctx.options.settings.privacy.featureSwitchOverrides;
+          const key = `${feature.id}@${feature.fixedIn}`;
+          if (!overrides.includes(key)) overrides.push(key);
+          await ctx.save("The feature is on again.");
+        },
+        "Couldn't save settings. Try again."
+      )
+    );
+  }
+  return rows;
 }
 
 /**
