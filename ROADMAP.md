@@ -132,13 +132,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: Importing two sets and switching one off stops only its rules from matching. Importing the same set again replaces only its own lines. Settings from before the change load with every existing rule in one "My rules" layer and filter exactly as before.
   Complexity: L
 
-- [ ] P3 — F528: A read-only local MCP server over an exported backup
-  Why: Letting an AI assistant read your saved posts is the newest paid feature among bookmark tools. Aviary can offer it with no server and no change to the extension.
-  Evidence: Tweetsmash's $99 Yearly Pass includes an "MCP server for AI agents". Raindrop lists MCP under Pro. Matter says "Give your agents access to your library with our API and CLI." SingleFile v1.52.0 (2026-12-30) saves to a user-run MCP server on localhost. Aviary's yt-dlp helper (`tools/yt-dlp-helper.mjs`) is already a user-run local tool of the same kind.
-  Touches: new `tools/library-mcp.mjs`, a stdio server that opens one backup file named at start and offers search, get-post and list-bookmarks. A small hand-written JSON-RPC loop on stock Node, like the yt-dlp helper, so it runs without `npm install`. It makes no network calls and writes nothing, and it returns only an allowlist of post and bookmark fields, never settings, cleanup history or mute lists from the same backup. A README section that also warns that post text is written by strangers and can carry instructions aimed at the assistant.
-  Acceptance: A test starts it on a fixture backup, sends `initialize`, `tools/list` and a search over stdio, and gets the matching posts. No response contains a field outside the allowlist. It refuses any file path other than the one it was started with.
-  Complexity: M
-
 - [ ] P3 — F529: Switch off a broken feature through the opt-in update check
   Why: When X breaks a feature, users wait for a release to stop it misbehaving. A data-only list can switch it off sooner.
   Evidence: Refined GitHub keeps `broken-features.csv` ("Feature name, Issue describing bug, Minimum working version"), read by `hotfix.tsx` (2026-12-14), and its options page says "This feature was disabled until version…". Aviary's opt-in update check (`src/extension/update-check.ts`) already reads one file from GitHub, so a list needs no new permission.

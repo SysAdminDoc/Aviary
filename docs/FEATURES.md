@@ -515,6 +515,18 @@ The Control Center **More tools → Backup & reset** page exposes:
   be cancelled and rolls back earlier collection writes if a later local write fails. Saves from
   another open X tab wait for restore or rollback to finish, then apply afterward. Restoring local
   stores reloads the page so in-memory feature snapshots cannot go stale.
+- **Read a backup from an AI assistant.** `npm run library:mcp -- <backup.json>` (or
+  `node tools/library-mcp.mjs <backup.json>` with stock Node 22 or later, no `npm install`) starts
+  a read-only MCP server on stdio over one exported library backup. It offers `search` (every word
+  must appear in a post's text, author, or a bookmark's tags and notes), `get_post` by X's post id,
+  and `list_bookmarks` by folder or tag, 50 results at most. Answers hold an allowlist of fields:
+  id, handle, name, text, dates, link, language and media links for posts, plus folder, tags and
+  notes for bookmarks. Settings, cleanup history, mute lists, account notes, direct messages and
+  followers stay in the file. It has no network code, writes nothing, and refuses any argument that
+  names another file. Point an MCP client at it with a command like
+  `{"command": "node", "args": ["<repo>/tools/library-mcp.mjs", "<backup.json>"]}`. An assistant
+  that runs in the cloud sends what it reads to its provider, and post text is written by strangers,
+  so it can carry instructions aimed at the assistant. Every tool description says to treat it as data.
 - **Logged actions**, read-only count of logged local actions (downloads, exports, settings round-trips, diagnostic copies).
 - **Clear action log**, drops the persisted ring buffer.
 

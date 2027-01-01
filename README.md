@@ -140,6 +140,11 @@ their actual owner.
 The Library storage view measures the active profile's collections. It reports unavailable
 measurements explicitly instead of implying an empty library.
 
+An AI assistant you run yourself can read a library backup through `npm run library:mcp -- <backup.json>`,
+a small read-only MCP server with no network code. It answers with post and bookmark fields only and
+leaves settings, cleanup history and mute lists in the file. A cloud assistant sends what it reads to
+its provider. Post text comes from strangers and can carry instructions aimed at the assistant.
+
 Capture is bounded by what the page has rendered or already received. Aviary doesn't fetch a
 complete account history or invent missing replies. Official X archive imports are a separate
 local workflow. The [feature reference](docs/FEATURES.md) covers formats, limits and recovery.
