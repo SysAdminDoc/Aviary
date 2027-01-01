@@ -249,6 +249,37 @@ test("runtime scanning covers delayed, virtualized, toggle, recovery, and SPA re
   }
 });
 
+test("the Grok Bot offer is hidden in the rail and the timeline, and other prompts stay", async () => {
+  const page = await openFixture("house-promos.html");
+  try {
+    const result = await page.evaluate(() => {
+      const cell = (id, href) =>
+        `<div data-testid="cellInnerDiv" id="${id}"><div data-testid="inlinePrompt"><span>Offer</span><a href="${href}">Open</a></div></div>`;
+      const added = document.createElement("div");
+      added.innerHTML = `
+        <div data-testid="sidebarColumn">
+          <aside id="rail-offer"><a href="/i/premium_sign_up?referring_page=grok-bot-offer">Get Grok Bot</a></aside>
+          <aside id="rail-other"><a href="/explore">Explore</a></aside>
+        </div>
+        ${cell("cell-grok", "https://grok.com/")}
+        ${cell("cell-xai", "https://x.ai/grok")}
+        ${cell("cell-offer", "/i/premium_sign_up?referring_page=grok-bot-offer")}
+        ${cell("cell-other", "/settings/notifications")}`;
+      document.body.append(added);
+      const ids = ["rail-offer", "cell-grok", "cell-xai", "cell-offer", "rail-other", "cell-other"];
+      const firstPaint = ids.map((id) => getComputedStyle(document.getElementById(id)).display === "none");
+      const context = { settings: { privacy: { blockAds: true } }, diagnostics: { info() {}, warn() {}, error() {} } };
+      AviaryAds.adProtectionFeature.init(context);
+      const marks = ids.map((id) => document.getElementById(id).getAttribute("data-av-ad-hidden"));
+      return { firstPaint, marks };
+    });
+    assert.deepEqual(result.firstPaint, [true, true, true, true, false, false]);
+    assert.deepEqual(result.marks, ["house", "house", "house", "house", null, null]);
+  } finally {
+    await page.close();
+  }
+});
+
 async function openFixture(name) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.addInitScript({

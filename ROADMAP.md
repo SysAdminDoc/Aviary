@@ -109,13 +109,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: A unit test over the report builder with a saved DOM fixture shows only counts, booleans and Aviary's own strings in the output, never post text or handles. A step whose shell changed is marked in the report. The profile copy is gone after a run that throws.
   Complexity: M
 
-- [ ] P2 — F515: Hide the returning Grok Bot offer
-  Why: X brought back its Grok Bot upsell on the older client, as a sidebar box and as cells inside the timeline, and Aviary's upsell rule misses both.
-  Evidence: Stevo's AI Blocklist `9910eaf` (2026-12-31) hides a sidebar `aside` linking to `/i/premium_sign_up?referring_page=grok-bot-offer` and timeline `inlinePrompt` cells linking to grok.com, x.ai or the same offer. `HOUSE_PROMO_SELECTOR` (`src/features/privacy/ad-protection.ts:20-26`) matches the upsell only as a `section`, which an `aside` isn't, and nothing in `src` matches `inlinePrompt`.
-  Touches: `src/features/privacy/ad-protection.ts`, `tests/ad-protection.test.mjs`. Match by link target inside the sidebar and by the cell's test id, never by class names (`9910eaf`'s class names will break on X's next build).
-  Acceptance: Fixtures of the sidebar offer and an `inlinePrompt` cell pointing at grok.com are hidden. An `inlinePrompt` cell pointing anywhere else stays. Live check owed.
-  Complexity: S
-
 - [ ] P2 — F516: Warn when x.com access is switched off
   Why: Chrome now has a per-site access switch in the toolbar. With x.com access withheld, Aviary does nothing and gives no sign why.
   Evidence: Chrome Status 5168812180766720 (2026-12-03) ships the toolbar's per-site access toggle. The options page checks host access only for the media, helper and update origins (`src/entrypoints/extension-options.ts:177-195`).

@@ -17,13 +17,21 @@ const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
 const TREND_SELECTOR = '[data-testid="trend"]';
 const PLACEMENT_SELECTOR = '[data-testid="placementTracking"]';
 const VIDEO_SELECTOR = '[data-testid="videoPlayer"], [data-testid="videoComponent"]';
-const HOUSE_PROMO_SELECTOR = [
+/** Where X's Grok Bot offer sends you: Grok itself, xAI, or the Premium page it names as the referrer. */
+const GROK_OFFER_LINK =
+  ':is(a[href*="grok.com"], a[href^="https://x.ai"], a[href*=".x.ai/"], a[href*="referring_page=grok-bot-offer"])';
+const HOUSE_PROMOS = [
   'aside[aria-label="Subscribe to Premium"]',
   // The rewritten client's rail card: a section whose action links to the Premium sign-up.
   '[data-testid="sidebarColumn"] section:has(> * > a[href^="/i/premium_sign_up"])',
   '[data-testid^="super-upsell"]',
-  'aside[role="complementary"]:has(a[href*="grok.com"])'
-].join(", ");
+  'aside[role="complementary"]:has(a[href*="grok.com"])',
+  // The Grok Bot offer, known by where it links: its rail box is an aside with no label.
+  '[data-testid="sidebarColumn"] aside:has(a[href*="referring_page=grok-bot-offer"])'
+];
+/** The same offer as a timeline prompt. A prompt that links anywhere else is X's own and stays. */
+const GROK_OFFER_CELL = `[data-testid="cellInnerDiv"]:has([data-testid="inlinePrompt"] ${GROK_OFFER_LINK})`;
+const HOUSE_PROMO_SELECTOR = [...HOUSE_PROMOS, GROK_OFFER_CELL].join(", ");
 
 /** The X UI language, from the document element X itself sets. */
 export function documentLanguage(): string {
@@ -459,7 +467,8 @@ const AD_ROWS = [
   `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="twclid="])`,
   `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="ad.doubleclick.net"])`,
   `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} a[href*="/rules-and-policies/paid-partnerships-policy"])`,
-  `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} [data-testid="placementTracking"]):not(:has(${ARTICLE_SELECTOR} :is(${POST_TIME_SELECTOR})))`
+  `html.av-block-ads [data-testid="cellInnerDiv"]:has(${ARTICLE_SELECTOR} [data-testid="placementTracking"]):not(:has(${ARTICLE_SELECTOR} :is(${POST_TIME_SELECTOR})))`,
+  `html.av-block-ads ${GROK_OFFER_CELL}`
 ];
 
 export const AD_PROTECTION_CSS = `
@@ -473,10 +482,7 @@ html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="twclid="]),
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="ad.doubleclick.net"]),
 html.av-block-ads ${ARTICLE_SELECTOR}:has(a[href*="/rules-and-policies/paid-partnerships-policy"]),
 html.av-block-ads ${ARTICLE_SELECTOR}:not(:has(${POST_TIME_SELECTOR})):has([data-testid="placementTracking"]),
-html.av-block-ads aside[aria-label="Subscribe to Premium"],
-html.av-block-ads [data-testid="sidebarColumn"] section:has(> * > a[href^="/i/premium_sign_up"]),
-html.av-block-ads [data-testid^="super-upsell"],
-html.av-block-ads aside[role="complementary"]:has(a[href*="grok.com"]) {
+${HOUSE_PROMOS.map((promo) => `html.av-block-ads ${promo}`).join(",\n")} {
   display: none !important;
 }
 
