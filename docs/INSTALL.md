@@ -224,6 +224,27 @@ dependencies, temporary directories, review images and the historical concept ar
 Git checkout for repository tests and screenshot baselines. The extension's first chunk contains the page-safe protection and media path;
 the exact X-matched panel chunk is web-accessible only where the manifest declares it.
 
+## Check X live (contributors)
+
+`tools/live-probe.mjs` opens X headless with the built Chrome extension and reports what each page
+looked like: which web client it got, its shell markers, Aviary's stamp counts, X's stream scripts,
+every selector surface's match counts and the Selector health toast. It never records post text or
+handles. Point it at a copy of a signed-in Chromium profile, or use `--logged-out`:
+
+```sh
+npm run build
+AVIARY_PROBE_PROFILE=/path/to/profile node tools/live-probe.mjs https://x.com/home https://x.com/explore
+node tools/live-probe.mjs --logged-out https://x.com/explore
+```
+
+The profile is copied to a temp folder and deleted afterward. Close that browser first, since a
+running one locks its cookie file, or point the variable at a copy you made. `AVIARY_PROBE_BROWSER`
+picks another Chromium-family browser (say Brave, to match its profile). `--rebuilt` enters through
+`/i/oauth2/authorize`, which puts that one tab on X's rebuilt client, then reaches each page by
+navigating inside the app. X switches the tab back on a reload, so that mode can't check a first
+page load or a new tab. It never runs in CI. Pass full `https://x.com/...` addresses from Git Bash,
+which rewrites a bare `/explore` into a Windows path.
+
 ## Firefox (temporary load)
 
 Download the `extension-firefox` ZIP from the [latest release](https://github.com/SysAdminDoc/Aviary/releases/latest), extract it, then:
