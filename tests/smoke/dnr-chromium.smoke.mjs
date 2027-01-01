@@ -148,6 +148,9 @@ try {
   const matched = await matchLogger(worker, xTabId);
   assert.equal(matched.matchedRules.length, 1);
   assert.equal(matched.matchedRules[0].ruleId, xTabId === 0 ? 1 : xTabId);
+  // The rebuilt client posts the logger to the API host, which only counts once the manifest grants it.
+  const apiHost = await matchLogger(worker, xTabId, "https://api.x.com/1.1/promoted_content/log.json?event=smoke");
+  assert.equal(apiHost.matchedRules.length, 1, "the logger on api.x.com was not matched");
 
   for (const url of [
     "https://x.com/i/api/graphql/query/HomeTimeline",
@@ -431,14 +434,14 @@ async function seedLegacyHostDatabase(profile) {
   return seeded;
 }
 
-async function matchLogger(worker, tabId) {
-  return worker.evaluate((targetTabId) => chrome.declarativeNetRequest.testMatchOutcome({
-    url: "https://x.com/i/api/1.1/promoted_content/log.json?event=smoke",
+async function matchLogger(worker, tabId, url = "https://x.com/i/api/1.1/promoted_content/log.json?event=smoke") {
+  return worker.evaluate(({ targetTabId, requestUrl }) => chrome.declarativeNetRequest.testMatchOutcome({
+    url: requestUrl,
     initiator: "https://x.com",
     method: "post",
     type: "xmlhttprequest",
     tabId: targetTabId
-  }), tabId);
+  }), { targetTabId: tabId, requestUrl: url });
 }
 
 async function waitFor(check, message, timeout = 15_000) {

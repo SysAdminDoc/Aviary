@@ -120,7 +120,7 @@ Required permissions: `contextMenus`, `declarativeNetRequestWithHostAccess`, `sc
 
 Optional permissions: `downloads`, plus optional host access to `http://127.0.0.1/*`, `http://localhost/*`, `https://pbs.twimg.com/*`, `https://raw.githubusercontent.com/*`, `https://video.twimg.com/*`.
 
-Host access: `https://pro.x.com/*`, `https://twitter.com/*`, `https://x.com/*`.
+Host access: `https://api.x.com/*`, `https://pro.x.com/*`, `https://twitter.com/*`, `https://x.com/*`.
 
 Both browser manifests declare exactly this set. Removing the extension the ordinary way deletes everything it stored, including the library.
 

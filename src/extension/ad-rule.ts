@@ -65,6 +65,10 @@ export interface AdRuleSyncResult {
  * must remain reachable. This rule covers only the independently requestable logger, on the same
  * exact X/Twitter hosts and path as `page-agent.ts`, and only for request-like resource classes.
  * X's rebuilt web client (2026-12-16) posts it to `api.x.com/1.1/...` instead of `x.com/i/api/1.1/...`.
+ *
+ * Aviary holds `declarativeNetRequestWithHostAccess`, so the rule only acts on hosts the manifest's
+ * `host_permissions` grant; every host named here must be granted there too. The `www.` hosts are
+ * left out because they only redirect and never load a page that could send the request.
  */
 export const AD_LOGGER_RULE: DynamicNetRequestRule = {
   id: AD_LOGGER_RULE_ID,
@@ -72,14 +76,7 @@ export const AD_LOGGER_RULE: DynamicNetRequestRule = {
   action: { type: "block" },
   condition: {
     regexFilter: "^https://(?:api[.]x[.]com|[^/]+/i/api)/1[.]1/promoted_content/log[.]json([?].*)?$",
-    requestDomains: [
-      "x.com",
-      "www.x.com",
-      "twitter.com",
-      "www.twitter.com",
-      "pro.x.com",
-      "api.x.com",
-    ],
+    requestDomains: ["x.com", "twitter.com", "pro.x.com", "api.x.com"],
     resourceTypes: ["xmlhttprequest", "ping", "other"]
   }
 };

@@ -20,6 +20,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const builtExtension = path.join(root, "dist", "extension-firefox");
 const extensionId = "aviary@example.local";
 const WEBDRIVER_COMMAND_TIMEOUT_MS = 20_000;
+const API_HOST = "api.x.com";
+const API_LOGGER_URL = `https://${API_HOST}/1.1/promoted_content/log.json?event=smoke`;
 async function main() {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), "aviary-dnr-firefox-"));
   const extensionDir = path.join(tempRoot, "extension");
@@ -168,10 +170,15 @@ async function main() {
   }
 
   const connectsBefore = xConnectCount(proxy.seen);
+  const apiConnectsBefore = xConnectCount(proxy.seen, API_HOST);
   const enabledRequest = await requestLogger(extensionClient, extensionContext);
   assert.equal(enabledRequest.ok, false);
+  // The rebuilt client posts the logger to the API host, which the rule reaches only when granted.
+  const enabledApiRequest = await requestLogger(extensionClient, extensionContext, API_LOGGER_URL);
+  assert.equal(enabledApiRequest.ok, false);
   await delay(250);
   assert.equal(xConnectCount(proxy.seen), connectsBefore, "enabled logger reached the proxy");
+  assert.equal(xConnectCount(proxy.seen, API_HOST), apiConnectsBefore, "enabled logger on api.x.com reached the proxy");
 
   const disabled = await messageClient.evaluate(extensionContext, (tabId) =>
     chrome.runtime.sendMessage({ type: "AVIARY_SYNC_AD_RULE", enabled: false, tabId }), extensionTabId
@@ -193,6 +200,11 @@ async function main() {
   await waitForValue(
     () => xConnectCount(proxy.seen) === connectsBefore + 1,
     "disabled logger never reached the loopback proxy"
+  );
+  await requestLogger(extensionClient, extensionContext, API_LOGGER_URL);
+  await waitForValue(
+    () => xConnectCount(proxy.seen, API_HOST) === apiConnectsBefore + 1,
+    "disabled logger on api.x.com never reached the loopback proxy"
   );
 
   const enabled = await messageClient.evaluate(extensionContext, (tabId) =>
@@ -627,12 +639,12 @@ function readExtensionUuid(profileDir, expectedId) {
   }
 }
 
-async function requestLogger(client, context) {
-  return client.evaluate(context, () => fetch(
-    "https://x.com/i/api/1.1/promoted_content/log.json?event=smoke",
+async function requestLogger(client, context, url = "https://x.com/i/api/1.1/promoted_content/log.json?event=smoke") {
+  return client.evaluate(context, (requestUrl) => fetch(
+    requestUrl,
     { method: "POST", body: "fixture", signal: AbortSignal.timeout(5_000) }
   ).then((response) => ({ ok: true, status: response.status }))
-    .catch((error) => ({ ok: false, error: String(error) })));
+    .catch((error) => ({ ok: false, error: String(error) })), url);
 }
 
 async function waitFor(client, context, fn, message, timeout = 15_000) {
@@ -657,8 +669,8 @@ async function waitForValue(check, message, timeout = 10_000) {
   throw new Error(message);
 }
 
-function xConnectCount(seen) {
-  return seen.filter((entry) => entry === "CONNECT x.com:443").length;
+function xConnectCount(seen, host = "x.com") {
+  return seen.filter((entry) => entry === `CONNECT ${host}:443`).length;
 }
 
 async function closeServer(server, timeoutMs = 3_000) {

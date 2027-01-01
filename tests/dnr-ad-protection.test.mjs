@@ -15,8 +15,7 @@ test("the promoted-logger rule matches only the separable endpoint", async () =>
   const matches = (url) => matcher.test(url) && requestDomains.has(new URL(url).hostname);
 
   for (const url of [
-    "https://x.com/i/api/1.1/promoted_content/log.json",
-    "https://www.x.com/i/api/1.1/promoted_content/log.json?event=impression",
+    "https://x.com/i/api/1.1/promoted_content/log.json?event=impression",
     "https://twitter.com/i/api/1.1/promoted_content/log.json?event=click&item=1",
     "https://pro.x.com/i/api/1.1/promoted_content/log.json",
     // X's rebuilt web client sends it to the API host with no /i/api prefix.
@@ -39,20 +38,31 @@ test("the promoted-logger rule matches only the separable endpoint", async () =>
     // Retired by X in 2023: both are redirect-only hosts that never serve a document, so a
     // rule naming them widens the install prompt for a request that cannot happen.
     "https://mobile.twitter.com/i/api/1.1/promoted_content/log.json",
-    "https://tweetdeck.twitter.com/i/api/1.1/promoted_content/log.json"
+    "https://tweetdeck.twitter.com/i/api/1.1/promoted_content/log.json",
+    // The www hosts answer every path with a 301, so no page there can send the logger.
+    "https://www.x.com/i/api/1.1/promoted_content/log.json",
+    "https://www.twitter.com/i/api/1.1/promoted_content/log.json"
   ]) {
     assert.equal(matches(url), false, url);
   }
 
   assert.deepEqual(mod.AD_LOGGER_RULE.condition.resourceTypes, ["xmlhttprequest", "ping", "other"]);
-  assert.deepEqual(mod.AD_LOGGER_RULE.condition.requestDomains, [
-    "x.com",
-    "www.x.com",
-    "twitter.com",
-    "www.twitter.com",
-    "pro.x.com",
-    "api.x.com"
-  ]);
+  assert.deepEqual(mod.AD_LOGGER_RULE.condition.requestDomains, ["x.com", "twitter.com", "pro.x.com", "api.x.com"]);
+});
+
+// With declarativeNetRequestWithHostAccess a rule does nothing on a host the extension can't
+// access, so a host named in the rule but missing from host_permissions is a silent hole.
+test("every host the ad rule names is granted by both manifests", async () => {
+  const mod = await importSourceModule("src/extension/ad-rule.ts");
+  for (const name of ["chrome", "firefox"]) {
+    const manifest = JSON.parse(
+      await readFile(path.join(root, `src/extension/manifest.${name}.json`), "utf8")
+    );
+    const granted = new Set(manifest.host_permissions);
+    for (const host of mod.AD_LOGGER_RULE.condition.requestDomains) {
+      assert.ok(granted.has(`https://${host}/*`), `${name} manifest does not grant ${host}`);
+    }
+  }
 });
 
 test("session rules are tab-scoped and use one deterministic id per tab", async () => {

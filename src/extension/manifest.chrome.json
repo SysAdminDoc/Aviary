@@ -38,7 +38,8 @@
   "host_permissions": [
     "https://x.com/*",
     "https://twitter.com/*",
-    "https://pro.x.com/*"
+    "https://pro.x.com/*",
+    "https://api.x.com/*"
   ],
   "optional_host_permissions": [
     "https://pbs.twimg.com/*",

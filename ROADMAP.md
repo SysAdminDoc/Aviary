@@ -97,16 +97,9 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - `F502` remainder: `eslint.config.mjs:33-38` sets no `project` or `projectService`, so Aviary has no typed linting and typescript-eslint 8.79.0 shouldn't change any findings. The minimatch part is now `F510`.
 - `F125` (distribution): TwitterMediaHarvest v4.5.16 (2026-12-30) ships a signed `.xpi` on its GitHub releases that updates itself, the model this item needs. OldTwitter #859 asks for the same thing.
 - `F372`: `/i/oauth2/authorize` loads the rebuilt client for one tab even on an account X has on the older one, but Control Panel's v4.99.10 notes say "it goes away if you refresh or close the tab". It helps only with checks that stay inside one tab's in-app navigation.
-- `F374` (ad request matcher): the rebuilt client also sends the ad logger to `api.x.com`. The page guard covers that, but the DNR layer doesn't until `F508` lands.
+- `F374` (ad request matcher): the rebuilt client also sends the ad logger to `api.x.com`. The page guard and the DNR rule both cover that host now.
 
 ### P1
-
-- [ ] P1 — F508: Let the ad-logger rule reach api.x.com
-  Why: Chrome ignores a network rule's action on hosts the extension has no access to. Aviary's backup rule for X's ad-impression logger names `api.x.com`, `www.x.com` and `www.twitter.com`, none of which the manifests list, so that layer does nothing there.
-  Evidence: Chrome's declarativeNetRequest docs say that with `declarativeNetRequestWithHostAccess`, "you must request host permissions before you can perform any action on a host". `AD_LOGGER_RULE` (`src/extension/ad-rule.ts:69-85`) has `api.x.com` in its regex and `requestDomains`. `host_permissions` in `src/extension/manifest.chrome.json` and `manifest.firefox.json` is `https://x.com/*`, `https://twitter.com/*` and `https://pro.x.com/*`. The smoke tests (`tests/smoke/dnr-chromium.smoke.mjs:436`, `tests/smoke/dnr-firefox.smoke.mjs:632`) only send `x.com/i/api/1.1/promoted_content/log.json`. The page guard (`xApiPath`, `src/page/page-agent.ts:242`) still stops page fetch and XHR to `api.x.com`, so the gap is beacons and worker requests. Firefox doesn't show hosts an update adds: MDN says "if an extension update requests new host permissions, these are not shown to the user" (Firefox bug 1893232), so upgraded Firefox installs won't have the new host until someone grants it.
-  Touches: both manifests (add `https://api.x.com/*`; add the two `www.` hosts too, or drop them from `requestDomains` if a live check shows X never sends the logger there), `src/extension/ad-rule.ts`, `tests/dnr-ad-protection.test.mjs`, both DNR smoke tests (`xConnectCount` in `dnr-firefox.smoke.mjs:661` only counts `CONNECT x.com:443`, so it has to take the host as a parameter). `F516`'s check covers `api.x.com` too, so upgraded Firefox installs get a grant button. Chrome disables a packed extension whose update adds a warning, but Aviary ships no CRX and unpacked loads aren't disabled, so only policy installs would see it.
-  Acceptance: A unit test fails when any host in a DNR rule's `requestDomains` isn't covered by `host_permissions` in each manifest. Both smoke tests also send the `api.x.com` URL and see it blocked. A Firefox upgrade from 1.56.1 with the new host reports it missing through `permissions.contains` until granted.
-  Complexity: M
 
 - [ ] P1 — F509: Stop cleanup at identity checks, rate-limit pages and dropped connections
   Why: A cleanup run that hits one of these either doesn't notice or spends its automatic reloads and then blames X. Either way the user gets the wrong message, and a run that doesn't notice keeps acting on a page that isn't the timeline.
@@ -162,7 +155,7 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 - [ ] P2 — F516: Warn when x.com access is switched off
   Why: Chrome now has a per-site access switch in the toolbar. With x.com access withheld, Aviary does nothing and gives no sign why.
   Evidence: Chrome Status 5168812180766720 (2026-12-03) ships the toolbar's per-site access toggle. The options page checks host access only for the media, helper and update origins (`src/entrypoints/extension-options.ts:177-195`).
-  Touches: `src/entrypoints/extension-options.ts` (a `permissions.contains` check for every required host in the manifest, `https://api.x.com/*` included once `F508` adds it, and one grant button through `permissions.request`), `src/entrypoints/extension-background.ts` (a badge mark while access is missing). The same code covers Firefox, where MV3 host access can be revoked and hosts added by an update start out ungranted.
+  Touches: `src/entrypoints/extension-options.ts` (a `permissions.contains` check for every required host in the manifest, `https://api.x.com/*` included, and one grant button through `permissions.request`), `src/entrypoints/extension-background.ts` (a badge mark while access is missing). The same code covers Firefox, where MV3 host access can be revoked and hosts added by an update start out ungranted.
   Acceptance: With `permissions.contains` stubbed to false for `https://x.com/*`, or for `https://api.x.com/*` alone, the options page shows the warning and the grant button, and the badge shows the mark. With every host granted, neither appears.
   Complexity: S
 

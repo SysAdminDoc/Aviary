@@ -65,7 +65,7 @@ Required permissions: `contextMenus`, `declarativeNetRequestWithHostAccess`, `sc
 
 Optional permissions: `downloads`, plus optional host access to `http://127.0.0.1/*`, `http://localhost/*`, `https://pbs.twimg.com/*`, `https://raw.githubusercontent.com/*`, `https://video.twimg.com/*`.
 
-Host access: `https://pro.x.com/*`, `https://twitter.com/*`, `https://x.com/*`.
+Host access: `https://api.x.com/*`, `https://pro.x.com/*`, `https://twitter.com/*`, `https://x.com/*`.
 
 Both browser manifests declare exactly this set. Removing the extension the ordinary way deletes everything it stored, including the library.
 
@@ -74,7 +74,8 @@ Both browser manifests declare exactly this set. Removing the extension the ordi
 `declarativeNetRequestWithHostAccess` is bounded by the existing X/Twitter host list and owns only
 the exact promoted logger session rules; shipped builds omit diagnostic feedback, broad
 `webRequest`, and `<all_urls>` access. `contextMenus` adds the one Download entry to the right-click
-menu on X media. `scripting` registers the content script. `unlimitedStorage` asks the browser not
+menu on X media. `api.x.com` is there only so that rule can refuse the ad logger X's newer web
+client sends to that host; no content script runs on it. `scripting` registers the content script. `unlimitedStorage` asks the browser not
 to evict the local library, and is the permission half of that request; whether the browser honours
 it is reported in Trust.
 
