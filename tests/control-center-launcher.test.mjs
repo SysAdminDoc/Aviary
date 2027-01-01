@@ -74,6 +74,16 @@ test("controlCenterLauncherFeature detects light/dark mode, reflects selector he
       const initialMode = host?.dataset.avColorMode;
       const initialHealth = host?.dataset.avSelectorHealth;
       const mountedInNav = host?.parentElement?.tagName === "NAV";
+      const labelOf = () => button?.querySelector(".av-nav-launcher-label")?.textContent;
+      const look = {
+        icon: button?.querySelector("svg.av-nav-launcher-icon") !== null,
+        label: labelOf(),
+        wideCompact: host?.dataset.avCompact
+      };
+      // X collapses its menu to icons; the button follows, as the full panel's does.
+      document.querySelector("nav").style.width = "88px";
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      look.narrowCompact = host?.dataset.avCompact;
 
       button.click();
       await new Promise((r) => setTimeout(r, 20));
@@ -81,7 +91,8 @@ test("controlCenterLauncherFeature detects light/dark mode, reflects selector he
         calls,
         loadState: host?.dataset.avLoadState,
         btnState: button?.dataset.state,
-        disabled: button?.disabled
+        disabled: button?.disabled,
+        label: labelOf()
       };
 
       button.click();
@@ -99,13 +110,20 @@ test("controlCenterLauncherFeature detects light/dark mode, reflects selector he
 
       controlCenterLauncherFeature.destroy(ctx);
       const removed = document.getElementById("av-control-center") === null;
-      return { initialMode, initialHealth, mountedInNav, afterFail, afterRetryCalls, afterDarkDegraded, removed };
+      return { initialMode, initialHealth, mountedInNav, look, afterFail, afterRetryCalls, afterDarkDegraded, removed };
     });
 
     assert.equal(result.initialMode, "light");
     assert.equal(result.initialHealth, "healthy");
     assert.equal(result.mountedInNav, true);
-    assert.deepEqual(result.afterFail, { calls: 1, loadState: "error", btnState: "error", disabled: false });
+    assert.deepEqual(result.look, { icon: true, label: "Aviary", wideCompact: "false", narrowCompact: "true" });
+    assert.deepEqual(result.afterFail, {
+      calls: 1,
+      loadState: "error",
+      btnState: "error",
+      disabled: false,
+      label: "Aviary controls unavailable. Retry"
+    });
     assert.equal(result.afterRetryCalls, 2);
     assert.deepEqual(result.afterDarkDegraded, { mode: "dark", hostHealth: "degraded", btnHealth: "degraded" });
     assert.equal(result.removed, true);

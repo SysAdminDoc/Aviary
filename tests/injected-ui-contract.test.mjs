@@ -872,13 +872,9 @@ async function launcherCss() {
 }
 
 async function navigationLauncherCss() {
-  const { readFile } = await import("node:fs/promises");
-  const source = await readFile(path.join(root, "src/ui/control-center/styles.ts"), "utf8");
-  const marker = "export const NAV_LAUNCHER_CSS = `";
-  const start = source.indexOf(marker);
-  const end = source.indexOf("`;", start + marker.length);
-  assert.ok(start >= 0 && end > start, "navigation launcher CSS template missing");
-  return source.slice(start + marker.length, end);
+  // The module itself, not a slice of its source: the template interpolates the shared font stack.
+  const { NAV_LAUNCHER_CSS } = await import("../src/ui/control-center/nav-launcher.ts");
+  return NAV_LAUNCHER_CSS;
 }
 
 test("the declared injection mode matches what the install guide promises", async () => {

@@ -10,7 +10,8 @@ import {
 import { formatCount, formatSize } from "../platform/size.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
 import { findTabMenu, floatAboveBar, isBottomBar } from "../platform/x-menu.ts";
-import { CONTROL_CENTER_CSS, NAV_LAUNCHER_CSS } from "./control-center/styles.ts";
+import { CONTROL_CENTER_CSS } from "./control-center/styles.ts";
+import { appendNavLauncherContent, NAV_LAUNCHER_CSS } from "./control-center/nav-launcher.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
 import { AFFECTED_FEATURE_NAMES, PAGE_PART_NAMES, ROUTE_NAMES } from "./control-center/page-part-names.ts";
 import { buildAppearanceRows, buildFilterRows, buildLayoutRows } from "./control-center/sections/reading.ts";
@@ -857,10 +858,7 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   navLauncher.setAttribute("aria-expanded", "false");
   navLauncher.setAttribute("aria-haspopup", "dialog");
   navLauncher.setAttribute("aria-label", t("Aviary settings"));
-  const navLauncherPill = el("span", "av-nav-launcher-pill");
-  const navLauncherLabel = el("span", "av-nav-launcher-label", t("Aviary"));
-  navLauncherPill.append(navLauncherIcon(), navLauncherLabel);
-  navLauncher.append(navLauncherPill);
+  const navLauncherLabel = appendNavLauncherContent(navLauncher, t("Aviary"));
   navLauncherShadow.append(navLauncherStyle, navLauncher);
 
   const overlay = el("div", "av-overlay");
@@ -2720,21 +2718,6 @@ function searchIcon(): SVGSVGElement {
   const handle = document.createElementNS("http://www.w3.org/2000/svg", "path");
   handle.setAttribute("d", "m16 16 4 4");
   svg.append(circle, handle);
-  return svg;
-}
-
-function navLauncherIcon(): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.classList.add("av-nav-launcher-icon");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute(
-    "d",
-    "M21 4h-7M10 4H3M14 2v4M21 12h-9M8 12H3M8 10v4M21 20h-5M12 20H3M16 18v4"
-  );
-  svg.append(path);
   return svg;
 }
 

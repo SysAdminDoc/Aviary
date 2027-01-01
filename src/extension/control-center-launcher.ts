@@ -5,6 +5,8 @@ import { localeDirection } from "../platform/i18n-runtime.ts";
 import { selectorHealthHasBreak } from "../features/core/selector-health.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
 import { findTabMenu, floatAboveBar, isBottomBar } from "../platform/x-menu.ts";
+import { appendNavLauncherContent, NAV_LAUNCHER_CSS } from "../ui/control-center/nav-launcher.ts";
+import type { AviarySettings } from "../platform/settings.ts";
 
 const HOST_ID = "av-control-center";
 
@@ -34,115 +36,14 @@ export const controlCenterLauncherFeature: FeatureModule = {
     host.dir = localeDirection(ctx.settings.i18n.locale);
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = `
-      :host { all: initial; display: block; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-      :host([data-av-nav-mounted="false"]) {
-        position: fixed;
-        inset-inline-end: 16px;
-        bottom: 16px;
-        z-index: 2147483000;
-      }
-      button {
-        box-sizing: border-box;
-        min-height: 40px;
-        max-width: 220px;
-        padding: 8px 16px;
-        border: 1px solid rgba(77, 211, 208, 0.55);
-        border-radius: 8px;
-        background: rgb(20, 32, 42);
-        color: rgb(243, 247, 249);
-        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-        font-size: 14px;
-        font-weight: 700;
-        line-height: 1.25;
-        text-align: center;
-        cursor: pointer;
-        transition: background-color 150ms ease, border-color 150ms ease;
-      }
-      @media (pointer: coarse) {
-        button { min-height: 44px; }
-      }
-      button:hover:not(:disabled) {
-        background: rgb(28, 46, 58);
-        border-color: rgb(77, 211, 208);
-      }
-      button:active:not(:disabled) {
-        background: rgb(14, 26, 36);
-      }
-      button:focus-visible { outline: 2px solid rgb(77, 211, 208); outline-offset: 3px; }
-      button:disabled,
-      button[aria-busy="true"] { cursor: progress; opacity: 0.72; }
-      button[data-state="error"] { border-color: rgb(255, 130, 140); color: rgb(255, 160, 168); }
-      :host([data-av-color-mode="light"]) button {
-        border-color: rgb(0, 108, 114);
-        background: rgb(229, 237, 241);
-        color: rgb(15, 24, 31);
-      }
-      :host([data-av-color-mode="light"]) button:hover:not(:disabled) {
-        background: rgb(214, 227, 233);
-      }
-      :host([data-av-color-mode="light"]) button:active:not(:disabled) {
-        background: rgb(200, 216, 224);
-      }
-      :host([data-av-color-mode="light"]) button:focus-visible {
-        outline-color: rgb(0, 108, 114);
-      }
-      :host([data-av-color-mode="light"]) button[data-state="error"] {
-        border-color: rgb(179, 28, 44);
-        color: rgb(155, 22, 36);
-      }
-      :host([data-av-color-mode="light"]) button[data-av-selector-health="degraded"] {
-        border-color: rgb(179, 28, 44);
-        box-shadow: 0 0 0 3px rgba(179, 28, 44, 0.16);
-      }
-      button[data-av-selector-health="degraded"] {
-        border-color: rgb(255, 130, 140);
-        box-shadow: 0 0 0 3px rgba(255, 130, 140, 0.18);
-      }
-      button[data-av-selector-health="degraded"]::after {
-        content: "";
-        display: inline-block;
-        vertical-align: middle;
-        width: 7px;
-        height: 7px;
-        margin-inline-start: 8px;
-        border-radius: 0;
-        background: rgb(255, 130, 140);
-      }
-      :host([data-av-color-mode="light"]) button[data-av-selector-health="degraded"]::after {
-        background: rgb(179, 28, 44);
-      }
-      @media (prefers-reduced-motion: reduce) {
-        button { transition: none; }
-      }
-      @media (forced-colors: active) {
-        button {
-          background: ButtonFace;
-          color: ButtonText;
-          border: 1px solid ButtonBorder;
-        }
-        button:focus-visible {
-          outline: 2px solid Highlight;
-        }
-        button:disabled,
-        button[aria-busy="true"] {
-          opacity: 1;
-          color: GrayText;
-          border-color: GrayText;
-        }
-        button[data-state="error"],
-        button[data-av-selector-health="degraded"] {
-          border-width: 2px;
-        }
-        button[data-av-selector-health="degraded"]::after {
-          background: CanvasText;
-        }
-      }
-    `;
+    // The same button the full Control Center puts in X's menu, so loading the panel swaps
+    // nothing the reader can see. Floating above a phone's tab bar, it keeps a compact pill.
+    style.textContent = `:host { all: initial; }\n${NAV_LAUNCHER_CSS}\n${FLOATING_CSS}`;
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "av-launcher";
-    button.textContent = ft(ctx, "Aviary");
+    button.className = "av-launcher av-nav-launcher";
+    const label = appendNavLauncherContent(button, ft(ctx, "Aviary"));
+    syncHostState(host, ctx.settings);
     button.setAttribute("aria-label", ft(ctx, "Aviary settings"));
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-expanded", "false");
@@ -167,7 +68,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
       button.dataset.state = "error";
       button.removeAttribute("aria-busy");
       button.disabled = false;
-      button.textContent = ft(ctx, "Aviary controls unavailable. Retry");
+      label.textContent = ft(ctx, "Aviary controls unavailable. Retry");
       button.setAttribute(
         "aria-label",
         `${ft(ctx, "Aviary controls unavailable. Retry")}. ${error instanceof Error ? error.name : ft(ctx, "load error")}`
@@ -181,7 +82,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
       if (loading) return;
       button.disabled = true;
       button.setAttribute("aria-busy", "true");
-      button.textContent = ft(ctx, "Loading Aviary…");
+      label.textContent = ft(ctx, "Loading Aviary…");
       button.setAttribute("aria-label", ft(ctx, "Loading Aviary…"));
       host.dataset.avLoadState = "loading";
       loading = Promise.resolve(ctx.loadControlCenter?.({ focusSelectorHealth: selectorHealthHasBreak(ctx.getSelectorHealth?.() ?? {
@@ -209,6 +110,7 @@ export const controlCenterLauncherFeature: FeatureModule = {
         if (!nav?.isConnected) return;
         if (isBottomBar(nav) === (nav === state.bar)) {
           floatAboveBar(host, state.bar);
+          syncCompact(host, state.bar ? null : nav);
           return;
         }
         // X turned the menu into a bar or back, when the phone was turned or its styles arrived.
@@ -236,8 +138,10 @@ export const controlCenterLauncherFeature: FeatureModule = {
       if (nav && !state.bar) {
         host.dataset.avNavMounted = "true";
         if (host.parentElement !== nav) nav.append(host);
+        syncCompact(host, nav);
       } else {
         host.dataset.avNavMounted = "false";
+        syncCompact(host, null);
         if (!host.isConnected) {
           document.documentElement.append(host);
         }
@@ -264,7 +168,8 @@ export const controlCenterLauncherFeature: FeatureModule = {
   apply(ctx) {
     const host = document.getElementById(HOST_ID);
     const button = host?.shadowRoot?.querySelector<HTMLButtonElement>(".av-launcher");
-    if (!host || !button) return;
+    const label = button?.querySelector<HTMLElement>(".av-nav-launcher-label");
+    if (!host || !button || !label) return;
     const degraded = selectorHealthHasBreak(ctx.getSelectorHealth?.() ?? {
       enabled: false,
       missingRequired: []
@@ -272,10 +177,11 @@ export const controlCenterLauncherFeature: FeatureModule = {
     const state = degraded ? "degraded" : "healthy";
     host.dataset.avColorMode = detectPageColorMode(ctx.settings);
     host.dir = localeDirection(ctx.settings.i18n.locale);
+    syncHostState(host, ctx.settings);
     host.dataset.avSelectorHealth = state;
     button.dataset.avSelectorHealth = state;
     if (host.dataset.avLoadState === "ready") {
-      button.textContent = ft(ctx, "Aviary");
+      label.textContent = ft(ctx, "Aviary");
       const baseLabel = ft(ctx, "Aviary settings");
       button.setAttribute(
         "aria-label",
@@ -300,6 +206,56 @@ export const controlCenterLauncherFeature: FeatureModule = {
     document.getElementById(HOST_ID)?.remove();
   }
 };
+
+/** Floating in the corner or above a phone's tab bar: a compact pill, not a menu row. */
+const FLOATING_CSS = `
+:host([data-av-nav-mounted="false"]) {
+  position: fixed;
+  inset-inline-end: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  width: auto;
+}
+:host([data-av-nav-mounted="false"]) .av-nav-launcher {
+  width: auto;
+  min-height: 0;
+  padding: 0;
+}
+:host([data-av-nav-mounted="false"]) .av-nav-launcher-pill {
+  min-height: 44px;
+  padding: 9px 14px;
+}
+:host([data-av-nav-mounted="false"]) .av-nav-launcher-icon {
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+}
+:host([data-av-nav-mounted="false"]) .av-nav-launcher-label {
+  max-width: 200px;
+  margin-inline: 10px 2px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+}
+`;
+
+/** X collapses its menu to icons below this width; the button follows it, like the panel's. */
+const COMPACT_NAV_WIDTH = 120;
+
+function syncCompact(host: HTMLElement, nav: HTMLElement | null): void {
+  const width = nav?.getBoundingClientRect().width ?? 0;
+  const compact = String(width > 0 && width < COMPACT_NAV_WIDTH);
+  if (host.dataset.avCompact !== compact) host.dataset.avCompact = compact;
+}
+
+/** Shadow content can't see the page's motion or contrast choices, so the host carries them. */
+function syncHostState(host: HTMLElement, settings: AviarySettings): void {
+  const motion = settings.accessibility.reduceMotion;
+  const reduce = motion === "always" ||
+    (motion !== "never" && (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false));
+  host.dataset.avMotion = reduce ? "reduce" : "full";
+  host.dataset.avHighContrast = settings.accessibility.highContrast ? "true" : "false";
+}
 
 interface LauncherState {
   host: HTMLElement;

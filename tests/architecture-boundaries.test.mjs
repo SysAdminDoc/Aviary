@@ -101,7 +101,8 @@ test("shared platform utilities consolidate errorDetails and normalizeHandle", a
 test("Control Center styles and data sections are split into dedicated modules", async () => {
   const stylesSource = await readFile(path.join(root, "src/ui/control-center/styles.ts"), "utf8");
   assert.match(stylesSource, /export const CONTROL_CENTER_CSS = `/);
-  assert.match(stylesSource, /export const NAV_LAUNCHER_CSS = `/);
+  const navLauncherSource = await readFile(path.join(root, "src/ui/control-center/nav-launcher.ts"), "utf8");
+  assert.match(navLauncherSource, /export const NAV_LAUNCHER_CSS = `/);
 
   const dataBarrel = await readFile(path.join(root, "src/ui/control-center/sections/data.ts"), "utf8");
   for (const name of ["snapshots", "library", "export", "media"]) {
