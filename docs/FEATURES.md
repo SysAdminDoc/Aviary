@@ -722,6 +722,13 @@ later working tree.
 - **WARC export**, emits ISO-28500 WARC/1.1 records for archival research tooling. Captured media
   becomes a response record; uncaptured media is an explicit metadata-only record. One file per run.
 - **External export targets**, Copy-as-Markdown, Obsidian (a ZIP with one note per post, each with its own properties and tags), Notion (heading-first), raw JSON. Pure local rendering; the clipboard variant never touches disk.
+  **Save new posts for Obsidian** holds only posts earlier Obsidian exports didn't, and every note keeps
+  the file name it got the first time, even after its author changes handle, so the ZIP unzips
+  straight into the vault. The list of saved notes is written only once the browser reports the
+  ZIP saved, which the extension's download path does in Chrome. Where a save can't be followed (the
+  userscript, Firefox, or no download permission), nothing is recorded and the next export holds
+  those posts again. A post without an id can't be told from one already saved, so it goes only
+  into full exports. **Start Obsidian exports over** clears the list.
 - **Batch profile-media download**, "Download all visible media" in the Media section walks every rendered tweet and pipes photos / videos / GIFs / thumbnails through the existing queue with the configured concurrency cap and dedup history.
 - **Local AI command menu (off by default)**, enable it in Integrations and each tweet's action row gains an AI button offering Translate / Summarize / Explain / Fact-check. Each command exposes an accessible hint through the menu without a hover tooltip. On its own it only builds a prompt and copies it to your clipboard, with no network call and no API key. Configuring the separate AI provider runner below is what makes the same menu able to POST a prompt, and only after an explicit per-request disclosure.
 - **Translate on this device**, the first command in the same menu when your browser has its own translator (Chrome 138 or later on a computer) and the post is in another language. It needs no key and sends nothing. The translation appears under the post with Copy and Hide buttons. The first time you use a language, your browser downloads a language pack, and the menu says so before you press. Emoji, tags, handles and links around the words stay as the author typed them. When X didn't tag a post with a language, your browser's language detector guesses it from the words, if its model is already on the device, and the command shows only when the guess is confident. Other browsers keep the copied prompt.

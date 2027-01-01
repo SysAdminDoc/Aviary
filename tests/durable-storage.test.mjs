@@ -220,6 +220,9 @@ test("every durable store key declared in src is registered everywhere it must b
       profile: "the background's copy of a public list, not profile data",
       backup: "a copy of a public list, not user data"
     },
+    // Which posts earlier Obsidian exports held. It describes a vault outside Aviary, so a
+    // restored backup on another computer must not claim that vault has them.
+    "aviary.export.obsidian.v1": { backup: "describes an outside vault, not user data" },
     // Which broken-feature notices this profile has seen. A restored backup should say them again.
     "aviary.featureSwitch.told.v1": { backup: "notice flags, deliberately not carried" },
     // The private WACZ signing key has its own explicit export. Sweeping it into a routine library

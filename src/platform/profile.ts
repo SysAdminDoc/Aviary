@@ -24,6 +24,7 @@ export const PROFILE_MIGRATION_KEYS = [
   "aviary.settings.v1",
   "aviary.integration.usage.v1",
   "aviary.export.checkpoints.v1",
+  "aviary.export.obsidian.v1",
   "aviary.queryIds.v1",
   "aviary.media.history.v1",
   "aviary.media.queue.v1",

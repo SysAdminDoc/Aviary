@@ -13,19 +13,30 @@ export interface ExternalTargetResult {
   id: ExternalTargetId;
   artifact?: ExportArtifact;
   payload?: string;
+  /** Obsidian only: each note's post id (null without one) and file name. */
+  notes?: Array<[string | null, string]>;
+}
+
+export interface ObsidianExportOptions {
+  /** Notes earlier exports saved, by post id. Those posts keep their file names. */
+  known?: ReadonlyMap<string, string>;
+  /** Leave out posts `known` already has, and posts with no id. */
+  onlyNew?: boolean;
 }
 
 export function renderForExternalTarget(
   target: ExternalTargetId,
   records: readonly ExportRecord[],
-  options: { audience?: Partial<ExportAudienceSelection> } = {}
+  options: { audience?: Partial<ExportAudienceSelection>; obsidian?: ObsidianExportOptions } = {}
 ): ExternalTargetResult {
   const selected = filterShareRecords(records, normalizeAudienceSelection(options.audience));
   switch (target) {
     case "clipboard-markdown":
       return { id: target, payload: toPlainMarkdown(selected) };
-    case "obsidian":
-      return { id: target, artifact: toObsidianArtifact(selected) };
+    case "obsidian": {
+      const { artifact, notes } = toObsidianArtifact(selected, options.obsidian ?? {});
+      return { id: target, artifact, notes };
+    }
     case "notion":
       return { id: target, artifact: toNotionArtifact(selected) };
     case "raw-json":
@@ -55,15 +66,21 @@ function toPlainMarkdown(records: readonly ExportRecord[]): string {
 }
 
 /** One note per post, since Obsidian reads properties only at the top of a file. */
-function toObsidianArtifact(records: readonly ExportRecord[]): ExportArtifact {
+function toObsidianArtifact(
+  records: readonly ExportRecord[],
+  { known = new Map(), onlyNew = false }: ObsidianExportOptions
+): { artifact: ExportArtifact; notes: Array<[string | null, string]> } {
   // Two captures can hold the same post. Keep one, and prefer a copy with the whole text.
   const posts = new Map<string | number, ExportRecord>();
   for (const [index, record] of records.entries()) {
+    if (onlyNew && (!record.tweetId || known.has(record.tweetId))) continue;
     const key = record.tweetId ?? index;
     const kept = posts.get(key);
     if (!kept || (kept.textState && !record.textState)) posts.set(key, record);
   }
-  const usedNames = new Set<string>();
+  // A new note must not take a name the vault already holds from an earlier export.
+  const usedNames = new Set([...known.values()].map((name) => name.toLowerCase()));
+  const saved: Array<[string | null, string]> = [];
   const notes = [...posts.values()].map((record) => {
     const safeId = record.tweetId ?? "no-id";
     const handle = record.handle ?? "anon";
@@ -93,17 +110,22 @@ function toObsidianArtifact(records: readonly ExportRecord[]): ExportArtifact {
           }).join("\n")}`;
     const context = contextMarkdown(record, documentCopy("en"));
     const name = [posted?.slice(0, 10), nameSlug(handle), nameSlug(safeId)].filter(Boolean).join(" ");
+    const filename = (record.tweetId ? known.get(record.tweetId) : undefined) ?? uniqueName(`${name}.md`, usedNames);
+    saved.push([record.tweetId ?? null, filename]);
     return {
-      filename: uniqueName(`${name}.md`, usedNames),
+      filename,
       data: ENCODER.encode(
         `${frontmatter}\n\n# ${markdownLabel(record.displayName ?? handle)}\n\n${markdownBody(record.text)}${context ? `\n\n${context}` : ""}${mediaList}\n`
       )
     };
   });
   return {
-    filename: "aviary-obsidian.zip",
-    contentType: "application/zip",
-    data: buildStoreZip(notes)
+    artifact: {
+      filename: onlyNew ? "aviary-obsidian-new.zip" : "aviary-obsidian.zip",
+      contentType: "application/zip",
+      data: buildStoreZip(notes)
+    },
+    notes: saved
   };
 }
 

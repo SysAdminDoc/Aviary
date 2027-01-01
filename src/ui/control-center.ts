@@ -427,8 +427,11 @@ export interface ControlCenterOptions {
   exportWaczSigningKey?: () => Promise<{ filename: string; fingerprint: string }>;
   replaceWaczSigningKey?: () => Promise<WaczSigningStatus>;
   exportToTarget?: (
-    target: "clipboard-markdown" | "obsidian" | "notion" | "raw-json"
-  ) => Promise<{ target: string; records: number; copied?: boolean }>;
+    target: "clipboard-markdown" | "obsidian" | "notion" | "raw-json",
+    options?: { onlyNew?: boolean }
+  ) => Promise<{ target: string; records: number; copied?: boolean; onlyNew?: boolean; tracked?: boolean }>;
+  /** Forgets which posts Obsidian exports held, so the next one holds every post. */
+  forgetObsidianExports?: () => Promise<void>;
   crosspost?: (target: "bluesky" | "mastodon", options: { asThread: boolean }) => Promise<{ ok: boolean; url?: string; error?: string; posts?: number }>;
   listAria2Active?: () => Promise<Array<{ gid: string; status: string; totalLength: number; completedLength: number; path: string }>>;
   cancelAria2?: (gid: string) => Promise<{ ok: boolean; error?: string }>;

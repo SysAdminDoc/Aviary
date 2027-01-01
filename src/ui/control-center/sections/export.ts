@@ -139,6 +139,44 @@ export function buildExportRows(ctx: PanelContext): HTMLElement[] {
         })
       );
     }
+    rows.push(
+      ctx.actionRow(
+        "Save new posts for Obsidian",
+        "Only the posts your earlier Obsidian exports didn't have. Notes keep their file names, so it unzips straight into your vault.",
+        async () => {
+          try {
+            const result = await ctx.options.exportToTarget!("obsidian", { onlyNew: true });
+            if (result.records === 0) {
+              ctx.setStatus("Nothing new since the last Obsidian export.");
+            } else if (result.tracked === false) {
+              ctx.setStatusCopy(
+                "Saved {records} posts for Obsidian. This browser doesn't say when a save finishes, so the next export holds them again.",
+                { records: result.records }
+              );
+            } else {
+              ctx.setStatusCopy("Saved {records} new posts for Obsidian.", { records: result.records });
+            }
+          } catch (error) {
+            ctx.options.onError("External export failed", error);
+            ctx.setStatus("External export failed.");
+          }
+        }
+      )
+    );
+  }
+
+  if (ctx.options.forgetObsidianExports) {
+    rows.push(
+      ctx.actionRow(
+        "Start Obsidian exports over",
+        "Forgets which posts Obsidian already has, so the next export holds every post.",
+        async () => {
+          await ctx.options.forgetObsidianExports!();
+          ctx.setStatus("The next Obsidian export will hold every post.");
+        },
+        "Couldn't clear the Obsidian record. Try again."
+      )
+    );
   }
 
   rows.push(

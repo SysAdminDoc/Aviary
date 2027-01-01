@@ -166,6 +166,9 @@ import {
   parseProfileMediaRoute
 } from "../media/profile-gallery.ts";
 import { getLastDownload } from "../media/last-download.ts";
+import { createDownloader, queryExtensionDownload } from "../media/downloader.ts";
+import { DOWNLOAD_TERMINAL_TIMEOUT_MS, sharedDownloadWatcher } from "../media/download-watch.ts";
+import { forgetObsidianExports, saveObsidianExport } from "../export/obsidian-record.ts";
 import { buildMediaHistoryExportArtifacts } from "../media/history.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { openStore } from "../../platform/storage.ts";
@@ -1460,10 +1463,34 @@ export const controlCenterFeature: FeatureModule = {
       async replaceWaczSigningKey() {
         return waczSigning.replace();
       },
-      async exportToTarget(target) {
+      async exportToTarget(target, exportOptions = {}) {
         rebuildSearchIndex();
         const store = getCheckpointStore();
         const records = collectAllRecords(store);
+        if (target === "obsidian") {
+          const outcome = await saveObsidianExport(
+            ctx.storage,
+            records,
+            { onlyNew: exportOptions.onlyNew === true, audience: exportAudienceSelection(ctx) },
+            {
+              save: (file, filename) => createDownloader()({ url: "", file, filename }),
+              settle: (id) => {
+                const watcher = sharedDownloadWatcher();
+                watcher.start();
+                return watcher.wait(id, DOWNLOAD_TERMINAL_TIMEOUT_MS, {
+                  probe: async (queriedId) => (await queryExtensionDownload(queriedId))?.state
+                });
+              }
+            }
+          );
+          if (outcome.records > 0) {
+            void ctx.auditLog.record("export.complete", { format: target, records: outcome.records });
+          }
+          void outcome.recorded.catch((error: unknown) => {
+            ctx.diagnostics.warn("Could not save which posts the Obsidian export held", errorDetails(error));
+          });
+          return { target, records: outcome.records, onlyNew: outcome.onlyNew, tracked: outcome.tracked };
+        }
         const rendered = renderForExternalTarget(target, records, { audience: exportAudienceSelection(ctx) });
         if (rendered.payload !== undefined) {
           await writeClipboard(rendered.payload);
@@ -1476,6 +1503,9 @@ export const controlCenterFeature: FeatureModule = {
           return { target, records: records.length };
         }
         return { target, records: records.length };
+      },
+      async forgetObsidianExports() {
+        await forgetObsidianExports(ctx.storage);
       },
       async downloadReport() {
         rebuildSearchIndex();

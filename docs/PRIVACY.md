@@ -175,6 +175,7 @@ bounded roster under one manager key.
 | `aviary.media.last-download.v1` | Metadata for the last successful download, including the description its author gave the photo | Make an explicitly enabled crosspost-media attachment possible. |
 | `aviary.audit.v1` | Capped local action log | Review activity; **Clear action log** removes it. |
 | `aviary.export.checkpoints.v1` (kept in small pieces named `aviary.export.checkpoints.index.v1` and `aviary.export.checkpoints.part0.v1` onward) | Export jobs, captured records, and checkpoints | Resume capture/export and local search; retention limits can remove old jobs. |
+| `aviary.export.obsidian.v1` | The post ids the last finished Obsidian exports held, and each note's file name | Let **Save new posts for Obsidian** leave out posts your vault already has and keep every note under the same name. Written only after the browser reports the ZIP saved; capped at 50,000 notes; **Start Obsidian exports over** clears it. |
 | `aviary.retention.maxJobs`, `aviary.retention.maxRecordsPerJob`, `aviary.retention.maxAgeDays` | Export retention limits | Bound checkpoint storage; zero disables the corresponding limit. |
 | `aviary.capture.textNoticeAt` | When Aviary last told you that captured posts were arriving without text | Show that notice at most once a week. |
 | `aviary.queryIds.v1` | GraphQL operation ids discovered in loaded X scripts | Keep export parsing resilient as X changes. |
