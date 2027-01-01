@@ -125,13 +125,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F522: Detect the language of untagged posts before translating on the device
-  Why: X tags some posts `und` or with its own `q` codes. Those reach the on-device translator with no real source language, so no translation is offered.
-  Evidence: `normalizePostLanguage` (`src/features/export/language.ts:6`) passes `und` and `q` codes through, and `on-device-translation.ts:75-90` hands the result to `Translator.availability` as the source. Chrome's Language Detector API "works in Chrome on desktop (Windows, macOS, Linux, and ChromeOS) from Chrome 138", and MDN lists Edge 148 too.
-  Touches: `src/features/ai/on-device-translation.ts`, its tests.
-  Acceptance: With a stub `LanguageDetector` returning `de` at high confidence, an `und` post offers a German-to-reader translation. Low confidence or a missing API offers nothing, as now.
-  Complexity: S
-
 - [ ] P3 — F523: Optional XMP metadata in saved images
   Why: Photo apps read the author, link and date from inside the file. A sidecar file gets lost when the image is moved.
   Evidence: TwitterMediaHarvest #429 (2027-01-01) asks for XMP written into saved images. Greasy Fork's Twitter/X Media Downloader (script 529453) already does it. Aviary writes sidecar files only (`src/features/media/sidecar.ts`).

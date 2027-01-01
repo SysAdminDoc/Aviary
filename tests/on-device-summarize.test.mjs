@@ -211,3 +211,22 @@ test("an unavailable summarizer, or a post in a language it doesn't take, keeps 
   assert.deepEqual(seen.korean, TODAY);
   assert.equal(seen.koreanAsked, 0, "a language the API doesn't take isn't even asked about");
 });
+
+test("an untagged post is summarized in the language the browser detects (F522)", async () => {
+  const seen = await page.evaluate(async () => {
+    const summarizer = fakeSummarizer();
+    window.LanguageDetector = {
+      async availability() { return "available"; },
+      async create() {
+        return { async detect() { return [{ detectedLanguage: "es", confidence: 0.95 }]; }, destroy() {} };
+      }
+    };
+    const post = setUp({ lang: "und" });
+    const labels = await menuLabels(post.article);
+    tearDown(post);
+    delete window.LanguageDetector;
+    return { labels, asked: summarizer.asked.map((request) => request.expectedInputLanguages) };
+  });
+  assert.equal(seen.labels[0], HERE);
+  assert.deepEqual(seen.asked, [["es"]]);
+});

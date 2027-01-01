@@ -346,6 +346,55 @@ test("a browser that can't translate this post keeps the menu it has today", asy
   assert.ok(menus.waited < 1_500, `the menu took ${Math.round(menus.waited)} ms to open`);
 });
 
+test("an untagged post is translated from the language the browser detects, only when it's sure (F522)", async () => {
+  const runs = await page.evaluate(async () => {
+    const read = async (lang, detector) => {
+      const translator = fakeTranslator();
+      const seen = { created: 0, inputs: [] };
+      if (detector) {
+        window.LanguageDetector = {
+          async availability() { return detector.availability ?? "available"; },
+          async create() {
+            seen.created += 1;
+            return {
+              async detect(text) {
+                seen.inputs.push(text);
+                return [{ detectedLanguage: "de", confidence: detector.confidence }, { detectedLanguage: "nl", confidence: 0.01 }];
+              },
+              destroy() {}
+            };
+          }
+        };
+      }
+      const post = setUp({ lang });
+      const menu = await openMenuOn(post.article);
+      tearDown(post);
+      delete window.LanguageDetector;
+      return { labels: menu.map((entry) => entry.label ?? "note"), pairs: translator.pairs, ...seen };
+    };
+    return {
+      und: await read("und", { confidence: 0.97 }),
+      shortText: await read("qst", { confidence: 0.97 }),
+      unsure: await read("und", { confidence: 0.5 }),
+      noDetector: await read("und", null),
+      modelNotHere: await read("und", { confidence: 0.97, availability: "downloadable" }),
+      tagged: await read("es", { confidence: 0.97 })
+    };
+  });
+  const offered = [HERE, "note", ...TODAY.slice(1)];
+  assert.deepEqual(runs.und.labels, offered);
+  assert.deepEqual(runs.und.pairs, [{ sourceLanguage: "de", targetLanguage: "en-US" }]);
+  assert.doesNotMatch(runs.und.inputs[0], /@ana|#|https/, "the detector sees the words, not the handles, tags and links");
+  assert.deepEqual(runs.shortText.labels, offered, "X's q codes count as untagged");
+  for (const name of ["unsure", "noDetector", "modelNotHere"]) {
+    assert.deepEqual(runs[name].labels, ["note", ...TODAY], name);
+    assert.equal(runs[name].pairs.length, 0, name);
+  }
+  assert.equal(runs.modelNotHere.created, 0, "a detector model that isn't here yet isn't fetched");
+  assert.equal(runs.tagged.created, 0, "X's own tag is used when it names a language");
+  assert.equal(runs.tagged.pairs[0].sourceLanguage, "es");
+});
+
 test("the reader's language is the one Aviary is set to, or the browser's while it's in English", async () => {
   const targets = await page.evaluate(async () => {
     const out = [];

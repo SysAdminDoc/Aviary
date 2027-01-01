@@ -39,10 +39,22 @@ export interface TranslationPlan {
   needsDownload: boolean;
 }
 
+interface BrowserLanguageDetector {
+  detect(text: string): Promise<Array<{ detectedLanguage: string; confidence: number }>>;
+  destroy(): void;
+}
+
+interface LanguageDetectorApi {
+  availability(): Promise<string>;
+  create(): Promise<BrowserLanguageDetector>;
+}
+
 const OWNER = "ai.translation";
 const BLOCK_ATTR = "data-av-translation";
 /** The menu waits on this answer, so a browser that never gives one can't hold it shut. */
 const ANSWER_WAIT_MS = 300;
+/** A guess below this picks the wrong language pack often enough on short posts to be worse than nothing. */
+const DETECTION_CONFIDENCE = 0.8;
 
 /** Every translation on the page, with the text it belongs to and the switch that stops it. */
 const shown = new Map<HTMLElement, { textElement: HTMLElement; original: string; stop: AbortController }>();
@@ -52,6 +64,71 @@ function translatorApi(): TranslatorApi | undefined {
   return typeof api?.availability === "function" && typeof api.create === "function"
     ? (api as TranslatorApi)
     : undefined;
+}
+
+function languageDetectorApi(): LanguageDetectorApi | undefined {
+  const api = (globalThis as { LanguageDetector?: Partial<LanguageDetectorApi> }).LanguageDetector;
+  return typeof api?.availability === "function" && typeof api.create === "function"
+    ? (api as LanguageDetectorApi)
+    : undefined;
+}
+
+/** One detector for the page, made the first time an untagged post needs it. */
+let detector: Promise<BrowserLanguageDetector | undefined> | undefined;
+
+function sharedDetector(api: LanguageDetectorApi): Promise<BrowserLanguageDetector | undefined> {
+  detector ??= (async () => {
+    // Only a model that's already here. Fetching one is a download the reader never asked for.
+    if ((await api.availability()) !== "available") return undefined;
+    return api.create();
+  })().catch(() => undefined);
+  const made = detector;
+  // A browser that said no may say yes later, once another site has fetched the model.
+  void made.then((found) => {
+    if (!found && detector === made) detector = undefined;
+  });
+  return made;
+}
+
+/** X tags a post it couldn't place "und", and one with only tags, handles or a few words with a "q" code. */
+const isUntagged = (tag: string | null): boolean => tag === null || tag === "und" || /^q[a-t][a-z]$/i.test(tag);
+
+/** The words a language can be told from, without the handles, tags, links and emoji around them. */
+function wordsOf(textElement: HTMLElement): string {
+  return paragraphs(readInlineDisplayRaw(textElement))
+    .flatMap((line) => cutLine(line).filter((piece) => piece.words).map((piece) => piece.text.trim()))
+    .join(" ");
+}
+
+/**
+ * The post's language. X's own tag comes back at once when it names one. An untagged post gets the
+ * browser's guess, when it has a detector ready and is sure enough. Undefined means there's no way
+ * to know, so nothing needs waiting on.
+ */
+export function postLanguage(textElement: HTMLElement): string | Promise<string | undefined> | undefined {
+  const tag = normalizePostLanguage(textElement.getAttribute("lang"));
+  if (tag && !isUntagged(tag)) return tag;
+  const api = languageDetectorApi();
+  const words = wordsOf(textElement);
+  if (!api || !words) return undefined;
+  return (async () => {
+    try {
+      const found = await sharedDetector(api);
+      const [best] = (await found?.detect(words)) ?? [];
+      if (!best || best.confidence < DETECTION_CONFIDENCE) return undefined;
+      const detected = normalizePostLanguage(best.detectedLanguage);
+      return detected && !isUntagged(detected) ? detected : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+}
+
+/** Frees the detector's model once nothing on the page needs it. */
+export function releaseLanguageDetector(): void {
+  const made = detector;
+  detector = undefined;
+  void made?.then((found) => found?.destroy());
 }
 
 const baseLanguage = (tag: string): string => tag.split("-")[0] ?? tag;
@@ -72,19 +149,23 @@ function languageName(ctx: FeatureContext, tag: string): string {
 export function planTranslation(article: Element, ctx: FeatureContext): Promise<TranslationPlan | undefined> | undefined {
   const api = translatorApi();
   const textElement = article.querySelector<HTMLElement>('[data-testid="tweetText"]');
-  const sourceLanguage = normalizePostLanguage(textElement?.getAttribute("lang"));
-  if (!api || !textElement || !sourceLanguage) return undefined;
   // Only tags, links or emoji: there's nothing to translate.
-  if (!paragraphs(readInlineDisplayRaw(textElement)).some((line) => cutLine(line).some((piece) => piece.words))) return undefined;
+  if (!api || !textElement || !wordsOf(textElement)) return undefined;
+  const language = postLanguage(textElement);
+  if (!language) return undefined;
   // English is what Aviary starts in, so it says less about the reader than the browser does.
   const locale = ctx.settings.i18n.locale;
   const reader = locale === "en" ? globalThis.navigator?.language : locale;
   // Chrome takes "zh-TW" and answers in Simplified Chinese. Only the script's own tag gets Traditional.
   const targetLanguage = matchLocale(reader) === "zh-TW" ? "zh-Hant" : (normalizePostLanguage(reader) ?? "en");
-  if (baseLanguage(sourceLanguage) === baseLanguage(targetLanguage)) return undefined;
-  const pair = { sourceLanguage, targetLanguage };
+  const sameLanguage = (source: string): boolean => baseLanguage(source) === baseLanguage(targetLanguage);
+  if (typeof language === "string" && sameLanguage(language)) return undefined;
   const answer = (async () => {
     try {
+      // A tagged post asks the translator in the same turn as the press, as before.
+      const sourceLanguage = typeof language === "string" ? language : await language;
+      if (!sourceLanguage || sameLanguage(sourceLanguage)) return undefined;
+      const pair = { sourceLanguage, targetLanguage };
       const status = await api.availability(pair);
       return status === "available" || status === "downloadable" || status === "downloading"
         ? { textElement, pair, needsDownload: status !== "available" }
@@ -337,6 +418,7 @@ export function dropStaleTranslations(): void {
 export function clearTranslations(): void {
   for (const block of Array.from(shown.keys())) removeTranslation(block);
   removeFeatureToast(OWNER);
+  releaseLanguageDetector();
 }
 
 export const TRANSLATION_CSS = `

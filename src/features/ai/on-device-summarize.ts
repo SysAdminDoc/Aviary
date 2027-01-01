@@ -1,10 +1,9 @@
 import type { FeatureContext } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "../core/feature-toast.ts";
-import { normalizePostLanguage } from "../export/language.ts";
 import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { errorDetails } from "../../platform/errors.ts";
-import { footButton } from "./on-device-translation.ts";
+import { footButton, postLanguage } from "./on-device-translation.ts";
 
 /**
  * Summing up a post with the browser's own summarizer (Chrome 138 and later on a computer).
@@ -67,23 +66,28 @@ const baseLanguage = (tag: string): string => (tag.split("-")[0] ?? tag).toLower
 export function planSummary(article: Element, ctx: FeatureContext): Promise<SummaryPlan | undefined> | undefined {
   const api = summarizerApi();
   const textElement = article.querySelector<HTMLElement>('[data-testid="tweetText"]');
-  const postLanguage = normalizePostLanguage(textElement?.getAttribute("lang"));
-  if (!api || !textElement || !postLanguage) return undefined;
-  const input = baseLanguage(postLanguage);
-  if (!SUMMARIZER_LANGUAGES.has(input)) return undefined;
-  if (!/[\p{L}\p{N}]/u.test(readInlineDisplayRaw(textElement))) return undefined;
+  if (!api || !textElement || !/[\p{L}\p{N}]/u.test(readInlineDisplayRaw(textElement))) return undefined;
+  const language = postLanguage(textElement);
+  if (!language) return undefined;
+  const taken = (tag: string): string | undefined => {
+    const input = baseLanguage(tag);
+    return SUMMARIZER_LANGUAGES.has(input) ? input : undefined;
+  };
+  if (typeof language === "string" && !taken(language)) return undefined;
   // In the reader's language when the summarizer writes it, otherwise in the post's own.
   const locale = ctx.settings.i18n.locale;
   const reader = baseLanguage(locale === "en" ? (globalThis.navigator?.language ?? "en") : locale);
-  const options: SummarizerOptions = {
-    type: "key-points",
-    format: "plain-text",
-    length: "short",
-    expectedInputLanguages: [input],
-    outputLanguage: SUMMARIZER_LANGUAGES.has(reader) ? reader : input
-  };
   const answer = (async () => {
     try {
+      const input = taken((typeof language === "string" ? language : await language) ?? "");
+      if (!input) return undefined;
+      const options: SummarizerOptions = {
+        type: "key-points",
+        format: "plain-text",
+        length: "short",
+        expectedInputLanguages: [input],
+        outputLanguage: SUMMARIZER_LANGUAGES.has(reader) ? reader : input
+      };
       const status = await api.availability(options);
       return status === "available" || status === "downloadable" || status === "downloading"
         ? { textElement, options, needsDownload: status !== "available" }
