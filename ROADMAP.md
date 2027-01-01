@@ -118,13 +118,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F524: Show X's "probable spam" replies once per thread (optional)
-  Why: X hides ordinary replies behind its spam filter, and readers have to open that section by hand on every thread.
-  Evidence: r/Twitter 1yvkgk0 (11 points): normal replies are "flagged as spam". Nothing in `src` presses X's reveal control.
-  Touches: a new option in the reading features, pressing X's own reveal control once per conversation and never again after X re-renders it. Gate first: check in the network panel on both clients whether pressing the control makes X fetch the hidden replies (it may be a timeline cursor that loads them through another `TweetDetail` request). If it does, pressing it automatically means Aviary causes requests the user didn't make, so drop this item and add it to Rejected Ideas in RESEARCH.md.
-  Acceptance: Only if the gate passes: a thread fixture with the control gets one press per load, a re-render doesn't cause a second, and with the option off nothing is pressed.
-  Complexity: S
-
 - [ ] P3 — F525: A stronger unread highlight on Notifications
   Why: X's unread tint is too faint for some readers to see.
   Evidence: r/Twitter 1y9ufh2: the unread highlight "was so soft it was basically unnoticeable". `src/features/appearance/theme.ts` has no notification rule.

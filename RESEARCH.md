@@ -120,7 +120,7 @@ Aviary's own tracker had no issues or pull requests on 2027-01-01. These reports
 | Chrome Status 5168812180766720 (2026-12-03), per-site access toggle in the toolbar | Shipped platform change | Options page checks media, helper and update hosts only, never x.com | F516 |
 | x-downloader `47e2ace`, feedsieve | Shipped features | No handling of X's full-screen media dialog in `src/features/media` | F520 |
 | TwitterMediaHarvest #429, Greasy Fork 529453 | New request | Sidecar files only (`src/features/media/sidecar.ts`) | F523 |
-| r/Twitter 1yvkgk0 (11 points): normal replies "flagged as spam" | Cluster | Nothing presses X's "probable spam" control | F524 |
+| r/Twitter 1yvkgk0 (11 points): normal replies "flagged as spam" | Cluster | Nothing presses X's "probable spam" control | Rejected (the press makes X fetch the replies) |
 | r/Twitter 1y9ufh2: the unread highlight "was so soft it was basically unnoticeable" | Single, accessibility | No notification rule in `theme.ts` | F525 |
 | tweetdelete #1: deletions reappeared, "including tweets I deleted by hand" | Single, backed by r/Twitter 1yws6tc | Cleanup has a same-run verification reload (`runner.ts:1196`) but nothing later | F531 |
 | r/Twitter 1ywaf2m (7 comments): videos stall at about 20 seconds with uBO on | Cluster | Aviary's DNR rule blocks only `promoted_content/log.json`. Unverified with Aviary alone | Live check |
@@ -164,6 +164,7 @@ Aviary's own tracker had no issues or pull requests on 2027-01-01. These reports
 - **Remembering video mute** (Greasy Fork 614090). One script, no demand in Aviary's space.
 - **ScriptCat support** (ScriptCat 1.6.0-beta). Not a listed manager. Revisit if someone asks.
 - **Chrome for Android's Translator** (Chrome Status 5106126157905920). Chromium extensions don't run there.
+- **Pressing X's "probable spam" control for the reader** (F524, r/Twitter 1yvkgk0). In a conversation that control is a timeline cursor: twitter-openapi's schema (`src/openapi/schemas/content.yaml`, updated 2026-12-16) types it as `TimelineTimelineCursor` with `cursorType` `ShowMoreThreads` or `ShowMoreThreadsPrompt`, a `value` token and a `displayTreatment` label, and no posts. The hidden replies only come back from another conversation request carrying that token, so an automatic press would make Aviary send requests the reader never made. Checked from the schema, not a live trace. A trace would only matter if X ever sends those replies with the page.
 - Still rejected from earlier passes: hooking X's virtualizer, a country filter, the TypeScript 7 lint backend, blocking `session/update.json`, syndication previews, views per hour.
 
 ## Sources
@@ -240,4 +241,3 @@ Aviary's own tracker had no issues or pull requests on 2027-01-01. These reports
 - Which client do logged-out visitors get on `/i/flow/login` once signed in? The probe stopped at X's onboarding page (`/i/jf/onboarding/web`), which renders neither app root. Answered only by a test-account sign-in.
 - Does X's "identity check that only works in the X app" show on the web as a page, a dialog or a redirect, and with what words? The quote comes from a user describing it. F509 needs the exact web copy, which only an affected account can show.
 - Is Summarizer allowed on x.com? The API depends on the page's Permissions-Policy, which this pass didn't read (F521).
-- Does pressing X's "probable spam" control make X fetch the hidden replies? If it does, pressing it automatically means Aviary causes requests the user didn't make, and F524 should be dropped. Only a live check of the network on both clients answers it.
