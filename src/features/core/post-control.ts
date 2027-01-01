@@ -1,3 +1,5 @@
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
+
 /**
  * The small controls Aviary adds to a post, and the menus they open.
  *
@@ -85,6 +87,13 @@ export function placeMenu(menu: HTMLElement, trigger: Element): void {
   menu.style.top = `${Math.max(12, top)}px`;
 }
 
+/**
+ * A resting outline at this strength is what makes an Aviary control read as a button among X's
+ * bare icons and text. Without it a muted word beside the timestamp looked like stray text.
+ */
+const CONTROL_EDGE = "color-mix(in srgb, var(--av-border, rgb(47, 51, 54)) 88%, transparent)";
+const CONTROL_ACCENT = "var(--av-accent, rgb(77, 211, 208))";
+
 const POST_CONTROL_CSS = `
 html[data-av-page-tone="light"] {
   --av-floating-shadow: 0 12px 28px rgba(15, 20, 25, 0.16);
@@ -116,18 +125,18 @@ html[data-av-page-tone="light"] {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 28px;
   min-height: 28px;
   margin: 0;
-  padding: 4px 8px;
-  border: 1px solid transparent;
+  padding: 4px 9px;
+  border: 1px solid ${CONTROL_EDGE};
   border-radius: 6px;
   background: transparent;
   color: var(--av-muted, rgb(132, 139, 145));
-  font-family: inherit;
+  font-family: ${UI_FONT_STACK};
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
   letter-spacing: normal;
   text-transform: none;
@@ -136,31 +145,47 @@ html[data-av-page-tone="light"] {
   transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
 }
 
+/* A leading glyph, drawn with the text colour so every state below recolours it too. */
+.${POST_CONTROL_CLASS} > svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .${POST_CONTROL_CLASS}:hover:not(:disabled),
 .${POST_CONTROL_CLASS}[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 12%, transparent);
+  border-color: color-mix(in srgb, ${CONTROL_ACCENT} 55%, transparent);
+  background: color-mix(in srgb, ${CONTROL_ACCENT} 12%, transparent);
   color: var(--av-text, rgb(239, 243, 244));
 }
 
 .${POST_CONTROL_CLASS}:active:not(:disabled) {
-  background: color-mix(in srgb, var(--av-accent, rgb(77, 211, 208)) 20%, transparent);
+  background: color-mix(in srgb, ${CONTROL_ACCENT} 20%, transparent);
 }
 
 .${POST_CONTROL_CLASS}:focus-visible {
-  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
-  outline-offset: 1px;
+  outline: 2px solid ${CONTROL_ACCENT};
+  outline-offset: 2px;
 }
 
 .${POST_CONTROL_CLASS}[data-tone="accent"],
 .${POST_CONTROL_CLASS}[aria-pressed="true"] {
-  color: var(--av-accent, rgb(77, 211, 208));
+  border-color: color-mix(in srgb, ${CONTROL_ACCENT} 55%, transparent);
+  color: ${CONTROL_ACCENT};
 }
 
 .${POST_CONTROL_CLASS}.is-success {
+  border-color: color-mix(in srgb, var(--av-media-success, rgb(120, 200, 130)) 55%, transparent);
   color: var(--av-media-success-text, rgb(206, 240, 210));
 }
 
 .${POST_CONTROL_CLASS}.is-error {
+  border-color: color-mix(in srgb, var(--av-danger, rgb(255, 130, 140)) 60%, transparent);
   color: var(--av-danger, rgb(255, 130, 140));
 }
 
@@ -181,7 +206,7 @@ html[data-av-page-tone="light"] {
   min-height: 28px;
   padding: 4px 8px;
   color: var(--av-muted, rgb(132, 139, 145));
-  font-family: inherit;
+  font-family: ${UI_FONT_STACK};
   font-size: 13px;
   font-weight: 500;
   line-height: 1.2;
@@ -212,7 +237,7 @@ html[data-av-page-tone="light"] {
   background: var(--av-surface, rgb(15, 20, 25));
   color: var(--av-text, rgb(239, 243, 244));
   box-shadow: var(--av-floating-shadow, 0 12px 32px rgba(0, 0, 0, 0.42));
-  font-family: TwitterChirp, Inter, ui-sans-serif, system-ui, sans-serif;
+  font-family: ${UI_FONT_STACK};
   font-size: 14px;
   line-height: 1.35;
 }

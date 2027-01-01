@@ -389,7 +389,7 @@ function ensureButton(article: Element, key: string, ctx: FeatureContext): void 
   button.type = "button";
   button.className = `av-hide-button ${POST_CONTROL_CLASS}`;
   button.setAttribute(BUTTON_ATTR, "1");
-  button.textContent = label;
+  button.append(hideGlyph(), label);
   button.setAttribute("aria-label", ft(ctx, "Hide this post"));
   button.addEventListener("click", (event) => {
     event.preventDefault();
@@ -410,6 +410,25 @@ function ensureButton(article: Element, key: string, ctx: FeatureContext): void 
   }
 
   article.prepend(button);
+}
+
+/** A struck-through eye, so the control reads as "hide" before its word does. */
+function hideGlyph(): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  for (const d of [
+    "M10.6 5.1A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a16.7 16.7 0 0 1-2.2 3.1",
+    "M6.6 6.6C4.1 8.3 3 12 3 12s3.5 7 9 7a9.3 9.3 0 0 0 5.4-1.6",
+    "M9.9 9.9a3 3 0 0 0 4.2 4.2",
+    "M3 3l18 18"
+  ]) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
 }
 
 /**
@@ -638,9 +657,19 @@ html.av-hide-posts-enabled [${HIDDEN_ATTR}="1"] {
 
 ${foldedRowCss(`html.av-hide-posts-enabled [${HIDDEN_ATTR}="1"]`)}
 
-/* Taller than the line it sits on, without making that line any taller. */
+/* Taller than the line it sits on, without making that line any taller, and set apart from the
+   timestamp it follows. */
 .av-hide-button {
-  margin-block: -4px;
-  margin-inline-end: 4px;
+  align-self: center;
+  margin-inline: 10px 4px;
+}
+
+/* A mouse gets the compact form; touch keeps post-control.ts's 44px target. */
+@media (hover: hover) and (pointer: fine) {
+  .av-hide-button.${POST_CONTROL_CLASS} {
+    min-height: 24px;
+    margin-block: -2px;
+    padding-block: 2px;
+  }
 }
 `;

@@ -3,6 +3,7 @@ import { handleFromProfileHref, normalizeHandle } from "../../platform/handles.t
 import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 import {
   MENU_CLASS,
   placeMenu,
@@ -370,7 +371,7 @@ const NOTE_CSS = `
   font-weight: 600;
   font-size: 12px;
   line-height: 1.2;
-  font-family: inherit;
+  font-family: ${UI_FONT_STACK};
   letter-spacing: normal;
 }
 

@@ -1,5 +1,6 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 
 /**
  * Lets the timeline stop.
@@ -213,6 +214,7 @@ const PAGINATION_CSS = `
   align-items: center;
   gap: 10px;
   padding: 20px 16px 28px;
+  font-family: ${UI_FONT_STACK};
 }
 
 .av-timeline-more-note {

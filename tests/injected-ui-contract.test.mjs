@@ -130,15 +130,17 @@ test("injected controls render at their declared size and inherit the page famil
 
   // Before the longhand conversion every one of these computed Arial 13.33px/400.
   assert.equal(computed.aiTrigger.size, "13px");
-  assert.equal(computed.aiTrigger.weight, "500");
-  assert.match(computed.aiTrigger.family, /Georgia/, "the family must inherit, not fall back to the UA font");
+  assert.equal(computed.aiTrigger.weight, "600");
+  // X sets no font on the containers these land in, so inheriting climbed to <html> and drew a
+  // serif Times New Roman. The stack leads with X's own Chirp and never reaches the UA serif.
+  assert.match(computed.aiTrigger.family, /^TwitterChirp, .*sans-serif$/, "the family must be declared, not inherited");
 
   assert.equal(computed.aiOption.size, "14px");
   assert.equal(computed.aiOption.weight, "500");
 
   assert.equal(computed.noteBadge.size, "12px");
   assert.equal(computed.noteBadge.weight, "600");
-  assert.match(computed.noteBadge.family, /Georgia/);
+  assert.match(computed.noteBadge.family, /^TwitterChirp, .*sans-serif$/);
 });
 
 test("AI and snippet popovers expose controlled menus and restore focus", async () => {

@@ -1,6 +1,7 @@
 import { ft } from "../core/feature-i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { readTweetId } from "../../platform/article-dom.ts";
+import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 import {
   compareTweetIds,
   isReadingMarkerSurface,
@@ -357,6 +358,7 @@ function ensureStyle(): void {
   border-block: 1px solid color-mix(in srgb, var(--av-accent, #4dd3d0) 32%, transparent);
   background: color-mix(in srgb, var(--av-accent, #4dd3d0) 8%, transparent);
   color: var(--av-accent, #4dd3d0);
+  font-family: ${UI_FONT_STACK};
   font-size: 13px;
   font-weight: 700;
   line-height: 1.25;
