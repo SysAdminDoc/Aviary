@@ -1,3 +1,5 @@
+import { isXClient, type XClient } from "./x-client.ts";
+
 export type DiagnosticLevel = "info" | "warn" | "error";
 
 export const UNKNOWN_DIAGNOSTIC_MESSAGE_ID = "diagnostic.unknown";
@@ -8,6 +10,8 @@ export interface RedactedDiagnostic {
   at: string;
   messageId: string;
   detailKeys: string[];
+  /** The X client the tab had when the event fired. One of three fixed names, never page text. */
+  client?: XClient;
 }
 
 export interface DiagnosticEvent {
@@ -17,6 +21,7 @@ export interface DiagnosticEvent {
   /** Stable id generated from the authored message. The display text remains page-local. */
   messageId?: string;
   details?: Record<string, unknown>;
+  client?: XClient;
 }
 
 export type DiagnosticSink = (event: DiagnosticEvent) => void;
@@ -24,6 +29,7 @@ export type DiagnosticSink = (event: DiagnosticEvent) => void;
 export class Diagnostics {
   readonly #events: DiagnosticEvent[] = [];
   #sink: DiagnosticSink | undefined;
+  #clientProbe: (() => XClient) | undefined;
 
   /**
    * Mirror events to a persistent store. The sink runs inside `push`, so it must not throw and
@@ -31,6 +37,11 @@ export class Diagnostics {
    */
   setSink(sink: DiagnosticSink | undefined): void {
     this.#sink = sink;
+  }
+
+  /** Stamps each event with the X client the tab had at that moment; set only in an X tab. */
+  setClientProbe(probe: (() => XClient) | undefined): void {
+    this.#clientProbe = probe;
   }
 
   info(message: string, details?: Record<string, unknown>): void {
@@ -50,12 +61,19 @@ export class Diagnostics {
   }
 
   private push(level: DiagnosticLevel, message: string, details?: Record<string, unknown>): void {
+    let client: XClient | undefined;
+    try {
+      client = this.#clientProbe?.();
+    } catch {
+      client = "unknown";
+    }
     const event: DiagnosticEvent = {
       level,
       message,
       at: new Date().toISOString(),
       messageId: diagnosticMessageId(message),
-      ...(details ? { details } : {})
+      ...(details ? { details } : {}),
+      ...(client ? { client } : {})
     };
     this.#events.push(event);
     if (this.#events.length > 200) {
@@ -100,7 +118,8 @@ export function redactDiagnosticEvent(event: DiagnosticEvent): RedactedDiagnosti
     messageId: isSafeDiagnosticMessageId(event.messageId)
       ? event.messageId!
       : diagnosticMessageId(event.message),
-    detailKeys: safeDetailKeys(event.details)
+    detailKeys: safeDetailKeys(event.details),
+    ...(isXClient(event.client) ? { client: event.client } : {})
   };
 }
 

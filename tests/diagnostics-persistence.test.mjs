@@ -198,3 +198,42 @@ test("clearing forgets everything and writes the empty ring", async () => {
   assert.deepEqual(store.snapshot(), []);
   assert.deepEqual(storage.peek(mod.DIAGNOSTICS_KEY), { version: mod.DIAGNOSTICS_SCHEMA_VERSION, events: [] });
 });
+
+test("each event keeps the X client its tab had, and only one of the three names", async () => {
+  const storage = memoryStorage();
+  const store = new mod.DiagnosticsStore(storage);
+  await store.load();
+  // Two tabs in one profile, one on each client, writing to the same ring.
+  for (const client of ["xweb", "rweb"]) {
+    const diagnostics = new mod.Diagnostics();
+    diagnostics.setClientProbe(() => client);
+    diagnostics.setSink((event) => store.record(event));
+    diagnostics.warn("Selector health degraded", { client: "SECRET-DETAIL" });
+  }
+  await store.flush();
+  assert.deepEqual(store.snapshot().map((entry) => entry.client), ["xweb", "rweb"]);
+  assert.equal(JSON.stringify(storage.peek(mod.DIAGNOSTICS_KEY)).includes("SECRET-DETAIL"), false);
+
+  // A stored value that isn't one of the names is dropped and the ring rewritten without it.
+  const tampered = memoryStorage({
+    version: mod.DIAGNOSTICS_SCHEMA_VERSION,
+    events: [{ at: new Date().toISOString(), level: "warn", messageId: "diagnostic.0000abcd", detailKeys: [], client: "SECRET-CLIENT" }]
+  });
+  const reread = new mod.DiagnosticsStore(tampered);
+  const [entry] = await reread.load();
+  assert.deepEqual(Object.keys(entry).sort(), ["at", "detailKeys", "level", "messageId"]);
+  await reread.flush();
+  assert.equal(JSON.stringify(tampered.peek(mod.DIAGNOSTICS_KEY)).includes("SECRET-CLIENT"), false);
+});
+
+test("the X client comes from each shell's own markers", async () => {
+  const { detectXClient } = await import(pathToFileURL(abs("src/platform/x-client.ts")).href);
+  const shell = (present) => ({
+    querySelector: (selector) => (selector.split(", ").some((part) => present.includes(part)) ? {} : null)
+  });
+  assert.equal(detectXClient(shell(["[data-app-frame]"])), "xweb");
+  assert.equal(detectXClient(shell(['script[src*="/x-web/x-web/entry-client"]'])), "xweb");
+  assert.equal(detectXClient(shell(["#react-root"])), "rweb");
+  assert.equal(detectXClient(shell([])), "unknown");
+  assert.equal(detectXClient(null), "unknown");
+});

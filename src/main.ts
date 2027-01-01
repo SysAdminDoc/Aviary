@@ -63,6 +63,7 @@ import {
 } from "./features/privacy/ad-protection.ts";
 import { Diagnostics } from "./platform/diagnostics.ts";
 import { DiagnosticsStore } from "./platform/diagnostics-store.ts";
+import { detectXClient } from "./platform/x-client.ts";
 import { showAlreadyRunningNotice, showBootFailureNotice } from "./platform/boot-notice.ts";
 import { claimPage } from "./platform/page-claim.ts";
 import { createPageBridge, type PageBridge } from "./platform/page-bridge.ts";
@@ -352,6 +353,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   // which is exactly when a user needs to report what failed.
   const diagnosticsStore = new DiagnosticsStore(storage);
   await diagnosticsStore.load();
+  diagnostics.setClientProbe(() => detectXClient(document));
   diagnostics.setSink((event) => diagnosticsStore.record(event));
   const integrationUsage = new IntegrationUsageLedger(storage);
   await integrationUsage.load();

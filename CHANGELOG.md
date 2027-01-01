@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **Diagnostics say which of X's two web clients a tab had.** X moves accounts between its newer and older web clients, in both directions. Copied diagnostics now name the client for the report as a whole and for each saved warning or error, so two tabs on different clients keep their own, and the selector break report and the panel's Selector health rows show it too. Only one of three fixed names is stored (`xweb`, `rweb` or `unknown`), never anything read from the page.
 - **Noir looks like one surface.** The side menu, header and timeline share one background, the composer lost its boxed field, photos and videos no longer get a second border inside X's own, and action rows and media line up with the post text instead of sitting off to one side. The search box is styled on X's current layout, and Get verified is a plain button beside Edit profile rather than a bright filled one.
 - **The Aviary button in X's menu looks the same before and after the panel loads.** The extension showed a plain text box until you opened the panel once. It's now the same icon button the panel uses, follows your theme's colors, and shrinks to just the icon when X collapses its menu.
 

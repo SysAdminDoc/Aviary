@@ -160,7 +160,7 @@ bounded roster under one manager key.
 | `aviary.timeline-position.v1:*` | Current route, scroll offset, save time, and up to six visible post ids, handles, and viewport offsets | Restore the same visible post after browser Back. This opt-in data uses tab session storage, expires after 30 minutes, closes with the tab, and is not included in settings or library backups. |
 | `aviary.catchUp.v1` | Bounded copies of rendered post text, account, permalink, media references, filter reason, and basic counts | Power the local Catch-up digest; capped at 4,000 rows and 30 days; **Forget seen posts** removes them. |
 | `aviary.adObservations.v1` | Which ad markers were present on a route, as counts, no post content | Notice when X changes its ad markup; bounded to 64 entries and 30 days. |
-| `aviary.diagnostics.v1` | Stable authored message id, severity, ISO time, and detail-key names only | Let a failure from an earlier page load still be reportable; bounded to 50 entries and 7 days; clearable from Trust. Legacy message and reason values are removed on migration. |
+| `aviary.diagnostics.v1` | Stable authored message id, severity, ISO time, detail-key names, and which X web client the tab had (`xweb`, `rweb` or `unknown`) only | Let a failure from an earlier page load still be reportable; bounded to 50 entries and 7 days; clearable from Trust. Legacy message and reason values are removed on migration. |
 | `aviary.background.diagnostics.v1` | Bounded background operation code, severity, and ISO time only | Keep worker failures reportable after suspension or restart; bounded to 64 entries and never includes URLs, filenames, provider text, or exception strings. |
 | `aviary.updateCheck.v1` | When this browser last looked for a new version, the version number it found, and the one you were last told about | Keep the check to once a day and the message to once per version. Written only while the check is on. |
 | `aviary.firstRun.v1` | A single flag recording that the first-run notice was dismissed | Stop showing the notice again on this profile. |
@@ -195,7 +195,7 @@ included in profiles or library backups.
 
 Selector health and other transient DOM diagnostics are in memory unless an action is explicitly
 written to the audit log. Persisted page diagnostics contain only stable message ids, severity,
-ISO time, and detail-key names. The background ring contains only operation codes, severity, and
+ISO time, detail-key names, and one of three names for the X web client the tab had. The background ring contains only operation codes, severity, and
 time. **Copy diagnostics** in the Control Center or Options page merges those redacted records and
 never copies URLs, filenames, provider text, exception strings, or credentials. A selector-break
 report is narrower still: it contains only build, route surface, missing selector names and feature

@@ -10,6 +10,7 @@ import {
 import { formatCount, formatSize } from "../platform/size.ts";
 import { detectPageColorMode } from "../platform/theme-palettes.ts";
 import { findTabMenu, floatAboveBar, isBottomBar } from "../platform/x-menu.ts";
+import { detectXClient, type XClient } from "../platform/x-client.ts";
 import { CONTROL_CENTER_CSS } from "./control-center/styles.ts";
 import { appendNavLauncherContent, NAV_LAUNCHER_CSS } from "./control-center/nav-launcher.ts";
 import { FILTER_SURFACE_LABELS } from "./control-center/constants.ts";
@@ -2318,6 +2319,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     // These labels are conditional on the structured callback, so register them for the catalog
     // even in the extractor's capability-minimal render.
     t("Selector matches");
+    t("X client");
+    t("Newer web client");
+    t("Older web client");
+    t("Not detected on this page");
     t("Required parts missing");
     t("Optional parts missing");
     t("Fallback selectors in use");
@@ -2346,6 +2351,8 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
         "Selector health",
         `${stateName(health.state)} · ${named(ROUTE_NAMES, health.route)} · ${health.requiredMatched}/${health.required} ${t("required")} · ${health.optionalMatched}/${health.optional} ${t("optional")}`
       ),
+      // X moves accounts between its two web clients, so the row says which one this tab has.
+      dataRow("X client", t(X_CLIENT_NAMES[detectXClient(globalThis.document)])),
       dataRow(
         "Selector matches",
         // The rows below name what's missing or on a fallback, so the rest only needs counting.
@@ -2896,6 +2903,12 @@ function actionButton(label: string): HTMLButtonElement {
  * would put strings no catalog can ever contain into the coverage tally, which would then
  * under-report a fully translated locale forever.
  */
+const X_CLIENT_NAMES: Record<XClient, string> = {
+  xweb: "Newer web client",
+  rweb: "Older web client",
+  unknown: "Not detected on this page"
+};
+
 function dataRow(label: string, value: string): HTMLElement {
   const row = el("div", "av-row av-row-readonly");
   row.dataset.avLabel = label;

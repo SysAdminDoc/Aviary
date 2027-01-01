@@ -8,6 +8,7 @@ import {
 } from "./diagnostics.ts";
 import type { StorageGateway } from "./storage.ts";
 import { mutateStored, replaceStored } from "./storage-lock.ts";
+import { isXClient, type XClient } from "./x-client.ts";
 
 export const DIAGNOSTICS_KEY = "aviary.diagnostics.v1";
 export const DIAGNOSTICS_SCHEMA_VERSION = 2;
@@ -20,6 +21,8 @@ export interface StoredDiagnostic {
   level: "warn" | "error";
   messageId: string;
   detailKeys: string[];
+  /** Which X client the tab had, from a fixed list. Tabs in one profile can differ. */
+  client?: XClient;
 }
 
 interface StoredDiagnosticsEnvelope {
@@ -54,7 +57,8 @@ export function redactDiagnostic(event: DiagnosticEvent): StoredDiagnostic | nul
     at: redacted.at,
     level: event.level,
     messageId: redacted.messageId,
-    detailKeys: redacted.detailKeys
+    detailKeys: redacted.detailKeys,
+    ...(redacted.client ? { client: redacted.client } : {})
   };
 }
 
@@ -100,16 +104,18 @@ function parse(raw: unknown): ParsedDiagnostics {
       ? candidate.messageId
       : diagnosticMessageId(legacyMessage);
     const detailKeys = safeDetailKeys(candidate.detailKeys);
+    const client = isXClient(candidate.client) ? candidate.client : undefined;
     if (
       !isSafeDiagnosticMessageId(candidate.messageId) ||
       "message" in candidate ||
       "reason" in candidate ||
       !Array.isArray(candidate.detailKeys) ||
-      detailKeys.some((key, index) => key !== candidate.detailKeys?.[index])
+      detailKeys.some((key, index) => key !== candidate.detailKeys?.[index]) ||
+      ("client" in candidate && !client)
     ) {
       migrated = true;
     }
-    parsed.push({ at, level, messageId, detailKeys });
+    parsed.push({ at, level, messageId, detailKeys, ...(client ? { client } : {}) });
   }
   return { events: parsed.slice(-DIAGNOSTICS_LIMIT), migrated };
 }

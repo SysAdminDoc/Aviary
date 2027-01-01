@@ -3,6 +3,7 @@ import { errorDetails } from "../../platform/errors.ts";
 import type { DurableStorageBreakdown } from "../../platform/durable-storage.ts";
 import { AVIARY_VERSION } from "../../platform/build-version.ts";
 import { redactDiagnosticEvent, type DiagnosticEvent } from "../../platform/diagnostics.ts";
+import { detectXClient } from "../../platform/x-client.ts";
 import type { ProfileStatus } from "../../platform/profile.ts";
 import {
   normalizeSettings,
@@ -2125,6 +2126,8 @@ function buildDiagnosticsPayload(ctx: DiagnosticsContext): string {
     generator: "Aviary",
     generatedAt: new Date().toISOString(),
     surface: ctx.route.surface,
+    // Which of X's two web clients this tab has. Each event below also names the one it fired on.
+    client: detectXClient(globalThis.document),
     locale: ctx.settings.i18n.locale,
     userAgent: globalThis.navigator?.userAgent ?? "unknown",
     // One content-free line naming the feature the bisect landed on, so a report carries the
@@ -2175,6 +2178,7 @@ export function buildSelectorBreakReport(
     "Aviary selector break report",
     `Build: ${AVIARY_VERSION}`,
     `Route: ${ctx.route.surface}`,
+    `X client: ${detectXClient(globalThis.document)}`,
     "Missing surfaces:",
     ...missing.map((surface) => `- ${surface.surface} (${surface.feature})`),
     "Feature IDs:",
