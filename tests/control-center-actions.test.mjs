@@ -1014,3 +1014,73 @@ test("portable rules preview errors and both outcomes before applying", async ()
   assert.deepEqual(result.rules, ["text contains existing", "[Videos] dim: media is video"]);
   assert.equal(result.status, "Added 1 rule.");
 });
+
+test("a pasted set can be kept as its own layer, then switched off or removed on its own (F527)", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const settings = AviaryActions.cloneSettings(AviaryActions.DEFAULT_SETTINGS);
+    settings.filter.rules = ["text contains mine"];
+    const saves = [];
+    const panel = AviaryActions.mountControlCenter({
+      settings,
+      diagnostics: () => [],
+      onChange: async () => {
+        saves.push(structuredClone(settings.filter));
+      },
+      onError: () => {},
+      exportFilterRules: async () => ({ filename: "aviary-filter-rules.txt", rules: 1 }),
+      previewFilterRuleImport: (payload, current, sets) =>
+        AviaryActions.previewRuleSetImport(payload, current, Date.now(), sets),
+      applyFilterRuleImport: async (payload, mode) => {
+        const plan = AviaryActions.previewRuleSetImport(payload, settings.filter.rules, Date.now(), settings.filter.ruleSets)[mode];
+        if (plan.errors.length === 0 && plan.ruleSets) settings.filter.ruleSets = plan.ruleSets;
+        return plan;
+      }
+    });
+    const shadow = document.getElementById("av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="filtering"]').click();
+    const byText = (label) =>
+      [...shadow.querySelectorAll(".av-rule-set-actions .av-button")].find((candidate) => candidate.textContent === label);
+    const keep = async (text) => {
+      const input = shadow.querySelector(".av-rule-set-input");
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      byText("Preview").click();
+      const copy = shadow.querySelector(".av-rule-set-preview").textContent;
+      byText("Keep as its own set").click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { copy, status: shadow.querySelector(".av-status").textContent };
+    };
+    const first = await keep("# name: Crypto noise\ntext contains crypto");
+    const second = await keep("# name: Giveaways\n# source: example.com/list\ntext contains giveaway\ntext contains free");
+    const names = () => [...shadow.querySelectorAll(".av-rule-layer-name")].map((name) => name.textContent);
+    const listed = names();
+    const meta = [...shadow.querySelectorAll(".av-rule-layer-meta")].map((node) => node.textContent);
+
+    const toggle = shadow.querySelector(".av-rule-layer input[type='checkbox']");
+    toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const afterToggle = { status: shadow.querySelector(".av-status").textContent, saved: saves.at(-1) };
+
+    const removeButtons = [...shadow.querySelectorAll(".av-rule-layer .av-button")];
+    removeButtons[1].click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const afterRemove = { status: shadow.querySelector(".av-status").textContent, saved: saves.at(-1), names: names() };
+    panel.destroy();
+    return { first, second, listed, meta, afterToggle, afterRemove, removeLabel: removeButtons[1].getAttribute("aria-label") };
+  });
+
+  assert.match(result.first.copy, /Keeping it as its own set makes the set Crypto noise\./);
+  assert.equal(result.first.status, "Kept 1 rule as the set Crypto noise.");
+  assert.equal(result.second.status, "Kept 2 rules as the set Giveaways.");
+  assert.deepEqual(result.listed, ["Crypto noise", "Giveaways"]);
+  assert.deepEqual(result.meta, ["1 rule", "2 rules, from example.com/list"]);
+  assert.equal(result.afterToggle.status, "Rule set off.");
+  assert.deepEqual(result.afterToggle.saved.ruleSets.map((set) => set.enabled), [false, true]);
+  assert.deepEqual(result.afterToggle.saved.rules, ["text contains mine"], "My rules are untouched");
+  assert.equal(result.removeLabel, "Remove Giveaways");
+  assert.equal(result.afterRemove.status, "Rule set removed.");
+  assert.deepEqual(result.afterRemove.saved.ruleSets.map((set) => set.title), ["Crypto noise"]);
+  assert.deepEqual(result.afterRemove.names, ["Crypto noise"]);
+});

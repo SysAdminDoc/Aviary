@@ -958,6 +958,59 @@ label.av-row:hover {
   color: var(--av-danger, rgb(244, 33, 46));
 }
 
+/* One line per imported rule set: its switch and name, how many rules it holds, and Remove. */
+.av-rule-layers {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.av-rule-layer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--av-border, rgb(47, 51, 54));
+}
+
+.av-rule-layer:last-child {
+  border-bottom: 0;
+}
+
+.av-rule-layer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.av-rule-layer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.av-rule-layer-meta {
+  color: var(--av-muted, rgb(132, 139, 145));
+  font-size: 12px;
+  white-space: nowrap;
+  max-inline-size: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.av-rule-layer .av-button {
+  min-width: 0;
+  min-height: 30px;
+  padding-inline: 10px;
+}
+
 .av-preservation-row {
   grid-column: 1 / -1;
   display: grid;

@@ -1,0 +1,130 @@
+import { importSourceEntry } from "./helpers/source-import.mjs";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+// One bundle, so settings, the rule language and the import path share one copy of each module.
+const mod = await importSourceEntry([
+  "src/features/filtering/rules.ts",
+  "src/features/filtering/rule-import.ts",
+  "src/platform/settings.ts"
+]);
+
+const signal = (text) => ({
+  text,
+  handle: "someaccount",
+  premium: false,
+  media: { photo: false, video: false, gif: false },
+  hasLink: false,
+  aiMade: false
+});
+
+/** What My rules plus the switched-on sets do to a post. */
+function judge(settings, text) {
+  const { rules, errors } = mod.compileRuleLayers(settings.filter.rules, settings.filter.ruleSets);
+  assert.deepEqual(errors, [], `unexpected parse errors: ${JSON.stringify(errors)}`);
+  return mod.evaluateRules(signal(text), rules);
+}
+
+/** A stored settings value two imports go through, the way the panel writes them. */
+function stored(settings) {
+  let value = structuredClone(settings);
+  return {
+    get value() {
+      return value;
+    },
+    storage: {
+      async get() {
+        return structuredClone(value);
+      },
+      async set(_key, next) {
+        value = structuredClone(next);
+      },
+      async remove() {}
+    }
+  };
+}
+
+test("two imported sets filter beside My rules, and switching one off stops only its rules (F527)", async () => {
+  const settings = mod.cloneSettings(mod.DEFAULT_SETTINGS);
+  settings.filter.rules = ["text contains knitting"];
+  const store = stored(settings);
+  const ctx = { settings, storage: store.storage };
+
+  const crypto = await mod.applyFilterRuleImportAtomic(ctx, "# name: Crypto noise\ntext contains crypto", "layer");
+  assert.deepEqual(crypto.errors, []);
+  const giveaways = await mod.applyFilterRuleImportAtomic(
+    ctx,
+    "# Aviary filter rules v1\n# name: Giveaways\n# source: https://example.com/giveaway-list\ntext contains giveaway",
+    "layer"
+  );
+  assert.deepEqual(giveaways.errors, []);
+
+  const sets = store.value.filter.ruleSets;
+  assert.deepEqual(sets.map((set) => [set.title, set.source, set.enabled]), [
+    ["Crypto noise", "", true],
+    ["Giveaways", "https://example.com/giveaway-list", true]
+  ]);
+  assert.deepEqual(store.value.filter.rules, ["text contains knitting"], "My rules are left alone");
+  assert.deepEqual(ctx.settings.filter.ruleSets, sets, "the live settings follow the stored ones");
+
+  for (const text of ["crypto news", "giveaway time", "knitting tips"]) {
+    assert.equal(judge(store.value, text), "hide", `${text} is caught`);
+  }
+  assert.equal(judge(store.value, "a quiet post"), "show");
+
+  const switched = mod.cloneSettings(store.value);
+  switched.filter.ruleSets[0].enabled = false;
+  assert.equal(judge(switched, "crypto news"), "show", "the switched-off set stops");
+  assert.equal(judge(switched, "giveaway time"), "hide", "the other set keeps going");
+  assert.equal(judge(switched, "knitting tips"), "hide", "My rules keep going");
+
+  // The same set again, under its name in another case, with new lines.
+  await store.storage.set("", switched);
+  ctx.settings = mod.cloneSettings(switched);
+  const again = await mod.applyFilterRuleImportAtomic(ctx, "# name: CRYPTO NOISE\ntext contains bitcoin", "layer");
+  assert.equal(again.set.existing, 1, "the preview names the set it updates");
+  const updated = store.value.filter.ruleSets;
+  assert.equal(updated.length, 2, "no second copy of the set");
+  assert.deepEqual(updated[0].lines, ["# name: CRYPTO NOISE", "text contains bitcoin"], "only its own lines change");
+  assert.equal(updated[0].enabled, false, "and it stays off");
+  assert.deepEqual(updated[1], sets[1], "the other set is untouched");
+  assert.deepEqual(store.value.filter.rules, ["text contains knitting"]);
+});
+
+test("settings from before rule sets keep every rule in My rules and filter exactly as before (F527)", () => {
+  const old = structuredClone(mod.DEFAULT_SETTINGS);
+  delete old.filter.ruleSets;
+  old.filter.rules = ["text contains crypto", "dim: handle is someaccount and text contains sale"];
+  const loaded = mod.normalizeSettings(old);
+  assert.deepEqual(loaded.filter.ruleSets, []);
+  assert.deepEqual(loaded.filter.rules, old.filter.rules);
+  const before = mod.compileRules(old.filter.rules);
+  for (const text of ["crypto news", "big sale today", "a quiet post"]) {
+    assert.equal(judge(loaded, text), mod.evaluateRules(signal(text), before.rules), `${text} filters the same`);
+  }
+});
+
+test("stored sets are checked on load, and an eleventh new set is refused before it's written (F527)", () => {
+  const raw = structuredClone(mod.DEFAULT_SETTINGS);
+  raw.filter.ruleSets = [
+    { id: "not-an-id", title: "Bad id", source: "", enabled: true, lines: ["text contains a"] },
+    { id: mod.ruleSetId("No title"), title: "", source: "", enabled: true, lines: [] },
+    ...Array.from({ length: 12 }, (_, index) => ({
+      id: mod.ruleSetId(`Set ${index}`),
+      title: `Set ${index}`,
+      source: "",
+      enabled: index % 2 === 0,
+      lines: [`text contains word${index}`]
+    }))
+  ];
+  const loaded = mod.normalizeSettings(raw).filter.ruleSets;
+  assert.equal(loaded.length, mod.FILTER_RULE_SET_LIMIT, "bad entries are dropped and the rest capped");
+  assert.equal(loaded[0].title, "Set 0");
+
+  const full = mod.previewRuleSetImport("# name: One more\ntext contains more", [], Date.now(), loaded).layer;
+  assert.equal(full.errors.length, 1, "a new set past the limit is refused");
+  const existing = mod.previewRuleSetImport("# name: set 3\ntext contains other", [], Date.now(), loaded).layer;
+  assert.deepEqual(existing.errors, [], "updating a set that's already there still works");
+  const unnamed = mod.previewRuleSetImport("text contains other", [], Date.now(), []).layer;
+  assert.equal(unnamed.set.title, "Imported rules", "a set without a name line gets a plain one");
+});

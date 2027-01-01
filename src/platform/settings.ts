@@ -130,6 +130,24 @@ export const EMPTY_CUSTOM_CSS: CustomCssRules = {
 export type RateLimitMode = "conservative" | "balanced";
 export type ReduceMotionMode = "system" | "always" | "never";
 export type FilterAction = "off" | "hide" | "dim";
+
+/**
+ * A rule set kept as its own layer, beside the rules typed into the panel ("My rules", which stay
+ * in `filter.rules`). Switching a set off stops only its rules, and importing a set with the same
+ * name again replaces only its lines.
+ */
+export interface FilterRuleSet {
+  /** Stable for a set's name, so a newer copy replaces it. */
+  id: string;
+  title: string;
+  /** Where the set says it came from (its `# source:` line), or empty. Never fetched. */
+  source: string;
+  enabled: boolean;
+  lines: string[];
+}
+
+/** How many imported rule sets can be kept at once. Each holds up to 100 lines, like My rules. */
+export const FILTER_RULE_SET_LIMIT = 10;
 /** How an opened post's replies are sorted. `default` leaves X's own order alone. */
 export type ReplyOrder = "default" | "recent" | "likes";
 export type MediaLayout = "default" | "stacked" | "grid";
@@ -376,6 +394,8 @@ export interface AviarySettings {
     quickMuteAction: boolean;
     /** Field/operator/value rules, one expression per line. See features/filtering/rules.ts. */
     rules: string[];
+    /** Imported rule sets, each switched on or off as a unit. */
+    ruleSets: FilterRuleSet[];
     keywordRules: string[];
     regexRules: string[];
     premiumRule: FilterAction;
@@ -611,6 +631,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     enabled: false,
     quickMuteAction: false,
     rules: [],
+    ruleSets: [],
     keywordRules: [],
     regexRules: [],
     premiumRule: "off",
@@ -1080,6 +1101,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
         DEFAULT_SETTINGS.filter.quickMuteAction
       ),
       rules: stringArray(filter.rules, FILTER_LIST_LIMITS.rules),
+      ruleSets: ruleSetArray(filter.ruleSets),
       dimSeenPosts: booleanValue(filter.dimSeenPosts, DEFAULT_SETTINGS.filter.dimSeenPosts),
       dimSeenSurfaces: surfaceArray(
         filter.dimSeenSurfaces,
@@ -1560,6 +1582,32 @@ function stringValue(value: unknown, fallback: string, maxLength = 500): string 
 
 function enumValue<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === "string" && allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+const RULE_SET_ID = /^set-[0-9a-f]{8}$/;
+
+function ruleSetArray(value: unknown): FilterRuleSet[] {
+  if (!Array.isArray(value)) return [];
+  const sets: FilterRuleSet[] = [];
+  const ids = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
+    const raw = entry as Partial<Record<keyof FilterRuleSet, unknown>>;
+    if (typeof raw.id !== "string" || !RULE_SET_ID.test(raw.id) || ids.has(raw.id)) continue;
+    const [title] = stringArray([raw.title], { maxItems: 1, maxLength: 80 });
+    if (!title) continue;
+    const [source = ""] = stringArray([raw.source], { maxItems: 1, maxLength: 200 });
+    ids.add(raw.id);
+    sets.push({
+      id: raw.id,
+      title,
+      source,
+      enabled: booleanValue(raw.enabled, true),
+      lines: stringArray(raw.lines, FILTER_LIST_LIMITS.rules)
+    });
+    if (sets.length === FILTER_RULE_SET_LIMIT) break;
+  }
+  return sets;
 }
 
 function stringArray(

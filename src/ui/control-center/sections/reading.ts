@@ -2,6 +2,7 @@ import type { LineProblem, PanelContext } from "../panel-context.ts";
 import { lineLimits } from "../line-limits.ts";
 import { asQuestion } from "../../../platform/i18n-locales.ts";
 import type { RuleProblem } from "../../../features/filtering/rule-problem.ts";
+import type { RuleSetImportPlan } from "../../../features/filtering/rules.ts";
 import {
   ENGAGEMENT_METRIC_OPTIONS,
   FILTER_ACTION_OPTIONS,
@@ -856,6 +857,9 @@ export function buildFilterRows(ctx: PanelContext): HTMLElement[] {
   ) {
     rows.push(portableRuleSetRow(ctx));
   }
+  if (ctx.options.settings.filter.ruleSets.length > 0) {
+    rows.push(ruleSetLayersRow(ctx));
+  }
 
   const expiredRules = ctx.options.getExpiredFilterRules?.() ?? [];
   if (expiredRules.length > 0) {
@@ -1193,6 +1197,79 @@ function ruleSyntaxGuide(ctx: PanelContext): HTMLElement {
   return details;
 }
 
+/** What **Keep as its own set** would do with the paste, or why it can't. */
+function layerPreviewText(ctx: PanelContext, plan: RuleSetImportPlan): string {
+  const problem = plan.errors[0];
+  if (problem) return ruleProblemText(ctx, problem.problem);
+  if (!plan.set) return "";
+  return plan.set.existing === null
+    ? ctx.localizedCopy("Keeping it as its own set makes the set {title}.", { title: plan.set.title })
+    : ctx.localizedCopy("Keeping it as its own set updates {title}, which has {count} rules now.", {
+        title: plan.set.title,
+        count: plan.set.existing
+      });
+}
+
+/**
+ * The imported sets, each switched on or off, or removed, as a unit. Set names are the user's
+ * own text, so they're shown as written and never looked up in the catalog.
+ */
+function ruleSetLayersRow(ctx: PanelContext): HTMLElement {
+  const row = ctx.el("div", "av-row av-row-stack av-rule-layers-row");
+  row.dataset.avLabel = "Imported rule sets";
+  const copy = ctx.el("span", "av-row-copy");
+  copy.append(
+    ctx.el("span", "av-row-label", ctx.t("Imported rule sets")),
+    ctx.el(
+      "span",
+      "av-row-description",
+      ctx.t("Each set filters beside My rules. Switch one off to stop only its rules.")
+    )
+  );
+  const list = ctx.el("ul", "av-rule-layers");
+  const sets = ctx.options.settings.filter.ruleSets;
+  for (const set of sets) {
+    const item = ctx.el("li", "av-rule-layer");
+    const toggle = ctx.el("label", "av-rule-layer-toggle");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = set.enabled;
+    const name = ctx.el("span", "av-rule-layer-name");
+    name.textContent = set.title;
+    name.dir = "auto";
+    toggle.append(input, name);
+    const count = set.lines.filter((line) => !line.startsWith("#")).length;
+    const meta = ctx.el(
+      "span",
+      "av-rule-layer-meta",
+      set.source
+        ? ctx.localizedCopy("{count} rules, from {source}", { count, source: set.source })
+        : ctx.localizedCopy("{count} rules", { count })
+    );
+    meta.dir = "auto";
+    const remove = ctx.button("Remove", "av-button av-button-secondary");
+    remove.type = "button";
+    remove.setAttribute("aria-label", ctx.localizedCopy("Remove {title}", { title: set.title }));
+    input.addEventListener("change", () => {
+      if (ctx.guardDraft()) {
+        input.checked = set.enabled;
+        return;
+      }
+      set.enabled = input.checked;
+      void ctx.save(input.checked ? "Rule set on." : "Rule set off.");
+    });
+    remove.addEventListener("click", () => {
+      if (ctx.guardDraft()) return;
+      ctx.options.settings.filter.ruleSets = sets.filter((entry) => entry.id !== set.id);
+      void ctx.save("Rule set removed.");
+    });
+    item.append(toggle, meta, remove);
+    list.append(item);
+  }
+  row.append(copy, list);
+  return row;
+}
+
 function portableRuleSetRow(ctx: PanelContext): HTMLElement {
   const row = ctx.el("div", "av-row av-row-stack av-rule-set-row");
   row.dataset.avLabel = "Portable rule set";
@@ -1223,6 +1300,8 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
   addButton.type = "button";
   const replaceButton = ctx.button("Replace rules", "av-button av-button-secondary");
   replaceButton.type = "button";
+  const layerButton = ctx.button("Keep as its own set", "av-button av-button-secondary");
+  layerButton.type = "button";
   const previewCopy = ctx.el("div", "av-rule-set-preview", ctx.t("Paste rules to see both import choices."));
   previewCopy.setAttribute("role", "status");
   previewCopy.setAttribute("aria-live", "polite");
@@ -1231,6 +1310,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
     const preview = ctx.state.pendingFilterRulePreview;
     addButton.disabled = !preview || preview.add.errors.length > 0;
     replaceButton.disabled = !preview || preview.replace.errors.length > 0;
+    layerButton.disabled = !preview || preview.layer.errors.length > 0;
     previewCopy.dataset.avState = "ready";
     if (!preview) {
       previewCopy.textContent = ctx.t("Paste rules to see both import choices.");
@@ -1259,7 +1339,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
       );
       return;
     }
-    previewCopy.textContent = ctx.localizedCopy(
+    const summary = ctx.localizedCopy(
       "{imported} rules found, {duplicates} of them already here. Add puts in {added}. Replace swaps {replaced} for {total}.",
       {
         imported: preview.imported,
@@ -1269,6 +1349,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
         total: preview.replace.total
       }
     );
+    previewCopy.textContent = `${summary} ${layerPreviewText(ctx, preview.layer)}`;
   };
 
   textarea.addEventListener("input", () => {
@@ -1304,7 +1385,8 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
       ctx.state.pendingFilterRuleImport = textarea.value;
       ctx.state.pendingFilterRulePreview = ctx.options.previewFilterRuleImport!(
         textarea.value,
-        ctx.options.settings.filter.rules
+        ctx.options.settings.filter.rules,
+        ctx.options.settings.filter.ruleSets
       );
       showPreview();
       const errors = ctx.state.pendingFilterRulePreview.replace.errors.length;
@@ -1315,7 +1397,7 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
     }
   });
 
-  const apply = (mode: "add" | "replace", button: HTMLButtonElement): void => {
+  const apply = (mode: "add" | "replace" | "layer", button: HTMLButtonElement): void => {
     if (ctx.guardDraft()) return;
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
@@ -1325,17 +1407,27 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
         if (plan.errors.length > 0) {
           ctx.state.pendingFilterRulePreview = ctx.options.previewFilterRuleImport!(
             textarea.value,
-            ctx.options.settings.filter.rules
+            ctx.options.settings.filter.rules,
+            ctx.options.settings.filter.ruleSets
           );
           showPreview();
           ctx.setStatus("Rule set needs attention.");
           return;
         }
-        ctx.options.settings.filter.rules = [...plan.lines];
+        if (plan.ruleSets) {
+          ctx.options.settings.filter.ruleSets = plan.ruleSets.map((set) => ({ ...set, lines: [...set.lines] }));
+        } else {
+          ctx.options.settings.filter.rules = [...plan.lines];
+        }
         ctx.state.pendingFilterRuleImport = "";
         ctx.state.pendingFilterRulePreview = null;
         ctx.render();
-        if (mode === "add") {
+        if (mode === "layer" && plan.set) {
+          ctx.setStatusCopy(
+            plan.set.existing === null ? "Kept {count} rules as the set {title}." : "Updated the set {title}: {count} rules.",
+            { count: plan.total, title: plan.set.title }
+          );
+        } else if (mode === "add") {
           ctx.setStatusCopy("Added {count} rules.", { count: plan.added });
         } else {
           ctx.setStatusCopy("Replaced the rule set with {count} rules.", { count: plan.total });
@@ -1396,7 +1488,8 @@ function portableRuleSetRow(ctx: PanelContext): HTMLElement {
     disarmReplace(false);
     apply("replace", replaceButton);
   });
-  actions.append(exportButton, previewButton, addButton, replaceButton, replaceCancelButton);
+  layerButton.addEventListener("click", () => apply("layer", layerButton));
+  actions.append(exportButton, previewButton, addButton, layerButton, replaceButton, replaceCancelButton);
   const editor = ctx.el("div", "av-rule-set-editor");
   editor.append(textarea, actions, previewCopy);
   row.append(copy, editor);

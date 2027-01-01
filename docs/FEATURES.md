@@ -219,6 +219,12 @@ The Control Center **Content filters** page exposes:
 - Master toggle for all filter rules.
 - Field rules with optional titles, expiry windows, and hide or dim actions.
 - Portable plain-text rule sets with a preview before adding or replacing anything.
+- Imported rule sets kept as their own layers. **Keep as its own set** files a pasted set beside
+  My rules, the rules typed into the panel, under the name its `# name:` line gives (or
+  "Imported rules"), with its `# source:` line shown as where it came from. Each set can be switched
+  off or removed without touching the others, and importing a set with the same name again replaces
+  only its lines and keeps its on or off state. Up to 10 sets, each with up to 100 lines. Settings
+  saved before sets existed load with every rule in My rules and filter the same.
 - Keyword and regex rule lists (one per line; `/pattern/flags` or bare patterns, case-insensitive by default), plus a per-post **Mute word** quick action with Undo toast to mute selected text straight into your filter list.
 - Whitelist of handles that are never filtered.
 - Premium/verified action selector (off / hide / dim).

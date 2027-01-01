@@ -17,7 +17,7 @@ import { ft } from "../core/feature-i18n.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
 import { foldedRowCss } from "../../platform/folded-row.ts";
 import { profileOwner } from "../../platform/x-dom-adapter.ts";
-import { compileRules, type CompiledRule } from "./rules.ts";
+import { compileRuleLayers, type CompiledRule } from "./rules.ts";
 
 const STYLE_ID = "av-filter-engine";
 const ARTICLE_SELECTOR = 'article[data-testid="tweet"]';
@@ -142,7 +142,7 @@ function refreshCompiled(ctx: FeatureContext): void {
   }
   compiledSignature = signature;
   generation += 1;
-  const ruleSet = compileRules(ctx.settings.filter.rules, now);
+  const ruleSet = compileRuleLayers(ctx.settings.filter.rules, ctx.settings.filter.ruleSets, now);
   expiredRules = ruleSet.expired;
   nextExpiry = ruleSet.nextExpiry;
   if (ruleSet.expired.length > 0) {
@@ -203,6 +203,7 @@ function filterSignature(ctx: FeatureContext): string {
     // judged again when the owner's exemption starts or stops.
     ownProfile(ctx),
     filter.rules,
+    filter.ruleSets,
     filter.keywordRules,
     filter.regexRules,
     filter.whitelist,

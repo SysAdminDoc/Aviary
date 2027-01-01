@@ -1,6 +1,7 @@
 import {
   type AviarySettings,
   type FilterAction,
+  type FilterRuleSet,
   type MediaLayout,
   type ReduceMotionMode,
   FILTER_SURFACES,
@@ -303,7 +304,11 @@ export interface ControlCenterOptions {
   getUserColors?: () => Record<string, string>;
   setUserColor?: (handle: string, color: string) => Promise<void>;
   exportFilterRules?: () => Promise<{ filename: string; rules: number }>;
-  previewFilterRuleImport?: (payload: string, currentRules: readonly string[]) => RuleSetImportPreview;
+  previewFilterRuleImport?: (
+    payload: string,
+    currentRules: readonly string[],
+    currentSets?: readonly FilterRuleSet[]
+  ) => RuleSetImportPreview;
   applyFilterRuleImport?: (payload: string, mode: RuleSetImportMode) => Promise<RuleSetImportPlan>;
   /** The lines of a rule list that won't run, checked as written whether or not filters are on. */
   checkFilterLines?: (

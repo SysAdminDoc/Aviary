@@ -6,7 +6,7 @@ import {
   RuleProblemError,
   type RuleProblem
 } from "./rule-problem.ts";
-import type { FilterMediaKey } from "../../platform/settings.ts";
+import { FILTER_RULE_SET_LIMIT, type FilterMediaKey, type FilterRuleSet } from "../../platform/settings.ts";
 import type { FilterDecision, FilterInput } from "./predicates.ts";
 
 /**
@@ -102,7 +102,8 @@ const MAX_RULE_SET_BYTES = 64 * 1024;
 
 export const PORTABLE_RULE_SET_HEADER = "# Aviary filter rules v1";
 
-export type RuleSetImportMode = "add" | "replace";
+/** `add` and `replace` change My rules; `layer` keeps the set as its own layer. */
+export type RuleSetImportMode = "add" | "replace" | "layer";
 
 export interface RuleSetImportPlan {
   mode: RuleSetImportMode;
@@ -113,6 +114,10 @@ export interface RuleSetImportPlan {
   replaced: number;
   total: number;
   errors: RuleParseError[];
+  /** `layer` only: every rule set as it will be written, this one included. */
+  ruleSets?: FilterRuleSet[];
+  /** `layer` only: the set this import makes or updates. `existing` is its rule count before. */
+  set?: { id: string; title: string; existing: number | null };
 }
 
 export interface RuleSetImportPreview {
@@ -120,6 +125,43 @@ export interface RuleSetImportPreview {
   comments: number;
   add: RuleSetImportPlan;
   replace: RuleSetImportPlan;
+  layer: RuleSetImportPlan;
+}
+
+/** A set names itself with `# name: ...` and may say where it came from with `# source: ...`. */
+const SET_NAME_LINE = /^#\s*name\s*:\s*(.+)$/i;
+const SET_SOURCE_LINE = /^#\s*source\s*:\s*(.+)$/i;
+const UNNAMED_SET = "Imported rules";
+
+/** A set is known by its name, whatever its case or Unicode form. */
+export function ruleSetId(title: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of title.normalize("NFKC").trim().toLowerCase()) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `set-${hash.toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * My rules plus every rule set that's switched on, compiled as one. Each layer keeps its own
+ * 100-line limit, and an error's line number counts within its own layer.
+ */
+export function compileRuleLayers(
+  rules: readonly string[],
+  sets: readonly FilterRuleSet[],
+  now = Date.now()
+): CompiledRuleSet {
+  const layers = [rules, ...sets.filter((set) => set.enabled).map((set) => set.lines)].map((lines) =>
+    compileRules(lines, now)
+  );
+  const expiries = layers.map((layer) => layer.nextExpiry).filter((expiry): expiry is number => expiry !== null);
+  return {
+    rules: layers.flatMap((layer) => layer.rules),
+    expired: layers.flatMap((layer) => layer.expired),
+    errors: layers.flatMap((layer) => layer.errors),
+    nextExpiry: expiries.length > 0 ? Math.min(...expiries) : null
+  };
 }
 
 function lineError(source: string, line: number, problem: RuleProblem): RuleParseError {
@@ -173,9 +215,11 @@ export function exportRuleSet(lines: readonly string[]): string {
 export function previewRuleSetImport(
   payload: string,
   current: readonly string[],
-  now = Date.now()
+  now = Date.now(),
+  sets: readonly FilterRuleSet[] = []
 ): RuleSetImportPreview {
   const parsed = parsePortableRuleSet(payload, now);
+  const layer = layerPlan(parsed, sets);
   const existing = normalizeRuleLines(current);
   const existingSet = new Set(existing);
   const addLines = [...existing];
@@ -228,7 +272,44 @@ export function previewRuleSetImport(
       replaced: currentRules,
       total: imported,
       errors: [...parsed.errors]
-    }
+    },
+    layer
+  };
+}
+
+/**
+ * Keeping a paste as its own set. A set with the same name is updated in place, keeping its
+ * on/off state and its position; anything else becomes a new set, switched on.
+ */
+function layerPlan(
+  parsed: { lines: PortableRuleLine[]; errors: RuleParseError[] },
+  sets: readonly FilterRuleSet[]
+): RuleSetImportPlan {
+  const comments = parsed.lines.filter((line) => line.comment).map((line) => line.source);
+  const title = (comments.map((line) => SET_NAME_LINE.exec(line)?.[1]?.trim()).find(Boolean) ?? UNNAMED_SET).slice(0, 80);
+  const source = (comments.map((line) => SET_SOURCE_LINE.exec(line)?.[1]?.trim()).find(Boolean) ?? "").slice(0, 200);
+  const id = ruleSetId(title);
+  const lines = parsed.lines.map((line) => line.source);
+  const total = parsed.lines.filter((line) => !line.comment).length;
+  const index = sets.findIndex((set) => set.id === id);
+  const existing = index >= 0 ? sets[index]! : null;
+  const errors = [...parsed.errors];
+  if (!existing && sets.length >= FILTER_RULE_SET_LIMIT && errors.length === 0) {
+    errors.push(lineError("", 1, ruleProblem("You can keep up to {limit} rule sets. Remove one first.", { limit: FILTER_RULE_SET_LIMIT })));
+  }
+  const next: FilterRuleSet = { id, title, source, enabled: existing?.enabled ?? true, lines };
+  const ruleSets = existing ? sets.map((set, at) => (at === index ? next : { ...set, lines: [...set.lines] })) : [...sets.map((set) => ({ ...set, lines: [...set.lines] })), next];
+  const previous = existing ? existing.lines.filter((line) => !line.startsWith("#")).length : null;
+  return {
+    mode: "layer",
+    lines,
+    added: total,
+    duplicates: 0,
+    replaced: previous ?? 0,
+    total,
+    errors,
+    ruleSets,
+    set: { id, title, existing: previous }
   };
 }
 

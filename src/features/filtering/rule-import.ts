@@ -38,14 +38,22 @@ export async function applyFilterRuleImportAtomic(
 ): Promise<RuleSetImportPlan> {
   const syncRules = (target: AviarySettings, committed: AviarySettings): void => {
     target.filter.rules = [...committed.filter.rules];
+    target.filter.ruleSets = committed.filter.ruleSets.map((set) => ({ ...set, lines: [...set.lines] }));
+  };
+  const planFor = (latest: AviarySettings): RuleSetImportPlan =>
+    previewRuleSetImport(payload, latest.filter.rules, Date.now(), latest.filter.ruleSets)[mode];
+  // A set kept as its own layer leaves My rules alone, and the other way round.
+  const write = (next: AviarySettings, plan: RuleSetImportPlan): void => {
+    if (plan.ruleSets) next.filter.ruleSets = plan.ruleSets;
+    else next.filter.rules = [...plan.lines];
   };
 
   if (ctx.mutateSettings) {
     return ctx.mutateSettings((latest) => {
-      const plan = previewRuleSetImport(payload, latest.filter.rules)[mode];
+      const plan = planFor(latest);
       if (plan.errors.length > 0) return { result: plan };
       const next = cloneSettings(latest);
-      next.filter.rules = [...plan.lines];
+      write(next, plan);
       return { next, result: plan, sync: syncRules };
     });
   }
@@ -54,11 +62,11 @@ export async function applyFilterRuleImportAtomic(
     const current = await readStored<unknown>(ctx.storage, SETTINGS_KEY, cloneSettings(ctx.settings), "write");
     const envelope = readSettingsEnvelope(current);
     const latest = envelope.settings;
-    const plan = previewRuleSetImport(payload, latest.filter.rules)[mode];
+    const plan = planFor(latest);
     if (plan.errors.length > 0) return plan;
 
     const next = cloneSettings(latest);
-    next.filter.rules = [...plan.lines];
+    write(next, plan);
     const normalized = normalizeSettings(next);
     const toStore =
       envelope.fromFuture && envelope.future

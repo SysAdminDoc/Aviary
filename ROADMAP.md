@@ -112,13 +112,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F527: Keep imported rule sets as layers
-  Why: An imported rule set merges into one flat list, so it can't later be switched off, updated or removed as a unit.
-  Evidence: Bluesky's moderation lets users stack lists and labelers, "layering them like building blocks on top of the Bluesky app's foundation" (2024-03-12). Aviary's import merges into `filter.rules` (`src/features/filtering/rule-import.ts`), and the only modes are `add` and `replace` (`src/features/filtering/rules.ts:105`). Titles, expiry and a preview exist, but the set's identity is lost on import.
-  Touches: the settings schema in `src/platform/settings.ts` (a list of rule sets with an id, title, source, on/off state and lines, plus a migration), `rule-import.ts`, the filter evaluator, the rules UI, settings and filter tests. Changes the stored format.
-  Acceptance: Importing two sets and switching one off stops only its rules from matching. Importing the same set again replaces only its own lines. Settings from before the change load with every existing rule in one "My rules" layer and filter exactly as before.
-  Complexity: L
-
 - [ ] P3 — F531: Check a finished cleanup again later
   Why: Users report deleted posts coming back days later. Aviary only checks within the same run.
   Evidence: tweetdelete #1: deletions reappeared, "including tweets I deleted by hand", and r/Twitter 1yws6tc reports the same. Aviary's cleanup has a same-run verification reload (`src/features/account-cleanup/runner.ts:1196`) and nothing after the run ends. The run state's `deletedIds` (`state.ts:487`, the last 10,000) can't answer "what did that run delete": it's carried into the next run (`runner.ts:145`), it also holds posts that were already gone (`runner.ts:754-755`), and an archive retry skips ids that already have an outcome (`runner.ts:675`).

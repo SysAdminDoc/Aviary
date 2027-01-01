@@ -747,8 +747,8 @@ export const controlCenterFeature: FeatureModule = {
         });
         return { filename, rules: ctx.settings.filter.rules.length };
       },
-      previewFilterRuleImport(payload, currentRules) {
-        return previewRuleSetImport(payload, currentRules);
+      previewFilterRuleImport(payload, currentRules, currentSets) {
+        return previewRuleSetImport(payload, currentRules, Date.now(), currentSets ?? ctx.settings.filter.ruleSets);
       },
       async applyFilterRuleImport(payload, mode) {
         const plan = await applyFilterRuleImportAtomic(ctx, payload, mode);
@@ -777,9 +777,11 @@ export const controlCenterFeature: FeatureModule = {
           return 0;
         }
         const now = Date.now();
-        ctx.settings.filter.rules = ctx.settings.filter.rules.map((line) =>
-          expired.has(line.trim()) ? renewRuleLine(line.trim(), now) : line
-        );
+        const renew = (lines: string[]): string[] =>
+          lines.map((line) => (expired.has(line.trim()) ? renewRuleLine(line.trim(), now) : line));
+        ctx.settings.filter.rules = renew(ctx.settings.filter.rules);
+        // An expired rule can sit in an imported set too, and renewing it keeps it in that set.
+        ctx.settings.filter.ruleSets = ctx.settings.filter.ruleSets.map((set) => ({ ...set, lines: renew(set.lines) }));
         await ctx.saveSettings();
         ctx.requestApply();
         return expired.size;
