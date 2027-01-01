@@ -109,13 +109,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: `npm ls minimatch` shows 11.0.33 everywhere. Lint and the touched tests pass.
   Complexity: S
 
-- [ ] P2 — F512: Fix the docs that say X replaced its web app outright
-  Why: The README says the older client is gone. It isn't, and a reader on it will think Aviary doesn't apply to them.
-  Evidence: `README.md:164`: "on December 16, 2026 it replaced its web app outright". On 2027-01-01 the signed-in account had `#react-root` and no app frame on all six pages probed, while logged-out pages had the app frame. Tampermonkey 5.5 on Chrome "prompts for the optional download permission" on the first save. `docs/INSTALL.md:29` covers "Allow User Scripts" but not that prompt. Three paid bookmark tools sell PDF export, while Aviary's standalone snapshot already prints cleanly (`src/features/export/document-page.ts:277`, a print stylesheet that keeps posts whole and prints link targets) and nothing tells readers they can save it as PDF.
-  Touches: `README.md:164`, `docs/FAQ.md` (which client a reader has and why it can change, and saving a snapshot as PDF through the browser's print dialog), `docs/INSTALL.md`.
-  Acceptance: Docs only, no test. The humanizer pass runs over the changed paragraphs.
-  Complexity: S
-
 - [ ] P2 — F513: A repeatable live probe for both clients
   Why: The `F497` and `F498` checks need the rebuilt client, which the maintainer's account doesn't get now, and every research pass writes its probe from scratch.
   Evidence: Control Panel's `script.js` (branch `v5`) sends its `/i/xweb` link to `/i/oauth2/authorize`, which loads the rebuilt client for that tab and then moves within the page to `/home`. Its v4.99.10 notes say "it goes away if you refresh or close the tab". This pass's probes were throwaway scripts run against a copied browser profile.

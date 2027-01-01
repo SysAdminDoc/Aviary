@@ -102,6 +102,17 @@ hosts. Review the generated userscript metadata before installing it.
    severity, timestamps, operation codes, and detail-key names, not URLs, filenames, provider or
    exception text, cookies, auth headers, or API keys.
 
+## Which version of X's website do I have, and why did it change?
+
+X runs two web apps side by side, the older one and a rebuilt one it started rolling out on
+December 16, 2026. It picks one per account and moves accounts in both directions, so yours can
+switch without you changing anything. Pages you see signed out currently get the rebuilt one.
+
+Aviary works on both. To see which one a tab has, open **More tools → Privacy & diagnostics →
+Selector health**. The **X client** row says **Newer web client** or **Older web client**. Copied
+diagnostics name it too, for the report and for each saved warning, so if something breaks on only
+one of them, the report already says which.
+
 ## Why are there no keyboard shortcuts?
 
 Aviary intentionally has no global hotkeys. Every command is reachable through a visible button,
@@ -214,6 +225,11 @@ entry says it was captured. Enable **Include media files** when you want the exp
 to fetch bounded media bodies into the package; failures remain retryable references in
 `manifest.json`. Extract the ZIP and open `viewer.html` for local search, sorting, thread grouping,
 and media-status filtering. Aviary does not silently fetch X when an exported file is opened.
+
+Want a PDF? Use **Export standalone HTML snapshot**, open the file in your browser and print it,
+then pick **Save as PDF** as the printer. The snapshot prints on a white background and tries not
+to split a post across two pages. Each post's **View on X** link prints with its full address, so
+the paper copy still points back to the original.
 
 ## What's the difference between WARC and WACZ?
 

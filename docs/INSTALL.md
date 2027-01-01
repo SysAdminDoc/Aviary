@@ -34,6 +34,9 @@ below. Aviary isn't listed in a browser extension store.
    copy the link, open Tampermonkey's **Dashboard**, go to **Utilities**, paste it under
    **Import from URL** and choose **Install**.
 4. Review and confirm the install prompt.
+5. The first time you save a photo or video with Tampermonkey 5.5 or later on Chrome, Tampermonkey
+   asks for its optional download permission. Allow it so the save goes through Tampermonkey's
+   downloader.
 
 The userscript declares only the grants it uses:
 
