@@ -2,6 +2,7 @@ import type { FeatureModule } from "../registry.ts";
 import { COUNT_METRICS, type AviarySettings } from "../../platform/settings.ts";
 import { conversationPosts, focalPostIndex } from "../../platform/conversation.ts";
 import { detectPageColorMode, LIGHT_PAGE_VARS, THEME_PALETTE_VARS } from "../../platform/theme-palettes.ts";
+import { clearHostPalette, syncHostPalette } from "./host-palette.ts";
 
 const STYLE_ID = "av-theme-foundation";
 const ACTIVE_NAV_ATTRIBUTE = "data-av-active-route";
@@ -111,6 +112,8 @@ export const themeFeature: FeatureModule = {
       !addedNodesAffectChrome(addedNodes)
     ) {
       const theme = ctx.settings.appearance.theme;
+      // X adds rules to its sheet as new kinds of component mount; the mapping follows them.
+      syncHostPalette(theme !== "off");
       if (theme !== "off") {
         const rolesChanged =
           document.documentElement.dataset.avSurface === "conversation"
@@ -151,6 +154,7 @@ export const themeFeature: FeatureModule = {
     syncWideStructure(false);
     syncMediaStructure(false);
     syncMediaResizeListener(false);
+    clearHostPalette();
     setColorScheme(document.documentElement, undefined);
     ctx.diagnostics.info("Theme foundation destroyed");
   }
@@ -186,6 +190,7 @@ export function applyTheme(settings: AviarySettings): void {
   syncWideStructure(settings.appearance.timelineWidth === "wide");
   syncMediaStructure(theme !== "off");
   syncMediaResizeListener(theme !== "off");
+  syncHostPalette(theme !== "off");
   root.classList.toggle("av-chirp", settings.appearance.restoreChirp);
   root.classList.toggle("av-dense", settings.appearance.denseMode);
   root.classList.toggle("av-hide-counts", settings.appearance.hideCounts);
@@ -895,11 +900,13 @@ html[data-av-theme] article[data-testid="tweet"] ${POST_ACTION_GROUP} > :not([da
   min-height: 36px;
 }
 
+/* Bounded, but on the same start edge as the text above it. Centred, a 760px row sat visibly
+   indented under left-aligned text on every wide post. */
 html[data-av-width="wide"] article[data-testid="tweet"] ${POST_ACTION_GROUP} {
   justify-content: space-between;
   width: min(100%, ${POST_ACTION_MAX_WIDTH_PX}px) !important;
   max-width: ${POST_ACTION_MAX_WIDTH_PX}px !important;
-  margin-inline: auto;
+  margin-inline: 0 auto;
 }
 
 /* Bound the frame that owns media geometry, not the absolutely positioned media child. Primary
@@ -925,7 +932,8 @@ html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}] {
     var(${MEDIA_VIEWPORT_MAX_PROPERTY})
   ) !important;
   max-block-size: ${MEDIA_MAX_VIEWPORT_HEIGHT_PERCENT}vh !important;
-  margin-inline: auto !important;
+  /* Start edge, like the text: a portrait frame centred in a wide lane floated away from its post. */
+  margin-inline: 0 auto !important;
 }
 
 html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}] [data-testid="tweetPhoto"],
@@ -993,14 +1001,22 @@ html[data-av-width="wide"] article[data-testid="tweet"] [data-testid="tweetText"
 
 html[data-av-theme][data-av-surface="conversation"] [data-testid^="tweetTextarea_"] {
   min-height: 40px !important;
-  border-radius: 8px;
 }
 
-/* Noir is Aviary's authored premium desktop skin. The root owns the canvas so it covers every
-   route and scroll depth without exposing a second base colour. */
+/* Noir is Aviary's authored premium desktop skin. One canvas colour runs under navigation, the
+   reading column and X's own surfaces (host-palette.ts maps those onto it), so regions are told
+   apart by their dividers rather than by near-identical blacks that never quite matched. */
 html.av-theme-noir {
+  --av-focus-ring: color-mix(in srgb, var(--av-accent) 82%, white);
   background-color: var(--av-bg);
   scrollbar-color: color-mix(in srgb, var(--av-muted) 46%, transparent) var(--av-bg);
+}
+
+/* X's navigation scrolls once Aviary's launcher joins it on a short window. A thin scrollbar on a
+   clear track says so without a grey slab down the side of the menu. */
+html[data-av-theme] header[role="banner"] div {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--av-muted) 36%, transparent) transparent;
 }
 
 html.av-theme-noir body {
@@ -1015,12 +1031,12 @@ html.av-theme-noir [data-testid="app-shell"] {
 
 html.av-theme-noir header[role="banner"] > div > div:has([data-testid="AppTabBar_Home_Link"]) {
   border-inline-end: 1px solid color-mix(in srgb, var(--av-border) 66%, transparent);
-  background: rgb(8, 11, 16);
+  background: var(--av-bg);
 }
 
 html.av-theme-noir nav:has([data-testid="AppTabBar_Home_Link"]) {
   border-color: color-mix(in srgb, var(--av-border) 72%, transparent);
-  background: rgb(8, 11, 16);
+  background: var(--av-bg);
   box-shadow: none;
 }
 
@@ -1060,7 +1076,7 @@ html[dir="rtl"].av-theme-noir nav:has([data-testid="AppTabBar_Home_Link"])
 
 html.av-theme-noir nav:has([data-testid="AppTabBar_Home_Link"])
   [data-av-nav-item]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--av-accent) 80%, white);
+  outline: 2px solid var(--av-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1083,19 +1099,21 @@ html.av-theme-noir [data-testid="tweetButtonInline"]:hover {
 
 html.av-theme-noir [data-testid="SideNav_AccountSwitcher_Button"] {
   border: 1px solid color-mix(in srgb, var(--av-border) 80%, transparent);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--av-surface);
 }
 
 html.av-theme-noir [data-testid="primaryColumn"] {
   border-color: color-mix(in srgb, var(--av-border) 74%, transparent);
-  background: rgb(8, 12, 17);
+  background: var(--av-bg);
   box-shadow: none;
 }
 
+/* Clear, so X's translucent sticky header (mapped onto the canvas) shows evenly behind every tab
+   and the timeline control beside them, instead of a painted strip that stopped short of it. */
 html.av-theme-noir [data-testid="primaryColumn"] [role="tablist"] {
   border-bottom: 1px solid color-mix(in srgb, var(--av-border) 66%, transparent);
-  background: rgb(8, 12, 17);
+  background: transparent;
 }
 
 html.av-theme-noir [data-testid="primaryColumn"] [role="tab"] {
@@ -1112,7 +1130,7 @@ html.av-theme-noir [data-testid="primaryColumn"] [role="tab"]:hover {
 }
 
 html.av-theme-noir [data-testid="primaryColumn"] [role="tab"]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--av-accent) 82%, white);
+  outline: 2px solid var(--av-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1123,6 +1141,7 @@ html.av-theme-noir [data-testid="primaryColumn"] [role="tab"][aria-selected="tru
 
 html.av-theme-noir [data-testid="primaryColumn"] [role="tab"][aria-selected="true"]
   > div > div > div:last-child:empty {
+  border-radius: 2px !important;
   background-color: var(--av-accent) !important;
 }
 
@@ -1171,7 +1190,7 @@ html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
 
 html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   :is(button, a):not(${OWN_POST_CONTROL}):focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--av-accent) 82%, white);
+  outline: 2px solid var(--av-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1188,18 +1207,16 @@ html.av-theme-noir article[data-testid="tweet"] ${POST_ACTION_GROUP}
   color: var(--av-accent);
 }
 
-html.av-theme-noir [data-testid="tweetPhoto"],
-html.av-theme-noir [data-testid="videoPlayer"],
-html.av-theme-noir [data-testid="videoComponent"] {
-  border: 1px solid color-mix(in srgb, var(--av-border) 68%, transparent);
-  border-radius: 10px;
-  background-color: var(--av-surface-raised);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
-}
+/* Media gets no border of its own. X already clips every photo and video in a bordered frame,
+   and a second 10px box inside that 8px clip drew a double edge, boxed each tile of a photo grid
+   separately and left a shadowed seam where the two radii disagreed. The frame's divider colour
+   comes from host-palette.ts like every other X edge. */
 
+/* The composer toolbar sits on the page, not in a box. A painted band here started at a different
+   edge from the text field above it and left a strip of X's old background between the two. */
 html.av-theme-noir [data-testid="toolBar"] {
   border-color: color-mix(in srgb, var(--av-border) 74%, transparent);
-  background: var(--av-surface);
+  background: transparent;
 }
 
 html.av-theme-noir [data-testid="toolBar"] button:not([data-testid="tweetButtonInline"]) {
@@ -1221,15 +1238,14 @@ html.av-theme-noir [data-testid="toolBar"] button:disabled:not([data-testid="twe
 }
 
 html.av-theme-noir [data-testid="toolBar"] button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--av-accent) 82%, white);
+  outline: 2px solid var(--av-focus-ring);
   outline-offset: 1px;
 }
 
+/* Text colour only. Both of these wrap the same one-line field; each one painted a translucent
+   box, the two stacked into a darker slab, and the placeholder sat flush against its edge. */
 html.av-theme-noir [data-testid="tweetTextarea_0RichTextInputContainer"],
 html.av-theme-noir [data-testid="tweetTextarea_0"] {
-  border-color: color-mix(in srgb, var(--av-border) 82%, transparent);
-  border-radius: 10px;
-  background-color: color-mix(in srgb, var(--av-surface-raised) 76%, transparent);
   color: var(--av-text);
 }
 
@@ -1243,7 +1259,7 @@ html.av-theme-noir [data-testid="sidebarColumn"] aside[role="complementary"],
 html.av-theme-noir [aria-label="Timeline: Trending now"] {
   border: 1px solid color-mix(in srgb, var(--av-border) 78%, transparent);
   border-radius: 10px;
-  background: rgba(11, 18, 27, 0.9);
+  background: var(--av-surface);
   box-shadow: none;
 }
 
@@ -1261,11 +1277,15 @@ html.av-theme-noir [data-testid="sidebarColumn"] [data-testid="UserCell"]:hover 
   background-color: color-mix(in srgb, var(--av-accent) 7%, transparent);
 }
 
-html.av-theme-noir form[role="search"]:has([data-testid="SearchBox_Search_Input"]) {
-  border: 1px solid color-mix(in srgb, var(--av-border) 82%, transparent);
-  border-radius: 10px;
-  background-color: rgba(14, 22, 32, 0.94);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+/* The search field. Older X wraps it in a search form; the signed-in client of January 2027
+   draws a bare rounded box three levels above the input's label, with no role to anchor on. */
+html.av-theme-noir form[role="search"]:has([data-testid="SearchBox_Search_Input"]),
+html.av-theme-noir div:has(> div > div > [data-testid="SearchBox_Search_Input_label"]) {
+  border: 1px solid color-mix(in srgb, var(--av-border) 82%, transparent) !important;
+  border-radius: 10px !important;
+  background-color: var(--av-surface) !important;
+  box-shadow: none;
+  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
 }
 
 html.av-theme-noir [data-testid="SearchBox_Search_Input"] {
@@ -1276,7 +1296,8 @@ html.av-theme-noir [data-testid="SearchBox_Search_Input"] {
 }
 
 html.av-theme-noir [data-testid="editProfileButton"],
-html.av-theme-noir button[data-testid$="-unfollow"] {
+html.av-theme-noir button[data-testid$="-unfollow"],
+html.av-theme-noir [data-av-profile-header] a[href="/i/premium_sign_up"] {
   min-height: 36px;
   padding-inline: 14px;
   border: 1px solid color-mix(in srgb, var(--av-border) 92%, transparent) !important;
@@ -1294,8 +1315,9 @@ html.av-theme-noir [data-av-profile-header]
   box-shadow: none !important;
 }
 
-html.av-theme-noir button[data-testid$="-follow"],
-html.av-theme-noir [data-av-profile-header] a[href="/i/premium_sign_up"] {
+/* Follow is the profile's one filled button. X's verification upsell used to share this accent
+   fill, which made Aviary the thing shouting about a subscription; it now matches Edit profile. */
+html.av-theme-noir button[data-testid$="-follow"] {
   min-height: 36px;
   padding-inline: 14px;
   border: 1px solid transparent !important;
@@ -1316,26 +1338,27 @@ html.av-theme-noir [data-testid="editProfileButton"]:focus-visible,
 html.av-theme-noir button[data-testid$="-follow"]:focus-visible,
 html.av-theme-noir button[data-testid$="-unfollow"]:focus-visible,
 html.av-theme-noir [data-av-profile-header] a[href="/i/premium_sign_up"]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--av-accent) 82%, white);
+  outline: 2px solid var(--av-focus-ring);
   outline-offset: 2px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   html.av-theme-noir [data-testid="editProfileButton"]:hover,
-  html.av-theme-noir button[data-testid$="-unfollow"]:hover {
+  html.av-theme-noir button[data-testid$="-unfollow"]:hover,
+  html.av-theme-noir [data-av-profile-header] a[href="/i/premium_sign_up"]:hover {
     border-color: color-mix(in srgb, var(--av-accent) 58%, var(--av-border)) !important;
     background: color-mix(in srgb, var(--av-accent) 8%, var(--av-surface-raised)) !important;
   }
 
-  html.av-theme-noir button[data-testid$="-follow"]:hover,
-  html.av-theme-noir [data-av-profile-header] a[href="/i/premium_sign_up"]:hover {
+  html.av-theme-noir button[data-testid$="-follow"]:hover {
     background: color-mix(in srgb, var(--av-accent) 88%, white) !important;
   }
 }
 
-html.av-theme-noir form[role="search"]:has([data-testid="SearchBox_Search_Input"]):focus-within {
-  border-color: color-mix(in srgb, var(--av-accent) 72%, transparent);
-  box-shadow: 0 0 0 3px rgba(92, 211, 255, 0.12);
+html.av-theme-noir form[role="search"]:has([data-testid="SearchBox_Search_Input"]):focus-within,
+html.av-theme-noir div:has(> div > div > [data-testid="SearchBox_Search_Input_label"]):focus-within {
+  border-color: color-mix(in srgb, var(--av-accent) 72%, transparent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--av-accent) 16%, transparent);
   outline: none;
 }
 

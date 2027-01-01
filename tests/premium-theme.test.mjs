@@ -159,8 +159,8 @@ test("Noir gives the desktop shell a premium dark treatment and turns fully off"
     assert.equal(noir.primaryShadow, "none", "the reading column must not float over the canvas");
     assert.equal(noir.articleBackground, "none", "posts belong to one continuous stream");
     assert.equal(noir.articleRadius, "0px");
-    assert.equal(noir.mediaBorder, "1px");
-    assert.notEqual(noir.mediaShadow, "none");
+    assert.equal(noir.mediaBorder, "0px", "X's media frame already draws the edge, so a Noir border doubled it");
+    assert.equal(noir.mediaShadow, "none");
     assert.equal(noir.sidebarBackground, "none");
     assert.equal(noir.sidebarRadius, "10px");
     assert.equal(noir.currentNewsBackground, "none");

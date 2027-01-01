@@ -397,6 +397,18 @@ async function measureShadowed(browser, themeBundle, theme, route, forcedColors)
       style.textContent = globalThis.__theme.THEME_CSS;
       document.head.append(style);
       globalThis.__theme.applyTheme(settings);
+      // The generated documents have no navigation rail, and noir's active-item rail is an inset
+      // shadow, the one shadow-only state left once media stopped carrying a shadow of its own.
+      // Added after applyTheme so the route sync can't unmark it on a file:// origin.
+      const nav = document.createElement("nav");
+      const link = document.createElement("a");
+      link.setAttribute("data-testid", "AppTabBar_Home_Link");
+      link.setAttribute("href", "/home");
+      link.setAttribute("aria-current", "page");
+      link.setAttribute("data-av-nav-item", "1");
+      link.textContent = "Home";
+      nav.append(link);
+      document.body.prepend(nav);
     }, themeSettings(theme));
 
     // Awaited here, not returned: `return promise` inside try/finally resolves after the finally
@@ -476,8 +488,8 @@ test("every element that spoke through a shadow or a gradient gets an edge inste
       );
     }
   }
-  // Not per palette: all eighteen shadow and gradient declarations are noir's, and five of the six
-  // palettes legitimately paint none. Across the sweep there has to be something to find, or every
+  // Not per palette: every shadow and gradient declaration is noir's, and five of the six palettes
+  // legitimately paint none. Across the sweep there has to be something to find, or every
   // empty list above means only that nothing was measured.
   assert.ok(
     totalShadowed > 0,
