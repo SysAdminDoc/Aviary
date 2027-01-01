@@ -109,13 +109,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: A unit test over the report builder with a saved DOM fixture shows only counts, booleans and Aviary's own strings in the output, never post text or handles. A step whose shell changed is marked in the report. The profile copy is gone after a run that throws.
   Complexity: M
 
-- [ ] P2 — F514: Hide Grok on the rebuilt client's per-post Grok buttons
-  Why: Hide Grok misses the Grok buttons X now puts on each post for accounts with the new UI.
-  Evidence: Stevo's AI Blocklist #397 (2026-12-30): on accounts with the new UI, a Grok icon sits in each post's action bar. X Dim Mode's source describes "a button in every post's header ("Explain this post")". Hide Grok's selectors (`src/features/layout/declutter.ts:533-541`) match the older client's `aria-label="Grok actions"` only. `[data-icon="icon-logo-grok"]` is already known to `src/features/layout/original-text.ts:117` and `src/platform/x-dom-adapter.ts:491`.
-  Touches: `src/features/layout/declutter.ts`, `tests/grok-declutter.test.mjs`, `tests/xweb-declutter.test.mjs`. X's own translate control uses the same icon and has to stay visible.
-  Acceptance: A rebuilt-client fixture with a header Grok button and an action-bar Grok button hides both when Hide Grok is on, keeps the translate control with the same icon, and leaves both alone when it's off. The older-client fixtures don't change. Live check owed, signed in on the rebuilt client (the `F513` rebuilt-client mode, or a test account X has on it).
-  Complexity: S
-
 - [ ] P2 — F515: Hide the returning Grok Bot offer
   Why: X brought back its Grok Bot upsell on the older client, as a sidebar box and as cells inside the timeline, and Aviary's upsell rule misses both.
   Evidence: Stevo's AI Blocklist `9910eaf` (2026-12-31) hides a sidebar `aside` linking to `/i/premium_sign_up?referring_page=grok-bot-offer` and timeline `inlinePrompt` cells linking to grok.com, x.ai or the same offer. `HOUSE_PROMO_SELECTOR` (`src/features/privacy/ad-protection.ts:20-26`) matches the upsell only as a `section`, which an `aside` isn't, and nothing in `src` matches `inlinePrompt`.

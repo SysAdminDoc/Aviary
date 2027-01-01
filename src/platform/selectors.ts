@@ -84,6 +84,14 @@ export const SELECTOR_COMPARISON: readonly SelectorComparison[] = [
   }
 ];
 
+/**
+ * A Grok button on a post: the rebuilt client's header "Explain this post" and action-bar Grok
+ * controls hold X's Grok icon. X's translate control uses the same icon but leaves it loose beside
+ * the button, so a control that holds the icon is always Grok's own.
+ */
+export const POST_GROK_BUTTON_SELECTOR =
+  'article :is(button, [role="button"]):has([data-icon="icon-logo-grok"], [data-icon^="icon-grok"])';
+
 export interface SurfaceSelector {
   surface: string;
   stable: string;
@@ -196,8 +204,7 @@ export const SURFACE_SELECTORS: SurfaceSelector[] = [
   },
   {
     surface: "Grok",
-    stable:
-      '[data-testid="GrokDrawer"], [data-testid="grokImgGen"], a[href="/i/grok"], button[aria-label="Grok actions"]',
+    stable: `[data-testid="GrokDrawer"], [data-testid="grokImgGen"], a[href="/i/grok"], button[aria-label="Grok actions"], ${POST_GROK_BUTTON_SELECTOR}`,
     fallback: 'div[id*="grok" i]',
     churnRisk: "High",
     note: "Drawer, navigation, image-generation, and per-post Grok surfaces change frequently; isolate all tweaks.",

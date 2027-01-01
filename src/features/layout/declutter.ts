@@ -1,6 +1,7 @@
 import { ft } from "../core/feature-i18n.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { collectArticles, readTweetId } from "../../platform/article-dom.ts";
+import { POST_GROK_BUTTON_SELECTOR } from "../../platform/selectors.ts";
 import { HOVER_CARD_SELECTOR, postOf } from "../../platform/x-dom-adapter.ts";
 import { UI_FONT_STACK } from "../../platform/ui-font.ts";
 
@@ -539,7 +540,8 @@ html.av-hide-grok [data-testid="grokImgGen"],
 html.av-hide-grok [data-testid="sidebarColumn"] aside[role="complementary"]:has(a[href*="grok.com/"]),
 html.av-hide-grok [data-testid="sidebarColumn"] section:has(a[href*="grok.com/"]),
 html.av-hide-grok a[href="/i/grok"],
-html.av-hide-grok button[aria-label="Grok actions"] {
+html.av-hide-grok button[aria-label="Grok actions"],
+html.av-hide-grok ${POST_GROK_BUTTON_SELECTOR} {
   display: none !important;
 }
 

@@ -111,6 +111,50 @@ test("Hide Grok covers current navigation and per-post actions without hiding ne
   });
 });
 
+test("Hide Grok hides the rebuilt client's per-post Grok buttons and keeps X's translate control", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.innerHTML = `
+      <div data-app-frame="">
+        <div role="article" data-href="/northline/status/1">
+          <article>
+            <header>
+              <a href="/northline">Northline</a>
+              <button id="explain" type="button" aria-label="Explain this post"><svg data-icon="icon-logo-grok"></svg></button>
+            </header>
+            <div id="translate-row">
+              <span id="translate-icon"><svg data-icon="icon-logo-grok" aria-hidden="true"></svg></span>
+              <button id="translate" type="button">Show translation</button>
+            </div>
+            <div dir="auto" lang="de"><span>Guten Morgen</span></div>
+            <div role="group">
+              <div data-engagement-action="like"><button id="like" type="button">1</button></div>
+              <div role="button" id="bar-grok" tabindex="0"><span><svg data-icon="icon-grok-sparkle"></svg></span></div>
+            </div>
+          </article>
+        </div>
+      </div>`;
+    const ids = ["explain", "bar-grok", "translate", "translate-icon", "like"];
+    const shown = () => ids.map((id) => getComputedStyle(document.getElementById(id)).display !== "none");
+    const context = {
+      settings: { layout: { hideGrok: true, hideRightSidebar: false, hideTrends: false, hideNavItems: [], writerMode: false } },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    const feature = AviaryGrok.layoutDeclutterFeature;
+    feature.init(context);
+    const on = shown();
+    const health = AviaryGrok.getSelectorHealth(document).find((item) => item.surface === "Grok");
+    context.settings.layout.hideGrok = false;
+    feature.apply(context, document);
+    const off = shown();
+    await feature.destroy(context);
+    return { on, off, stable: health.stableCount };
+  });
+
+  assert.deepEqual(result.on, [false, false, true, true, true], "explain, bar Grok, translate, its icon, like");
+  assert.deepEqual(result.off, [true, true, true, true, true]);
+  assert.equal(result.stable, 2, "selector health counts both per-post Grok buttons");
+});
+
 /**
  * Hover-only surfaces, suppressed without touching anything a click or a screen reader uses.
  *
