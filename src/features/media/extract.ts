@@ -5,6 +5,7 @@ import { handleFromProfileHref } from "../../platform/handles.ts";
 import { readInlineDisplayRaw } from "../../platform/inline-text.ts";
 import { POST_TIME_SELECTOR, postStatusId, snowflakeTime } from "../../platform/x-dom-adapter.ts";
 import {
+  VIDEO_CONTAINER_SELECTOR,
   extractVideo,
   videoContainers,
   type ExtractedVideo,
@@ -156,6 +157,9 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
   for (const img of Array.from(
     article.querySelectorAll<HTMLImageElement>('[data-testid="tweetPhoto"] img')
   )) {
+    // X's signed-in page wraps a video in tweetPhoto too. An image in that tile belongs to the
+    // player (its poster or an overlay), which the video's own Thumbnail control already saves.
+    if (img.closest('[data-testid="tweetPhoto"]')?.querySelector(VIDEO_CONTAINER_SELECTOR)) continue;
     const normalized = normalizeImageUrl(img.src, imageOptions);
     if (normalized) {
       const resolved = ownerOf(article, img, own, postDate);

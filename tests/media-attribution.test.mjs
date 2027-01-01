@@ -395,3 +395,32 @@ test("a photo's description is kept with its record and its save, and X's stand-
   assert.deepEqual(observed.described, [null, "A chart of the harbor"]);
   assert.deepEqual(observed.remembered, ["A chart of the harbor", null]);
 });
+
+/** X's signed-in page wraps a video in `tweetPhoto`, with an image inside the player. */
+const VIDEO_IN_PHOTO_TILE_FIXTURE = `
+<article data-testid="tweet">
+  <div data-testid="User-Name"><a href="/outer"><span>@outer</span></a></div>
+  <a href="/outer/status/1900000000000002"><time datetime="2026-08-18T10:00:00.000Z">now</time></a>
+  <div data-testid="tweetPhoto">
+    <div data-testid="videoPlayer">
+      <div data-testid="videoComponent">
+        <video poster="https://pbs.twimg.com/amplify_video_thumb/1900000000000002/img/AviaryVideoPostPoster.jpg"></video>
+        <img src="https://pbs.twimg.com/media/AviaryVideoPostOverlay?format=jpg&name=small" alt="">
+      </div>
+    </div>
+  </div>
+  <div data-testid="tweetPhoto">
+    <img src="https://pbs.twimg.com/media/AviaryFixturePhoto?format=jpg&name=small" alt="">
+  </div>
+</article>`;
+
+test("an image inside a video tile is not offered as a photo of its own", async () => {
+  const kinds = await page.evaluate((fixture) => {
+    document.body.innerHTML = fixture;
+    const tweet = AviaryAttribution.extractTweet(document.querySelector('article[data-testid="tweet"]'));
+    return tweet.media
+      .filter((media) => media.kind === "photo")
+      .map((media) => media.image.url.includes("AviaryFixturePhoto"));
+  }, VIDEO_IN_PHOTO_TILE_FIXTURE);
+  assert.deepEqual(kinds, [true], "only the real photo tile is a photo");
+});

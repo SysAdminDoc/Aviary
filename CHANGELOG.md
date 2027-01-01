@@ -6,6 +6,7 @@
 
 - **Videos and photos show again when you're signed in.** On the page X serves to signed-in accounts, Aviary's media sizing shrank the box around a post's video or photo to a few pixels, so the post showed its text and buttons with no media. The box now keeps the full post width, still capped at 1,040 px and 72% of the window's height.
 - **No more empty strips above the video on an opened post.** Noir's gap above a post's media landed on every nested box of the signed-in page's player, so two or three blank bars sat across the top of the video. The gap now goes once, above the media.
+- **A video on the signed-in page no longer gets a stray Download image button.** X's signed-in page wraps a video in the same box as a photo, so an image inside the player was offered as a photo of its own, next to the Video and Thumbnail buttons. Only real photos get that button now, and the post's Download action leaves the stray image out too.
 
 ## 1.56.0 (2027-01-01)
 
