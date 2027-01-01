@@ -598,8 +598,15 @@ It can remove bookmarks and likes, undo reposts, then delete replies and posts.
 - An unchanged action is retried. Two consecutive failures start a 30-second recovery wait, reload
   the current X page, and continue. Later waits grow gradually. Five unsuccessful recovery reloads
   block the run for review instead of skipping the item.
-- X login and anti-abuse challenges block the run. Missing delete controls are skipped rather than
-  guessed.
+- X login and anti-abuse challenges block the run, and so do an identity check that only works in
+  the X app and X's lost-connection notice, each with its own message. Missing delete controls are
+  skipped rather than guessed.
+- Cloudflare's rate-limit page (error 1015) gets its own back-off: 30 seconds, doubling up to 5
+  minutes, a reload after each wait, and a stop after five. Those reloads don't count toward the
+  five recovery reloads above.
+- When the browser reports no network, the run waits and reloads the page once you're back online.
+  That wait doesn't count as a failure or a recovery reload, and archived posts aren't marked failed
+  while the connection is down.
 - Deletion recognizes X's confirmation control, known localized delete labels, or X's danger-red
   menu treatment. If none is present, the menu closes and nothing is deleted.
 - The resumable job keeps bounded status ids while it is active. It never stores post text. Status

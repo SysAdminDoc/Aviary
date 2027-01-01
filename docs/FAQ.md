@@ -359,8 +359,9 @@ fresh empty pass, and repeats that verification when X exposes an item the first
 missed.
 
 The signed-in handle is checked throughout the pass. Cleanup stops if the account changes, if X
-shows a login or anti-abuse challenge, or if repeated page reloads cannot recover an unchanged
-action. A temporary failure is retried. After two consecutive failures, Aviary waits 30 seconds,
+shows a login or anti-abuse challenge or an identity check that only works in its app, or if
+repeated page reloads cannot recover an unchanged action. If your connection drops, it waits and
+picks up again once you're back online. A temporary failure is retried. After two consecutive failures, Aviary waits 30 seconds,
 reloads the current X page, and continues. Later recovery waits grow if X still does not accept the
 action. You can also set a batch limit, pause, resume or stop. Deleted posts and replies cannot be
 restored.

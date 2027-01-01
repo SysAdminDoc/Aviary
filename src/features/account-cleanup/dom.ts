@@ -294,19 +294,46 @@ export function visibleAccountCleanupStatusIds(documentObject: Document = docume
   return ids;
 }
 
-export type AccountCleanupBlockReason = "challenge_detected" | "rate_limited" | "account_locked";
+export type AccountCleanupBlockReason =
+  | "challenge_detected"
+  | "rate_limited"
+  | "account_locked"
+  | "identity_check"
+  | "edge_rate_limited"
+  | "connection_lost";
 
-const CHALLENGE_PATH_RE = /\/i\/flow\/(?:login|signup|challenge|consent_flow|verify)/i;
+/** Every `/i/flow/` page is one of X's sign-in, signup or challenge flows, never a list to clean. */
+const CHALLENGE_PATH_RE = /^\/i\/flow\//i;
 const LOCKED_PATH_RE = /^\/account\/(?:access|suspended|locked)(?:\/|$)/i;
+/** Cloudflare's error page, which X's edge serves in place of the app. Same markup in every language. */
+const EDGE_ERROR_PAGE_SELECTOR = "#cf-error-details, #cf-wrapper, .cf-error-code";
+/** Cloudflare's "You are being rate limited" code, for an address that sent too many requests. */
+const EDGE_RATE_LIMIT_CODE_RE = /\b1015\b/;
+// The wording checks below are English and run last: paths, frames and Cloudflare's code come
+// first because X localizes its notices. The identity check is listed before the lock wording
+// because "confirm it's you" appears in both.
+const IDENTITY_CHECK_RE =
+  /identity check|verify your identity|confirm your identity|only works in the X app/i;
 const ACCOUNT_LOCKED_RE =
   /your account (?:is|has been) (?:locked|suspended)|account suspended|temporarily restricted|unusual (?:login )?activity|confirm (?:it's|that you are) you|authenticate your account/i;
 const RATE_LIMIT_WALL_RE =
   /rate limit exceeded|too many requests|try again (?:later|in a few minutes)|something went wrong\.?\s*try reloading/i;
+const CONNECTION_LOST_RE =
+  /lost your connection|you(?:'|’)re offline|you are offline|no internet connection|check your (?:internet |network )?connection/i;
+
+function classifyNoticeText(text: string): AccountCleanupBlockReason | null {
+  if (IDENTITY_CHECK_RE.test(text)) return "identity_check";
+  if (ACCOUNT_LOCKED_RE.test(text)) return "account_locked";
+  if (CONNECTION_LOST_RE.test(text)) return "connection_lost";
+  if (RATE_LIMIT_WALL_RE.test(text)) return "rate_limited";
+  return null;
+}
 
 /**
- * Classifies X's login/captcha challenges, account locks, and rate-limit error walls so cleanup
- * stops with a distinct blocked reason instead of misreporting an empty timeline. Never inspects
- * text inside tweet articles so user posts cannot spoof a blocking wall.
+ * Classifies X's login/captcha challenges, identity checks, account locks, rate-limit walls, its
+ * edge's Cloudflare error page and its lost-connection notice so cleanup stops with a distinct
+ * blocked reason instead of misreporting an empty timeline. Never inspects text inside tweet
+ * articles so user posts cannot spoof a blocking wall.
  */
 export function classifyAccountCleanupBlock(
   documentObject: Document = document,
@@ -316,6 +343,12 @@ export function classifyAccountCleanupBlock(
   if (CHALLENGE_PATH_RE.test(pathname)) return "challenge_detected";
   if (LOCKED_PATH_RE.test(pathname)) return "account_locked";
   if (!documentObject || typeof documentObject.querySelector !== "function") return null;
+
+  const edgePage = documentObject.querySelector(EDGE_ERROR_PAGE_SELECTOR);
+  if (edgePage) {
+    const code = documentObject.querySelector(".cf-error-code")?.textContent ?? edgePage.textContent ?? "";
+    return EDGE_RATE_LIMIT_CODE_RE.test(code) ? "edge_rate_limited" : "rate_limited";
+  }
 
   if (
     documentObject.querySelector('[data-testid="captcha"]') ||
@@ -327,24 +360,73 @@ export function classifyAccountCleanupBlock(
     return "challenge_detected";
   }
 
+  // A dialog can hold a post being quoted or replied to, so only the identity check, which has no
+  // other way to show up, is read from one.
+  for (const dialog of Array.from(documentObject.querySelectorAll?.('[role="dialog"], [aria-modal="true"]') ?? [])) {
+    if (dialog.closest('article[data-testid="tweet"]')) continue;
+    if (IDENTITY_CHECK_RE.test(textOutsidePosts(dialog))) return "identity_check";
+  }
+
   // Explicit error/toast surfaces outside any post article can report rate limits or locks even
   // while previously rendered tweets remain in the DOM.
   for (const selector of ['[data-testid="error-detail"]', '[data-testid="toast"]']) {
     const surface = documentObject.querySelector(selector);
     if (!surface || surface.closest('article[data-testid="tweet"]')) continue;
-    const text = surface.textContent ?? "";
-    if (ACCOUNT_LOCKED_RE.test(text)) return "account_locked";
-    if (RATE_LIMIT_WALL_RE.test(text)) return "rate_limited";
+    const reason = classifyNoticeText(surface.textContent ?? "");
+    if (reason) return reason;
   }
 
   const primary = documentObject.querySelector('[data-testid="primaryColumn"]');
   if (primary && !primary.querySelector('article[data-testid="tweet"]')) {
-    const text = primaryTextExcludingProfileIdentity(primary);
-    if (ACCOUNT_LOCKED_RE.test(text)) return "account_locked";
-    if (RATE_LIMIT_WALL_RE.test(text)) return "rate_limited";
+    const reason = classifyNoticeText(primaryTextExcludingProfileIdentity(primary));
+    if (reason) return reason;
   }
 
   return null;
+}
+
+function textOutsidePosts(element: Element): string {
+  if (!element.querySelector?.('article[data-testid="tweet"]')) return element.textContent ?? "";
+  const copy = element.cloneNode(true) as Element;
+  for (const post of Array.from(copy.querySelectorAll('article[data-testid="tweet"]'))) post.remove();
+  return copy.textContent ?? "";
+}
+
+/**
+ * The browser's own word that the device has no network. It stays true behind a router that has
+ * lost its uplink, which is why X's notice is read by the classifier as well.
+ */
+export function isAccountCleanupOffline(windowObject: Pick<Window, "navigator"> | null | undefined = globalThis.window): boolean {
+  return windowObject?.navigator?.onLine === false;
+}
+
+/**
+ * Resolves on the window's `online` event or after `timeoutMs`, whichever comes first, so a
+ * caller can recheck the connection without missing an event that fired between checks.
+ */
+export function waitForAccountCleanupOnline(
+  windowObject: Pick<Window, "addEventListener" | "removeEventListener"> | null | undefined,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const finish = (error?: DOMException): void => {
+      globalThis.clearTimeout(timer);
+      windowObject?.removeEventListener?.("online", onOnline);
+      signal?.removeEventListener("abort", onAbort);
+      if (error) reject(error);
+      else resolve();
+    };
+    const onOnline = (): void => finish();
+    const onAbort = (): void => finish(abortError());
+    const timer = globalThis.setTimeout(onOnline, timeoutMs);
+    windowObject?.addEventListener?.("online", onOnline);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export function isAccountCleanupChallengePresent(

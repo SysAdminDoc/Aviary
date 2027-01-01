@@ -126,6 +126,12 @@ export const ACCOUNT_CLEANUP_TIMING = {
   recoveryPauseMaxMs: 300_000,
   failureBackoffBaseMs: 4_000,
   failureBackoffMaxMs: 90_000,
+  /** Reloads after X's edge serves Cloudflare's 1015 page, counted apart from page recovery. */
+  maxEdgeRetryAttempts: 5,
+  edgeBackoffBaseMs: 30_000,
+  edgeBackoffMaxMs: 300_000,
+  /** How often a run waiting for the network rechecks when no `online` event arrives. */
+  offlinePollMs: 5_000,
   leaseMs: 30_000,
   leaseRenewMs: 10_000
 } as const;
@@ -184,6 +190,8 @@ export interface AccountCleanupRun {
   failures: Record<string, number>;
   pageRecoveryAttempts: number;
   categoryVerificationPasses: number;
+  /** Reloads spent waiting out X's edge rate limit since X last loaded. */
+  edgeRetryAttempts: number;
   likeRateWindowStartedAt: number | null;
   likeRateWindowActions: number;
   actionsThisSession: number;
@@ -519,6 +527,12 @@ export function normalizeAccountCleanupRun(value: unknown): AccountCleanupRun | 
       ACCOUNT_CLEANUP_TIMING.requiredEmptyVerificationPasses,
       0
     ),
+    edgeRetryAttempts: clampInteger(
+      source.edgeRetryAttempts,
+      0,
+      ACCOUNT_CLEANUP_TIMING.maxEdgeRetryAttempts,
+      0
+    ),
     likeRateWindowStartedAt: source.likeRateWindowStartedAt === null
       ? null
       : finiteNumber(source.likeRateWindowStartedAt, null),
@@ -591,6 +605,7 @@ export function createAccountCleanupRun(input: {
     failures: {},
     pageRecoveryAttempts: 0,
     categoryVerificationPasses: 0,
+    edgeRetryAttempts: 0,
     likeRateWindowStartedAt: null,
     likeRateWindowActions: 0,
     actionsThisSession: 0,
@@ -654,6 +669,7 @@ export function clearAccountCleanupTransientState(run: AccountCleanupRun): void 
   run.failures = {};
   run.pageRecoveryAttempts = 0;
   run.categoryVerificationPasses = 0;
+  run.edgeRetryAttempts = 0;
   run.likeRateWindowStartedAt = null;
   run.likeRateWindowActions = 0;
   run.navigatedCategory = null;

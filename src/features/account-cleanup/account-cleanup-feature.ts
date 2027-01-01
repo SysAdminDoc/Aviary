@@ -251,6 +251,12 @@ function commandFailureMessage(reason: string | undefined | null): AccountCleanu
       return cleanupCopy("X rate-limited or blocked this page from loading. Wait a few minutes, then resume.");
     case "account_locked":
       return cleanupCopy("X locked or restricted this part of your account. Resolve the notice on X, then resume.");
+    case "identity_check":
+      return cleanupCopy("X wants to check your identity, and that check only works in the X app. Finish it there, then resume.");
+    case "edge_rate_limited":
+      return cleanupCopy("X's servers kept limiting requests from your connection. Wait at least 15 minutes, then resume.");
+    case "connection_lost":
+      return cleanupCopy("X couldn't reach its servers. Check your connection, then resume.");
     case "login_required":
       return cleanupCopy("Sign in to X before running.");
     case "no_categories":

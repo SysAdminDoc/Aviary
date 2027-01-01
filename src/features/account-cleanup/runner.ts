@@ -35,6 +35,7 @@ import {
   findAccountCleanupTargets,
   findStatusPageDeleteTarget,
   isAccountCleanupChallengePresent,
+  isAccountCleanupOffline,
   isStatusPageMissing,
   performAccountCleanupTarget,
   readAccountCleanupTargetMetrics,
@@ -42,6 +43,7 @@ import {
   readProfilePostCount,
   scrollAccountCleanupForMore,
   shouldKeepAccountCleanupTarget,
+  waitForAccountCleanupOnline,
   waitForAccountCleanupValue,
   type AccountCleanupActionOutcome,
   type AccountCleanupTarget
@@ -66,6 +68,8 @@ export interface AccountCleanupRunnerDependencies {
   scrollForMore: typeof scrollAccountCleanupForMore;
   isChallengePresent: typeof isAccountCleanupChallengePresent;
   classifyBlock: typeof classifyAccountCleanupBlock;
+  isOffline: typeof isAccountCleanupOffline;
+  waitForOnline: typeof waitForAccountCleanupOnline;
   sleep: typeof accountCleanupSleep;
   waitForValue: typeof waitForAccountCleanupValue;
   getActiveHandle: typeof readActiveAccountHandle;
@@ -302,6 +306,8 @@ export class AccountCleanupRunner {
       scrollForMore: scrollAccountCleanupForMore,
       isChallengePresent: isAccountCleanupChallengePresent,
       classifyBlock: classifyAccountCleanupBlock,
+      isOffline: isAccountCleanupOffline,
+      waitForOnline: waitForAccountCleanupOnline,
       sleep: accountCleanupSleep,
       waitForValue: waitForAccountCleanupValue,
       getActiveHandle: readActiveAccountHandle,
@@ -441,9 +447,14 @@ export class AccountCleanupRunner {
   async #runLoop(initialRun: AccountCleanupRun, signal: AbortSignal): Promise<void> {
     let run = initialRun;
     const initialWall = this.#detectBlockWall();
+    if (initialWall === "edge_rate_limited" && await this.#backOffFromEdge(run, signal)) return;
     if (initialWall) {
       await this.#blockRun(initialWall);
       return;
+    }
+    if (run.edgeRetryAttempts > 0) {
+      run.edgeRetryAttempts = 0;
+      await this.#save(run);
     }
     const activeHandle = await this.#dependencies.waitForValue(
       () => {
@@ -468,6 +479,10 @@ export class AccountCleanupRunner {
 
     while (run.stepIndex < run.plan.length) {
       throwIfAborted(signal);
+      if (await this.#waitWhileOffline(run, signal)) {
+        this.#reloadAfterReconnect(run);
+        return;
+      }
       const loopWall = this.#detectBlockWall();
       if (loopWall) {
         await this.#blockRun(loopWall);
@@ -592,6 +607,10 @@ export class AccountCleanupRunner {
     run: AccountCleanupRun,
     signal: AbortSignal
   ): Promise<"complete" | "blocked" | "navigating"> {
+    if (await this.#waitWhileOffline(run, signal)) {
+      this.#reloadAfterReconnect(run);
+      return "navigating";
+    }
     if (!accountCleanupRouteMatches("posts", run.account, this.#location.pathname)) {
       if (run.pinnedLookupNavigated) {
         await this.#blockRun("rate_limited");
@@ -649,6 +668,10 @@ export class AccountCleanupRunner {
 
     while (run.archiveIndex < run.archiveIds.length) {
       throwIfAborted(signal);
+      if (await this.#waitWhileOffline(run, signal)) {
+        this.#reloadAfterReconnect(run);
+        return "navigating";
+      }
       const blockWall = this.#detectBlockWall();
       if (blockWall) {
         await this.#blockRun(blockWall);
@@ -769,6 +792,8 @@ export class AccountCleanupRunner {
           await this.#blockRun(wallAfterProbe);
           return "blocked";
         }
+        // A page that couldn't load for want of a network says nothing about the post.
+        if (this.#dependencies.isOffline(this.#window)) continue;
         // Fail closed: a wait timeout (slow load, 429, or selector drift) is a failure to inspect,
         // never proof that the post was deleted.
         recordAccountCleanupArchiveOutcome(run, statusId, "failed");
@@ -847,6 +872,8 @@ export class AccountCleanupRunner {
               if (!refreshed) break;
               target = refreshed;
             }
+            // Retried once the network is back rather than recorded as a failure.
+            if (outcome.status === "failed" && this.#dependencies.isOffline(this.#window)) continue;
             let outcomeLabel: "deleted" | "skipped" | "failed";
             if (outcome.status === "success") {
               outcomeLabel = "deleted";
@@ -931,6 +958,10 @@ export class AccountCleanupRunner {
       scrollsSinceAction < ACCOUNT_CLEANUP_TIMING.maxScrollsWithoutAction
     ) {
       throwIfAborted(signal);
+      if (await this.#waitWhileOffline(run, signal)) {
+        this.#reloadAfterReconnect(run);
+        return "navigating";
+      }
       const blockWall = this.#detectBlockWall();
       if (blockWall) {
         await this.#blockRun(blockWall);
@@ -974,6 +1005,9 @@ export class AccountCleanupRunner {
         } else if (scrollResult.changed) {
           idleScrolls = 0;
           this.#emit("progress", run, cleanupCopy("X is still loading older {categoryLower}.", { categoryLower: category }));
+        } else if (this.#dependencies.isOffline(this.#window)) {
+          // Nothing loads without a network, which says nothing about whether the list is done.
+          continue;
         } else {
           idleScrolls += 1;
           this.#emit(
@@ -1064,6 +1098,7 @@ export class AccountCleanupRunner {
       }
       const handleBeforeAction = this.#dependencies.getActiveHandle(this.#document);
       if (!handleBeforeAction || !sameAccountCleanupHandle(handleBeforeAction, run.account)) continue;
+      if (this.#dependencies.isOffline(this.#window)) continue;
       run.phase = "acting";
       await this.#save(run);
       throwIfAborted(signal);
@@ -1162,6 +1197,8 @@ export class AccountCleanupRunner {
         continue;
       }
 
+      // An action the network dropped is retried once it's back, not counted toward page recovery.
+      if (outcome.status === "failed" && this.#dependencies.isOffline(this.#window)) continue;
       const failureKey = `${category}:${target.id}`;
       const attempts = (run.failures[failureKey] ?? 0) + 1;
       run.failures[failureKey] = attempts;
@@ -1184,6 +1221,10 @@ export class AccountCleanupRunner {
     if (wallBeforeEmpty) {
       await this.#blockRun(wallBeforeEmpty);
       return "blocked";
+    }
+    if (await this.#waitWhileOffline(run, signal)) {
+      this.#reloadAfterReconnect(run);
+      return "navigating";
     }
     if (
       run.settings.mode === "cleanup" &&
@@ -1295,6 +1336,7 @@ export class AccountCleanupRunner {
     await this.#dependencies.sleep(waitMs, signal);
     run.likeRateWindowStartedAt = null;
     run.likeRateWindowActions = 0;
+    await this.#waitWhileOffline(run, signal);
     run.phase = "recovering";
     await this.#save(run);
     throwIfAborted(signal);
@@ -1309,6 +1351,10 @@ export class AccountCleanupRunner {
     category: AccountCleanupCategory,
     signal: AbortSignal
   ): Promise<boolean> {
+    if (await this.#waitWhileOffline(run, signal)) {
+      this.#reloadAfterReconnect(run);
+      return true;
+    }
     if (run.pageRecoveryAttempts >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) return false;
     run.pageRecoveryAttempts += 1;
     run.phase = "recovery_wait";
@@ -1333,6 +1379,7 @@ export class AccountCleanupRunner {
       )
     );
     await this.#dependencies.sleep(waitMs, signal);
+    await this.#waitWhileOffline(run, signal);
     run.phase = "recovering";
     run.navigatedCategory = category;
     await this.#save(run);
@@ -1342,6 +1389,74 @@ export class AccountCleanupRunner {
       run,
       cleanupCopy("Reloading {category} now. Deletion continues automatically.", { category })
     );
+    this.#stopRenewal();
+    this.#location.assign(new URL(this.#location.pathname, this.#navigationOrigin()).href);
+    return true;
+  }
+
+  /**
+   * Holds the run while the browser reports no network, so a dropped connection spends neither
+   * page recovery nor the verification pass and never records a post as failed. Returns whether
+   * it waited. The browser's flag stays up behind a router that lost its uplink; X's own
+   * lost-connection notice is read by the classifier and stops the run instead.
+   */
+  async #waitWhileOffline(run: AccountCleanupRun, signal: AbortSignal): Promise<boolean> {
+    if (!this.#dependencies.isOffline(this.#window)) return false;
+    const phase = run.phase;
+    run.phase = "offline_wait";
+    await this.#save(run);
+    this.#emit(
+      "status",
+      run,
+      cleanupCopy("Your connection dropped. Cleanup waits and continues once you're back online.")
+    );
+    while (this.#dependencies.isOffline(this.#window)) {
+      await this.#dependencies.waitForOnline(this.#window, ACCOUNT_CLEANUP_TIMING.offlinePollMs, signal);
+    }
+    throwIfAborted(signal);
+    run.phase = phase;
+    await this.#save(run);
+    return true;
+  }
+
+  /** X doesn't refetch what failed while the network was down, so the page loads fresh. */
+  #reloadAfterReconnect(run: AccountCleanupRun): void {
+    this.#emit("navigation", run, cleanupCopy("Back online. Reloading the page so cleanup can continue."));
+    this.#stopRenewal();
+    this.#location.assign(new URL(this.#location.pathname, this.#navigationOrigin()).href);
+  }
+
+  /**
+   * X's edge answers an address that sent too many requests with Cloudflare's 1015 page, and
+   * waiting it out works. The run backs off from 30 seconds to 5 minutes and reloads, on a count
+   * of its own that leaves page recovery and the verification pass alone, then gives up.
+   */
+  async #backOffFromEdge(run: AccountCleanupRun, signal: AbortSignal): Promise<boolean> {
+    if (run.edgeRetryAttempts >= ACCOUNT_CLEANUP_TIMING.maxEdgeRetryAttempts) return false;
+    run.edgeRetryAttempts += 1;
+    run.phase = "edge_rate_limit_wait";
+    await this.#save(run);
+    const waitMs = exponentialBackoff(
+      run.edgeRetryAttempts,
+      ACCOUNT_CLEANUP_TIMING.edgeBackoffBaseMs,
+      ACCOUNT_CLEANUP_TIMING.edgeBackoffMaxMs
+    );
+    this.#emit(
+      "status",
+      run,
+      cleanupCopy(
+        "X's servers are limiting requests from your connection. Waiting {seconds} seconds before trying again ({attempt}/{max}).",
+        {
+          seconds: Math.ceil(waitMs / 1_000),
+          attempt: run.edgeRetryAttempts,
+          max: ACCOUNT_CLEANUP_TIMING.maxEdgeRetryAttempts
+        }
+      )
+    );
+    await this.#dependencies.sleep(waitMs, signal);
+    run.phase = "recovering";
+    await this.#save(run);
+    throwIfAborted(signal);
     this.#stopRenewal();
     this.#location.assign(new URL(this.#location.pathname, this.#navigationOrigin()).href);
     return true;
@@ -1474,6 +1589,12 @@ function blockMessage(reason: string): AccountCleanupCopy {
       return cleanupCopy("X rate-limited or blocked this page from loading. Wait a few minutes, then resume.");
     case "account_locked":
       return cleanupCopy("X locked or restricted this part of your account. Resolve the notice on X, then resume.");
+    case "identity_check":
+      return cleanupCopy("X wants to check your identity, and that check only works in the X app. Finish it there, then resume.");
+    case "edge_rate_limited":
+      return cleanupCopy("X's servers kept limiting requests from your connection. Wait at least 15 minutes, then resume.");
+    case "connection_lost":
+      return cleanupCopy("X couldn't reach its servers. Check your connection, then resume.");
     case "login_required":
       return cleanupCopy("Sign in to X, then resume.");
     case "repeated_action_failures":
