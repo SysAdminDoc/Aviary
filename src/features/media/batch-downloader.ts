@@ -33,6 +33,7 @@ import {
   saveMediaSidecar,
   type MediaSidecarRequest
 } from "./sidecar.ts";
+import { imageMetadataFor, type ImageMetadata } from "./xmp.ts";
 import {
   normalizeDownloadQuality,
   type DownloadQualityReceipt
@@ -116,6 +117,7 @@ interface PreparedMediaBatchTask extends MediaBatchTask {
   filename: string;
   job: DownloadJob | undefined;
   sidecar: MediaSidecarRequest | undefined;
+  metadata?: ImageMetadata;
 }
 
 const MEDIA_BATCH_LIMIT = 5_000;
@@ -470,6 +472,7 @@ async function runTasks(
         permalink: task.permalink,
         queuedAt: new Date().toISOString()
       });
+      const metadata = imageMetadataFor(ctx.settings.media.embedMetadata, task.kind, task.identity);
       const job = queue?.enqueue({
         url: task.target.url,
         ...(task.target.fallbackUrls ? { fallbackUrls: task.target.fallbackUrls } : {}),
@@ -480,9 +483,10 @@ async function runTasks(
         filename,
         kind: task.kind,
         mediaId: task.target.mediaId,
-        ...(sidecar ? { sidecar } : {})
+        ...(sidecar ? { sidecar } : {}),
+        ...(metadata ? { metadata } : {})
       });
-      return { ...task, filename, job, sidecar };
+      return { ...task, filename, job, sidecar, ...(metadata ? { metadata } : {}) };
     });
     jobIds = prepared.flatMap((task) => task.job ? [task.job.id] : []);
     control.jobIds = jobIds;
@@ -706,7 +710,7 @@ async function runTasks(
   }
 }
 
-function saveItem({ kind, target, filename, job }: PreparedMediaBatchTask): SaveItem {
+function saveItem({ kind, target, filename, job, metadata }: PreparedMediaBatchTask): SaveItem {
   return {
     kind,
     mediaId: target.mediaId,
@@ -716,7 +720,8 @@ function saveItem({ kind, target, filename, job }: PreparedMediaBatchTask): Save
       ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
       quality: target.quality,
       ...(target.fallbackQualities ? { fallbackQualities: target.fallbackQualities } : {}),
-      filename
+      filename,
+      ...(metadata ? { metadata } : {})
     }
   };
 }
@@ -882,7 +887,8 @@ async function runPersistedJobs(
             ...(job.fallbackUrls ? { fallbackUrls: job.fallbackUrls } : {}),
             ...(job.quality ? { quality: job.quality } : {}),
             ...(job.fallbackQualities ? { fallbackQualities: job.fallbackQualities } : {}),
-            filename: job.filename
+            filename: job.filename,
+            ...(job.metadata ? { metadata: job.metadata } : {})
           }
         }, control.stop.signal);
         if (claim.match) {

@@ -118,13 +118,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F523: Optional XMP metadata in saved images
-  Why: Photo apps read the author, link and date from inside the file. A sidecar file gets lost when the image is moved.
-  Evidence: TwitterMediaHarvest #429 (2027-01-01) asks for XMP written into saved images. Greasy Fork's Twitter/X Media Downloader (script 529453) already does it. Aviary writes sidecar files only (`src/features/media/sidecar.ts`).
-  Touches: a new XMP writer for JPEG (APP1) and PNG (iTXt), the download path in `src/features/media/downloader.ts` (which has to hold the bytes to add the block), an option that's off by default.
-  Acceptance: A JPEG fixture gains an XMP block with the author, post URL and date, and the image data after it is byte-for-byte unchanged. A PNG fixture gains an iTXt chunk. With the option off, files are untouched.
-  Complexity: M
-
 - [ ] P3 — F524: Show X's "probable spam" replies once per thread (optional)
   Why: X hides ordinary replies behind its spam filter, and readers have to open that section by hand on every thread.
   Evidence: r/Twitter 1yvkgk0 (11 points): normal replies are "flagged as spam". Nothing in `src` presses X's reveal control.

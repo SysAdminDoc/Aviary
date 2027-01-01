@@ -4,6 +4,7 @@ import {
   normalizeMediaSidecarRequest,
   type MediaSidecarRequest
 } from "./sidecar.ts";
+import { normalizeImageMetadata, type ImageMetadata } from "./xmp.ts";
 import {
   normalizeDownloadQuality,
   type DownloadQualityReceipt
@@ -36,6 +37,8 @@ export interface DownloadJob {
   /** What the browser was handed under that id, which can be a GIF and not the MP4 at `url`. */
   handedQuality?: DownloadQualityReceipt;
   sidecar?: MediaSidecarRequest;
+  /** The post's details to write into a photo, kept so a resumed save still writes them. */
+  metadata?: ImageMetadata;
   status: JobStatus;
   error?: string;
   startedAt?: string;
@@ -506,6 +509,7 @@ function isDownloadJob(value: unknown): value is DownloadJob {
 function normalizeJob(value: DownloadJob): DownloadJob {
   const valid = value.status === "queued" || value.status === "running" || value.status === "completed" || value.status === "failed" || value.status === "opened" || value.status === "duplicate" || value.status === "paused" || value.status === "cancelled";
   const sidecar = normalizeMediaSidecarRequest(value.sidecar);
+  const metadata = normalizeImageMetadata(value.metadata);
   return {
     id: value.id,
     url: value.url,
@@ -530,6 +534,7 @@ function normalizeJob(value: DownloadJob): DownloadJob {
         : {}),
     ...(value.quality ? { quality: normalizeQuality(value.quality) } : {}),
     ...(sidecar ? { sidecar } : {}),
+    ...(metadata ? { metadata } : {}),
     ...(typeof value.downloadId === "number" && Number.isSafeInteger(value.downloadId) && value.downloadId >= 0
       ? { downloadId: value.downloadId }
       : {}),
@@ -564,6 +569,7 @@ function cloneJob(job: DownloadJob): DownloadJob {
       ? { fallbackQualities: job.fallbackQualities.map((quality) => ({ ...quality })) }
       : {}),
     ...(job.sidecar ? { sidecar: { ...job.sidecar } } : {}),
+    ...(job.metadata ? { metadata: { ...job.metadata } } : {}),
     ...(job.quality ? { quality: { ...job.quality } } : {}),
     ...(job.handedQuality ? { handedQuality: { ...job.handedQuality } } : {})
   };

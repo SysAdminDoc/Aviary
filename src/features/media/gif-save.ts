@@ -7,6 +7,7 @@ import { captureMediaBytes, type DownloadRequest } from "./downloader.ts";
 import type { ConvertedGif, GifLimits } from "./gif-convert.ts";
 import { convertGifOffThread } from "./gif-worker-client.ts";
 import { imageFilename } from "./urls.ts";
+import { embedImageMetadata, type ImageMetadata } from "./xmp.ts";
 
 const TOAST_OWNER = "media.gif";
 const GIF = "image/gif";
@@ -55,7 +56,11 @@ export async function prepareSave(
   request: DownloadRequest,
   signal: AbortSignal
 ): Promise<PreparedSave> {
-  if (!wantsGif(ctx, request.url)) return { request };
+  if (!wantsGif(ctx, request.url)) {
+    return request.metadata && ctx.settings.media.embedMetadata
+      ? withMetadata(ctx, request, request.metadata, signal)
+      : { request };
+  }
   try {
     const gif = await untilStopped(makeGif(request.url, signal), signal);
     return {
@@ -84,6 +89,45 @@ export async function prepareSave(
       )
     };
   }
+}
+
+/**
+ * The photo with the post's details written in, saved as a file made on this page. It walks the
+ * same candidates the browser would, best first. A format XMP can't go into, or a photo that
+ * can't be read here, is saved as X serves it.
+ */
+async function withMetadata(
+  ctx: FeatureContext,
+  request: DownloadRequest,
+  metadata: ImageMetadata,
+  signal: AbortSignal
+): Promise<PreparedSave> {
+  const candidates = [
+    { url: request.url, quality: request.quality },
+    ...(request.fallbackUrls ?? []).map((url, index) => ({ url, quality: request.fallbackQualities?.[index] }))
+  ];
+  for (const [index, { url, quality }] of candidates.entries()) {
+    let bytes: Uint8Array;
+    try {
+      ({ bytes } = await untilStopped(captureMediaBytes(url), signal));
+    } catch (error) {
+      signal.throwIfAborted();
+      ctx.diagnostics.info("Photo not read for its metadata, trying the next size", errorDetails(error));
+      continue;
+    }
+    const made = embedImageMetadata(bytes, metadata);
+    if (!made) break;
+    return {
+      request: {
+        url,
+        file: new Blob([made.bytes], { type: made.type }),
+        filename: index === 0 ? request.filename : imageFilename(request.filename, url),
+        ...(quality ? { quality } : {})
+      }
+    };
+  }
+  ctx.diagnostics.info("Photo saved without its details written in");
+  return { request };
 }
 
 async function makeGif(url: string, signal: AbortSignal): Promise<ConvertedGif> {

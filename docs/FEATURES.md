@@ -337,6 +337,12 @@ The Control Center "Media" section exposes:
   so the page keeps scrolling. Frame times are kept, and the picture is scaled down to 640 pixels on
   its longer side. If the GIF would pass 15 MB, or the browser can't decode the video, Aviary says so
   and saves the MP4. The download history treats a post's GIF and its MP4 as two different files.
+- **Write post details into photos** (off by default). Each JPEG or PNG you save, from Save, the
+  photo viewer or a batch, carries the author's handle, the post's link and date, and its text as
+  XMP, which photo apps such as Lightroom, digiKam and Windows' file properties read. Only the
+  metadata block is added, and the picture's own bytes stay exactly as X served them. A WebP or a
+  photo the page can't read is saved without it. It works beside the metadata sidecar, which some
+  people still want for video.
 - Filename template with `{handle}`, `{account}`, `{authorId}`, `{tweetId}`, `{mediaId}`, `{index}`, `{total}`, `{date}`, `{postDate}`, `{text}`, `{ext}` fields.
   `{date}` is the UTC download date (`YYYY-MM-DD`); `{postDate}` is the owning post's UTC creation
   date (`YYYY-MM-DD`, falling back to `unknown-date` when neither a post timestamp nor a captured

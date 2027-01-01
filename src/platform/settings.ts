@@ -441,6 +441,8 @@ export interface AviarySettings {
     downloadHistory: boolean;
     perceptualDedup: boolean;
     sidecarFormat: MediaSidecarFormat;
+    /** Writes the author, post link and date into a saved JPEG or PNG as XMP. */
+    embedMetadata: boolean;
     zipChunkSize: number;
     layout: MediaLayout;
     lastSaveFolder: string;
@@ -652,6 +654,7 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     downloadHistory: true,
     perceptualDedup: false,
     sidecarFormat: "off",
+    embedMetadata: false,
     zipChunkSize: 250,
     layout: "default",
     lastSaveFolder: ""
@@ -1145,6 +1148,7 @@ export function normalizeSettings(input: unknown): AviarySettings {
         MEDIA_SIDECAR_FORMATS,
         DEFAULT_SETTINGS.media.sidecarFormat
       ),
+      embedMetadata: booleanValue(media.embedMetadata, DEFAULT_SETTINGS.media.embedMetadata),
       zipChunkSize: integerValue(media.zipChunkSize, DEFAULT_SETTINGS.media.zipChunkSize, 25, 1000),
       layout: enumValue(media.layout, MEDIA_LAYOUTS, DEFAULT_SETTINGS.media.layout),
       lastSaveFolder: folderHintValue(media.lastSaveFolder, DEFAULT_SETTINGS.media.lastSaveFolder)

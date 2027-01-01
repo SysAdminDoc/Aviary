@@ -66,6 +66,7 @@ import { DownloadQueue } from "./queue.ts";
 import { renderFilename } from "./template.ts";
 import { imageFilename, isOriginalImageUrl } from "./urls.ts";
 import { mediaSidecarRequest, saveMediaSidecar } from "./sidecar.ts";
+import { imageMetadataFor } from "./xmp.ts";
 import {
   normalizeDownloadQuality,
   type DownloadQualityLabel,
@@ -1581,6 +1582,7 @@ async function performMediaDownload(
       : null,
     queuedAt: new Date().toISOString()
   });
+  const metadata = imageMetadataFor(ctx.settings.media.embedMetadata, media.kind, identity);
   const { signal } = saves;
   let reservationToken: string | null = null;
   const item: SaveItem = {
@@ -1591,7 +1593,8 @@ async function performMediaDownload(
       ...(target.fallbackUrls ? { fallbackUrls: target.fallbackUrls } : {}),
       quality: target.quality,
       ...(target.fallbackQualities ? { fallbackQualities: target.fallbackQualities } : {}),
-      filename
+      filename,
+      ...(metadata ? { metadata } : {})
     }
   };
   // Queued before anything slow, so a page that closes halfway can pick it up later.

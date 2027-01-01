@@ -22,6 +22,7 @@ import {
   normalizeDownloadQuality
 } from "../../extension/download-state.ts";
 import { imageFilename, isOriginalImageUrl, normalizeImageUrl } from "./urls.ts";
+import type { ImageMetadata } from "./xmp.ts";
 
 export interface DownloadRequest {
   url: string;
@@ -33,6 +34,8 @@ export interface DownloadRequest {
   estimatedBytes?: number | null;
   quality?: DownloadQualityReceipt;
   fallbackQualities?: DownloadQualityReceipt[];
+  /** The post's details to write into a photo. `prepareSave` does it, when the option is on. */
+  metadata?: ImageMetadata;
 }
 
 export interface DownloaderResult {

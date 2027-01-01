@@ -154,6 +154,17 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   );
   rows.push(
     ctx.toggleRow(
+      "Write post details into photos",
+      "Puts the author, the post's link and date, and its text inside each JPEG or PNG you save, where photo apps can read them. Other formats are saved as they are.",
+      ctx.options.settings.media.embedMetadata,
+      async (checked) => {
+        ctx.options.settings.media.embedMetadata = checked;
+        await ctx.save(checked ? "Post details in photos on." : "Post details in photos off.");
+      }
+    )
+  );
+  rows.push(
+    ctx.toggleRow(
       "Match visually similar images",
       "Also skips pictures that look the same. Plain images can be mistaken for each other, so this starts off.",
       ctx.options.settings.media.perceptualDedup,
