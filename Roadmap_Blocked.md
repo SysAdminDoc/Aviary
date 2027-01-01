@@ -58,6 +58,14 @@ Added 2026-12-31 for the research items in ROADMAP.md:
 - **F501, the app sheet**: on Firefox for Android, open a post. The sheet should go away, and the page should scroll and take taps.
 - **`/i/history` bookmarks**: open bookmarks from `/i/history` and check they mirror into the library like `/i/bookmarks` does.
 
+Added 2027-01-01 for the research items in ROADMAP.md (the maintainer's account is on the older client now, so the rebuilt-client checks need a logged-out session or a test account X has on the rebuilt client):
+- **F507, logged-out selector health**: logged out, open the front page, a profile and a post on each client. No "Selector health" toast should appear, and the page should carry one of the sign-in links `SIGN_IN_LINK` lists (`src/platform/selectors.ts`) and no account switcher. Signed in, hide the nav with a test stylesheet and check the toast still comes.
+- **Ad rule alone**: with only Aviary's ad protection on (no other blocker), play a few videos on Home. r/Twitter 1ywaf2m reports playback breaking under some blockers.
+- **Multi-image file names**: save each photo of a four-image post and check the names stay in post order (Imagus #208 reports `pbs.twimg.com` default names).
+- **Reply connector under Noir with Dark Reader**: open a thread with Dark Reader's Noir theme on and check the reply lines still show (darkreader #16416).
+- **Quotes tab video**: on a profile's Quotes tab, scroll past a quoted video and check it stays inside its box (Control Panel #1036).
+- **"More info" on reply ads**: find an ad among replies and check Aviary's ad label catches its "More info" variant.
+
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check on the released `v1.55.0` build, since these weren't seen live before it shipped.
 
 Re-tested 2026-12-24: the rebuilt-client half of the old 2026-12-18 list is done (network shield matchers, carousel grid, Following sort, cleanup keep rules all checked on a signed-in session). Still open from that list: a real `yt-dlp` binary through `tools/yt-dlp-helper.mjs`, live Aria2, Bluesky, Mastodon, Anthropic, OpenAI and embedding servers, and NVDA/VoiceOver walkthroughs.

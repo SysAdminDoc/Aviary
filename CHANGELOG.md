@@ -11,6 +11,7 @@
 
 - **Noir's Hide button is easy to see.** It had no edge and, on some posts, fell back to a serif font, so on a dark timeline it almost vanished. It now has an eye icon, a visible outline and X's own font, like Aviary's other post buttons. The same serif fallback hit the reading marker, the timeline's "Show more" row, the "Show full post" button on long posts, note badges and the AI review window, and they all use X's font now.
 - **Dark themes work when X is in light mode.** With X set to light, Noir and the other dark themes painted a dark page but left X's text near black. Aviary now reads which display mode X is in and repaints X's text, surfaces and dividers with the theme's colors. Links, badges and media keep X's own colors.
+- **No more "Selector health" warning on logged-out pages and sign-in screens.** X's sign-in, onboarding, account-access and OAuth pages, its legal pages and the logged-out front page aren't part of its app, and a logged-out visitor gets no navigation or post action bars, so the check called every one of those pages broken. It now skips pages outside the app and stops expecting navigation and action bars once X shows you its sign-in links.
 
 ## 1.56.1 (2027-01-01)
 

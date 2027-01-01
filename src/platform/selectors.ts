@@ -1,4 +1,4 @@
-import type { RouteSurface } from "./route.ts";
+import { isNonAppPath, type RouteSurface } from "./route.ts";
 
 export type ChurnRisk = "Low" | "Medium" | "High";
 export type SelectorRelevance = "required" | "optional" | "inapplicable";
@@ -302,8 +302,13 @@ export function getSelectorHealth(root: ParentNode = document): SelectorHealth[]
 
 export function getSelectorHealthForRoute(
   root: ParentNode = document,
-  route: RouteSurface = "unknown"
+  route: RouteSurface = "unknown",
+  path = ""
 ): SelectorHealth[] {
+  const page: PageContext = {
+    nonApp: isNonAppPath(path),
+    loggedOut: countMatches(root, SIGN_IN_LINK) > 0 && countMatches(root, ACCOUNT_SWITCHER) === 0
+  };
   return SURFACE_SELECTORS.map((entry) => {
     const stableCount = countMatches(root, entry.stable);
     const fallbackCount = countMatches(root, entry.fallback);
@@ -316,7 +321,7 @@ export function getSelectorHealthForRoute(
       fallbackCount,
       churnRisk: entry.churnRisk,
       healthy: stableCount > 0 || fallbackCount > 0,
-      relevance: selectorRelevance(entry.surface, route, root),
+      relevance: selectorRelevance(entry.surface, route, root, page),
       matched,
       matchedSelector: matched === "stable" ? entry.stable : matched === "fallback" ? entry.fallback : null,
       feature: entry.feature
@@ -332,7 +337,27 @@ const CONTENT_SURFACES = new Set<RouteSurface>([
   "search"
 ]);
 
-function selectorRelevance(surface: string, route: RouteSurface, root: ParentNode): SelectorRelevance {
+interface PageContext {
+  /** Outside X's app shell (sign-in, onboarding, OAuth, legal pages): nothing here is Aviary's to check. */
+  nonApp: boolean;
+  /** A logged-out visitor: X shows sign-in links and no account switcher, and draws no navigation or action bars. */
+  loggedOut: boolean;
+}
+
+// The sign-in and sign-up links X puts on logged-out pages, old client and rebuilt. A signed-in page
+// never carries them, and it always has the account switcher (the DOM adapter stamps it on the rebuilt client).
+const SIGN_IN_LINK =
+  'a[href="/login"], a[href^="/login?"], a[href^="/i/flow/login"], a[href^="/i/flow/signup"], a[href^="/i/jf/onboarding"], [data-testid="loginButton"], [data-testid="signupButton"]';
+const ACCOUNT_SWITCHER = '[data-testid="SideNav_AccountSwitcher_Button"]';
+
+function selectorRelevance(
+  surface: string,
+  route: RouteSurface,
+  root: ParentNode,
+  page: PageContext
+): SelectorRelevance {
+  if (page.nonApp) return "inapplicable";
+  if (page.loggedOut && (surface === "Navigation" || surface === "Post actions")) return "optional";
   const entry = SURFACE_SELECTORS.find((item) => item.surface === surface);
   if (entry?.requiredOn) {
     if (entry.requiredOn.includes(route)) return "required";

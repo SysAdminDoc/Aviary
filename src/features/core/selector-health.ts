@@ -187,7 +187,7 @@ export async function clearAdObservations(storage?: StorageGateway): Promise<voi
 }
 
 async function updateSnapshot(ctx: FeatureContext): Promise<void> {
-  const surfaces = getSelectorHealthForRoute(document, ctx.route.surface).map((item) =>
+  const surfaces = getSelectorHealthForRoute(document, ctx.route.surface, ctx.route.path).map((item) =>
     item.relevance === "required" && !selectorEnabledForContext(ctx, item)
       ? { ...item, relevance: "inapplicable" as const }
       : item

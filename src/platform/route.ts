@@ -110,6 +110,16 @@ export function watchRoute(onRoute: (route: RouteState) => void): () => void {
   };
 }
 
+// Pages outside X's app shell: the logged-out landing page, sign-in and onboarding flows, account
+// lock and OAuth pages, and the legal pages. They carry no navigation or timeline, so a missing one
+// there says nothing about Aviary's selectors. Single-segment ones would otherwise read as profiles.
+const NON_APP_PATH =
+  /^\/(?:$|(?:i\/(?:flow|jf|oauth2)|oauth|account\/(?:access|suspended|locked))(?:\/|$)|(?:tos|privacy|login|logout|signup)\/?$)/i;
+
+export function isNonAppPath(path: string): boolean {
+  return NON_APP_PATH.test(path);
+}
+
 function detectSurface(path: string): RouteSurface {
   if (path === "/home") return "home";
   if (/\/status\/\d+/.test(path)) return "status";
