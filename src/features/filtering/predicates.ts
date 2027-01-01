@@ -78,6 +78,16 @@ export type StructuralKey = FilterMediaKey | "premium" | "quote" | "ai" | "repos
 const REPOST_ROW_ICON = '[data-testid="socialContext"] [data-icon="icon-repost-fill"]';
 
 /**
+ * The older client's repost glyph, which has no name of its own. The same glyph is the post's
+ * Repost button, so only one outside the action row counts: that's the "reposted" line above the
+ * post. Its pinned and community lines draw other glyphs. The path prefix is the one Control Panel
+ * for Twitter reads the older client's repost notifications by (insin/control-panel-for-twitter,
+ * script.js, 2026-12-31).
+ */
+const LEGACY_REPOST_ICON =
+  'svg path[d^="M4.75 3.79l4.603 4.3-1.706 1.8"]:not(:is(button, [role="button"], [role="group"], [data-engagement-action]) *)';
+
+/**
  * Places X draws the label's sparkle for something else: the line above a post ("Bob reposted",
  * which has a kind with this icon) and buttons.
  */
@@ -109,7 +119,7 @@ export const STRUCTURAL_SELECTORS: Record<StructuralKey, readonly string[]> = {
     `span > [data-icon="icon-sparkles-fill"]${NOT_A_LABEL}`,
     `svg path[d^="M14 2c0 3.35.74 5.53 2.1 6.9"]${NOT_A_LABEL}`
   ],
-  repost: [REPOST_ROW_ICON]
+  repost: [REPOST_ROW_ICON, LEGACY_REPOST_ICON]
 };
 
 /**
@@ -561,9 +571,18 @@ function readHasLink(article: Element): boolean {
 /** A repost whose row links to the post's own author: someone bumping their own post. */
 function readSelfRepost(article: Element, handle: string | null): boolean {
   if (!handle) return false;
-  const row = article.querySelector(REPOST_ROW_ICON)?.closest('[data-testid="socialContext"]');
-  const reposter = handleFromHref(row?.querySelector("a[href]")?.getAttribute("href") ?? null);
+  const reposter = handleFromHref(reposterLink(article)?.getAttribute("href") ?? null);
   return reposter !== null && reposter === handle;
+}
+
+/** The link to whoever reposted the post, on either client, or null when it isn't a repost. */
+function reposterLink(article: Element): Element | null {
+  const row = article.querySelector(REPOST_ROW_ICON)?.closest('[data-testid="socialContext"]');
+  if (row) return row.querySelector("a[href]");
+  if (!article.querySelector(LEGACY_REPOST_ICON)) return null;
+  // The older client puts the "reposted" line inside the link to the reposter.
+  const line = article.querySelector('[data-testid="socialContext"]');
+  return line?.closest("a[href]") ?? line?.querySelector("a[href]") ?? null;
 }
 
 /** A post quoting one of its author's own posts. The rebuilt frame names its post in `data-href`. */

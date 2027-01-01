@@ -141,6 +141,41 @@ test("only a repost of the author's own post counts as a self-repost, and the re
   assert.deepEqual(states(await look(html, { selfRepost: "hide", whitelist: ["alice"] })), shown, "the allowlist outranks it");
 });
 
+/**
+ * The older client: no `data-icon`, and the "reposted" line sits inside the link to the reposter
+ * with the glyph in a column beside it. The glyph prefixes are the ones Control Panel for Twitter
+ * reads that client by (repost, pinned, community); the rest of each path is made up.
+ */
+const REPOST_GLYPH = '<svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M4.75 3.79l4.603 4.3-1.706 1.82L6 8.38v7.37z"></path></g></svg>';
+const PIN_GLYPH = '<svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M13 21l-1 2-1-2v-5H4.5v-2.287l1z"></path></g></svg>';
+const COMMUNITY_GLYPH = '<svg viewBox="0 0 24 24" aria-hidden="true"><g><path d="M7.471 21H.472l.029-1.027c.184 1z"></path></g></svg>';
+const olderLine = (glyph, line) => `<div><div><div>${glyph}</div></div><div>${line}</div></div>`;
+function older(name, { above = "", below = "", handle = "alice" } = {}) {
+  const id = `19000000000000000${String(40 + (count += 1))}`;
+  return `
+  <li id="${name}"><div data-testid="cellInnerDiv"><article data-testid="tweet" role="article" tabindex="0"><div>${above}
+    <div data-testid="User-Name"><a href="/${handle}"><span>Name</span></a><a href="/${handle}" tabindex="-1"><span>@${handle}</span></a><a href="/${handle}/status/${id}"><time datetime="2026-12-31T12:00:00.000Z">2h</time></a></div>
+    <div data-testid="tweetText" lang="en"><span>A post</span></div>${below}
+    <div role="group"><button data-testid="retweet" type="button" aria-label="Repost">${REPOST_GLYPH}</button></div>
+  </div></article></div></li>`;
+}
+const olderTimeline = () =>
+  `<main><section aria-label="Timeline"><div>${[
+    older("repost", { above: olderLine(REPOST_GLYPH, '<a href="/bob" dir="ltr" role="link"><span data-testid="socialContext">Bob reposted</span></a>') }),
+    older("self", { above: olderLine(REPOST_GLYPH, '<a href="/Alice" dir="ltr" role="link"><span data-testid="socialContext">Alice reposted</span></a>') }),
+    older("pinned", { above: olderLine(PIN_GLYPH, '<div data-testid="socialContext">Pinned</div>') }),
+    older("community", { above: olderLine(COMMUNITY_GLYPH, '<a href="/i/communities/1900000000000000009" role="link"><span data-testid="socialContext">Harbor keepers</span></a>') }),
+    older("plain")
+  ].join("")}</div></section></main>`;
+
+test("on the older client a repost goes by its glyph outside the action row, and pinned or community posts stay", async () => {
+  const html = olderTimeline();
+  const shown = { repost: "shown", self: "shown", pinned: "shown", community: "shown", plain: "shown" };
+  assert.deepEqual(states(await look(html, { reposts: "hide" })), { ...shown, repost: "hidden", self: "hidden" });
+  assert.deepEqual(states(await look(html, { selfRepost: "hide" })), { ...shown, self: "hidden" });
+  assert.deepEqual(states(await look(html, {})), shown, "the Repost button's own glyph doesn't count");
+});
+
 test("a quote of the author's own post is a self-quote, and a quote of anyone else stays", async () => {
   const html = timeline();
   const shown = { repost: "shown", self: "shown", pinned: "shown", quote: "shown", selfquote: "shown", plain: "shown" };
