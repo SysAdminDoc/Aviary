@@ -1,8 +1,12 @@
 import {
   ACCOUNT_CLEANUP_CATEGORIES,
   ACCOUNT_CLEANUP_CATEGORY_DEFINITIONS,
+  ACCOUNT_CLEANUP_KEEP_IDS_LIMIT,
+  ACCOUNT_CLEANUP_TEXT_PATTERN_LIMIT,
+  compileAccountCleanupTextPattern,
   defaultAccountCleanupCategories,
   formatAccountCleanupCopy,
+  parseAccountCleanupKeepList,
   localizeAccountCleanupValues,
   type AccountCleanupArchiveOutcome,
   type AccountCleanupCommandResult,
@@ -179,6 +183,9 @@ function advancedOptions(ctx: PanelContext, disabled: boolean): HTMLElement {
     keepMinLikesRow(ctx, disabled),
     keepMinRepostsRow(ctx, disabled),
     keepPinnedRow(ctx, disabled),
+    textPatternRow(ctx, disabled),
+    textMatchRow(ctx, disabled),
+    keepListRow(ctx, disabled),
     pacingRow(ctx, disabled),
     actionLimitRow(ctx, disabled)
   );
@@ -320,6 +327,149 @@ function keepPinnedRow(ctx: PanelContext, disabled: boolean): HTMLElement {
       ctx.state.accountCleanupKeepRules.keepPinned = checked;
     }
   );
+}
+
+/**
+ * Shows `message` under a cleanup field and marks it invalid, or clears both. The field's
+ * custom validity is what the Run button checks, so an error here also blocks the start.
+ */
+function setCleanupFieldError(
+  field: HTMLInputElement | HTMLTextAreaElement,
+  err: HTMLElement,
+  message: string
+): void {
+  field.setCustomValidity(message);
+  const others = (field.getAttribute("aria-describedby") ?? "")
+    .split(/\s+/)
+    .filter((token) => token.length > 0 && token !== err.id);
+  if (message) {
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", [...others, err.id].join(" "));
+  } else {
+    field.removeAttribute("aria-invalid");
+    if (others.length > 0) field.setAttribute("aria-describedby", others.join(" "));
+    else field.removeAttribute("aria-describedby");
+  }
+  err.textContent = message;
+  err.hidden = !message;
+}
+
+function cleanupFieldError(ctx: PanelContext, row: HTMLElement): HTMLElement {
+  const err = ctx.el("span", "av-field-error");
+  err.id = `av-cleanup-field-error-${++cleanupFieldErrorSeq}`;
+  err.hidden = true;
+  row.append(err);
+  return err;
+}
+
+function textPatternRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  const label = "Text to match";
+  const row = ctx.el("label", "av-row av-row-stack");
+  row.dataset.avLabel = label;
+  const copy = ctx.el("span", "av-row-copy");
+  copy.append(
+    ctx.el("span", "av-row-label", ctx.t(label)),
+    ctx.el(
+      "span",
+      "av-row-description",
+      ctx.t("Words or phrases, separated by commas, found anywhere in a post's text. For a regular expression, put it between slashes, like /giveaway|contest/i. Leave it empty to turn the rule off.")
+    )
+  );
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "av-text-input av-cleanup-validated";
+  input.maxLength = ACCOUNT_CLEANUP_TEXT_PATTERN_LIMIT;
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.value = ctx.state.accountCleanupKeepRules.textPattern;
+  input.disabled = disabled;
+  input.setAttribute("aria-label", ctx.t(label));
+  row.append(copy, input);
+  const err = cleanupFieldError(ctx, row);
+  const validate = (): void => {
+    const compiled = compileAccountCleanupTextPattern(input.value);
+    setCleanupFieldError(
+      input,
+      err,
+      compiled && !compiled.ok ? ctx.t("This isn't a valid regular expression. Check the slashes and brackets, or use plain words.") : ""
+    );
+  };
+  input.addEventListener("input", () => {
+    ctx.state.accountCleanupKeepRules.textPattern = input.value;
+    validate();
+  });
+  validate();
+  return row;
+}
+
+function textMatchRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  const row = ctx.selectRow(
+    "Text rule",
+    ctx.state.accountCleanupKeepRules.textMatch,
+    [
+      ["only", "Only delete items that match"],
+      ["keep", "Keep items that match"]
+    ],
+    async (value) => {
+      if (value === "only" || value === "keep") ctx.state.accountCleanupKeepRules.textMatch = value;
+    },
+    "Applies to every selected category. A post Aviary can't read the text of is kept.",
+    true,
+    "action"
+  );
+  const select = row.querySelector<HTMLSelectElement>("select");
+  if (select) select.disabled = disabled;
+  return row;
+}
+
+function keepListRow(ctx: PanelContext, disabled: boolean): HTMLElement {
+  const label = "Never delete these posts";
+  const row = ctx.el("label", "av-row av-row-stack");
+  row.dataset.avLabel = label;
+  const copy = ctx.el("span", "av-row-copy");
+  copy.append(
+    ctx.el("span", "av-row-label", ctx.t(label)),
+    ctx.el(
+      "span",
+      "av-row-description",
+      ctx.localizedCopy(
+        "Paste post links or IDs, one per line, up to {max}. These are kept whatever the other rules say.",
+        { max: ACCOUNT_CLEANUP_KEEP_IDS_LIMIT }
+      )
+    )
+  );
+  const textarea = document.createElement("textarea");
+  textarea.className = "av-textarea av-cleanup-validated";
+  textarea.rows = 3;
+  textarea.spellcheck = false;
+  textarea.value = ctx.state.accountCleanupKeepListDraft ?? ctx.state.accountCleanupKeepRules.keepIds.join("\n");
+  textarea.disabled = disabled;
+  textarea.setAttribute("aria-label", ctx.t(label));
+  row.append(copy, textarea);
+  const err = cleanupFieldError(ctx, row);
+  const validate = (): void => {
+    const parsed = parseAccountCleanupKeepList(textarea.value);
+    if ("badLine" in parsed) {
+      setCleanupFieldError(textarea, err, ctx.localizedCopy("Line {line} isn't a post link or ID.", { line: parsed.badLine }));
+      return;
+    }
+    if (parsed.ids.length > ACCOUNT_CLEANUP_KEEP_IDS_LIMIT) {
+      setCleanupFieldError(
+        textarea,
+        err,
+        ctx.localizedCopy("The list can hold up to {max} posts.", { max: ACCOUNT_CLEANUP_KEEP_IDS_LIMIT })
+      );
+      return;
+    }
+    setCleanupFieldError(textarea, err, "");
+    ctx.state.accountCleanupKeepRules.keepIds = parsed.ids;
+  };
+  textarea.addEventListener("input", () => {
+    ctx.state.accountCleanupKeepListDraft = textarea.value;
+    validate();
+  });
+  validate();
+  return row;
 }
 
 function actionWorkspace(ctx: PanelContext, input: {
@@ -475,12 +625,14 @@ function actionWorkspace(ctx: PanelContext, input: {
     return workspace;
   }
 
-  const validateCleanupNumbers = (): boolean => {
+  const validateCleanupFields = (): boolean => {
     const sectionRoot = workspace.closest(".av-section");
-    const numberInputs = sectionRoot
-      ? Array.from(sectionRoot.querySelectorAll<HTMLInputElement>("input.av-cleanup-number"))
+    const fields = sectionRoot
+      ? Array.from(sectionRoot.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        "input.av-cleanup-number, .av-cleanup-validated"
+      ))
       : [];
-    const firstInvalid = numberInputs.find((field) => !field.checkValidity());
+    const firstInvalid = fields.find((field) => !field.checkValidity());
     if (!firstInvalid) return true;
     const advanced = firstInvalid.closest<HTMLDetailsElement>("details.av-cleanup-advanced");
     if (advanced) advanced.open = true;
@@ -497,7 +649,7 @@ function actionWorkspace(ctx: PanelContext, input: {
   run.disabled = !input.activeHandle || !input.hasSelection || !ctx.options.startAccountCleanup;
   if (needsSelection) run.setAttribute("aria-describedby", "av-cleanup-selection-hint");
   run.addEventListener("click", () => {
-    if (!validateCleanupNumbers()) return;
+    if (!validateCleanupFields()) return;
     if (archiveRun) archiveRun.disabled = true;
     setPendingButton(run, ctx.t("Starting deletion…"));
     void runCommand(ctx, "Starting deletion…", async () => {
@@ -511,7 +663,7 @@ function actionWorkspace(ctx: PanelContext, input: {
     archiveRun = ctx.button("Finish remaining from X archive", "av-button av-button-secondary");
     archiveRun.type = "button";
     archiveRun.addEventListener("click", () => {
-      if (!validateCleanupNumbers()) return;
+      if (!validateCleanupFields()) return;
       run.disabled = true;
       setPendingButton(archiveRun!, ctx.t("Starting deletion…"));
       void runCommand(ctx, "Starting deletion…", async () => {
@@ -541,7 +693,10 @@ function startOptions(ctx: PanelContext): AccountCleanupStartOptions {
     pacing: ctx.state.accountCleanupPacing,
     maxActions: ctx.state.accountCleanupMaxActions,
     archiveBeforeDelete: ctx.state.accountCleanupArchiveBeforeDelete,
-    keepRules: { ...ctx.state.accountCleanupKeepRules }
+    keepRules: {
+      ...ctx.state.accountCleanupKeepRules,
+      keepIds: [...ctx.state.accountCleanupKeepRules.keepIds]
+    }
   };
 }
 

@@ -261,6 +261,8 @@ function commandFailureMessage(reason: string | undefined | null): AccountCleanu
       return cleanupCopy("Sign in to X before running.");
     case "no_categories":
       return cleanupCopy("Select at least one account category.");
+    case "invalid_text_pattern":
+      return cleanupCopy("The text rule isn't a valid regular expression. Fix it, or clear it, then run again.");
     case "nothing_to_pause":
       return cleanupCopy("There is no running deletion to pause.");
     case "nothing_to_resume":

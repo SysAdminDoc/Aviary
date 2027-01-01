@@ -585,6 +585,14 @@ It can remove bookmarks and likes, undo reposts, then delete replies and posts.
   Balanced is the default. Every speed uses short randomized waits, and the status line names each
   automatic rest before work continues. A limited run pauses at the boundary, and Resume begins a
   fresh batch. Automatic route changes and recovery reloads do not reset that limit.
+- **Advanced options** also holds the keep rules. A run can skip items newer than a number of days,
+  posts with at least so many likes or reposts, and your pinned post. A text rule takes words or
+  phrases separated by commas, or a regular expression between slashes such as `/giveaway|contest/i`,
+  and either deletes only the items whose text matches or keeps them. It reads the post's own text,
+  not a post it quotes, and a post whose text Aviary can't read is kept. **Never delete these posts**
+  takes post links or IDs, one per line, and those posts are kept whatever the other rules say. A
+  pattern that doesn't compile, or a keep list line that isn't a post, shows an error under the field
+  and **Run** won't start until it's fixed.
 - A pass can move through `/i/history`, `/i/history/likes`, `/handle/reposts`,
   `/handle/with_replies` and `/handle`. The owning tab resumes after each navigation.
 - End-of-list checks continue while X is adding older activity. A category finishes only after the

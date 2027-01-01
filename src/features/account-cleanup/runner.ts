@@ -11,6 +11,7 @@ import {
   accountCleanupStatusRouteMatches,
   cleanupCopy,
   clearAccountCleanupTransientState,
+  compileAccountCleanupTextPattern,
   createAccountCleanupRun,
   createAccountCleanupToken,
   formatAccountCleanupCopy,
@@ -143,6 +144,11 @@ export class AccountCleanupStore {
       const candidate = createAccountCleanupRun({ account, ownerId, mode, options, now });
       if (candidate.plan.length === 0 && candidate.archiveIds.length === 0) {
         result = { ok: false, reason: "no_categories" };
+        return current;
+      }
+      const textPattern = compileAccountCleanupTextPattern(candidate.settings.keepRules.textPattern);
+      if (textPattern && !textPattern.ok) {
+        result = { ok: false, reason: "invalid_text_pattern" };
         return current;
       }
       if (current && sameAccountCleanupHandle(current.account, candidate.account)) {

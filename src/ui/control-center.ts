@@ -85,6 +85,7 @@ import type { BisectStatus, BisectVerdict } from "../features/core/feature-bisec
 import {
   defaultAccountCleanupCategories,
   defaultAccountCleanupKeepRules,
+  normalizeAccountCleanupKeepRules,
   type AccountCleanupCommandResult,
   type AccountCleanupStartOptions,
   type AccountCleanupStatus
@@ -969,8 +970,9 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     accountCleanupMaxActions: savedAccountCleanup?.maxActions ?? 0,
     accountCleanupArchiveBeforeDelete: savedAccountCleanup?.archiveBeforeDelete ?? true,
     accountCleanupKeepRules: savedAccountCleanup?.keepRules
-      ? { ...savedAccountCleanup.keepRules }
+      ? normalizeAccountCleanupKeepRules(savedAccountCleanup.keepRules)
       : defaultAccountCleanupKeepRules(),
+    accountCleanupKeepListDraft: null,
     accountCleanupAdvancedOpen: false
   };
   const draftSettings = cloneSettings(options.settings);

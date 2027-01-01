@@ -145,15 +145,97 @@ export interface AccountCleanupKeepRules {
   minReposts: number;
   /** Keep the account's pinned post. */
   keepPinned: boolean;
+  /**
+   * Words or phrases separated by commas or new lines, or one `/regular expression/flags`.
+   * Empty turns the text rule off.
+   */
+  textPattern: string;
+  /** "only": act only on items whose text matches. "keep": keep items whose text matches. */
+  textMatch: AccountCleanupTextMatch;
+  /** Status ids that are never deleted, whatever the other rules say. */
+  keepIds: string[];
 }
+
+export type AccountCleanupTextMatch = "only" | "keep";
+
+/** Longest text pattern kept. A word list this long is already far past what anyone types. */
+export const ACCOUNT_CLEANUP_TEXT_PATTERN_LIMIT = 2_000;
+/** Most posts the keep list holds. */
+export const ACCOUNT_CLEANUP_KEEP_IDS_LIMIT = 1_000;
 
 export function defaultAccountCleanupKeepRules(): AccountCleanupKeepRules {
   return {
     minAgeDays: 0,
     minLikes: 0,
     minReposts: 0,
-    keepPinned: false
+    keepPinned: false,
+    textPattern: "",
+    textMatch: "only",
+    keepIds: []
   };
+}
+
+export type AccountCleanupTextPattern =
+  | { ok: true; test: (text: string) => boolean }
+  | { ok: false; error: string };
+
+/**
+ * Compiles a text rule, or returns null when it is empty. A pattern written between slashes is a
+ * regular expression (flags i, m, s and u; g and y are refused because they make `test` stateful).
+ * Anything else is a list of words or phrases, separated by commas or new lines, matched
+ * anywhere in the text without regard to case, so it works the same in languages without spaces.
+ */
+export function compileAccountCleanupTextPattern(pattern: string): AccountCleanupTextPattern | null {
+  const source = pattern.trim();
+  if (!source) return null;
+  const regex = /^\/(.+)\/([a-z]*)$/s.exec(source);
+  if (regex) {
+    const body = regex[1] ?? "";
+    const flags = regex[2] ?? "";
+    if (/[^imsu]/.test(flags) || new Set(flags).size !== flags.length) {
+      return { ok: false, error: `Unsupported flags "${flags}"` };
+    }
+    try {
+      const expression = new RegExp(body, flags);
+      return { ok: true, test: (text) => expression.test(text) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  const terms = source
+    .split(/[,\n]/)
+    .map((term) => foldCleanupText(term.trim()))
+    .filter((term) => term.length > 0);
+  if (terms.length === 0) return null;
+  return {
+    ok: true,
+    test: (text) => {
+      const folded = foldCleanupText(text);
+      return terms.some((term) => folded.includes(term));
+    }
+  };
+}
+
+function foldCleanupText(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Reads a keep list typed one post per line: a status link or a bare id. Returns the ids, or the
+ * 1-based number of the first line that is neither, since a mistyped line would otherwise leave
+ * the post it meant to protect open to deletion.
+ */
+export function parseAccountCleanupKeepList(text: string): { ids: string[] } | { badLine: number } {
+  const ids: string[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = (lines[index] ?? "").trim();
+    if (!line) continue;
+    const id = /\/status(?:es)?\/(\d{1,25})(?:\D|$)/.exec(line)?.[1] ?? (/^\d{1,25}$/.test(line) ? line : null);
+    if (!id) return { badLine: index + 1 };
+    ids.push(id);
+  }
+  return { ids: [...new Set(ids)] };
 }
 
 export interface AccountCleanupSettings {
@@ -406,7 +488,15 @@ export function normalizeAccountCleanupKeepRules(value: unknown): AccountCleanup
     minAgeDays: clampInteger(source.minAgeDays, 0, 36_500, 0),
     minLikes: clampInteger(source.minLikes, 0, 100_000_000, 0),
     minReposts: clampInteger(source.minReposts, 0, 100_000_000, 0),
-    keepPinned: source.keepPinned === true
+    keepPinned: source.keepPinned === true,
+    textPattern: typeof source.textPattern === "string"
+      ? source.textPattern.slice(0, ACCOUNT_CLEANUP_TEXT_PATTERN_LIMIT)
+      : "",
+    textMatch: source.textMatch === "keep" ? "keep" : "only",
+    keepIds: Array.isArray(source.keepIds)
+      ? [...new Set(source.keepIds.filter((id): id is string => typeof id === "string" && /^\d{1,25}$/.test(id)))]
+        .slice(0, ACCOUNT_CLEANUP_KEEP_IDS_LIMIT)
+      : []
   };
 }
 

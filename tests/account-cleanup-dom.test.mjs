@@ -684,8 +684,109 @@ test("keep-rules read DOM timestamps, likes, reposts, and pinned markers and wir
     minAgeDays: 30,
     minLikes: 25,
     minReposts: 0,
-    keepPinned: true
+    keepPinned: true,
+    textPattern: "",
+    textMatch: "only",
+    keepIds: []
   });
+});
+
+test("the text rule and keep list block Run until they read, then reach the start options (F519)", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const profile = document.createElement("a");
+    profile.dataset.testid = "AppTabBar_Profile_Link";
+    profile.href = "/alice";
+    document.body.append(profile);
+
+    // The post's own text is read; a quoted post's text inside it isn't.
+    const article = document.createElement("article");
+    article.dataset.testid = "tweet";
+    const own = document.createElement("div");
+    own.dataset.testid = "tweetText";
+    own.textContent = "Nothing to see";
+    const quote = document.createElement("div");
+    quote.dataset.testid = "quoteTweet";
+    const quoted = document.createElement("div");
+    quoted.dataset.testid = "tweetText";
+    quoted.textContent = "Giveaway inside a quote";
+    quote.append(quoted);
+    article.append(quote, own);
+    document.body.append(article);
+    const metrics = AviaryAccountCleanupDom.readAccountCleanupTargetMetrics({ article, id: "1900000000000000031" });
+
+    const starts = [];
+    const handle = AviaryAccountCleanupDom.mountControlCenter({
+      settings: AviaryAccountCleanupDom.cloneSettings(AviaryAccountCleanupDom.DEFAULT_SETTINGS),
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {},
+      getAccountCleanupStatus: () => ({ activeHandle: "alice", run: null, runningInThisTab: false, message: "Ready." }),
+      startAccountCleanup: async (opts) => {
+        starts.push(opts);
+        return { ok: true };
+      }
+    });
+    const shadow = document.querySelector("#av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="account"]').click();
+    shadow.querySelector(".av-cleanup-category input").click();
+    const row = (label) =>
+      [...shadow.querySelectorAll(".av-row")].find((candidate) => candidate.dataset.avLabel === label);
+    const type = (field, value) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const runButton = () => shadow.querySelector("[data-av-cleanup-primary]");
+    const pattern = row("Text to match").querySelector("input");
+    const keepList = row("Never delete these posts").querySelector("textarea");
+    const visibleError = (label) => {
+      const error = row(label).querySelector(".av-field-error");
+      return error && !error.hidden ? error.textContent : "";
+    };
+
+    type(pattern, "/giveaway(/i");
+    runButton().click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const afterBadPattern = {
+      starts: starts.length,
+      error: visibleError("Text to match"),
+      invalid: pattern.getAttribute("aria-invalid")
+    };
+
+    type(pattern, "giveaway, contest");
+    type(keepList, "https://x.com/alice/status/1900000000000000040?s=20\nnot a post");
+    runButton().click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const afterBadList = { starts: starts.length, error: visibleError("Never delete these posts") };
+
+    type(keepList, "https://x.com/alice/status/1900000000000000040?s=20\n\n1900000000000000041");
+    const select = row("Text rule").querySelector("select");
+    select.value = "keep";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    runButton().click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    handle.destroy();
+    return {
+      metricsText: metrics.text,
+      afterBadPattern,
+      afterBadList,
+      starts: starts.length,
+      keepRules: starts[0]?.keepRules ?? null
+    };
+  });
+
+  assert.equal(result.metricsText, "Nothing to see");
+  assert.equal(result.afterBadPattern.starts, 0, "an invalid regular expression must block the start");
+  assert.match(result.afterBadPattern.error, /valid regular expression/);
+  assert.equal(result.afterBadPattern.invalid, "true");
+  assert.equal(result.afterBadList.starts, 0, "a keep list line that isn't a post must block the start");
+  assert.match(result.afterBadList.error, /Line 2 /);
+  assert.equal(result.starts, 1);
+  assert.equal(result.keepRules.textPattern, "giveaway, contest");
+  assert.equal(result.keepRules.textMatch, "keep");
+  assert.deepEqual(result.keepRules.keepIds, ["1900000000000000040", "1900000000000000041"]);
 });
 
 test("reply discovery ignores Tweet-User-Avatar links on classic X top-level posts (F377)", async () => {

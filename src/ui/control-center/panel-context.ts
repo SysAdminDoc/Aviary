@@ -66,6 +66,8 @@ export interface PanelState {
   accountCleanupMaxActions: number;
   accountCleanupArchiveBeforeDelete: boolean;
   accountCleanupKeepRules: AccountCleanupKeepRules;
+  /** The keep list as typed, kept while it has a line that isn't a post, so a redraw doesn't lose it. */
+  accountCleanupKeepListDraft: string | null;
   accountCleanupAdvancedOpen: boolean;
 }
 

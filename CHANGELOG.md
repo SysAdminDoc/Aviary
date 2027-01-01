@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Pick what Delete X activity removes by its text, and protect posts by link.** Advanced options has a text rule that takes words or phrases, or a regular expression between slashes, and either deletes only the items that match or keeps them. **Never delete these posts** takes post links or IDs, one per line, and those stay whatever the other rules say. A pattern that doesn't work, or a line that isn't a post, is flagged under its field and stops **Run** until you fix it.
+
 ### Changed
 
 - **Diagnostics say which of X's two web clients a tab had.** X moves accounts between its newer and older web clients, in both directions. Copied diagnostics now name the client for the report as a whole and for each saved warning or error, so two tabs on different clients keep their own, and the selector break report and the panel's Selector health rows show it too. Only one of three fixed names is stored (`xweb`, `rweb` or `unknown`), never anything read from the page.

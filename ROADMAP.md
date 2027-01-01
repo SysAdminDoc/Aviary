@@ -153,13 +153,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F519: Select cleanup targets by keyword or regex, with a keep list
-  Why: Aviary's cleanup chooses posts by age, likes, reposts and the pinned post only. Paid tools charge for text matching and hand-picked exclusions.
-  Evidence: delete.tweets.app sells "Search (Keyword/Regex/ Users/Mentions)". TweetEraser sells "Exclude up to 100 individual tweets from deletion". Aviary's keep rules are `minAgeDays`, `minLikes`, `minReposts` and `keepPinned` (`src/features/account-cleanup/state.ts:133-142`).
-  Touches: `src/features/account-cleanup/state.ts` (new fields, and a migration for stored cleanup state), the runner's selection, the cleanup page, i18n strings, the account-cleanup tests.
-  Acceptance: With "only matching" set, a post whose text matches the pattern is selected and others aren't. A post on the keep list survives every rule. An invalid pattern shows an error and blocks the start. Stored state from before the change loads unchanged.
-  Complexity: M
-
 - [ ] P3 — F520: Download from X's full-screen media viewer
   Why: The full-screen viewer is where people look at photos closely, and Aviary's download buttons don't show there.
   Evidence: x-downloader `47e2ace` (2027-01-01) added downloads "next to Share" in X's full-screen photo viewer. feedsieve had to handle that viewer's Share button sitting outside the post. Nothing in `src/features/media` handles the viewer dialog.

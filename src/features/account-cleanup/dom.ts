@@ -4,7 +4,9 @@ import {
   ACCOUNT_CLEANUP_TIMING,
   type AccountCleanupCategory,
   type AccountCleanupKeepRules,
+  type AccountCleanupTextPattern,
   accountCleanupHandleFromHref,
+  compileAccountCleanupTextPattern,
   sameAccountCleanupHandle
 } from "./state.ts";
 import {
@@ -23,6 +25,10 @@ export interface AccountCleanupTargetMetrics {
   likes: MetricReading;
   reposts: MetricReading;
   pinned: boolean;
+  /** The item's status id, for the keep list. */
+  id?: string;
+  /** The post's own text (quotes left out), or null when there's no post to read it from. */
+  text?: string | null;
 }
 
 export interface AccountCleanupCapturedRecord {
@@ -667,16 +673,20 @@ export function readAccountCleanupTargetMetrics(
     ? readTargetCreatedAtMs(article, target.id)
     : parseSnowflakeMs(target.id);
   if (!hasDom) {
-    return { createdAtMs, likes: null, reposts: null, pinned: false };
+    return { createdAtMs, likes: null, reposts: null, pinned: false, id: target.id, text: null };
   }
   const likes = readMetricCount(article, '[data-testid="like"], [data-testid="unlike"]');
   const reposts = readMetricCount(article, '[data-testid="retweet"], [data-testid="unretweet"]');
   const socialContext = queryOwnCleanupElement(article, '[data-testid="socialContext"]')?.textContent ?? "";
+  const words = queryOwnCleanupElement(article, '[data-testid="tweetText"]');
   return {
     createdAtMs,
     likes,
     reposts,
-    pinned: PINNED_PATTERN.test(socialContext.normalize("NFC"))
+    pinned: PINNED_PATTERN.test(socialContext.normalize("NFC")),
+    id: target.id,
+    // A photo-only post has no text element, and its text really is empty.
+    text: words ? readInlineDisplayRaw(words).trim() : ""
   };
 }
 
@@ -702,8 +712,11 @@ export function shouldKeepAccountCleanupTarget(
   metrics: AccountCleanupTargetMetrics,
   rules: AccountCleanupKeepRules,
   nowMs: number
-): "pinned" | "age" | "likes" | "reposts" | null {
+): "keep_list" | "pinned" | "age" | "likes" | "reposts" | "text" | null {
   const authoredOrRepost = category === "posts" || category === "replies" || category === "reposts";
+  if (metrics.id && rules.keepIds?.includes(metrics.id)) {
+    return "keep_list";
+  }
   if (authoredOrRepost && rules.keepPinned && metrics.pinned) {
     return "pinned";
   }
@@ -719,7 +732,29 @@ export function shouldKeepAccountCleanupTarget(
   if (authoredOrRepost && protectsByCount(metrics.reposts, rules.minReposts)) {
     return "reposts";
   }
+  if (keepsByText(metrics.text, rules)) {
+    return "text";
+  }
   return null;
+}
+
+let compiledPattern: { source: string; compiled: AccountCleanupTextPattern | null } | null = null;
+
+/**
+ * The text rule keeps an item that matches in "keep" mode, or one that doesn't in "only" mode.
+ * Text it can't read, and a pattern that doesn't compile, keep the item: a wrong guess here is a
+ * delete that can't be undone.
+ */
+function keepsByText(text: string | null | undefined, rules: AccountCleanupKeepRules): boolean {
+  const source = rules.textPattern ?? "";
+  if (compiledPattern?.source !== source) {
+    compiledPattern = { source, compiled: compileAccountCleanupTextPattern(source) };
+  }
+  const pattern = compiledPattern.compiled;
+  if (!pattern) return false;
+  if (!pattern.ok || typeof text !== "string") return true;
+  const matches = pattern.test(text);
+  return rules.textMatch === "keep" ? matches : !matches;
 }
 
 /** A count nobody can read keeps the post: the delete it would otherwise allow can't be undone. */
