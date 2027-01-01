@@ -21,7 +21,6 @@ scheme from F336.
 
 ### P3
 
-
 ## Audit Findings — 2026-12-18
 
 End-to-end audit-only pass (zero code changes). Numbering continues sequentially from `F375` (`Roadmap_Blocked.md`). Every P0 and P1 finding survived independent fresh-context adversarial refutation. GitHub tracker (`SysAdminDoc/Aviary`) had 0 open issues, 0 closed issues, and 0 open PRs at audit time.
@@ -160,13 +159,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Complexity: M
 
 ### P3
-
-- [ ] P3 — F518: Raise the Node floor past the December security releases
-  Why: `engines` still allows Node versions from before the 2026-12-09 security fixes.
-  Evidence: Node's 2026-12-09 release fixed several high-severity issues in 22.24.0, 24.24.0 and 26.15.0. `package.json` allows `^22.23.2 || ^24.18.1 || >=26.15.1`. `.node-version` already pins 24.24.0, and the only thing Aviary runs in Node is the loopback yt-dlp helper (plain HTTP), so nothing shipped is exposed.
-  Touches: `package.json` (`^22.24.0 || ^24.24.0 || >=26.15.1`), the Node line in the README and contributor docs. Node 22 reaches end of life on 2027-04-30, when its range can go.
-  Acceptance: None beyond the install check; `npm install` on 24.23 warns.
-  Complexity: S
 
 - [ ] P3 — F519: Select cleanup targets by keyword or regex, with a keep list
   Why: Aviary's cleanup chooses posts by age, likes, reposts and the pinned post only. Paid tools charge for text matching and hand-picked exclusions.
