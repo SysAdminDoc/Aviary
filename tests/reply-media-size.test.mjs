@@ -116,6 +116,25 @@ const STALE_HEIGHT_MEDIA = `<!doctype html><meta charset=utf-8><style>
   <div id="stale-height-frame"><div data-testid="tweetPhoto"></div></div>
 </article></div></div></body>`;
 
+/** The rebuilt client's video: no clipped rounded box, an aspect-ratio wrapper sizes the player. */
+const REBUILT_VIDEO = `<!doctype html><meta charset=utf-8><style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #000; color: #fff; }
+  [data-testid="primaryColumn"] { width: 100%; }
+  article[data-testid="tweet"] { width: 100%; padding: 24px 16px; }
+  [data-testid="videoComponent"] { position: relative; aspect-ratio: 16 / 9; }
+  video { display: block; width: 100%; height: 100%; }
+</style><body><div data-testid="primaryColumn"><div data-testid="cellInnerDiv"><article data-testid="tweet">
+  <div data-testid="User-Name"><a href="/author">Author</a></div>
+  <a href="/author/status/77">2h</a>
+  <div data-testid="tweetText">A rebuilt-client video post.</div>
+  <div id="sizing-wrapper" style="position: relative; aspect-ratio: 1.76752 / 1">
+    <div data-testid="videoPlayer" role="group" data-press-control style="aspect-ratio: 1.76752 / 1">
+      <div data-testid="videoComponent"><video></video></div>
+    </div>
+  </div>
+</article></div></div></body>`;
+
 let browser;
 let temp;
 let bundle;
@@ -347,6 +366,24 @@ test("wide posts balance the reading lane, media, controls and quote galleries",
   assert.equal(seen.mediaFrames, 1, "only the post's own media frame should be stamped");
   assert.equal(seen.contexts, 1, "the quote must be bounded as one component");
   assert.ok(seen.scrollWidth <= seen.viewportWidth + 1, "media created horizontal page overflow");
+});
+
+test("capped video on the rebuilt client leaves no empty band under it", async () => {
+  const seen = await measure(
+    "https://x.com/home",
+    REBUILT_VIDEO,
+    { wrapper: "#sizing-wrapper", player: '[data-testid="videoPlayer"]' },
+    1920
+  );
+
+  assert.ok(
+    seen.wrapper <= seen.primaryMediaCeiling + 2,
+    `the media is capped at ${seen.primaryMediaCeiling}px, saw ${seen.wrapper}px`
+  );
+  assert.ok(
+    Math.abs(seen.heights.wrapper - seen.heights.player) <= 2,
+    `the wrapper must end with the video, saw ${seen.heights.wrapper}px around a ${seen.heights.player}px player`
+  );
 });
 
 test("a stale host height cannot make wide media taller than the viewport ceiling", async () => {

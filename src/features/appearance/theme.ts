@@ -677,6 +677,10 @@ function findMediaFrame(media: HTMLElement, article: HTMLElement): HTMLElement {
     return cached;
   }
   let resolved = media;
+  // X's rebuilt client has no rounded, clipped box around media: it sizes the player with an
+  // aspect-ratio wrapper instead. Capping the player inside that wrapper leaves the wrapper at its
+  // full-width height, an empty band under the media, so the wrapper is the frame there.
+  let sizingWrapper: HTMLElement | null = null;
   for (let node = media.parentElement; node && node !== article; node = node.parentElement) {
     const style = getComputedStyle(node);
     if (
@@ -687,9 +691,20 @@ function findMediaFrame(media: HTMLElement, article: HTMLElement): HTMLElement {
       resolved = node;
       break;
     }
+    if (!sizingWrapper && style.aspectRatio !== "auto" && wrapsOnlyMedia(node, media)) {
+      sizingWrapper = node;
+    }
   }
+  if (resolved === media && sizingWrapper) resolved = sizingWrapper;
   mediaFrameCache.set(media, resolved);
   return resolved;
+}
+
+function wrapsOnlyMedia(node: HTMLElement, media: HTMLElement): boolean {
+  if (node.querySelector('[data-testid="tweetText"], [data-testid="User-Name"]')) return false;
+  return Array.from(node.querySelectorAll<HTMLElement>(MEDIA_SELECTOR)).every((found) =>
+    media.contains(found)
+  );
 }
 
 function intrinsicMediaAspect(media: HTMLElement[]): number {
