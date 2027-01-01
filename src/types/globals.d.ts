@@ -36,7 +36,7 @@ declare global {
   var chrome: {
     runtime?: {
       id?: string;
-      getManifest?: () => { name?: string; version?: string };
+      getManifest?: () => { name?: string; version?: string; host_permissions?: string[] };
       openOptionsPage?: () => Promise<void>;
       onInstalled?: {
         addListener(listener: (details?: { reason?: string }) => void): void;
@@ -141,6 +141,9 @@ declare global {
       onClicked?: {
         addListener(listener: () => void): void;
       };
+      setBadgeText?(details: { text: string; tabId?: number }): Promise<void>;
+      setBadgeBackgroundColor?(details: { color: string; tabId?: number }): Promise<void>;
+      setTitle?(details: { title: string; tabId?: number }): Promise<void>;
     };
     i18n?: {
       getMessage(messageName: string): string;

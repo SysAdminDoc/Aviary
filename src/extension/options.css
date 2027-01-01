@@ -309,6 +309,34 @@ h3 {
   color: var(--av-text);
 }
 
+.host-warning {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--av-danger);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--av-danger) 8%, var(--av-surface));
+}
+
+.host-warning[hidden] {
+  display: none;
+}
+
+.host-warning h2 {
+  color: var(--av-danger);
+}
+
+.host-warning p {
+  max-width: 720px;
+  color: var(--av-text);
+  font-size: 14px;
+}
+
+.host-warning .actions {
+  grid-column: auto;
+}
+
 /* It asks for the access this card already has. */
 #helper-card:has([data-granted="true"]) .loopback-note {
   display: none;

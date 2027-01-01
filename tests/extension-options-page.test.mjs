@@ -67,10 +67,10 @@ after(async () => {
  * Loads the page with a permissions stub whose answers the test controls, and records every call
  * the controller makes.
  */
-async function mountOptions({ granted = [], grantOutcome = true, persistedDiagnostics = undefined, backgroundDiagnostics = [] } = {}) {
+async function mountOptions({ granted = [], grantOutcome = true, persistedDiagnostics = undefined, backgroundDiagnostics = [], hosts = undefined } = {}) {
   await page.setContent(optionsHtml);
   await page.evaluate(
-    ({ initial, outcome, persisted, background }) => {
+    ({ initial, outcome, persisted, background, requiredHosts }) => {
       const held = window.__held = new Set(initial);
       const lockRosters = new Map();
       window.__calls = { request: [], remove: [], contains: [] };
@@ -78,7 +78,7 @@ async function mountOptions({ granted = [], grantOutcome = true, persistedDiagno
       globalThis.chrome = {
         runtime: {
           id: "options-test",
-          getManifest: () => ({ version: "9.9.9" }),
+          getManifest: () => ({ version: "9.9.9", host_permissions: requiredHosts }),
           async sendMessage(message) {
             if (message?.type === "AVIARY_STORAGE_LOCK_REGISTER") {
               const prefix = String(message.prefix ?? "");
@@ -132,7 +132,11 @@ async function mountOptions({ granted = [], grantOutcome = true, persistedDiagno
           },
           async request(request) {
             window.__calls.request.push(request);
-            if (outcome) held.add(key(request));
+            if (outcome) {
+              held.add(key(request));
+              // Host access is asked about one origin at a time too.
+              for (const origin of request.origins ?? []) held.add(JSON.stringify([origin]));
+            }
             return outcome;
           },
           async remove(request) {
@@ -142,7 +146,7 @@ async function mountOptions({ granted = [], grantOutcome = true, persistedDiagno
         }
       };
     },
-    { initial: granted, outcome: grantOutcome, persisted: persistedDiagnostics, background: backgroundDiagnostics }
+    { initial: granted, outcome: grantOutcome, persisted: persistedDiagnostics, background: backgroundDiagnostics, requiredHosts: hosts }
   );
   await page.addScriptTag({ path: bundlePath });
   await page.waitForTimeout(60);
@@ -317,6 +321,32 @@ test("a browser without the permissions API says so instead of failing silently"
   const status = await page.evaluate(() => document.getElementById("status").textContent);
 
   assert.match(status, /permissions API/i);
+});
+
+test("withheld X access shows the warning with one grant button, and granting clears it", async () => {
+  const hosts = ["https://x.com/*", "https://twitter.com/*", "https://pro.x.com/*", "https://api.x.com/*"];
+  const one = (origin) => JSON.stringify([origin]);
+  const warning = () =>
+    page.evaluate(() => ({
+      shown: !document.getElementById("host-access-warning").hidden,
+      grant: document.getElementById("host-access-grant") !== null,
+      chips: [...document.querySelectorAll("#host-access-missing code")].map((chip) => chip.textContent)
+    }));
+
+  await mountOptions({ hosts, granted: hosts.map(one) });
+  assert.deepEqual(await warning(), { shown: false, grant: true, chips: [] }, "every host granted");
+
+  await mountOptions({ hosts, granted: hosts.filter((host) => host !== "https://api.x.com/*").map(one) });
+  assert.deepEqual(await warning(), { shown: true, grant: true, chips: ["api.x.com"] }, "api.x.com alone");
+
+  await mountOptions({ hosts, granted: hosts.filter((host) => host !== "https://x.com/*").map(one) });
+  assert.deepEqual((await warning()).chips, ["x.com"]);
+  await page.click("#host-access-grant");
+  await page.waitForTimeout(60);
+  const calls = await page.evaluate(() => window.__calls.request);
+  assert.deepEqual(calls, [{ origins: hosts }], "one request, for every required host");
+  assert.equal((await warning()).shown, false, "granting clears the warning");
+  assert.equal(await page.evaluate(() => document.getElementById("status").dataset.tone), "success");
 });
 
 test("the page shows the build it is part of", async () => {

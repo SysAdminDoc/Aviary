@@ -140,6 +140,12 @@ optional media-host access by **Grant media hosts**. Both can be revoked from th
 buttons remain available without either grant; without `downloads`, a cross-origin anchor may open
 the media instead of claiming it was saved.
 
+The X hosts above are required, but the browser can still take them away. Chrome's toolbar has a
+per-site access switch, and Firefox lets you revoke host access (it also leaves a host an update adds
+ungranted until you allow it). When any of them is missing, Aviary's toolbar button shows a **!**.
+Click it and the options page lists the sites without access, with an **Allow access to X** button
+that asks for all of them at once. Reload your X tabs afterward.
+
 The extension's durable database belongs to its background origin. X content scripts and the
 options page reach it through extension messages and therefore share the same active profile. An
 upgrade checks and removes the older X-origin database after a verified copy; if copying fails, the

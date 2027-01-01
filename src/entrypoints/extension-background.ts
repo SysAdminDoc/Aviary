@@ -50,6 +50,8 @@ import {
   validateYtDlpCall
 } from "../features/media/yt-dlp-transport.ts";
 import { imageFilename } from "../features/media/urls.ts";
+import { requiredHostOrigins, syncHostAccessBadge } from "../extension/host-access.ts";
+import { NATIVE_I18N_COPY } from "../extension/native-i18n.ts";
 
 const runtime = globalThis.chrome?.runtime;
 const extensionApi = globalThis.chrome as unknown as ExtensionAdRuleApi | undefined;
@@ -94,7 +96,8 @@ type BackgroundTaskCode =
   | "tab-navigation"
   | "context-menu-download"
   | "download-completion"
-  | "download-fallback";
+  | "download-fallback"
+  | "host-access-badge";
 
 /**
  * A download the browser accepted but has not finished.
@@ -177,6 +180,34 @@ scheduleSessionReconciliation("session-reconcile");
 globalThis.chrome?.action?.onClicked?.addListener(() => {
   void openOptions();
 });
+
+// With X's access switched off nothing runs on X to say so. The toolbar mark does, and a click
+// opens the options page, which explains it and asks for the access again.
+refreshHostAccessBadge();
+runtime?.onInstalled?.addListener(refreshHostAccessBadge);
+runtime?.onStartup?.addListener(refreshHostAccessBadge);
+globalThis.chrome?.permissions?.onAdded?.addListener(refreshHostAccessBadge);
+globalThis.chrome?.permissions?.onRemoved?.addListener(refreshHostAccessBadge);
+
+function refreshHostAccessBadge(): void {
+  settleBackgroundTask(
+    syncHostAccessBadge(
+      globalThis.chrome?.action,
+      globalThis.chrome?.permissions,
+      requiredHostOrigins(runtime?.getManifest?.()),
+      { missing: nativeMessage("actionTitleHostAccess"), normal: nativeMessage("actionTitle") }
+    ),
+    "host-access-badge"
+  );
+}
+
+function nativeMessage(key: keyof typeof NATIVE_I18N_COPY): string {
+  try {
+    return globalThis.chrome?.i18n?.getMessage?.(key) || NATIVE_I18N_COPY[key];
+  } catch {
+    return NATIVE_I18N_COPY[key];
+  }
+}
 
 contextMenus?.onClicked?.addListener((info, tab) => {
   if (info.menuItemId !== MEDIA_CONTEXT_MENU_ID || typeof tab?.id !== "number") {

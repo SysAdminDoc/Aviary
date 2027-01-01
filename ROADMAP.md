@@ -109,13 +109,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: A unit test over the report builder with a saved DOM fixture shows only counts, booleans and Aviary's own strings in the output, never post text or handles. A step whose shell changed is marked in the report. The profile copy is gone after a run that throws.
   Complexity: M
 
-- [ ] P2 — F516: Warn when x.com access is switched off
-  Why: Chrome now has a per-site access switch in the toolbar. With x.com access withheld, Aviary does nothing and gives no sign why.
-  Evidence: Chrome Status 5168812180766720 (2026-12-03) ships the toolbar's per-site access toggle. The options page checks host access only for the media, helper and update origins (`src/entrypoints/extension-options.ts:177-195`).
-  Touches: `src/entrypoints/extension-options.ts` (a `permissions.contains` check for every required host in the manifest, `https://api.x.com/*` included, and one grant button through `permissions.request`), `src/entrypoints/extension-background.ts` (a badge mark while access is missing). The same code covers Firefox, where MV3 host access can be revoked and hosts added by an update start out ungranted.
-  Acceptance: With `permissions.contains` stubbed to false for `https://x.com/*`, or for `https://api.x.com/*` alone, the options page shows the warning and the grant button, and the badge shows the mark. With every host granted, neither appears.
-  Complexity: S
-
 - [ ] P2 — F517: Move the userscript's other ten locales into `@resource` files
   Why: The userscript is 3,710,274 bytes against a 3,720,000-byte budget (`tools/preflight.mjs:103`), about 9.5 KB of room. A third of it is translations most people never load, and every new string lands in eleven locales, so the P1 items alone could use up what's left. Build this before the string-heavy items, or raise the budget on purpose.
   Evidence: An esbuild metafile of the userscript entry puts `src/platform/i18n-catalog.ts` at 1,195,229 of 3,664,426 bytes. `src/platform/i18n-locales.ts:8` lists eleven locales (English plus ten). Tampermonkey and Violentmonkey both preload `@resource` files and hand them over through `GM_getResourceText`. The extension already loads the catalog lazily (`tests/i18n-load-lazy.test.mjs`). The release asset list (`RELEASE_ASSETS`, `tools/release-local.mjs:23`) has no locale files today.

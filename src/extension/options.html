@@ -25,6 +25,20 @@
         </p>
       </section>
 
+      <section class="host-warning" id="host-access-warning" role="alert" aria-labelledby="host-access-title" hidden>
+        <div class="card-copy">
+          <h2 id="host-access-title" data-i18n="Aviary can't reach X">Aviary can't reach X</h2>
+          <p id="host-access-description" data-i18n="Your browser has switched off Aviary's access to X, so it does nothing there. Allow it again to turn Aviary back on.">
+            Your browser has switched off Aviary's access to X, so it does nothing there. Allow it
+            again to turn Aviary back on.
+          </p>
+          <div class="host-chips" id="host-access-missing" aria-label="Sites without access" data-i18n-aria-label="Sites without access"></div>
+        </div>
+        <div class="actions">
+          <button type="button" id="host-access-grant" aria-describedby="host-access-description" data-i18n="Allow access to X">Allow access to X</button>
+        </div>
+      </section>
+
       <div class="workspace">
         <div class="permission-column">
           <section class="permission-health" aria-labelledby="permission-health-title">

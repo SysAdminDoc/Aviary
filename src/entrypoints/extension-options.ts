@@ -11,6 +11,7 @@ import {
   BACKGROUND_DIAGNOSTICS_MESSAGE,
   parseBackgroundDiagnostics
 } from "../extension/background-diagnostics.ts";
+import { hostLabel, missingHostOrigins, requiredHostOrigins } from "../extension/host-access.ts";
 import { UPDATE_ORIGINS } from "../extension/update-check.ts";
 import { DIAGNOSTICS_KEY, parseStoredDiagnostics } from "../platform/diagnostics-store.ts";
 import { createStorageGateway } from "../platform/storage.ts";
@@ -209,6 +210,7 @@ function start(): void {
   }
   showVersion();
   wireOpenX();
+  wireHostAccess();
   wireDiagnostics();
   for (const card of CARDS) {
     wireCard(card);
@@ -289,6 +291,62 @@ function wireOpenX(): void {
     const opened = globalThis.open("https://x.com/home", "_blank", "noopener");
     if (!opened) globalThis.location.assign("https://x.com/home");
   });
+}
+
+/** The warning for X's own hosts, which the manifest requires and the browser can still withhold. */
+function wireHostAccess(): void {
+  document.getElementById("host-access-grant")?.addEventListener("click", grantHostAccess);
+  const again = (): void => void refreshHostAccess();
+  globalThis.chrome?.permissions?.onAdded?.addListener(again);
+  globalThis.chrome?.permissions?.onRemoved?.addListener(again);
+  void refreshHostAccess();
+}
+
+async function refreshHostAccess(): Promise<string[]> {
+  const missing = await missingHostOrigins(
+    globalThis.chrome?.permissions,
+    requiredHostOrigins(globalThis.chrome?.runtime?.getManifest?.())
+  );
+  const warning = document.getElementById("host-access-warning");
+  if (warning) warning.hidden = missing.length === 0;
+  document.getElementById("host-access-missing")?.replaceChildren(
+    ...missing.map((origin) => {
+      const chip = document.createElement("code");
+      chip.textContent = hostLabel(origin);
+      return chip;
+    })
+  );
+  return missing;
+}
+
+/**
+ * Asks for every required host in the click itself: `permissions.request()` has to start inside
+ * the gesture, and awaiting a check first loses it in some Chromium builds.
+ */
+function grantHostAccess(): void {
+  const permissions = globalThis.chrome?.permissions;
+  if (!permissions) {
+    setStatus(translate("This browser didn't expose the permissions API."), "error");
+    return;
+  }
+  let asked: Promise<boolean>;
+  try {
+    asked = permissions.request({ origins: requiredHostOrigins(globalThis.chrome?.runtime?.getManifest?.()) });
+  } catch (error) {
+    asked = Promise.reject(error);
+  }
+  void asked.then(
+    async () => {
+      const allowed = (await refreshHostAccess()).length === 0;
+      setStatus(
+        allowed
+          ? translate("Access allowed. Reload your X tabs to turn Aviary back on.")
+          : translate("Request dismissed. Nothing changed."),
+        allowed ? "success" : "info"
+      );
+    },
+    (error: unknown) => setStatus(error instanceof Error ? error.message : String(error), "error")
+  );
 }
 
 function showVersion(): void {

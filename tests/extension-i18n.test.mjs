@@ -22,6 +22,7 @@ test("native extension copy is complete and the context menu resolves through br
   const { NATIVE_I18N_COPY } = await importSourceModule("src/extension/native-i18n.ts");
   assert.deepEqual(Object.keys(NATIVE_I18N_COPY).sort(), [
     "actionTitle",
+    "actionTitleHostAccess",
     "contextDownloadMedia",
     "extensionDescription",
     "extensionName"

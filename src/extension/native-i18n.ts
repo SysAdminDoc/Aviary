@@ -7,5 +7,6 @@ export const NATIVE_I18N_COPY = {
   extensionDescription:
     "Local-first X/Twitter enhancer with reversible controls and privacy-first defaults.",
   actionTitle: "Aviary",
+  actionTitleHostAccess: "Aviary can't reach X. Click to allow access.",
   contextDownloadMedia: "Download media with Aviary"
 } as const;

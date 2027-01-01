@@ -6,6 +6,7 @@
 
 - **Pick what Delete X activity removes by its text, and protect posts by link.** Advanced options has a text rule that takes words or phrases, or a regular expression between slashes, and either deletes only the items that match or keeps them. **Never delete these posts** takes post links or IDs, one per line, and those stay whatever the other rules say. A pattern that doesn't work, or a line that isn't a post, is flagged under its field and stops **Run** until you fix it.
 - **Download from X's full-screen photo viewer.** Opening a photo full screen used to leave you with no Aviary button. The viewer now has one Download button that saves the photo you're looking at, at full size and with the usual file name.
+- **The extension tells you when the browser has switched off its access to X.** Chrome's toolbar can now turn off an extension's access per site, and Firefox can revoke it (or leave a host an update adds ungranted). Aviary then did nothing on X with no sign why. Its toolbar button now shows a **!** while any X host is missing, and the options page lists the sites without access with one **Allow access to X** button.
 
 ### Changed
 
