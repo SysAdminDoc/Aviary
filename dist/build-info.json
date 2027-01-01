@@ -2,11 +2,11 @@
   "format": 1,
   "product": "Aviary",
   "target": "userscript",
-  "version": "1.56.0",
-  "sourceFingerprint": "sha256:2b652ae17355154a1f6df8e58ad7ccb487fc84850bd6ef4c13cca0b5a01d3c54",
+  "version": "1.56.1",
+  "sourceFingerprint": "sha256:1f8cda7f540a80432900a238d17b2cc081e14bd1c6befa15e2f71a1527deb8a4",
   "artifacts": {
-    "README.md": "sha256:be44e318b981bb2e5c1c72c1054da412d088be98be7de2e47fbb7d22b48f161a",
-    "aviary.meta.js": "sha256:2fc508115a79320e293bfd5856cf4ccb24d7585b6d8e75369d611fd9af51f69a",
-    "aviary.user.js": "sha256:5b9e1c8e5e8d2e72689efaa73eea5af49e87ab9e691d26206c9633ccd2bc90cf"
+    "README.md": "sha256:43e572dec50ed3233f78d592292ce028dfff6aec0da79489c84ee45cec32709e",
+    "aviary.meta.js": "sha256:2c601310f494170ab8e5d9190946c6eacacd61c6457e7413b594733a84f68f4e",
+    "aviary.user.js": "sha256:8484e1cd1833abda7bd5885501c5b92ba899d56a50304d02fcf5af074d08ceab"
   }
 }

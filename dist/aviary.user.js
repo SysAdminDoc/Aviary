@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Aviary for X
 // @namespace    https://github.com/SysAdminDoc
-// @version      1.56.0
+// @version      1.56.1
 // @description  Local-first X/Twitter enhancer with reversible controls and privacy-first defaults.
 // @author       SysAdminDoc
 // @homepage     https://github.com/SysAdminDoc/Aviary
@@ -2120,7 +2120,9 @@ html[data-av-width="wide"] article[data-testid="tweet"] ${POST_ACTION_GROUP} {
 /* Bound the frame that owns media geometry, not the absolutely positioned media child. Primary
    media can use the full post width but its intrinsic aspect ratio prevents it from growing taller
    than 72% of the viewport. Context media stays smaller and a reply also honors any tighter cap X
-   already supplied. */
+   already supplied. The frame needs a definite width: X's frames sit in flex columns, where the
+   auto inline margins below turn off stretching, and a frame whose content is all absolutely
+   positioned (sized by a percentage-padding spacer) would shrink to nothing. */
 html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}="primary"] {
   --av-media-max-inline: ${PRIMARY_MEDIA_MAX_WIDTH_PX}px;
 }
@@ -2130,6 +2132,7 @@ html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}="reply"] {
 }
 
 html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}] {
+  inline-size: 100%;
   max-inline-size: min(
     100%,
     var(${MEDIA_HOST_MAX_PROPERTY}, 100%),
@@ -2174,12 +2177,13 @@ html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="
   line-height: 1.36;
 }
 
+/* The gap above the focal post's media goes on the outermost box only. X's signed-in layout nests
+   tweetPhoto, videoPlayer and videoComponent inside each other and inside the clipped frame, so a
+   gap on each stacked up as empty strips across the top of the video. */
 html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="focal"]
-  [data-testid="tweetPhoto"],
+  [${MEDIA_FRAME_ATTRIBUTE}],
 html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="focal"]
-  [data-testid="videoPlayer"],
-html[data-av-theme][data-av-surface="conversation"] [data-av-conversation-role="focal"]
-  [data-testid="videoComponent"] {
+  :is(${MEDIA_SELECTOR}):not([${MEDIA_FRAME_ATTRIBUTE}] *, :is(${MEDIA_SELECTOR}) *) {
   margin-block-start: 16px;
 }
 
@@ -10510,7 +10514,7 @@ html.av-reduce-motion button.av-note-badge {
   var tail = Promise.resolve();
 
   // src/platform/build-version.ts
-  var AVIARY_VERSION = false ? "dev" : "1.56.0";
+  var AVIARY_VERSION = false ? "dev" : "1.56.1";
 
   // src/features/integrations/network-policy.ts
   var NetworkPolicyNotInstalledError = class extends Error {
@@ -22554,7 +22558,7 @@ ${featureSummary || ctx.t("Nothing measured yet")}`
   ];
 
   // src/ui/control-center.ts
-  var AVIARY_VERSION2 = false ? "dev" : "1.56.0";
+  var AVIARY_VERSION2 = false ? "dev" : "1.56.1";
   var MORE_TOOLS_GROUP = "More tools";
   var SECTION_GROUP_BREAKS = {
     presets: [
@@ -29397,6 +29401,7 @@ ${foldedRowCss(`html.av-block-ads [${HIDDEN_ATTRIBUTE}]`, ...AD_ROWS)}
     for (const img of Array.from(
       article.querySelectorAll('[data-testid="tweetPhoto"] img')
     )) {
+      if (img.closest('[data-testid="tweetPhoto"]')?.querySelector(VIDEO_CONTAINER_SELECTOR)) continue;
       const normalized = normalizeImageUrl(img.src, imageOptions);
       if (normalized) {
         const resolved = ownerOf(article, img, own, postDate);

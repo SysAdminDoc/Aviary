@@ -1,6 +1,6 @@
 # Aviary Privacy Manifest
 
-Updated: 2026-12-22, release 1.56.0.
+Updated: 2026-12-22, release 1.56.1.
 
 ## Defaults and network boundaries
 
