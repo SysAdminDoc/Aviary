@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Videos and photos show again when you're signed in.** On the page X serves to signed-in accounts, Aviary's media sizing shrank the box around a post's video or photo to a few pixels, so the post showed its text and buttons with no media. The box now keeps the full post width, still capped at 1,040 px and 72% of the window's height.
+
 ## 1.56.0 (2027-01-01)
 
 ### Added

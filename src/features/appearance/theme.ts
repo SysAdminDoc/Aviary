@@ -905,7 +905,9 @@ html[data-av-width="wide"] article[data-testid="tweet"] ${POST_ACTION_GROUP} {
 /* Bound the frame that owns media geometry, not the absolutely positioned media child. Primary
    media can use the full post width but its intrinsic aspect ratio prevents it from growing taller
    than 72% of the viewport. Context media stays smaller and a reply also honors any tighter cap X
-   already supplied. */
+   already supplied. The frame needs a definite width: X's frames sit in flex columns, where the
+   auto inline margins below turn off stretching, and a frame whose content is all absolutely
+   positioned (sized by a percentage-padding spacer) would shrink to nothing. */
 html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}="primary"] {
   --av-media-max-inline: ${PRIMARY_MEDIA_MAX_WIDTH_PX}px;
 }
@@ -915,6 +917,7 @@ html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}="reply"] {
 }
 
 html[data-av-theme] [${MEDIA_FRAME_ATTRIBUTE}] {
+  inline-size: 100%;
   max-inline-size: min(
     100%,
     var(${MEDIA_HOST_MAX_PROPERTY}, 100%),

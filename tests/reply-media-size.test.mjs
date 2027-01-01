@@ -135,6 +135,30 @@ const REBUILT_VIDEO = `<!doctype html><meta charset=utf-8><style>
   </div>
 </article></div></div></body>`;
 
+/**
+ * The signed-in client's media: React Native Web lays every div out as a flex column, the frame is
+ * a clipped, bordered box, and the media inside is absolutely positioned over a percentage-padding
+ * spacer, so none of it gives the frame a width of its own.
+ */
+const FLEX_COLUMN_MEDIA = `<!doctype html><meta charset=utf-8><style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #000; color: #fff; }
+  div, article { display: flex; flex-direction: column; position: relative; }
+  article[data-testid="tweet"] { padding: 24px 16px; }
+  #flex-frame { overflow: hidden; border: 1px solid #333; border-radius: 16px; }
+  #flex-spacer { width: 100%; padding-bottom: 56.25%; }
+  #flex-fill, [data-testid="videoPlayer"] { position: absolute; inset: 0; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style><body><div data-testid="primaryColumn"><div data-testid="cellInnerDiv"><article data-testid="tweet">
+  <div data-testid="User-Name"><a href="/author">Author</a></div>
+  <a href="/author/status/66">2h</a>
+  <div data-testid="tweetText">A signed-in video post.</div>
+  <div><div id="flex-frame"><div data-testid="tweetPhoto"><div style="overflow: hidden">
+    <div id="flex-spacer"></div>
+    <div id="flex-fill"><div data-testid="videoPlayer"><video></video></div></div>
+  </div></div></div></div>
+</article></div></div></body>`;
+
 let browser;
 let temp;
 let bundle;
@@ -384,6 +408,20 @@ test("capped video on the rebuilt client leaves no empty band under it", async (
     Math.abs(seen.heights.wrapper - seen.heights.player) <= 2,
     `the wrapper must end with the video, saw ${seen.heights.wrapper}px around a ${seen.heights.player}px player`
   );
+});
+
+test("media in the signed-in client's flex columns keeps its size instead of collapsing", async () => {
+  const seen = await measure(
+    "https://x.com/author/status/66",
+    FLEX_COLUMN_MEDIA,
+    { frame: "#flex-frame", video: "video" },
+    1920
+  );
+
+  assert.equal(seen.mediaFrames, 1, "the clipped, bordered box must be the stamped frame");
+  assert.ok(seen.frame > 900, `the frame collapsed to ${seen.frame}px wide`);
+  assert.ok(seen.frame <= seen.primaryMediaCeiling + 2, `the frame passed its cap at ${seen.frame}px`);
+  assert.ok(seen.heights.video > 400, `the video collapsed to ${seen.heights.video}px tall`);
 });
 
 test("a stale host height cannot make wide media taller than the viewport ceiling", async () => {
