@@ -1038,6 +1038,8 @@ export const controlCenterFeature: FeatureModule = {
         return {
           onlyLater: diff.onlyLater.length,
           onlyEarlier: diff.onlyEarlier.length,
+          renamed: diff.renamed.length,
+          recycled: diff.recycled.length,
           inBoth: diff.inBoth,
           partial: diff.partial
         };

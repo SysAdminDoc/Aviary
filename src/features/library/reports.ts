@@ -63,6 +63,24 @@ export function buildMarkdownReport(input: ReportInputs): string {
         `${handles.slice(0, 30).join(", ") || "none"}${handles.length > 30 ? ", …" : ""}`;
       lines.push(`- Present only in the later capture (${diff.onlyLater.length}): ${sample(diff.onlyLater)}`);
       lines.push(`- Present only in the earlier capture (${diff.onlyEarlier.length}): ${sample(diff.onlyEarlier)}`);
+      if (diff.renamed.length > 0) {
+        const renamedSample = diff.renamed
+          .slice(0, 30)
+          .map((item) => `@${item.oldHandle} -> @${item.newHandle}`)
+          .join(", ");
+        lines.push(
+          `- Renamed accounts (${diff.renamed.length}): ${renamedSample}${diff.renamed.length > 30 ? ", …" : ""}`
+        );
+      }
+      if (diff.recycled.length > 0) {
+        const recycledSample = diff.recycled
+          .slice(0, 30)
+          .map((item) => `@${item.handle}`)
+          .join(", ");
+        lines.push(
+          `- Recycled handles (${diff.recycled.length}): ${recycledSample}${diff.recycled.length > 30 ? ", …" : ""}`
+        );
+      }
       lines.push(`- Present in both: ${diff.inBoth}`);
     }
     lines.push("");

@@ -134,13 +134,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: Joins bookmark records to captured export records by `tweetId` (preserving `folderAccount`), reuses `prepareExportPackage()` and Aviary's existing CORS-safe extension/userscript media-byte fetch path (explicitly disabled with an explanation in Local-only/offline mode or when media-host grant is absent), enforces a concrete ZIP byte ceiling, bounded concurrency (2–3), and `AbortSignal` cancel/navigation teardown, writes one deterministic ZIP via `zip-store.ts`, and records any failed/expired (`403`/`404`) URLs in an archive manifest.
   Complexity: L
 
-- [ ] P3 — F549: Retain passively observed `rest_id` strings in Snapshots to distinguish handle renames from unfollows
-  Why: `src/features/library/snapshots.ts:178-226` collects and compares follower/following snapshots solely by `@handle` string, reporting an account rename as both an unfollow and a new follow.
-  Evidence: `src/features/library/snapshots-feature.ts:55`, `src/features/library/snapshots.ts:178-226`, `src/platform/relationships.ts`, `src/features/core/control-center.ts:1035-1043`; Greasy Fork `#614197` (`2027-01-01`, reads `rest_id` to separate handle changes from missing accounts).
-  Touches: `src/platform/page-bridge.ts`, `src/platform/relationships.ts` (or bounded passive `rest_id`-to-handle map), `src/features/library/snapshots.ts`, `src/features/library/snapshots-feature.ts`, `src/features/library/reports.ts`, `src/features/core/control-center.ts`, `src/ui/control-center/sections/snapshots.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/snapshots.test.mjs`.
-  Acceptance: Passively maps observed follower/following GraphQL `rest_id` values as digit-only strings (preserving 19-digit 64-bit Snowflakes without `Number` truncation) onto captured snapshot entries; `diffSnapshots` and Markdown reports list same-`userId`/changed-handle entries under `renamed` (`oldHandle -> newHandle`), distinguish recycled handles (same handle, different `userId`), handle mixed legacy/new snapshot diffs cleanly, and round-trip through library backup/restore.
-  Complexity: L
-
 - [ ] P3 — F550: Add schema-constrained bulk bookmark auto-tagging (on-device `LanguageModel` or BYOK)
   Why: Keyword-guided bulk auto-tagging is Dewey's headline `$90/yr` feature, and Chrome's `LanguageModel` supports JSON-Schema `responseConstraint`, allowing zero-key local auto-tagging (or budgeted BYOK tagging with explicit disclosure) against user-supplied tags.
   Evidence: `getdewey.co/pricing`, `karakeep.app`, `developer.chrome.com/docs/ai/prompt-api` (`responseConstraint`); `src/features/library/bookmarks.ts:219-236, 756`, `src/features/integrations/ai-provider.ts`.

@@ -485,7 +485,14 @@ export interface ControlCenterOptions {
   diffLatestSnapshot?: (
     kind: "followers" | "following",
     handle: string
-  ) => { onlyLater: number; onlyEarlier: number; inBoth: number; partial: boolean } | null;
+  ) => {
+    onlyLater: number;
+    onlyEarlier: number;
+    renamed?: number;
+    recycled?: number;
+    inBoth: number;
+    partial: boolean;
+  } | null;
   clearSnapshots?: () => Promise<void>;
   importArchive?: (file: File) => Promise<{
     stopped?: "cancelled" | "paused";

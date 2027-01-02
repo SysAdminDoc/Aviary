@@ -31,6 +31,11 @@ export interface SnapshotEntry {
   source: "dom" | "archive";
   accounts: string[];
   /**
+   * Optional map of lowercase handle -> digit-only X `rest_id` string captured passively from X's
+   * GraphQL responses. Absent on legacy captures and on rows whose ID was not observed.
+   */
+  accountIds?: Record<string, string>;
+  /**
    * Absent on entries captured before coverage was recorded, which is why every consumer has to
    * treat "no coverage" as "unknown" rather than as "complete".
    */
@@ -67,14 +72,30 @@ export interface SnapshotsStore {
  * capture it again next week after scrolling to 150, and the honest statement is that 250 accounts
  * appear in the earlier capture and not the later one -- not that 250 people unfollowed.
  */
+export interface SnapshotRename {
+  userId: string;
+  oldHandle: string;
+  newHandle: string;
+}
+
+export interface SnapshotRecycledHandle {
+  handle: string;
+  earlierUserId: string;
+  laterUserId: string;
+}
+
 export interface SnapshotDiff {
   earlierAt: string;
   laterAt: string;
-  /** Present in the later capture and not the earlier one. */
+  /** Present in the later capture and not the earlier one (excluding confirmed renames). */
   onlyLater: string[];
-  /** Present in the earlier capture and not the later one. */
+  /** Present in the earlier capture and not the later one (excluding confirmed renames). */
   onlyEarlier: string[];
-  /** Present in both. */
+  /** Same digit-only `rest_id` observed under a different handle between captures. */
+  renamed: SnapshotRename[];
+  /** Same handle present in both captures, but bound to a different `rest_id` (handle recycled). */
+  recycled: SnapshotRecycledHandle[];
+  /** Present in both under the same handle (without a conflicting `rest_id`). */
   inBoth: number;
   /**
    * True when at least one capture did not reach the end of its list, so a difference cannot be
@@ -107,12 +128,21 @@ export class SnapshotStore {
 
   async record(entry: Omit<SnapshotEntry, "capturedAt">): Promise<SnapshotEntry> {
     await this.load();
+    const accounts = Array.from(
+      new Set(entry.accounts.map((handle) => normalizeHandle(handle)).filter((value): value is string => value !== null))
+    ).sort();
+    const accountSet = new Set(accounts);
+    const accountIds = sanitizeAccountIds(entry.accountIds, accountSet);
     const stored: SnapshotEntry = {
       ...entry,
       handle: normalizeHandle(entry.handle) ?? entry.handle.trim().toLowerCase(),
       capturedAt: new Date().toISOString(),
-      accounts: Array.from(new Set(entry.accounts.map((handle) => normalizeHandle(handle)).filter((value): value is string => value !== null))).sort()
+      accounts,
+      ...(Object.keys(accountIds).length > 0 ? { accountIds } : {})
     };
+    if (Object.keys(accountIds).length === 0) {
+      delete stored.accountIds;
+    }
     await this.#persist([stored]);
     return stored;
   }
@@ -178,21 +208,55 @@ export class SnapshotStore {
 export function diffSnapshots(earlier: SnapshotEntry, later: SnapshotEntry): SnapshotDiff {
   const earlierSet = new Set(earlier.accounts);
   const laterSet = new Set(later.accounts);
+  const earlierIds = sanitizeAccountIds(earlier.accountIds, earlierSet);
+  const laterIds = sanitizeAccountIds(later.accountIds, laterSet);
+
+  const earlierById = new Map<string, string>();
+  for (const [handle, id] of Object.entries(earlierIds)) {
+    earlierById.set(id, handle);
+  }
+  const laterById = new Map<string, string>();
+  for (const [handle, id] of Object.entries(laterIds)) {
+    laterById.set(id, handle);
+  }
+
+  const renamed: SnapshotRename[] = [];
+  const renamedOldHandles = new Set<string>();
+  const renamedNewHandles = new Set<string>();
+  for (const [userId, oldHandle] of earlierById) {
+    const newHandle = laterById.get(userId);
+    if (newHandle && newHandle !== oldHandle) {
+      renamed.push({ userId, oldHandle, newHandle });
+      renamedOldHandles.add(oldHandle);
+      renamedNewHandles.add(newHandle);
+    }
+  }
+  renamed.sort((a, b) => a.oldHandle.localeCompare(b.oldHandle) || a.newHandle.localeCompare(b.newHandle));
+
+  const recycled: SnapshotRecycledHandle[] = [];
   const onlyLater: string[] = [];
   const onlyEarlier: string[] = [];
   let inBoth = 0;
+
   for (const handle of laterSet) {
     if (earlierSet.has(handle)) {
-      inBoth += 1;
-    } else {
+      const earlierId = earlierIds[handle];
+      const laterId = laterIds[handle];
+      if (earlierId && laterId && earlierId !== laterId) {
+        recycled.push({ handle, earlierUserId: earlierId, laterUserId: laterId });
+      } else {
+        inBoth += 1;
+      }
+    } else if (!renamedNewHandles.has(handle)) {
       onlyLater.push(handle);
     }
   }
   for (const handle of earlierSet) {
-    if (!laterSet.has(handle)) {
+    if (!laterSet.has(handle) && !renamedOldHandles.has(handle)) {
       onlyEarlier.push(handle);
     }
   }
+  recycled.sort((a, b) => a.handle.localeCompare(b.handle));
   onlyLater.sort();
   onlyEarlier.sort();
   // An archive export is the whole list by construction; a DOM capture is only the whole list when
@@ -205,6 +269,8 @@ export function diffSnapshots(earlier: SnapshotEntry, later: SnapshotEntry): Sna
     laterAt: later.capturedAt,
     onlyLater,
     onlyEarlier,
+    renamed,
+    recycled,
     inBoth,
     partial: !complete(earlier) || !complete(later)
   };
@@ -255,10 +321,39 @@ function fingerprint(accounts: readonly string[]): string {
   return `${accounts.length}.${hash.toString(36)}`;
 }
 
+const DIGIT_ID_PATTERN = /^\d{1,25}$/;
+
+function sanitizeAccountIds(
+  raw: Record<string, string> | undefined,
+  allowedHandles?: ReadonlySet<string>
+): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const normalized = normalizeHandle(key);
+    if (!normalized) continue;
+    if (allowedHandles && !allowedHandles.has(normalized)) continue;
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (!DIGIT_ID_PATTERN.test(trimmed)) continue;
+    out[normalized] = trimmed;
+  }
+  return out;
+}
+
 function isSnapshotEntry(value: unknown): value is SnapshotEntry {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Partial<SnapshotEntry>;
+  const validIds =
+    candidate.accountIds === undefined ||
+    (typeof candidate.accountIds === "object" &&
+      candidate.accountIds !== null &&
+      !Array.isArray(candidate.accountIds) &&
+      Object.values(candidate.accountIds).every(
+        (id) => typeof id === "string" && DIGIT_ID_PATTERN.test(id)
+      ));
   return (
+    validIds &&
     (candidate.coverage === undefined ||
       (typeof candidate.coverage === "object" &&
         candidate.coverage !== null &&

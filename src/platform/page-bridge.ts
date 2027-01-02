@@ -21,7 +21,7 @@ import {
 import type { Diagnostics } from "./diagnostics.ts";
 import { extractAdMarks, type AdPlacement } from "./ad-marks.ts";
 import { extractViewCounts } from "./view-counts.ts";
-import { extractRelationships, type Relationship } from "./relationships.ts";
+import { extractRelationships, extractUserIds, type Relationship } from "./relationships.ts";
 import { extractMutedAccounts, type MutedAccountRow } from "./muted-accounts.ts";
 
 /**
@@ -121,6 +121,8 @@ export interface PageBridge {
   offViewCounts(handler: () => void): void;
   /** Whether an author follows the viewer, by lowercase handle, or undefined when X hasn't said. */
   relationship(handle: string): Relationship | undefined;
+  /** Passively observed digit-only X user rest_id string for a lowercase handle, if seen. */
+  userId(handle: string): string | undefined;
   /** Called after a response changes who follows whom. Says nothing about which accounts. */
   onRelationships(handler: () => void): void;
   offRelationships(handler: () => void): void;
@@ -256,6 +258,7 @@ export function createPageBridge(options: {
   let relationshipsWanted: boolean | undefined;
   const relationships = new Map<string, Relationship>();
   const relationshipHandlers = new Set<() => void>();
+  const userIds = new Map<string, string>();
 
   /** Undefined until the saved settings say whether anyone wants them. */
   let mutedAccountsWanted: boolean | undefined;
@@ -336,6 +339,19 @@ export function createPageBridge(options: {
       viewCounts.clear();
     }
     viewCountsWanted = next;
+  }
+
+  function noteUserIds(payloads: readonly unknown[]): void {
+    for (const payload of payloads) {
+      for (const [handle, id] of extractUserIds(payload)) {
+        userIds.delete(handle);
+        userIds.set(handle, id);
+      }
+    }
+    for (const handle of userIds.keys()) {
+      if (userIds.size <= RELATIONSHIP_LIMIT) break;
+      userIds.delete(handle);
+    }
   }
 
   function noteRelationships(payloads: readonly unknown[]): void {
@@ -592,6 +608,7 @@ export function createPageBridge(options: {
       if (relationshipsWanted ?? (listening || !earlyResponses)) {
         noteRelationships([sanitized]);
       }
+      noteUserIds([sanitized]);
       if (adMarksWanted) {
         noteAdMarks([sanitized]);
       }
@@ -787,6 +804,7 @@ export function createPageBridge(options: {
       viewCountHandlers.delete(handler);
     },
     relationship: (handle) => relationships.get(handle),
+    userId: (handle) => userIds.get(handle.trim().replace(/^@+/, "").toLowerCase()),
     onRelationships(handler) {
       relationshipHandlers.add(handler);
     },
@@ -840,6 +858,7 @@ export function createPageBridge(options: {
       viewCounts.clear();
       relationshipHandlers.clear();
       relationships.clear();
+      userIds.clear();
       mutedAccountHandlers.clear();
       heldMutedAccountPages.length = 0;
       adMarkHandlers.clear();

@@ -58,11 +58,17 @@ export async function captureSnapshotFromDom(
     return null;
   }
   const coverage = measureListCoverage(document, accounts.length);
+  const accountIds: Record<string, string> = {};
+  for (const handle of accounts) {
+    const id = ctx.pageBridge?.userId(handle);
+    if (id) accountIds[handle] = id;
+  }
   const entry = await store.record({
     kind,
     handle: profileHandle.toLowerCase(),
     source: "dom",
     accounts,
+    ...(Object.keys(accountIds).length > 0 ? { accountIds } : {}),
     coverage
   });
   ctx.diagnostics.info("Snapshot captured", {
