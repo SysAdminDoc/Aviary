@@ -475,3 +475,51 @@ test("a folder list that arrives as capture is switched off is never kept", asyn
   }, JSON.stringify(fixture.foldersSlice));
   assert.equal(result.kept, 0, "nothing reaches the capture store once capture is off");
 });
+
+test("a payload whose capture job is still opening when capture is switched off is never written", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.innerHTML = "";
+    const ctx = window.makeCtx([]);
+    let deliver;
+    ctx.pageBridge = { on: (_kind, handler) => { deliver = handler; }, off() {}, status: () => "ready", reason: () => "" };
+    ctx.settings.export.preserveRawPayloads = true;
+    await Aviary.exportFeature.init(ctx);
+    await Aviary.networkCaptureFeature.init(ctx);
+    const store = Aviary.getCheckpointStore();
+    const open = store.open.bind(store);
+    const append = store.append.bind(store);
+    let release = () => {};
+    let opening = false;
+    let appended = 0;
+    store.open = async (...args) => {
+      opening = true;
+      await new Promise((resolve) => { release = resolve; });
+      return open(...args);
+    };
+    store.append = async (...args) => {
+      appended += 1;
+      return append(...args);
+    };
+    const body = JSON.stringify({ data: {} });
+    deliver({
+      url: "https://x.com/i/api/graphql/abc/HomeTimeline",
+      operation: "HomeTimeline",
+      status: 200,
+      bytes: body.length,
+      at: new Date().toISOString(),
+      body
+    });
+    for (let tries = 0; tries < 100 && !opening; tries += 1) await window.settle(20);
+    ctx.settings.export.preserveRawPayloads = false;
+    Aviary.networkCaptureFeature.apply(ctx);
+    release();
+    await window.settle(300);
+    store.open = open;
+    store.append = append;
+    const kept = ctx.audit.filter((entry) => entry.action === "capture.payload").length;
+    await Aviary.networkCaptureFeature.destroy(ctx);
+    await Aviary.exportFeature.destroy(ctx);
+    return { opening, appended, kept };
+  });
+  assert.deepEqual(result, { opening: true, appended: 0, kept: 0 });
+});

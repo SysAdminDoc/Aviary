@@ -344,10 +344,13 @@ async function persistPayload(
       permalink: url
     }
   ];
+  // Opening the job is a storage round trip, and capture can be switched off while it's in flight.
   await store.open(jobId, "capture", ["json"], true);
+  if (!live()) return false;
   if (await store.append(jobId, records) === 0) {
     // Another tab cancelled or cleared it, and this one has only now seen that.
     await store.open(jobId, "capture", ["json"], true);
+    if (!live()) return false;
     await store.append(jobId, records);
   }
   void ctx.auditLog.record("capture.payload", { jobId, operation: operationName });
