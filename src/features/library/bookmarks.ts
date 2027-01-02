@@ -218,15 +218,22 @@ export class BookmarkStore {
 
   async update(id: string, input: BookmarkInput): Promise<BookmarkRecord | null> {
     await this.load();
-    const held = this.#state.entries.find((candidate) => candidate.id === id);
-    if (!held) {
+    if (!this.#state.entries.some((candidate) => candidate.id === id)) {
       return null;
     }
-    const entry = cloneBookmark(held);
-    applyInput(entry, input);
-    entry.updatedAt = new Date().toISOString();
-    await this.#persist({ added: [entry], removed: [] });
-    return cloneBookmark(entry);
+    // Edited as stored, under the lock: a bookmark another tab deleted while this editor was open
+    // stays deleted, and only the fields this edit names change on the stored copy.
+    const result: { entry: BookmarkRecord | null } = { entry: null };
+    await this.#mutate((entries) => {
+      result.entry = null;
+      const stored = entries.find((candidate) => candidate.id === id);
+      if (!stored) return entries;
+      applyInput(stored, input);
+      stored.updatedAt = new Date().toISOString();
+      result.entry = cloneBookmark(stored);
+      return entries;
+    });
+    return result.entry;
   }
 
   /**

@@ -344,6 +344,28 @@ test("a bookmark saved in each tab survives, and a deletion is not resurrected",
   assert.equal(ids.length, 2);
 });
 
+test("an editor left open in one tab can't bring back a bookmark the other tab deleted", async () => {
+  const mod = await load();
+  mod.setSettleDelay(2);
+  const a = new mod.BookmarkStore(mod.tab());
+  const b = new mod.BookmarkStore(mod.tab());
+  await a.load();
+  const saved = await a.upsert({ tweetId: "1900000000000211", handle: "alice", text: "one", url: "https://x.com/alice/status/1900000000000211" });
+  const kept = await a.upsert({ tweetId: "1900000000000212", handle: "bob", text: "two", url: "https://x.com/bob/status/1900000000000212" });
+  await b.load();
+
+  await a.remove(saved.id);
+  assert.equal(await b.update(saved.id, { notes: "edited in the stale tab" }), null);
+  // An edit in that tab to a bookmark still there changes only the field it names.
+  await a.update(kept.id, { tags: ["from-a"] });
+  const edited = await b.update(kept.id, { notes: "from b" });
+  assert.deepEqual([edited.tags, edited.notes], [["from-a"], "from b"]);
+
+  const entries = mod.readShared(mod.BOOKMARKS_KEY).entries;
+  assert.deepEqual(entries.map((entry) => entry.id), [kept.id], "the deleted bookmark came back");
+  assert.deepEqual(entries[0].tags, ["from-a"], "the other tab's tag was written over");
+});
+
 test("a clear in one tab is not undone by the other tab's next write", async () => {
   const mod = await load();
   mod.setSettleDelay(0);

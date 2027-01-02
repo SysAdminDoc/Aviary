@@ -767,9 +767,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
               remindAt: ctx.fromDatetimeLocal(reminder.value),
               notes: notes.value
             })
-            .then(() => {
+            .then((updated) => {
               ctx.state.bookmarksOpen.delete(entry.id);
-              ctx.setStatus("Bookmark updated.");
+              // Another tab may have removed it while this editor was open.
+              ctx.setStatus(updated ? "Bookmark updated." : "Bookmark was already removed.");
               ctx.render();
             })
             .catch((error: unknown) => {
