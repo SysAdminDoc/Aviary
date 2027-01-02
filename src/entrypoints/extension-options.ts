@@ -245,12 +245,12 @@ async function refreshLoopbackPermission(): Promise<void> {
   if (state === "denied") {
     note.hidden = false;
     note.textContent = translate(
-      "Your browser is blocking local network access (loopback-network) for x.com. Grant helper access below, or allow it in the site's settings."
+      "Your browser is blocking local network access (loopback-network) for Aviary's extension origin. Grant helper access below, or allow Local Network Access for x.com separately if using the userscript."
     );
   } else if (state === "prompt") {
     note.hidden = false;
     note.textContent = translate(
-      "Your browser will ask before x.com reaches a local helper (loopback-network). Grant helper access below to skip that."
+      "Your browser will ask before Aviary's extension origin reaches a local helper (loopback-network). Grant helper access below to exempt the extension; x.com site permissions are managed separately."
     );
   } else {
     note.hidden = true;

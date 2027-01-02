@@ -86,12 +86,14 @@ start downloads when yt-dlp is older or its version cannot be read (update with 
 **Send to yt-dlp** waits for the local job state and reports a refusal or failure instead of
 claiming the file was saved.
 
-Chrome 142 and later refuse or prompt when a public page like x.com reaches an address on your own
-machine. The extension builds make the helper call from Aviary's background worker instead, so
-x.com never asks. The **Reach the local yt-dlp helper** card on the extension's Options page grants
-host access to `127.0.0.1` and `localhost`, which is the access Chrome's rules exempt. The handoff
-works in current Chrome without it. The userscript has no background worker, so in Chrome it calls
-the helper from x.com and the browser asks whether x.com may reach your local network.
+Chrome 142+, Firefox Desktop 153+, and Firefox Android 160+ restrict public pages like x.com from
+reaching addresses on your own machine (Local Network Access). That site-level permission is
+separate from extension host access. The extension builds make the helper call from Aviary's
+background worker instead of from x.com, and the **Reach the local yt-dlp helper** card on the
+extension's Options page grants extension host access to `127.0.0.1` and `localhost` so the
+extension worker stays exempt from page-origin Local Network Access prompts. The userscript has no
+background worker, so it calls the helper directly from x.com and the browser asks whether x.com
+itself may reach your local network.
 
 The helper answers only on the loopback address and only to requests from X or a browser
 extension, and it compares the secret in constant time. A web page that points its own hostname at

@@ -596,3 +596,57 @@ test("options page privacy copy discloses X media fetches and everything else th
   assert.match(copy.privacyNote, /Nothing is sent anywhere else unless you turn on a feature that needs it/i);
   assert.match(copy.lede, /one lets Aviary look for new versions/i);
 });
+
+test("F553: options loopback status distinguishes extension-origin status from x.com site permissions", async () => {
+  const probe = async (state) => {
+    await page.setContent(optionsHtml);
+    await page.evaluate((permState) => {
+      Object.defineProperty(navigator, "permissions", {
+        configurable: true,
+        value: {
+          query: async (desc) => ({ state: desc?.name === "loopback-network" ? permState : "granted" })
+        }
+      });
+      globalThis.chrome = {
+        runtime: {
+          id: "f553-test",
+          getManifest: () => ({ version: "1.56.1" }),
+          async sendMessage() { return { ok: true, events: [], result: { found: false, removed: false } }; }
+        },
+        storage: { local: { async get() { return {}; }, async set() {}, async remove() {} } },
+        permissions: {
+          async contains() { return false; },
+          async request() { return false; },
+          async remove() { return false; }
+        }
+      };
+    }, state);
+    await page.addScriptTag({ path: bundlePath });
+    await page.waitForTimeout(80);
+    return page.evaluate(() => {
+      const note = document.getElementById("loopback-network-state");
+      return {
+        hidden: note?.hidden ?? true,
+        state: note?.dataset.loopbackState ?? null,
+        text: note?.textContent?.trim() ?? ""
+      };
+    });
+  };
+
+  const denied = await probe("denied");
+  assert.equal(denied.hidden, false);
+  assert.equal(denied.state, "denied");
+  assert.match(denied.text, /extension origin/i);
+  assert.match(denied.text, /x\.com.*separately/i);
+
+  const prompt = await probe("prompt");
+  assert.equal(prompt.hidden, false);
+  assert.equal(prompt.state, "prompt");
+  assert.match(prompt.text, /extension origin/i);
+  assert.match(prompt.text, /x\.com site permissions are managed separately/i);
+
+  const installDoc = await readFile(path.join(root, "docs/INSTALL.md"), "utf8");
+  assert.match(installDoc, /Chrome 142\+/);
+  assert.match(installDoc, /Firefox Desktop 153\+/);
+  assert.match(installDoc, /Firefox Android 160\+/);
+});
