@@ -82,9 +82,33 @@ const timeline = () =>
     rebuilt("text")
   ].join("")}</ul></section></main>`;
 
-async function run({ filter = {}, media = {} }) {
+// The older client (signed-in probe, 2027-01-02): no ALT button, the description is the photo's alt.
+function legacy(name, photos = []) {
+  const id = `19000000000000001${String(60 + (count += 1))}`;
+  const photoLinks = photos.map((described, i) =>
+    `<div><a href="/alice/status/${id}/photo/${i + 1}"><div data-testid="tweetPhoto">` +
+    `<img src="https://pbs.twimg.com/media/AviaryLegacyAlt${i + 1}?format=jpg&name=small" alt="${described ? "A cat on a step" : "Image"}"></div></a></div>`
+  );
+  return `
+  <div data-testid="cellInnerDiv" id="${name}"><article data-testid="tweet" role="article">
+    <div data-testid="User-Name"><a href="/alice"><span>@alice</span></a></div>
+    <div data-testid="tweetText" lang="en">A post</div>
+    ${photoLinks.length ? `<div>${photoLinks.join("")}</div>` : ""}
+  </article></div>`;
+}
+
+const legacyTimeline = () =>
+  `<main><section aria-label="Timeline"><div>${[
+    legacy("described", [true]),
+    legacy("bare", [false]),
+    legacy("mixed", [true, false]),
+    legacy("text")
+  ].join("")}</div></section></main>`;
+
+async function run({ filter = {}, media = {}, html = timeline(), lang = "" }) {
   return page.evaluate(
-    ({ html, filter, media }) => {
+    ({ html, filter, media, lang }) => {
+      document.documentElement.lang = lang;
       document.body.innerHTML = html;
       Aviary.adaptXDom(document);
       const settings = Aviary.cloneSettings(Aviary.DEFAULT_SETTINGS);
@@ -95,7 +119,7 @@ async function run({ filter = {}, media = {} }) {
       Aviary.filterEngineFeature.init(ctx);
       Aviary.mediaPresentationFeature.init(ctx);
       const seen = {};
-      for (const holder of document.querySelectorAll("li[id]")) {
+      for (const holder of document.querySelectorAll('li[id], [data-testid="cellInnerDiv"][id]')) {
         const post = holder.querySelector('[data-testid="tweet"]');
         const badges = [...holder.querySelectorAll("[data-av-alt-missing]")];
         seen[holder.id] = {
@@ -113,7 +137,7 @@ async function run({ filter = {}, media = {} }) {
       Aviary.filterEngineFeature.destroy(ctx);
       return { seen, leftover: document.querySelectorAll("[data-av-alt-missing], [data-av-alt-host]").length };
     },
-    { html: timeline(), filter, media }
+    { html, filter, media, lang }
   );
 }
 
@@ -136,4 +160,17 @@ test("the opt-in label marks only undescribed photos, outside the link so a scre
   assert.deepEqual(on.seen.bare.badges, [{ text: "No description", role: "note", insideLink: false, nextToPhoto: true }]);
   assert.deepEqual(on.seen.mixed.badgedPhoto, ["2"], "only the second photo of the pair lacks a description");
   assert.equal(on.leftover, 0, "turning the feature off takes every label away");
+});
+
+test("the older client's photos are judged by their own alt on an English page and left alone elsewhere", async () => {
+  const english = await run({ media: { altBadge: true }, html: legacyTimeline(), lang: "en" });
+  assert.deepEqual(english.seen.described.badges, [], "a described photo on the older client isn't labelled");
+  assert.deepEqual(english.seen.bare.badges, [{ text: "No description", role: "note", insideLink: false, nextToPhoto: true }]);
+  assert.deepEqual(english.seen.mixed.badgedPhoto, ["2"]);
+  const missing = await run({ filter: { rules: ["media is photo and alt is missing"] }, html: legacyTimeline(), lang: "en-GB" });
+  assert.deepEqual(states(missing.seen), { described: "shown", bare: "hidden", mixed: "hidden", text: "shown" });
+  // X translates the default alt, so on another language the older client can't tell the two apart.
+  const german = await run({ media: { altBadge: true }, filter: { rules: ["alt is missing"] }, html: legacyTimeline(), lang: "de" });
+  assert.deepEqual(Object.values(german.seen).flatMap((post) => post.badges), [], "no label it can't back up");
+  assert.deepEqual(states(german.seen), { described: "shown", bare: "shown", mixed: "shown", text: "shown" });
 });

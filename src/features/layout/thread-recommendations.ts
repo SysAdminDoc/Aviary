@@ -11,8 +11,10 @@ const HEADING_MARKER = "data-av-thread-recommendation-heading";
  * The module carries no test id, generated classes are off-limits, and the heading text is
  * the only stable discriminator the capture exposes. This is the bounded-label pattern the
  * ad contracts already use: an exact heading string from a maintained list, and only when it
- * sits in an `h2[role="heading"]` inside a timeline cell on a conversation route. A heading
- * that merely contains one of these words elsewhere on the page cannot match.
+ * sits in an `h2` inside a postless timeline cell on a conversation route. The older client
+ * gives that `h2` `role="heading"`; the rebuilt one draws its cell headings as a bare `h2`
+ * (signed-in probe, 2027-01-02, the "You might like" cell). A heading that merely contains one
+ * of these words elsewhere on the page cannot match.
  *
  * Locales beyond the verified strings simply do not match, which leaves the module visible
  * rather than risking a wrong collapse. Add a locale only with a capture that proves its copy.
@@ -81,7 +83,7 @@ function findRecommendationHeading(): HTMLElement | null {
     if (cell.querySelector('article[data-testid="tweet"]')) {
       continue;
     }
-    const heading = cell.querySelector<HTMLElement>('h2[role="heading"]');
+    const heading = cell.querySelector<HTMLElement>("h2");
     if (!heading) {
       continue;
     }

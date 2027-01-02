@@ -100,7 +100,10 @@ export const STRUCTURAL_SELECTORS: Record<StructuralKey, readonly string[]> = {
     '[data-testid="videoComponent"][aria-label*="GIF" i]',
     '[aria-label="Embedded video"][data-testid*="gif" i]'
   ],
-  premium: ['[data-testid="icon-verified"]', '[aria-label*="Verified" i]'],
+  // The older client's badge carries a testid. The rebuilt one draws it from a sprite
+  // (`#icon-verified-premium-color`, `-business-` and `-government-`, signed-in probe 2027-01-02),
+  // with only a localized aria-label beside it, so the sprite is what matches in every language.
+  premium: ['[data-testid="icon-verified"]', 'use[href^="#icon-verified"]', '[aria-label*="Verified" i]'],
   // The three shapes X has shipped for a quoted post. The third is the current one and is not
   // self-describing -- a bare role=link is also how X marks other cards -- so it is qualified by
   // the quoted author's name. That test is written as a descendant rather than a nested `:has()`,

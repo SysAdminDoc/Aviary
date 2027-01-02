@@ -1,3 +1,4 @@
+import { isRewrittenXClient } from "../../platform/x-dom-adapter.ts";
 import { quotedPost } from "./extract.ts";
 
 /**
@@ -5,10 +6,16 @@ import { quotedPost } from "./extract.ts";
  * 2026-12-24). A described photo has an ALT button beside its link, `button[aria-haspopup="dialog"]
  * [aria-describedby]`, next to a hidden "read image description" span. An undescribed photo has no
  * such button. Its `alt="Image"` is X's localized default and is never read as evidence on its own.
+ *
+ * The older client draws no ALT button (signed-in probe, 2027-01-02). There a described photo's own
+ * `alt` is its description and an undescribed one keeps the default. The default is translated, so
+ * the older client's photos are judged only on an English page and left unjudged elsewhere, never
+ * all called undescribed.
  */
 const PHOTO = '[data-testid="tweetPhoto"] img[src*="pbs.twimg.com/media"]';
 const ALT_BUTTON = 'button[aria-haspopup="dialog"][aria-describedby]';
 const ATTACHMENTS = '[id$="-attachments"]';
+const DEFAULT_ALT = "Image";
 
 export interface PhotoAlt {
   photo: HTMLImageElement;
@@ -21,6 +28,15 @@ export function photoAltStates(article: Element): PhotoAlt[] {
   const photos = Array.from(article.querySelectorAll<HTMLImageElement>(PHOTO)).filter(
     (photo) => !quote?.contains(photo)
   );
+  if (photos.length === 0) return [];
+  const doc = article.ownerDocument;
+  if (!isRewrittenXClient(doc)) {
+    if (!/^en\b/i.test(doc.documentElement.lang)) return [];
+    return photos.map((photo) => {
+      const alt = photo.getAttribute("alt")?.trim() ?? "";
+      return { photo, described: alt !== "" && alt !== DEFAULT_ALT };
+    });
+  }
   return photos.map((photo) => {
     const boundary = photo.closest(ATTACHMENTS) ?? article;
     // The button sits beside the photo's link, so widen to the largest box that still holds this

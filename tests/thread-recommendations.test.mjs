@@ -115,6 +115,13 @@ test("the Discover more boundary and everything after it collapses, replies surv
   }
 });
 
+test("the rebuilt client's bare h2 heading is the same boundary", async () => {
+  // The rebuilt client draws timeline cell headings without role="heading" (signed-in probe, 2027-01-02).
+  const { applied } = await run(CONVERSATION.replace('<h2 aria-level="2" role="heading">', "<h2>"));
+  const hidden = applied.filter((cell) => cell.display === "none").map((cell) => cell.id);
+  assert.deepEqual(hidden, ["cell-heading", "cell-rec-1", "cell-rec-2"]);
+});
+
 test("the feature is inert while off and outside a conversation", async () => {
   const off = await run(CONVERSATION, { enabled: false });
   for (const cell of off.applied) {

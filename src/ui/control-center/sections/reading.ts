@@ -156,7 +156,7 @@ export function buildAppearanceRows(ctx: PanelContext): HTMLElement[] {
       ),
       ctx.toggleRow(
         "Hide the tab title badge",
-        "Takes X's unread count out of the browser tab's title.",
+        "Takes X's unread count out of the browser tab's title. X's newer web client puts it straight back, so there the title is left to X.",
         ctx.options.settings.appearance.hideTitleBadge,
         async (checked) => {
           ctx.options.settings.appearance.hideTitleBadge = checked;
@@ -497,7 +497,7 @@ export function buildLayoutRows(ctx: PanelContext): HTMLElement[] {
       ),
       ctx.toggleRow(
         "Open profile media on Photos",
-        "Shows photos first when you open Media on a profile. If you switch to Videos, that profile stays there.",
+        "Shows photos first when you open Media on a profile. If you switch to Videos, that profile stays there. X's newer web client already opens Media on photos.",
         ctx.options.settings.layout.mediaPhotos,
         async (checked) => {
           ctx.options.settings.layout.mediaPhotos = checked;

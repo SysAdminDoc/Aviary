@@ -167,6 +167,10 @@ test("media and badges inside a quoted post belong to the quoted author, not to 
     <div data-testid="tweetText">paid and quoting</div>
     ${quoted("")}
   </article></div>
+  <div data-testid="cellInnerDiv"><article id="post-sprite-badge" data-testid="tweet">
+    <div data-testid="User-Name"><a href="/firma"><span>@firma</span></a><svg role="img" aria-label="Verifiziertes Konto" viewBox="0 0 22 22"><use href="#icon-verified-business-color"></use></svg></div>
+    <div data-testid="tweetText">the rebuilt client draws the badge from a sprite, named in the page's language</div>
+  </article></div>
 </main>`;
 
   const video = await run((s) => {
@@ -181,6 +185,7 @@ test("media and badges inside a quoted post belong to the quoted author, not to 
   }, html);
   assert.equal(premium.report.quoter.hidden, false, "a quoted author's badge is not the quoter's");
   assert.equal(premium.report["own-badge"].hidden, true, "the post's own badge still hides it");
+  assert.equal(premium.report["sprite-badge"].hidden, true, "the rebuilt client's sprite badge counts in any language");
 
   const rule = await run((s) => {
     s.filter.rules = ["media is video"];

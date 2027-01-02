@@ -30,7 +30,7 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
   rows.push(
     ctx.toggleRow(
       "Label photos without a description",
-      "Adds \"No description\" to photos posted without alt text. Screen readers announce it too.",
+      "Adds \"No description\" to photos posted without alt text. Screen readers announce it too. On X's older web client it needs X set to English.",
       ctx.options.settings.media.altBadge,
       async (checked) => {
         ctx.options.settings.media.altBadge = checked;

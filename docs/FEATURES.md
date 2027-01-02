@@ -227,7 +227,7 @@ The Control Center **Content filters** page exposes:
   saved before sets existed load with every rule in My rules and filter the same.
 - Keyword and regex rule lists (one per line; `/pattern/flags` or bare patterns, case-insensitive by default), plus a per-post **Mute word** quick action with Undo toast to mute selected text straight into your filter list.
 - Whitelist of handles that are never filtered.
-- Premium/verified action selector (off / hide / dim).
+- Premium/verified action selector (off / hide / dim). It reads the verified badge on both of X's web clients, in any language.
 - The same choice for posts X labels "Made with AI" or "Made with Grok Imagine". Rules can ask for the label too (`ai is true`).
 - Off, hide or dim for reposts, read from X's repost icon so it works in every language. Quote posts and your pinned post aren't touched. Two more choices catch people bumping their own posts, by reposting them or by quoting them.
 - Photo, video, and GIF media-type filters.
@@ -455,7 +455,7 @@ original media URLs.
 The Media section also exposes:
 
 - **Media layout**, Default, Stacked (full-width images, one per row), or Strict grid (`auto-fit` columns).
-- **Label photos without a description** (Downloads, off by default) adds a "No description" tag to each photo X shows without an ALT button. The tag sits outside the photo's link, so a click still opens the photo, and screen readers read it as a note.
+- **Label photos without a description** (Downloads, off by default) adds a "No description" tag to each photo posted without alt text. On X's newer web client that's a photo with no ALT button. The older client has no ALT button at all, so there Aviary reads the photo's own alt text. X translates the stand-in text it gives undescribed photos, so the older client needs X set to English, and in another language its photos are left untagged. The tag sits outside the photo's link, so a click still opens the photo, and screen readers read it as a note.
 
 Reshaping applies to the post being read, with the 960px and viewport-height limits described
 above. Media inside a quoted post, and inside a reply under a conversation, keeps X's tighter size

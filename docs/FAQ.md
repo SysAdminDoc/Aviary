@@ -424,7 +424,7 @@ Every control Aviary offers, by Control Center page. 189 controls across 15 page
 | Hide repost counts |  |
 | Hide like counts |  |
 | Hide view counts |  |
-| Hide the tab title badge | Takes X's unread count out of the browser tab's title. |
+| Hide the tab title badge | Takes X's unread count out of the browser tab's title. X's newer web client puts it straight back, so there the title is left to X. |
 | Absolute timestamps | Shows the exact date and time on every post instead of X's relative text. |
 | Use Aviary's tab icon | Swaps X's tab icon for Aviary's, so X is easy to spot among your tabs. |
 | High contrast | Uses stronger borders and text contrast. |
@@ -456,7 +456,7 @@ Every control Aviary offers, by Control Center page. 189 controls across 15 page
 | For You commitment lock | Choose one: Off (unlocked), Lock for 24 hours, Lock for 3 days, Lock for 7 days, Lock for 30 days. |
 | Open searches on Latest | Shows the newest posts first when you search. If you switch to Top, that search stays there. |
 | Reply order | Choose one: X's order (default), Newest first, Most liked first. |
-| Open profile media on Photos | Shows photos first when you open Media on a profile. If you switch to Videos, that profile stays there. |
+| Open profile media on Photos | Shows photos first when you open Media on a profile. If you switch to Videos, that profile stays there. X's newer web client already opens Media on photos. |
 | Expand long posts automatically | Presses Show more for you once you stop scrolling. Replies and quoted posts stay as they are. |
 | Show the original of translated posts | When X translates a post for you, switches it back to what its author wrote. "Show translation" on the post still works. |
 | Collapse long posts | Shortens tall posts in feeds and adds a button to open each one in place. |
@@ -575,7 +575,7 @@ Every control Aviary offers, by Control Center page. 189 controls across 15 page
 | --- | --- |
 | Show download buttons | Adds a Download button to every post with media. |
 | Show Copy media links | Adds a button that copies the links to a post's photos, videos, audio and captions, one per line. |
-| Label photos without a description | Adds "No description" to photos posted without alt text. Screen readers announce it too. |
+| Label photos without a description | Adds "No description" to photos posted without alt text. Screen readers announce it too. On X's older web client it needs X set to English. |
 | Show post image card button | Adds a Card button that turns a post into a PNG picture with its author, time, link and alt text. |
 | Use the browser's right-click menu | X opens its own menu when you right-click a photo or video in a post. This brings back your browser's, with Save image and, in the extension, Aviary's download. |
 | Prefer original quality | Saves the original upload, or the largest copy when X won't give that one. |
