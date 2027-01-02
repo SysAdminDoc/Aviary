@@ -362,7 +362,9 @@ async function signedInAccount(): Promise<string | null> {
     const handle = readActiveAccountHandle(document);
     if (handle) return handle.toLowerCase();
     if (attempt >= ACCOUNT_WAIT_TRIES) return null;
-    await new Promise((resolve) => setTimeout(resolve, ACCOUNT_WAIT_MS));
+    await new Promise((resolve) => {
+      setTimeout(resolve, ACCOUNT_WAIT_MS);
+    });
   }
 }
 
