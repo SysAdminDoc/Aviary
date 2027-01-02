@@ -714,6 +714,24 @@ export function hasOfflineQueryFilters(filters: OfflineQueryFilters): boolean {
     filters.from !== null || filters.to !== null || filters.hasMedia !== null;
 }
 
+/** Builds an exact lexical `account:<handle>` filter query, or `null` for an invalid handle. */
+export function accountFilterQuery(handle: string): string | null {
+  const normalized = normalizeAccount(handle);
+  if (!normalized || !/^[a-z0-9_]{1,15}$/.test(normalized)) return null;
+  return `account:${normalized}`;
+}
+
+/** True when a query only applies structured filters (e.g. `account:alice`) with no free-text terms. */
+export function isFilterOnlyOfflineQuery(query: string | ParsedOfflineQuery): boolean {
+  const parsed = typeof query === "string" ? parseOfflineQuery(query) : query;
+  return (
+    parsed.errors.length === 0 &&
+    parsed.terms.length === 0 &&
+    parsed.phrases.length === 0 &&
+    hasOfflineQueryFilters(parsed.filters)
+  );
+}
+
 function termFrequencies(tokens: readonly string[]): Map<string, number> {
   const frequencies = new Map<string, number>();
   for (const token of tokens) frequencies.set(token, (frequencies.get(token) ?? 0) + 1);

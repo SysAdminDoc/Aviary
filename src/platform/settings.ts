@@ -515,6 +515,12 @@ export interface AviarySettings {
      * navigation, originates no request, and cannot break a session.
      */
     copyLinkHost: CopyLinkHost;
+    /**
+     * Show a local "From your library" jump-link on profile pages when IndexedDB or imported
+     * archive data holds posts or bookmarks authored by that profile. Off by default; reads local
+     * storage only.
+     */
+    profileLibraryIndicator: boolean;
   };
   performance: {
     pauseOffscreenVideo: boolean;
@@ -706,7 +712,8 @@ export const DEFAULT_SETTINGS: AviarySettings = {
     cleanShareButtons: false,
     expandTco: false,
     // X's own URL: the control is off until a host is chosen, and nothing is rewritten by default.
-    copyLinkHost: ""
+    copyLinkHost: "",
+    profileLibraryIndicator: false
   },
   performance: {
     pauseOffscreenVideo: false,
@@ -1230,7 +1237,11 @@ export function normalizeSettings(input: unknown): AviarySettings {
     links: {
       cleanShareButtons: booleanValue(links.cleanShareButtons, DEFAULT_SETTINGS.links.cleanShareButtons),
       expandTco: booleanValue(links.expandTco, DEFAULT_SETTINGS.links.expandTco),
-      copyLinkHost: copyLinkHostValue(links.copyLinkHost)
+      copyLinkHost: copyLinkHostValue(links.copyLinkHost),
+      profileLibraryIndicator: booleanValue(
+        links.profileLibraryIndicator,
+        DEFAULT_SETTINGS.links.profileLibraryIndicator
+      )
     },
     performance: {
       pauseOffscreenVideo: booleanValue(

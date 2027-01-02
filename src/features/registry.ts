@@ -69,7 +69,12 @@ export interface FeatureContext {
   /** Request a serialized apply pass. Live boot contexts return its completion promise. */
   requestApply(): void | Promise<void>;
   /** Opens the panel, fetching its chunk first in the extension. `section` is the page to land on. */
-  loadControlCenter?: (options?: { focusSelectorHealth?: boolean; section?: string; row?: string }) => Promise<void>;
+  loadControlCenter?: (options?: {
+    focusSelectorHealth?: boolean;
+    section?: string;
+    row?: string;
+    libraryQuery?: string;
+  }) => Promise<void>;
   /** Live state readers stay in the document-start chunk when the panel is lazy-loaded. */
   getPageHookCounters?: () => {
     blockedBeacons: number;

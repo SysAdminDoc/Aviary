@@ -1701,7 +1701,12 @@ export async function stopControlCenter(ctx: FeatureContext): Promise<void> {
 }
 
 /** The userscript's panel is mounted at boot, so there is nothing to fetch before opening it. */
-async function openInstalledPanel(options?: { focusSelectorHealth?: boolean; section?: string; row?: string }): Promise<void> {
+async function openInstalledPanel(options?: {
+  focusSelectorHealth?: boolean;
+  section?: string;
+  row?: string;
+  libraryQuery?: string;
+}): Promise<void> {
   openMountedControlCenter(options);
 }
 
@@ -1716,7 +1721,7 @@ function itemsInBackup(collections: readonly LibraryBackupCollection[]): Library
 
 /** Opens the mounted panel from the lightweight extension launcher. */
 export function openMountedControlCenter(
-  options: { focusSelectorHealth?: boolean; section?: string; row?: string } = {}
+  options: { focusSelectorHealth?: boolean; section?: string; row?: string; libraryQuery?: string } = {}
 ): void {
   const host = document.getElementById("av-control-center");
   const shadow = host?.shadowRoot;
@@ -1726,7 +1731,11 @@ export function openMountedControlCenter(
     return;
   }
   if (options.section && handle) {
-    handle.openSection(options.section, options.row);
+    handle.openSection(
+      options.section,
+      options.row,
+      typeof options.libraryQuery === "string" ? { libraryQuery: options.libraryQuery } : undefined
+    );
     return;
   }
   const launcher = shadow?.querySelector<HTMLButtonElement>(".av-nav-launcher, .av-launcher");

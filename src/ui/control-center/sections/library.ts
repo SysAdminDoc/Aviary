@@ -8,6 +8,7 @@ import {
   isHandlelessMirroredBookmark,
   isUnavailableBookmark
 } from "../../../features/library/bookmarks.ts";
+import { isFilterOnlyOfflineQuery } from "../../../features/library/query-model.ts";
 import { lineLimits } from "../line-limits.ts";
 import { postHeading, postLink } from "../post-heading.ts";
 import type { MeaningQuestion, PanelContext } from "../panel-context.ts";
@@ -594,7 +595,11 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     const search = (pause = 0): void => {
       ctx.state.libraryQuery = input.value;
       const query = input.value.trim();
-      const byMeaning = query.length > 0 && ctx.state.unifiedSemantic && ctx.options.offlineSemanticSearch;
+      const byMeaning =
+        query.length > 0 &&
+        !isFilterOnlyOfflineQuery(query) &&
+        ctx.state.unifiedSemantic &&
+        Boolean(ctx.options.offlineSemanticSearch);
       const question: MeaningQuestion | null = byMeaning ? { query, stage: "asking", redraw: showResults } : null;
       ctx.state.meaningQuestion = question;
       void showResults();
@@ -1139,6 +1144,18 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
       );
     }
   }
+
+  rows.push(
+    ctx.toggleRow(
+      "Show saved library count on profiles",
+      "Shows a From your library button on profile pages when this browser already holds posts or bookmarks by that account. Reads local storage only.",
+      ctx.options.settings.links.profileLibraryIndicator,
+      async (checked) => {
+        ctx.options.settings.links.profileLibraryIndicator = checked;
+        await ctx.save(checked ? "Profile library indicator on." : "Profile library indicator off.");
+      }
+    )
+  );
 
   rows.push(
     ctx.toggleRow(

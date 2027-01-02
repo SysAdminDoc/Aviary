@@ -7,6 +7,7 @@ import { networkCaptureFeature } from "../export/network-capture.ts";
 import { cleanShareLinksFeature } from "../library/clean-share-links.ts";
 import { copyPostLinkFeature } from "../library/copy-post-link.ts";
 import { linkUnshortenFeature } from "../library/link-unshorten.ts";
+import { profileContextFeature } from "../library/profile-context.ts";
 import { snapshotsFeature } from "../library/snapshots-feature.ts";
 import { userNotesFeature } from "../library/user-notes.ts";
 import { bookmarksFeature } from "../library/bookmarks-feature.ts";
@@ -25,6 +26,7 @@ export const optionalFeatureModules: FeatureModule[] = [
   linkUnshortenFeature,
   cleanShareLinksFeature,
   copyPostLinkFeature,
+  profileContextFeature,
   snapshotsFeature,
   composerSnippetsFeature,
   networkCaptureFeature,

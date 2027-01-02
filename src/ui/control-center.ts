@@ -881,7 +881,7 @@ export interface ControlCenterHandle {
   refresh(): void;
   openSelectorHealth(): void;
   /** Opens a page, and puts the focus on one of its rows when that row's label is given. */
-  openSection(sectionId: string, row?: string): void;
+  openSection(sectionId: string, row?: string, options?: { libraryQuery?: string }): void;
 }
 
 export function mountControlCenter(options: ControlCenterOptions): ControlCenterHandle {
@@ -2549,6 +2549,10 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
   const showSection = (sectionId: string): void => {
     if (!open) setOpen(true);
     if (isBusy()) return;
+    if (searchQuery !== "") {
+      searchQuery = "";
+      search.value = "";
+    }
     activeSectionId = sectionId;
     moreToolsExpanded = true;
     render();
@@ -2580,7 +2584,11 @@ export function mountControlCenter(options: ControlCenterOptions): ControlCenter
     openSelectorHealth() {
       showSection("trust");
     },
-    openSection(sectionId, row) {
+    openSection(sectionId, row, sectionOptions) {
+      if (sectionId === "library" && typeof sectionOptions?.libraryQuery === "string") {
+        panelState.libraryQuery = sectionOptions.libraryQuery;
+        panelState.meaningQuestion = null;
+      }
       showSection(sectionId);
       focusChangedRow(row ?? null, true);
     }

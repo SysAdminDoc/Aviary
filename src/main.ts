@@ -117,7 +117,12 @@ interface ExtensionPanelModule {
   loadTranslations(locale: string): Promise<void>;
   startControlCenter(ctx: FeatureContext): Promise<void>;
   stopControlCenter(ctx: FeatureContext): Promise<void>;
-  openControlCenter(options?: { focusSelectorHealth?: boolean; section?: string; row?: string }): void;
+  openControlCenter(options?: {
+    focusSelectorHealth?: boolean;
+    section?: string;
+    row?: string;
+    libraryQuery?: string;
+  }): void;
 }
 
 async function importExtensionPanel(): Promise<ExtensionPanelModule> {
@@ -182,6 +187,7 @@ function settingsNeedPanelChunk(settings: AviarySettings, resumeAccountCleanup =
     settings.links.cleanShareButtons ||
     settings.links.expandTco ||
     settings.links.copyLinkHost !== "" ||
+    settings.links.profileLibraryIndicator ||
     settings.ai.commandMenu ||
     settings.composer.snippets.length > 0;
 }
@@ -483,7 +489,7 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
 
   const openControlCenter = async (
     ctx: FeatureContext,
-    options: { focusSelectorHealth?: boolean; section?: string; row?: string } = {}
+    options: { focusSelectorHealth?: boolean; section?: string; row?: string; libraryQuery?: string } = {}
   ): Promise<void> => {
     const panel = await loadPanelFeatures(ctx);
     if (appDestroyed) return;

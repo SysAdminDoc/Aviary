@@ -119,10 +119,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 ### P2
 
 ### P3
-
-- [ ] P3 — F552: Add an opt-in local "From your library" profile indicator using IndexedDB and archive data
-  Why: Contextual profile sidebars (like Twemex's author highlights and past conversations) depend on X's API, whereas Aviary already stores captured posts, bookmarks, and archives locally and can surface a zero-request profile jump-link into Library filtered to the profile's author.
-  Evidence: `twemex.app`; `src/features/library/query-model.ts:164-166`, `src/ui/control-center/sections/library.ts:509-516`, `src/features/library/bookmarks.ts`, `src/features/export/collector.ts`.
-  Touches: new `src/features/library/profile-context.ts`, `src/platform/settings.ts`, `src/features/library/query-model.ts`, `src/features/core/control-center.ts`, `src/ui/control-center/sections/library.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/profile-context.test.mjs`.
-  Acceptance: Off by default; when enabled on `/<handle>`, renders a `<button type="button">` with a descriptive localized `aria-label` (naming `@handle` and saved count) only when the active profile's local library holds posts or bookmarks authored by that handle, opens Library via the exact lexical `account:<handle>` filter (excluding unrelated mentions and triggering zero semantic-search provider calls even when semantic search is enabled) with focus moved into Library, and removes itself cleanly on `destroy()`.
-  Complexity: M
