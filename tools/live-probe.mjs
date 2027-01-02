@@ -29,6 +29,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REBUILT_ENTRY = "https://x.com/i/oauth2/authorize";
 const X_HOSTS = new Set(["x.com", "twitter.com", "pro.x.com"]);
 const SETTLE_MS = 5_000;
+/** The longest any one page load or read may take. A renderer refused memory hangs, never throws. */
+const STEP_TIMEOUT_MS = 45_000;
+/** Video bytes are the heaviest thing X loads and the probe never looks at them. */
+const SKIPPED_MEDIA = /^https:\/\/video\.twimg\.com\/|\.(?:mp4|m3u8|m4s)(?:\?|$)/;
+
+function withTimeout(promise, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} took longer than ${STEP_TIMEOUT_MS / 1000} s`)), STEP_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 const USAGE =
   "Usage: AVIARY_PROBE_PROFILE=<Chromium profile folder> node tools/live-probe.mjs [--logged-out] [--rebuilt] [--no-extension] [--out <file>] <path or URL>...";
 
@@ -96,7 +108,7 @@ async function plainUserAgent(executablePath) {
 /** Follows X's own link to the page when there is one, else moves the router through history. */
 async function navigateInApp(page, href) {
   const target = new URL(href);
-  const method = await page.evaluate((route) => {
+  const method = await withTimeout(page.evaluate((route) => {
     const link = Array.from(document.querySelectorAll("a[href]")).find(
       (anchor) => anchor.getAttribute("href") === route
     );
@@ -107,7 +119,7 @@ async function navigateInApp(page, href) {
     history.pushState({}, "", route);
     dispatchEvent(new PopStateEvent("popstate", { state: {} }));
     return "in-app history";
-  }, target.pathname + target.search);
+  }, target.pathname + target.search), "moving in the app");
   await page.waitForTimeout(SETTLE_MS);
   return method;
 }
@@ -118,11 +130,12 @@ export async function runLiveProbe(options) {
     throw new Error("dist/extension-chrome is missing. Run npm run build first, or pass --no-extension.");
   }
   const collector = await bundleCollector();
-  const collect = (page) => page.evaluate(`${collector}\nAviaryLiveProbe.collectProbeStep()`);
+  const collect = (page) =>
+    withTimeout(page.evaluate(`${collector}\nAviaryLiveProbe.collectProbeStep()`), "reading the page");
 
   const userAgent = await plainUserAgent(options.executablePath);
   return withProfileCopy(options.profile, async (profileDir) => {
-    const args = ["--disable-blink-features=AutomationControlled"];
+    const args = ["--disable-blink-features=AutomationControlled", "--autoplay-policy=user-gesture-required", "--mute-audio"];
     if (options.extension) args.push(`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`);
     const context = await chromium.launchPersistentContext(profileDir, {
       ...launchTarget(options.executablePath),
@@ -131,7 +144,9 @@ export async function runLiveProbe(options) {
       args
     });
     try {
+      await context.route(SKIPPED_MEDIA, (route) => route.abort());
       const page = context.pages()[0] ?? (await context.newPage());
+      page.setDefaultTimeout(STEP_TIMEOUT_MS);
       const steps = [];
       if (options.rebuilt) {
         await page.goto(REBUILT_ENTRY, { waitUntil: "domcontentloaded" });
