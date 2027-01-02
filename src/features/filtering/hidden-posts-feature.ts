@@ -255,7 +255,7 @@ function processArticle(article: Element, ctx: FeatureContext): void {
       return;
     }
     if (ctx.settings.hidden.buttons && !store.has(key)) {
-      ensureButton(article, key, ctx);
+      ensureButton(article, ctx);
     } else if (!ctx.settings.hidden.buttons) {
       article.querySelector(`[${BUTTON_ATTR}]`)?.remove();
     }
@@ -274,7 +274,7 @@ function processArticle(article: Element, ctx: FeatureContext): void {
 
   reveal(article);
   if (ctx.settings.hidden.buttons) {
-    ensureButton(article, key, ctx);
+    ensureButton(article, ctx);
   }
 }
 
@@ -391,7 +391,7 @@ function nudgeReflow(): void {
   });
 }
 
-function ensureButton(article: Element, key: string, ctx: FeatureContext): void {
+function ensureButton(article: Element, ctx: FeatureContext): void {
   const label = ft(ctx, "Hide");
   const existing = article.querySelector(`[${BUTTON_ATTR}]`);
   if (existing?.textContent === label) {
@@ -409,7 +409,10 @@ function ensureButton(article: Element, key: string, ctx: FeatureContext): void 
   button.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
-    void hidePost(article, key, button, ctx);
+    // The button outlives the post: X can swap another post into this article, and the button
+    // stays. Read which post it is now, so the click hides what the reader sees.
+    const key = resolvePostKey(article);
+    if (key) void hidePost(article, key, button, ctx);
   });
 
   const caret = article.querySelector('[data-testid="caret"]');

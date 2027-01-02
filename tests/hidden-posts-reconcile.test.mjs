@@ -213,6 +213,30 @@ test("a recycled article does not inherit the previous post's identity", async (
   assert.notEqual(result.untouchedCellHidden, "1");
 });
 
+test("the Hide button on a recycled article hides the post it now shows", async () => {
+  await boot();
+
+  const result = await page.evaluate(async () => {
+    await AviaryHidden.hiddenPostsFeature.apply(window.__ctx, document);
+    const article = document.querySelectorAll("article")[1];
+    const button = article.querySelector("[data-av-hide-button]");
+
+    // X swaps post 333 into 222's article before the next pass, and the button stays.
+    article.querySelector('a[href*="/status/"]').setAttribute("href", "/author333/status/333");
+    article.querySelector('[data-testid="tweetText"]').textContent = "post 333";
+    article.querySelector('[data-testid="User-Name"] a').setAttribute("href", "/author333");
+    button.click();
+    const store = AviaryHidden.getHiddenPostStore();
+    for (let tries = 0; tries < 50 && !store.has("id:333"); tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return { hid333: store.has("id:333"), hid222: store.has("id:222") };
+  });
+
+  assert.equal(result.hid333, true, "the post on screen is the one hidden");
+  assert.equal(result.hid222, false, "the post that used to be in the row is left alone");
+});
+
 /**
  * X's rebuilt list places each row by the heights above it, and it ignores a new height of zero
  * unless the row is empty. This copies that rule, so a row that folds to nothing keeps its gap here
