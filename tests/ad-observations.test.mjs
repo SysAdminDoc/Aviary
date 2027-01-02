@@ -85,3 +85,26 @@ test("ad observations retain only bounded, normalized marker counts and reset cl
     degradedReason: null
   });
 });
+
+test("a Clear in one tab stays cleared when another tab records its next sample", async () => {
+  const { AD_OBSERVATIONS_KEY, AdObservationStore } = await importSourceModule("src/features/core/ad-observations.ts");
+  const values = new Map();
+  const storage = {
+    async get(key, fallback) { return structuredClone(values.get(key) ?? fallback); },
+    async set(key, value) { values.set(key, structuredClone(value)); },
+    async remove(key) { values.delete(key); }
+  };
+  let now = Date.UTC(2026, 11, 20, 12);
+  const first = new AdObservationStore(storage, { now: () => now });
+  const second = new AdObservationStore(storage, { now: () => now });
+  await first.observe("home", { native: 2, trend: 1, housePromo: 0, video: 0 });
+  await second.load();
+  assert.equal(second.observations().length, 1);
+
+  await first.clear();
+  now += 60_000;
+  await second.observe("home", { native: 0, trend: 0, housePromo: 0, video: 0 });
+  const stored = values.get(AD_OBSERVATIONS_KEY).observations;
+  assert.equal(stored.length, 1, "the other tab wrote the cleared sample back");
+  assert.equal(stored[0].counts.native, 0);
+});

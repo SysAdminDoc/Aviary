@@ -106,7 +106,7 @@ export class AdObservationStore {
     if (!sameSample || !Number.isFinite(previousAt) || now - previousAt >= AD_OBSERVATION_REFRESH_MS) {
       this.#observations.push(next);
       this.#observations = trimObservations(this.#observations, now, this.#limit);
-      await this.#persist();
+      await this.#persist([next]);
     }
 
     return this.snapshot();
@@ -146,8 +146,11 @@ export class AdObservationStore {
     });
   }
 
-  async #persist(): Promise<void> {
-    const local = this.observations();
+  /**
+   * Merges only the samples this call added. Merging the whole local ring would put back what a
+   * Clear in another tab had just removed.
+   */
+  async #persist(added: readonly AdObservation[]): Promise<void> {
     const now = this.#now();
     const limit = this.#limit;
     const saved = await mutateStored<unknown>(
@@ -157,7 +160,7 @@ export class AdObservationStore {
       (current) => {
         const existing = normalizeObservations(current, now, limit);
         const byKey = new Map<string, AdObservation>();
-        for (const item of [...existing, ...local]) {
+        for (const item of [...existing, ...added]) {
           byKey.set(
             `${item.at}|${item.route}|${item.counts.native}|${item.counts.trend}|${item.counts.housePromo}|${item.counts.video}`,
             item
