@@ -327,8 +327,8 @@ test("a later pass of the old-database copy brings over a changed value, and kee
       const { IndexedDbStorageBackend, handleDurableStorageRequest, hashStorageValue } = AviaryStorageAuthority;
       const backend = new IndexedDbStorageBackend(indexedDB);
       const entry = async (key, value) => ({ key, value, hash: await hashStorageValue(value) });
-      const pass = async (entries) => handleDurableStorageRequest(
-        { type: "AVIARY_DURABLE_STORAGE", operation: "migrate-host", entries },
+      const pass = async (entries, source = "https://x.com") => handleDurableStorageRequest(
+        { type: "AVIARY_DURABLE_STORAGE", operation: "migrate-host", entries, source },
         backend
       );
       await pass([await entry("aviary.userNotes.v1", { alice: "first" }), await entry("aviary.settings.v1", { theme: "first" })]);
@@ -337,10 +337,14 @@ test("a later pass of the old-database copy brings over a changed value, and kee
       await backend.put("aviary.settings.v1", { theme: "tab" });
       const notes = await entry("aviary.userNotes.v1", { alice: "late" });
       const second = await pass([notes, await entry("aviary.settings.v1", { theme: "old database" })]);
+      const secondNotes = await backend.get("aviary.userNotes.v1");
+      // twitter.com had an old database of its own, and its copy never replaces x.com's.
+      const other = await pass([await entry("aviary.userNotes.v1", { alice: "twitter.com copy" })], "https://twitter.com");
       return {
-        ok: second.ok,
+        ok: second.ok && other.ok,
         notesReceipt: second.result?.hashes?.["aviary.userNotes.v1"] === notes.hash,
-        notes: await backend.get("aviary.userNotes.v1"),
+        notes: secondNotes,
+        notesAfterOtherSite: await backend.get("aviary.userNotes.v1"),
         settings: await backend.get("aviary.settings.v1")
       };
     });
@@ -348,6 +352,7 @@ test("a later pass of the old-database copy brings over a changed value, and kee
     assert.deepEqual(result.notes, { alice: "late" }, "the value the old tab wrote after the first copy came over");
     assert.equal(result.notesReceipt, true, "and the receipt is the hash of what's stored");
     assert.deepEqual(result.settings, { theme: "tab" }, "a write made here after the copy is never replaced");
+    assert.deepEqual(result.notesAfterOtherSite, { alice: "late" }, "another site's old copy never replaces this one");
   } finally {
     await context.close();
   }

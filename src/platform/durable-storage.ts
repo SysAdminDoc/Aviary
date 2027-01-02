@@ -183,13 +183,17 @@ export interface DurableStorageBackend {
   putMany(
     entries: ReadonlyArray<readonly [string, unknown]>,
     meta: DurableStorageMeta,
-    options?: { fromLegacy?: boolean }
+    options?: { legacySource?: string }
   ): Promise<readonly string[] | undefined>;
   /**
-   * Replaces each key whose record still holds what an earlier legacy copy wrote, untouched since,
-   * and leaves every other key as it is. Resolves to the keys it replaced.
+   * Replaces each key whose record still holds what an earlier copy from the same `source`'s old
+   * database wrote, untouched since, and leaves every other key as it is. Resolves to the keys it
+   * replaced.
    */
-  replaceLegacyEntries?(entries: ReadonlyArray<readonly [string, unknown]>): Promise<readonly string[]>;
+  replaceLegacyEntries?(
+    entries: ReadonlyArray<readonly [string, unknown]>,
+    source: string
+  ): Promise<readonly string[]>;
   stagePendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<void>;
   commitPendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<DurablePendingWriteReceipt>;
   estimate(): Promise<DurableStorageEstimate>;
@@ -226,10 +230,12 @@ export interface DurableIndexedValue {
   operationId?: string;
   operationOrder?: number;
   /**
-   * Copied in from the old x.com-origin database and not written since. Every other write builds a
-   * new record without it, so it marks a value a later pass of that copy may still replace.
+   * The site (x.com, twitter.com, pro.x.com) whose old page-origin database this value was copied
+   * from, when it hasn't been written since. Every other write builds a new record without it, so
+   * it marks a value a later pass of that same site's copy may still replace. Each site had its
+   * own old database, and one site's copy never replaces another's.
    */
-  fromLegacy?: true;
+  legacySource?: string;
 }
 
 interface PendingWriteLedger {
@@ -1149,11 +1155,11 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
   async putMany(
     entries: ReadonlyArray<readonly [string, unknown]>,
     meta: DurableStorageMeta,
-    options?: { fromLegacy?: boolean }
+    options?: { legacySource?: string }
   ): Promise<string[]> {
     const database = await this.#open();
     const skippedKeys: string[] = [];
-    const marker = options?.fromLegacy ? { fromLegacy: true as const } : {};
+    const marker = options?.legacySource ? { legacySource: options.legacySource } : {};
     await idbTransaction(database, "readwrite", (store) => {
       for (const [key, value] of entries) {
         // Insert-if-absent inside the transaction so a concurrent first-boot migration from another
@@ -1195,7 +1201,10 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
     return skippedKeys;
   }
 
-  async replaceLegacyEntries(entries: ReadonlyArray<readonly [string, unknown]>): Promise<string[]> {
+  async replaceLegacyEntries(
+    entries: ReadonlyArray<readonly [string, unknown]>,
+    source: string
+  ): Promise<string[]> {
     const database = await this.#open();
     const replaced: string[] = [];
     await idbTransaction(database, "readwrite", (store) => {
@@ -1204,13 +1213,13 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
         const existing = store.get(key);
         existing.onsuccess = () => {
           const record = existing.result as DurableIndexedValue | undefined;
-          if (record?.fromLegacy !== true || record.removed === true) return;
+          if (!source || record?.legacySource !== source || record.removed === true) return;
           store.put({
             key,
             value,
             updatedAt: new Date().toISOString(),
             ...createDurableOperation(record.operationOrder ?? 0),
-            fromLegacy: true
+            legacySource: source
           } satisfies DurableIndexedValue);
           replaced.push(key);
         };

@@ -76,6 +76,8 @@ type DurableStorageRequest =
       type: typeof DURABLE_STORAGE_MESSAGE;
       operation: "migrate-host";
       entries: LegacyMigrationEntry[];
+      /** The site whose old database the entries came from (the content script's origin). */
+      source?: string;
     };
 
 interface DurableStorageResponse {
@@ -306,10 +308,12 @@ export class ExtensionDurableStorageBackend implements DurableStorageBackend {
   }
 
   async migrateHostEntries(entries: LegacyMigrationEntry[]): Promise<Record<string, string>> {
+    const source = globalThis.location?.origin;
     const result = asRecord(await this.#call({
       type: DURABLE_STORAGE_MESSAGE,
       operation: "migrate-host",
-      entries
+      entries,
+      ...(typeof source === "string" && source !== "null" ? { source } : {})
     }));
     const hashes = result.hashes;
     if (!hashes || typeof hashes !== "object" || Array.isArray(hashes)) {
@@ -419,7 +423,8 @@ export function isDurableStorageRequest(message: unknown): message is DurableSto
     return (
       Array.isArray(request.entries) &&
       request.entries.length <= MIGRATION_BATCH_LIMIT &&
-      request.entries.every(isLegacyMigrationEntry)
+      request.entries.every(isLegacyMigrationEntry) &&
+      (request.source === undefined || (typeof request.source === "string" && request.source.length <= 200))
     );
   }
   return false;
@@ -503,7 +508,7 @@ export async function handleDurableStorageRequest(
       case "migrate-host":
         return {
           ok: true,
-          result: { hashes: await enqueueMigrationMutation(() => importHostEntries(backend, request.entries)) }
+          result: { hashes: await enqueueMigrationMutation(() => importHostEntries(backend, request.entries, request.source)) }
         };
     }
   } catch (error) {
@@ -663,7 +668,8 @@ async function copyMigrationEntries(
 
 async function importHostEntries(
   backend: DurableStorageBackend,
-  entries: LegacyMigrationEntry[]
+  entries: LegacyMigrationEntry[],
+  source: string | undefined
 ): Promise<Record<string, string>> {
   for (const entry of entries) {
     if ((await hashStorageValue(entry.value)) !== entry.hash) {
@@ -673,9 +679,10 @@ async function importHostEntries(
 
   const preservedKeys = new Set<string>();
   const missingEntries: LegacyMigrationEntry[] = [];
-  // Keys this import wrote on an earlier pass whose value has changed in the old database since:
-  // a tab still on the old build kept writing there. Unless a tab wrote the key here after the
-  // copy, the newer old-database value has to win, or deleting that database loses it.
+  // Keys this site's import wrote on an earlier pass whose value has changed in its old database
+  // since: a tab still on the old build kept writing there. Unless a tab wrote the key here after
+  // the copy, the newer old-database value has to win, or deleting that database loses it. With no
+  // source named, nothing is ever replaced.
   const changedEntries: LegacyMigrationEntry[] = [];
   for (const entry of entries) {
     if (entry.key === DURABLE_META_KEY) continue;
@@ -688,6 +695,7 @@ async function importHostEntries(
     }
     preservedKeys.add(entry.key);
     if (
+      source &&
       backend.replaceLegacyEntries &&
       !current.removed &&
       (await hashStorageValue(current.value)) !== entry.hash
@@ -726,14 +734,17 @@ async function importHostEntries(
   const skipped = await backend.putMany(
     missingEntries.map((entry) => [entry.key, entry.value]),
     meta,
-    { fromLegacy: true }
+    source ? { legacySource: source } : {}
   );
   if (Array.isArray(skipped)) {
     for (const key of skipped) preservedKeys.add(key);
   }
-  if (changedEntries.length > 0 && backend.replaceLegacyEntries) {
+  if (source && changedEntries.length > 0 && backend.replaceLegacyEntries) {
     // Replaced keys are checked against what was read back below, like every other copied key.
-    const replaced = await backend.replaceLegacyEntries(changedEntries.map((entry) => [entry.key, entry.value]));
+    const replaced = await backend.replaceLegacyEntries(
+      changedEntries.map((entry) => [entry.key, entry.value]),
+      source
+    );
     for (const key of replaced) preservedKeys.delete(key);
   }
 
