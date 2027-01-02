@@ -1,7 +1,7 @@
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import type { FilterSurface } from "../../platform/settings.ts";
 import { collectExportRecords } from "../export/collector.ts";
-import { CatchUpStore, type CatchUpCategory, type CatchUpMetrics } from "./catch-up.ts";
+import { CatchUpStore, type CatchUpCategory, type CatchUpMetrics, type CatchUpRecord } from "./catch-up.ts";
 import { SeenPostStore } from "./seen-posts.ts";
 import { readTweetId } from "../../platform/article-dom.ts";
 import { readMetricControl } from "../../platform/metric-count.ts";
@@ -95,6 +95,7 @@ export const seenPostsFeature: FeatureModule = {
   async init(ctx) {
     if (!seenDimmingEnabled(ctx)) {
       teardown();
+      await openWhileTracking(ctx);
       return;
     }
     ensureStyle();
@@ -106,6 +107,7 @@ export const seenPostsFeature: FeatureModule = {
   async apply(ctx, root, addedNodes) {
     if (!seenDimmingEnabled(ctx)) {
       teardown();
+      await openWhileTracking(ctx);
       return;
     }
     ensureStyle();
@@ -150,6 +152,42 @@ async function saveWaiting(): Promise<void> {
   catchUpStore?.flush(now());
   await store?.settled();
   await catchUpStore?.settled();
+}
+
+/**
+ * A page left out of the dimming list still has the history behind it, so the panel's count,
+ * digest and Forget read the real one there instead of nothing.
+ */
+async function openWhileTracking(ctx: FeatureContext): Promise<void> {
+  if (!ctx.settings.filter.dimSeenPosts) return;
+  await ensureStore(ctx);
+  await ensureCatchUpStore(ctx);
+}
+
+/** The live seen-post history and its actions, handed to the panel through `ctx.seenPosts`. */
+export interface SeenPostsReader {
+  /** Forgets every seen post and catch-up entry, opening the stores first when dimming is off. */
+  forget(): Promise<void>;
+  catchUpStatus(): { records: number; tracking: boolean };
+  catchUpRecords(): CatchUpRecord[];
+}
+
+export function seenPostsReader(ctx: FeatureContext): SeenPostsReader {
+  return {
+    async forget() {
+      await ensureStore(ctx);
+      await ensureCatchUpStore(ctx);
+      // A failed read leaves the store unopened, and "forgotten" would then be untrue.
+      if (!store || !catchUpStore) throw new Error("The seen-post history couldn't be read");
+      await store.clear();
+      await catchUpStore.clear();
+    },
+    catchUpStatus: () => ({
+      records: catchUpStore?.size ?? 0,
+      tracking: ctx.settings.filter.dimSeenPosts && Boolean(store)
+    }),
+    catchUpRecords: () => catchUpStore?.list() ?? []
+  };
 }
 
 function seenDimmingEnabled(ctx: FeatureContext): boolean {

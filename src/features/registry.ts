@@ -11,6 +11,11 @@ import type { AuditLog } from "./core/audit-log.ts";
 import type { IntegrationUsageLedger } from "./integrations/usage.ts";
 import type { SelectorHealthSnapshot } from "./core/selector-health.ts";
 import type { MutedAccountListSummary, MutedAccountsCsv } from "./library/muted-accounts.ts";
+import type { SeenPostsReader } from "./filtering/seen-posts-feature.ts";
+import type { HiddenPostsReader } from "./filtering/hidden-posts-feature.ts";
+import type { MediaStateReader } from "./media/media-buttons.ts";
+import type { CompiledRule } from "./filtering/rules.ts";
+import type { SwitchedOffFeature } from "../extension/broken-features.ts";
 import {
   FeaturePerformanceDiagnostics,
   type PerformanceMetricsSnapshot
@@ -82,6 +87,16 @@ export interface FeatureContext {
   getMutedAccountLists?: () => MutedAccountListSummary[];
   exportMutedAccounts?: (handle: string) => Promise<MutedAccountsCsv | null>;
   clearMutedAccounts?: (handle: string) => Promise<void>;
+  /**
+   * State that document-start features keep. The extension's panel chunk carries its own copy of
+   * every module it imports, and those copies never start, so the panel and the features it loads
+   * read these. `main.ts` sets them to live getters; a single bundle can fall back to the module.
+   */
+  seenPosts?: SeenPostsReader;
+  hiddenPosts?: HiddenPostsReader;
+  mediaState?: MediaStateReader;
+  getExpiredFilterRules?: () => CompiledRule[];
+  getSwitchedOffFeatures?: () => readonly SwitchedOffFeature[];
 }
 
 export interface FeatureStatus {

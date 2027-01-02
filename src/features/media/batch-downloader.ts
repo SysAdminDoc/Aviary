@@ -20,7 +20,7 @@ import {
 import { mediaIdentityHash, type MediaFingerprint } from "../export/assets.ts";
 import { claimSave, findSaved, type SavedAlready, type SaveItem } from "./claim-save.ts";
 import { expectedFilename, historyMediaId } from "./gif-save.ts";
-import { getAria2History, getCapturedMediaMetadata, getMediaHistory, getMediaQueue } from "./media-buttons.ts";
+import { mediaState, type MediaStateReader } from "./media-buttons.ts";
 import { isSaveableVariantUrl, pickDownloadVariant } from "./video-extract.ts";
 import type { VideoDownloadHeight } from "../../platform/settings.ts";
 import { holdJobs, type HeldJobs } from "./job-locks.ts";
@@ -90,6 +90,8 @@ interface ActiveBatch {
   /** Set when Aviary is turned off or the page closes. What's left stays queued for Resume. */
   keepsQueue: boolean;
   jobIds: readonly string[];
+  /** The queue the batch started with, so a Cancel reaches the same one. */
+  queue: ReturnType<MediaStateReader["queue"]>;
   waiters: Set<() => void>;
   progress: BatchProgress;
   /** Settles when the last of its files has been let go. */
@@ -180,16 +182,17 @@ function stopBatch(control: ActiveBatch, keepsQueue: boolean): void {
 }
 
 function dropCancelled(control: ActiveBatch): void {
-  if (control.cancelled && !control.keepsQueue) getMediaQueue()?.cancelWaiting(control.jobIds);
+  if (control.cancelled && !control.keepsQueue) control.queue?.cancelWaiting(control.jobIds);
 }
 
 export async function runMediaBatch(
   ctx: FeatureContext,
   options: BatchOptions = {}
 ): Promise<BatchResult> {
-  const queue = getMediaQueue();
-  const history = getMediaHistory();
-  const aria2History = getAria2History();
+  const state = mediaState(ctx);
+  const queue = state.queue();
+  const history = state.history();
+  const aria2History = state.aria2History();
   const downloader: Downloader = createDownloader({
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
@@ -201,7 +204,7 @@ export async function runMediaBatch(
 
   const tweets = collectArticles(document, options.surface, {
     preferOriginalImages: ctx.settings.media.preferOriginalImages,
-    mediaMetadata: getCapturedMediaMetadata
+    mediaMetadata: state.capturedMetadata
   });
   const tasks: MediaBatchTask[] = [];
 
@@ -221,7 +224,7 @@ export async function runMediaBatch(
         refreshTarget: () => {
           const candidates = extractTweet(tweet.article, {
             preferOriginalImages: ctx.settings.media.preferOriginalImages,
-            mediaMetadata: getCapturedMediaMetadata
+            mediaMetadata: state.capturedMetadata
           }).media;
           const refreshed = candidates.find(
             (candidate) =>
@@ -398,9 +401,10 @@ export async function runCapturedMediaBatch(
     selectedIds?: readonly string[];
   } = {}
 ): Promise<BatchResult> {
-  const queue = getMediaQueue();
-  const history = getMediaHistory();
-  const aria2History = getAria2History();
+  const state = mediaState(ctx);
+  const queue = state.queue();
+  const history = state.history();
+  const aria2History = state.aria2History();
   const downloader = createDownloader({
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
@@ -423,8 +427,8 @@ export async function runCapturedMediaBatch(
 async function runTasks(
   ctx: FeatureContext,
   downloader: Downloader,
-  queue: ReturnType<typeof getMediaQueue>,
-  history: ReturnType<typeof getMediaHistory>,
+  queue: ReturnType<MediaStateReader["queue"]>,
+  history: ReturnType<MediaStateReader["history"]>,
   tasks: MediaBatchTask[],
   concurrency = 3
 ): Promise<BatchResult> {
@@ -438,7 +442,7 @@ async function runTasks(
     failed: 0
   };
   await waitForCancelledBatch();
-  const control = beginBatch(tasks.length, progress);
+  const control = beginBatch(tasks.length, progress, queue);
   let prepared: PreparedMediaBatchTask[] = [];
   let jobIds: string[] = [];
   let cursor = 0;
@@ -739,7 +743,7 @@ function sameTarget(left: ResolvedTarget, right: ResolvedTarget): boolean {
 function refreshTaskTarget(
   task: PreparedMediaBatchTask,
   job: DownloadJob | undefined,
-  queue: ReturnType<typeof getMediaQueue>
+  queue: ReturnType<MediaStateReader["queue"]>
 ): boolean {
   const refreshedTarget = task.refreshTarget?.();
   if (!refreshedTarget || refreshedTarget.ext !== task.target.ext || sameTarget(task.target, refreshedTarget)) {
@@ -763,7 +767,7 @@ function refreshTaskTarget(
 /** Replays jobs left in the durable queue after a restart, only after an explicit user action. */
 export async function resumePendingMediaJobs(ctx: FeatureContext): Promise<BatchResult> {
   await waitForCancelledBatch();
-  const queue = getMediaQueue();
+  const queue = mediaState(ctx).queue();
   const pending = queue?.pending() ?? [];
   return runPersistedJobs(ctx, queue, pending);
 }
@@ -773,14 +777,14 @@ export async function retryFailedMediaJobs(ctx: FeatureContext): Promise<BatchRe
   await waitForCancelledBatch();
   // Before any job is touched, or a refused Retry would leave them queued.
   if (activeBatch) throw batchRunning();
-  const queue = getMediaQueue();
+  const queue = mediaState(ctx).queue();
   const pending = queue?.retryFailed() ?? [];
   return runPersistedJobs(ctx, queue, pending);
 }
 
 async function runPersistedJobs(
   ctx: FeatureContext,
-  queue: ReturnType<typeof getMediaQueue>,
+  queue: ReturnType<MediaStateReader["queue"]>,
   listed: DownloadJob[]
 ): Promise<BatchResult> {
   const progress: BatchProgress = {
@@ -796,15 +800,15 @@ async function runPersistedJobs(
   if (!queue || listed.length === 0) {
     return { ...progress, jobIds, cancelled: false };
   }
-  const control = beginBatch(listed.length, progress);
+  const control = beginBatch(listed.length, progress, queue);
   control.jobIds = jobIds;
-  const aria2History = getAria2History();
+  const aria2History = mediaState(ctx).aria2History();
   const downloader = createDownloader({
     integrations: ctx.settings.integrations,
     ...(aria2History ? { aria2History } : {}),
     onWarn: (message, details) => ctx.diagnostics.warn(message, details)
   });
-  const history = getMediaHistory();
+  const history = mediaState(ctx).history();
   let needsDownloadPermission = false;
   let held: HeldJobs | undefined;
 
@@ -1058,8 +1062,8 @@ function retainedFingerprint(job: DownloadJob, mime: string | null): MediaFinger
 
 function watchRetainedDownload(
   ctx: FeatureContext,
-  queue: ReturnType<typeof getMediaQueue>,
-  history: ReturnType<typeof getMediaHistory>,
+  queue: ReturnType<MediaStateReader["queue"]>,
+  history: ReturnType<MediaStateReader["history"]>,
   job: DownloadJob,
   downloadId: number
 ): void {
@@ -1120,7 +1124,7 @@ async function waitForCancelledBatch(): Promise<void> {
   while (activeBatch?.cancelled) await activeBatch.done;
 }
 
-function beginBatch(total: number, progress: BatchProgress): ActiveBatch {
+function beginBatch(total: number, progress: BatchProgress, queue: ReturnType<MediaStateReader["queue"]>): ActiveBatch {
   if (activeBatch) throw batchRunning();
   let finish!: () => void;
   const done = new Promise<void>((resolve) => { finish = resolve; });
@@ -1131,6 +1135,7 @@ function beginBatch(total: number, progress: BatchProgress): ActiveBatch {
     stop: new AbortController(),
     keepsQueue: false,
     jobIds: [],
+    queue,
     waiters: new Set(),
     progress,
     done,

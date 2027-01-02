@@ -5,7 +5,7 @@ import { faviconFeature } from "./features/appearance/favicon.ts";
 import { customCssFeature } from "./features/appearance/custom-css.ts";
 import { backupReminderFeature } from "./features/core/backup-reminder.ts";
 import { updateNoticeFeature } from "./features/core/update-notice.ts";
-import { featureSwitchFeature } from "./features/core/feature-switch.ts";
+import { featureSwitchFeature, switchedOffFeatures } from "./features/core/feature-switch.ts";
 import { controlCenterFeature } from "./features/core/control-center.ts";
 import { controlCenterLauncherFeature } from "./extension/control-center-launcher.ts";
 import { optionalFeatureModules } from "./features/core/optional-features.ts";
@@ -21,12 +21,12 @@ import {
   getSelectorHealthSnapshot,
   selectorHealthFeature
 } from "./features/core/selector-health.ts";
-import { filterEngineFeature } from "./features/filtering/filter-engine.ts";
+import { filterEngineFeature, filterExpiredRules } from "./features/filtering/filter-engine.ts";
 import { replyMediaFeature } from "./features/filtering/reply-media.ts";
-import { seenPostsFeature } from "./features/filtering/seen-posts-feature.ts";
+import { seenPostsFeature, seenPostsReader } from "./features/filtering/seen-posts-feature.ts";
 import { readingMarkerFeature } from "./features/filtering/reading-marker-feature.ts";
 import { vanishedPostFeature } from "./features/library/vanished-post-feature.ts";
-import { hiddenPostsFeature } from "./features/filtering/hidden-posts-feature.ts";
+import { hiddenPostsFeature, hiddenPostsReader } from "./features/filtering/hidden-posts-feature.ts";
 import { quickMuteFeature } from "./features/filtering/quick-mute-feature.ts";
 import { viewCountsFeature } from "./features/layout/view-counts-feature.ts";
 import { relationshipBadgesFeature } from "./features/layout/relationship-badges.ts";
@@ -55,7 +55,7 @@ import { originalTextFeature } from "./features/layout/original-text.ts";
 import { sortOrderFeature } from "./features/layout/sort-order.ts";
 import { timelinePositionFeature } from "./features/layout/timeline-position.ts";
 import { inlineOriginalImagesFeature } from "./features/media/inline-original-images.ts";
-import { mediaButtonsFeature } from "./features/media/media-buttons.ts";
+import { mediaButtonsFeature, mediaStateReader } from "./features/media/media-buttons.ts";
 import { browserContextMenuFeature } from "./features/media/browser-context-menu.ts";
 import { postCardFeature } from "./features/media/post-card-feature.ts";
 import { mediaPresentationFeature } from "./features/media/media-presentation.ts";
@@ -715,6 +715,11 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   context.getMutedAccountLists = getMutedAccountLists;
   context.exportMutedAccounts = (handle) => exportMutedAccounts(context.storage, handle);
   context.clearMutedAccounts = (handle) => clearMutedAccounts(context.storage, handle);
+  context.seenPosts = seenPostsReader(context);
+  context.hiddenPosts = hiddenPostsReader(context);
+  context.mediaState = mediaStateReader(context);
+  context.getExpiredFilterRules = filterExpiredRules;
+  context.getSwitchedOffFeatures = switchedOffFeatures;
 
   // Before the first button is drawn, so it's already in the reader's language. English and the
   // userscript have nothing to wait for, and a slow or missing catalog only costs the translation.

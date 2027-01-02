@@ -19,7 +19,7 @@ before(async () => {
   const entry = path.join(temp, "entry.ts");
   await writeFile(
     entry,
-    `export { seenPostsFeature, resetSeenPostsState, getSeenPostStore, setSeenPostsTestSeams } from ${JSON.stringify(abs("src/features/filtering/seen-posts-feature.ts"))};
+    `export { seenPostsFeature, seenPostsReader, resetSeenPostsState, getSeenPostStore, setSeenPostsTestSeams } from ${JSON.stringify(abs("src/features/filtering/seen-posts-feature.ts"))};
 export { normalizeSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};`,
     "utf8"
   );
@@ -150,6 +150,38 @@ test("a post fades only on its second pass, never while first being read", async
   assert.notEqual(secondPass.a, "1", "a returning post must fade");
   assert.notEqual(secondPass.b, "1");
   assert.equal(secondPass.fresh, "1", "a genuinely new post must stay at full opacity");
+});
+
+test("on a page left out of dimming, the panel still sees the history and Forget clears it", async () => {
+  const observed = await page.evaluate(async () => {
+    AviarySeen.resetSeenPostsState();
+    const values = new Map([["aviary.seenPosts.v1", { version: 1, seen: { "111": Date.now() } }]]);
+    const storage = {
+      async get(key, fallback) {
+        return values.has(key) ? structuredClone(values.get(key)) : fallback;
+      },
+      async set(key, value) {
+        values.set(key, JSON.parse(JSON.stringify(value)));
+      }
+    };
+    // Dimming is on, but only for search, and this is Home.
+    const settings = AviarySeen.normalizeSettings({ filter: { dimSeenPosts: true, dimSeenSurfaces: ["search"] } });
+    const ctx = {
+      settings,
+      storage,
+      route: { href: "https://x.com/home", path: "/home", surface: "home" },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    await AviarySeen.seenPostsFeature.init(ctx);
+    const reader = AviarySeen.seenPostsReader(ctx);
+    const tracking = reader.catchUpStatus().tracking;
+    await reader.forget();
+    const after = values.get("aviary.seenPosts.v1");
+    await AviarySeen.seenPostsFeature.destroy(ctx);
+    return { tracking, after };
+  });
+  assert.equal(observed.tracking, true, "the panel said catch-up was off on a page dimming skips");
+  assert.deepEqual(observed.after, { version: 1, seen: {} }, "Forget said it cleared the history and left it");
 });
 
 test("a direct Status route qualifies its focal post without waiting for dwell", async () => {

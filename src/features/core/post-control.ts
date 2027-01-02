@@ -26,11 +26,26 @@ export const POST_CONTROL_ORDER = {
   ai: 60
 } as const;
 
-const styleOwners = new Set<string>();
+const SHARED_OWNERS_KEY = "__AVIARY_POST_CONTROL_STYLE_OWNERS__";
+
+type SharedGlobal = typeof globalThis & {
+  [SHARED_OWNERS_KEY]?: Set<string>;
+};
+
+/**
+ * One set for the whole page. The extension's panel chunk has its own copy of this module, and with
+ * a set per copy, turning off the last document-start feature that used the stylesheet removed it
+ * from under Copy post link and the other buttons the panel chunk draws.
+ */
+function styleOwners(): Set<string> {
+  const g = globalThis as SharedGlobal;
+  g[SHARED_OWNERS_KEY] ??= new Set<string>();
+  return g[SHARED_OWNERS_KEY];
+}
 
 /** Mounts the shared stylesheet for as long as at least one feature is using it. */
 export function usePostControlStyle(owner: string): void {
-  styleOwners.add(owner);
+  styleOwners().add(owner);
   if (document.getElementById(STYLE_ID)) return;
   const style = document.createElement("style");
   style.id = STYLE_ID;
@@ -39,8 +54,9 @@ export function usePostControlStyle(owner: string): void {
 }
 
 export function releasePostControlStyle(owner: string): void {
-  styleOwners.delete(owner);
-  if (styleOwners.size === 0) document.getElementById(STYLE_ID)?.remove();
+  const owners = styleOwners();
+  owners.delete(owner);
+  if (owners.size === 0) document.getElementById(STYLE_ID)?.remove();
 }
 
 /**

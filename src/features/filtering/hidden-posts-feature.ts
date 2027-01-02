@@ -154,6 +154,21 @@ export function getHiddenPostStore(): HiddenPostStore | undefined {
   return store;
 }
 
+/** The live hidden-post store and its actions, handed to the panel through `ctx.hiddenPosts`. */
+export interface HiddenPostsReader {
+  store(): HiddenPostStore | undefined;
+  undoLast(): Promise<HiddenPostEntry | null>;
+  clear(): Promise<number>;
+}
+
+export function hiddenPostsReader(ctx: FeatureContext): HiddenPostsReader {
+  return {
+    store: getHiddenPostStore,
+    undoLast: () => undoLastHide(ctx),
+    clear: () => clearHiddenPosts(ctx)
+  };
+}
+
 export async function undoLastHide(ctx: FeatureContext): Promise<HiddenPostEntry | null> {
   if (!store) {
     return null;

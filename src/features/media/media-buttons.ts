@@ -382,6 +382,34 @@ export function refreshMediaDownloadMarkers(ctx: FeatureContext): void {
   scanArticles(document, ctx);
 }
 
+/**
+ * The live queue, histories and captured metadata, handed through `ctx.mediaState` to the panel,
+ * the batch downloader and export. In the extension those run in the panel chunk, whose own copy of
+ * this module never starts, so a direct import there reads an empty queue.
+ */
+export interface MediaStateReader {
+  queue(): DownloadQueue | undefined;
+  history(): MediaHistory | undefined;
+  aria2History(): Aria2History | undefined;
+  capturedMetadata: typeof getCapturedMediaMetadata;
+  refreshMarkers(): void;
+}
+
+export function mediaStateReader(ctx: FeatureContext): MediaStateReader {
+  return {
+    queue: getMediaQueue,
+    history: getMediaHistory,
+    aria2History: getAria2History,
+    capturedMetadata: getCapturedMediaMetadata,
+    refreshMarkers: () => refreshMediaDownloadMarkers(ctx)
+  };
+}
+
+/** What a module outside the media feature reads: the first chunk's state when there's a split. */
+export function mediaState(ctx: FeatureContext): MediaStateReader {
+  return ctx.mediaState ?? mediaStateReader(ctx);
+}
+
 /** Exposed for the headed compatibility lane and for the page bridge contract test. */
 export function ingestMediaMetadata(payload: CapturedGraphqlPayload | unknown): number {
   return mediaMetadataCache.ingest(payload);

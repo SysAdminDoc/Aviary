@@ -60,13 +60,9 @@ import { filterExpiredRules } from "../filtering/filter-engine.ts";
 import { regexLineProblems } from "../filtering/predicates.ts";
 import { applyFilterRuleImportAtomic } from "../filtering/rule-import.ts";
 import { compileRules, exportRuleSet, previewRuleSetImport, renewRuleLine } from "../filtering/rules.ts";
-import { getCatchUpStore, getSeenPostStore } from "../filtering/seen-posts-feature.ts";
+import { seenPostsReader } from "../filtering/seen-posts-feature.ts";
 import { closeCatchUpDigest, openCatchUpDigest } from "../filtering/catch-up-ui.ts";
-import {
-  clearHiddenPosts,
-  getHiddenPostStore,
-  undoLastHide
-} from "../filtering/hidden-posts-feature.ts";
+import { hiddenPostsReader } from "../filtering/hidden-posts-feature.ts";
 import { buildWarcArchive } from "../export/warc.ts";
 import { estimateWaczBytes } from "../export/wacz.ts";
 import {
@@ -156,9 +152,7 @@ import {
   type OfflineQueryHit
 } from "../library/query-model.ts";
 import {
-  getMediaHistory,
-  getMediaQueue,
-  refreshMediaDownloadMarkers
+  mediaState
 } from "../media/media-buttons.ts";
 import {
   closeProfileMediaGallery,
@@ -219,6 +213,12 @@ let archiveLibrary: ArchiveLibraryStore | undefined;
 let underTheHoodStore: UnderTheHoodStore | undefined;
 // One search per page, so the panel can be closed and reopened mid-round without losing it.
 const bisect = new FeatureBisect();
+
+// Live state of document-start features, read through the context first. In the extension this
+// file runs in the panel chunk, whose own copies of those modules never start.
+const seenPosts = (ctx: FeatureContext) => ctx.seenPosts ?? seenPostsReader(ctx);
+const hiddenPosts = (ctx: FeatureContext) => ctx.hiddenPosts ?? hiddenPostsReader(ctx);
+const expiredRules = (ctx: FeatureContext) => (ctx.getExpiredFilterRules ?? filterExpiredRules)();
 
 export const controlCenterFeature: FeatureModule = {
   id: "core.controlCenter",
@@ -350,8 +350,9 @@ export const controlCenterFeature: FeatureModule = {
         return result;
       },
       getMediaStatus(): MediaStatus {
-        const queue = getMediaQueue();
-        const history = getMediaHistory();
+        const media = mediaState(ctx);
+        const queue = media.queue();
+        const history = media.history();
         const historySnapshot = history?.snapshot();
         const snapshot = queue?.snapshot();
         const batch = getMediaBatchStatus();
@@ -383,11 +384,12 @@ export const controlCenterFeature: FeatureModule = {
         };
       },
       async clearMediaHistory() {
-        await getMediaHistory()?.clear();
-        refreshMediaDownloadMarkers(ctx);
+        const media = mediaState(ctx);
+        await media.history()?.clear();
+        media.refreshMarkers();
       },
       async exportMediaHistory(options) {
-        const history = getMediaHistory();
+        const history = mediaState(ctx).history();
         if (!history) throw new Error("Media history is not loaded");
         const artifacts = buildMediaHistoryExportArtifacts(history.snapshot(), options);
         for (const artifact of artifacts) {
@@ -555,7 +557,7 @@ export const controlCenterFeature: FeatureModule = {
         void ctx.auditLog.record("diagnostics.selectorBreak.copy");
       },
       canCheckForUpdates: Boolean(globalThis.chrome?.runtime?.id),
-      switchedOffFeatures,
+      switchedOffFeatures: ctx.getSwitchedOffFeatures ?? switchedOffFeatures,
       async copyStructuralObservation() {
         const observation = observeStructure(document, window, {
           now: new Date(),
@@ -765,14 +767,14 @@ export const controlCenterFeature: FeatureModule = {
         return kind === "regex" ? regexLineProblems(lines) : compileRules(lines).errors;
       },
       getExpiredFilterRules() {
-        return filterExpiredRules().map((rule) => ({
+        return expiredRules(ctx).map((rule) => ({
           title: rule.title,
           source: rule.source,
           expiredAt: rule.expiresAt ?? 0
         }));
       },
       async renewFilterRules() {
-        const expired = new Set(filterExpiredRules().map((rule) => rule.source));
+        const expired = new Set(expiredRules(ctx).map((rule) => rule.source));
         if (expired.size === 0) {
           return 0;
         }
@@ -798,19 +800,15 @@ export const controlCenterFeature: FeatureModule = {
         await setUserColor(handle, isUserColor(color) ? color : "");
       },
       async clearSeenPosts() {
-        await getSeenPostStore()?.clear();
-        await getCatchUpStore()?.clear();
+        await seenPosts(ctx).forget();
         ctx.requestApply();
       },
       getCatchUpStatus() {
-        return {
-          records: getCatchUpStore()?.size ?? 0,
-          tracking: Boolean(getSeenPostStore())
-        };
+        return seenPosts(ctx).catchUpStatus();
       },
       openCatchUp() {
         controlCenter?.close();
-        return openCatchUpDigest(ctx, getCatchUpStore()?.list() ?? []);
+        return openCatchUpDigest(ctx, seenPosts(ctx).catchUpRecords());
       },
       getSavedDiagnostics() {
         const saved = ctx.diagnosticsStore?.snapshot() ?? [];
@@ -844,7 +842,7 @@ export const controlCenterFeature: FeatureModule = {
         ctx.requestApply();
       },
       getHiddenPostsStatus(): HiddenPostsStatus {
-        const hiddenStore = getHiddenPostStore();
+        const hiddenStore = hiddenPosts(ctx).store();
         const entries = hiddenStore?.list() ?? [];
         return {
           total: entries.length,
@@ -858,11 +856,11 @@ export const controlCenterFeature: FeatureModule = {
         };
       },
       async undoLastHide() {
-        const entry = await undoLastHide(ctx);
+        const entry = await hiddenPosts(ctx).undoLast();
         return { restored: entry !== null, handle: entry?.handle ?? null };
       },
       async unhidePost(key: string) {
-        const entry = await getHiddenPostStore()?.unhide(key);
+        const entry = await hiddenPosts(ctx).store()?.unhide(key);
         if (entry) {
           ctx.requestApply();
           void ctx.auditLog.record("post.unhide", { key });
@@ -870,7 +868,7 @@ export const controlCenterFeature: FeatureModule = {
         return entry !== null && entry !== undefined;
       },
       async clearHiddenPosts() {
-        return await clearHiddenPosts(ctx);
+        return await hiddenPosts(ctx).clear();
       },
       getUserNotes() {
         return getUserNotes();

@@ -17,7 +17,7 @@ import {
 } from "./assets.ts";
 import { collectExportRecords } from "./collector.ts";
 import { captureExportRecordMedia } from "../media/downloader.ts";
-import { getCapturedMediaMetadata } from "../media/media-buttons.ts";
+import { mediaState } from "../media/media-buttons.ts";
 import { CheckpointStore } from "./jobs.ts";
 import { subscribeVanishedPostUpdates } from "../library/vanished-post-feature.ts";
 import {
@@ -212,7 +212,7 @@ export async function runExportOfVisibleTweets(ctx: FeatureContext): Promise<Exp
   void ctx.auditLog.record("export.start", { jobId, formats, surface: ctx.route.surface });
   try {
     const initialRecords = collectExportRecords(document, ctx.route.surface, {
-      mediaMetadata: getCapturedMediaMetadata
+      mediaMetadata: mediaState(ctx).capturedMetadata
     });
     let records = initialRecords;
     await track(async () => {
@@ -290,7 +290,7 @@ export async function exportStandaloneHtmlSnapshot(
   });
 
   const initialRecords = collectExportRecords(document, ctx.route.surface, {
-    mediaMetadata: getCapturedMediaMetadata
+    mediaMetadata: mediaState(ctx).capturedMetadata
   });
   const filename = snapshotHtmlFilename(ctx.settings.media.lastSaveFolder);
   if (initialRecords.length === 0) {
