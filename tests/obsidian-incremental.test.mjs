@@ -124,3 +124,24 @@ test("a cancelled, failed or unreported save leaves the record alone, and cleari
   await saveObsidianExport(storage, grown, { onlyNew: false }, full.hooks);
   assert.equal(full.saved[0].notes.length, 4, "a full export still includes the post with no id");
 });
+
+test("two exports that finish together both land in the record (F530)", async () => {
+  const storage = memoryStorage();
+  let finish;
+  const together = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const saving = (downloadId) => ({
+    async save() {
+      return { ok: true, via: "extension", pending: true, downloadId };
+    },
+    settle: () => together,
+    now: () => new Date("2027-01-01T12:00:00.000Z")
+  });
+  const one = await saveObsidianExport(storage, [post("3001", "alice"), post("3002", "bob")], { onlyNew: false }, saving(1));
+  const two = await saveObsidianExport(storage, [post("3003", "carol"), post("3004", "dana")], { onlyNew: false }, saving(2));
+  finish("complete");
+  assert.deepEqual(await Promise.all([one.recorded, two.recorded]), [true, true]);
+  const ids = (await readObsidianRecord(storage)).notes.map(([id]) => id).sort();
+  assert.deepEqual(ids, ["3001", "3002", "3003", "3004"], "neither save's notes were written over");
+});

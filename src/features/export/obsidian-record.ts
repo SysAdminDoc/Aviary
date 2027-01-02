@@ -3,6 +3,7 @@ import type { ExportAudienceSelection } from "./audience.ts";
 import type { DownloaderResult } from "../media/downloader.ts";
 import { renderForExternalTarget } from "./external-targets.ts";
 import { readStored, type StorageGateway } from "../../platform/storage.ts";
+import { mutateStored } from "../../platform/storage-lock.ts";
 
 /**
  * Which posts the last finished Obsidian exports held, and the file name each note got.
@@ -123,9 +124,11 @@ export async function saveObsidianExport(
   const result = await hooks.save(new Blob([new Uint8Array(artifact.data)], { type: artifact.contentType }), artifact.filename);
   const identified = notes.filter((note): note is [string, string] => note[0] !== null);
   const record = async (): Promise<boolean> => {
-    // Read again: another tab may have saved an export while this one was in flight.
-    const latest = await readObsidianRecord(storage);
-    await storage.set(OBSIDIAN_EXPORT_KEY, mergeObsidianNotes(latest, identified, hooks.now?.() ?? new Date()));
+    // Read and write under the key's lock: another tab may save an export while this one is in
+    // flight, and a plain read then write would drop that tab's notes.
+    await mutateStored<unknown>(storage, OBSIDIAN_EXPORT_KEY, undefined, (stored) =>
+      mergeObsidianNotes(normalizeObsidianRecord(stored), identified, hooks.now?.() ?? new Date())
+    );
     return true;
   };
   const count = notes.length;
