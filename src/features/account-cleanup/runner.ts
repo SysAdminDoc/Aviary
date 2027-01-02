@@ -283,6 +283,29 @@ export class AccountCleanupStore {
       await this.#storage.remove(ACCOUNT_CLEANUP_KEY, fence);
     });
   }
+
+  /**
+   * Lets the next run try posts Check again found back on the profile. A new run carries the last
+   * run's deleted ids, and the archive pass skips every one of them, so a post that came back would
+   * never be tried again. The run's totals stay as they were. A run still going is left alone,
+   * since its own tab saves over it.
+   */
+  async forgetDeletions(account: string, ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const back = new Set(ids);
+    await mutateStored<unknown>(this.#storage, ACCOUNT_CLEANUP_KEY, null, (stored) => {
+      const current = normalizeAccountCleanupRun(stored);
+      if (!current || current.status === "running" || !sameAccountCleanupHandle(current.account, account)) {
+        return stored;
+      }
+      current.deletedIds = current.deletedIds.filter((id) => !back.has(id));
+      for (const id of back) {
+        const outcome = current.archiveOutcomes[id];
+        if (outcome === "deleted" || outcome === "already_gone") delete current.archiveOutcomes[id];
+      }
+      return current;
+    });
+  }
 }
 
 export class AccountCleanupRunner {
@@ -442,6 +465,11 @@ export class AccountCleanupRunner {
     writeAccountCleanupTabToken(null, this.#sessionStorage);
     this.#emit("status", null, cleanupCopy("Account cleanup record cleared."));
     return { ok: true };
+  }
+
+  /** The next run tries these again: Check again found them back on the profile. */
+  async retryDeletions(account: string, ids: readonly string[]): Promise<void> {
+    await this.#store.forgetDeletions(account, ids);
   }
 
   teardown(): void {

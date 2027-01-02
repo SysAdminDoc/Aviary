@@ -16,6 +16,9 @@ import {
 } from "../../../features/account-cleanup/state.ts";
 import type { PanelContext } from "../panel-context.ts";
 
+/** Posts that came back, listed this many at a time. */
+const CAME_BACK_PAGE = 200;
+
 export function buildAccountCleanupRows(ctx: PanelContext): HTMLElement[] {
   const status = ctx.options.getAccountCleanupStatus?.();
   const run = status?.run ?? null;
@@ -55,27 +58,37 @@ function deletedPostsCheck(ctx: PanelContext, status: AccountCleanupStatus | und
   group.dataset.avLabel = "Check again";
   group.append(
     ctx.el("span", "av-row-label", ctx.t("Check again")),
+    ctx.el("span", "av-row-description", ctx.t("Check again reads your posts and replies and lists any that came back.")),
     ctx.el(
       "span",
       "av-row-description",
-      ctx.localizedCopy(
-        "{count} posts and replies deleted on @{handle} are on record here. Check again reads your posts and replies and lists any that came back.",
-        { count: recorded, handle }
-      )
+      ctx.localizedCopy("{count} posts and replies deleted on @{handle} are on record here.", { count: recorded, handle })
     )
   );
   if (check && check.cameBack.length > 0) {
     const list = ctx.el("ul", "av-cleanup-archive-list");
-    for (const id of check.cameBack.slice(0, 200)) {
-      const item = ctx.el("li", "av-row-description");
-      const link = ctx.el("a", "", id);
-      link.href = `https://x.com/${encodeURIComponent(handle)}/status/${id}`;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      item.append(link);
-      list.append(item);
-    }
-    group.append(list);
+    // Shown a page at a time, so a long list never slows the panel, and every post stays reachable.
+    const more = ctx.el("button", "av-button av-button-secondary");
+    more.type = "button";
+    let shown = 0;
+    const showNext = (): void => {
+      for (const id of check.cameBack.slice(shown, shown + CAME_BACK_PAGE)) {
+        const item = ctx.el("li", "av-row-description");
+        const link = ctx.el("a", "", id);
+        link.href = `https://x.com/${encodeURIComponent(handle)}/status/${id}`;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        item.append(link);
+        list.append(item);
+      }
+      shown = Math.min(check.cameBack.length, shown + CAME_BACK_PAGE);
+      const left = check.cameBack.length - shown;
+      more.hidden = left === 0;
+      more.textContent = ctx.localizedCopy("Show {count} more", { count: Math.min(left, CAME_BACK_PAGE) });
+    };
+    more.addEventListener("click", showNext);
+    showNext();
+    group.append(list, more);
   }
   const busy = status?.runningInThisTab === true;
   const buttons = ctx.el("div", "av-cleanup-buttons");

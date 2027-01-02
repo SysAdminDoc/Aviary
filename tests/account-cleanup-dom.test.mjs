@@ -576,6 +576,45 @@ test("the page states that deletion cannot be undone and can cost the account, i
   assert.deepEqual(result.running, expected);
 });
 
+test("every post Check again found back gets a link, a page at a time (F531)", async () => {
+  const result = await page.evaluate(() => {
+    document.body.replaceChildren();
+    const profile = document.createElement("a");
+    profile.dataset.testid = "AppTabBar_Profile_Link";
+    profile.href = "/alice";
+    document.body.append(profile);
+    const cameBack = Array.from({ length: 201 }, (_, index) => String(700_000 + index));
+    const handle = AviaryAccountCleanupDom.mountControlCenter({
+      settings: AviaryAccountCleanupDom.cloneSettings(AviaryAccountCleanupDom.DEFAULT_SETTINGS),
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError() {},
+      getAccountCleanupStatus: () => ({
+        activeHandle: "alice",
+        run: null,
+        runningInThisTab: false,
+        message: "",
+        deletedOnRecord: 300,
+        deletedCheck: { account: "alice", status: "complete", recorded: 300, seen: 900, cameBack, checkedAt: "2027-01-01T00:00:00.000Z" }
+      })
+    });
+    const shadow = document.querySelector("#av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="account"]').click();
+    const row = shadow.querySelector(".av-cleanup-recheck");
+    const links = () => row.querySelectorAll(".av-cleanup-archive-list a").length;
+    const more = [...row.querySelectorAll("button")].find((button) => /more/.test(button.textContent));
+    const before = { links: links(), more: more?.textContent, hidden: more?.hidden };
+    more.click();
+    const last = row.querySelector(`a[href$="/status/700200"]`)?.getAttribute("href") ?? null;
+    const after = { links: links(), hidden: more.hidden, last };
+    handle.destroy();
+    return { before, after };
+  });
+  assert.deepEqual(result.before, { links: 200, more: "Show 1 more", hidden: false });
+  assert.deepEqual(result.after, { links: 201, hidden: true, last: "https://x.com/alice/status/700200" });
+});
+
 test("the Control Center starts deletion immediately from one Run button", async () => {
   const result = await page.evaluate(async () => {
     document.body.replaceChildren();

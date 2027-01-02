@@ -1300,7 +1300,7 @@ test("an archived post found again after its row changed is checked against the 
   assert.equal(run.archiveOutcomes["111"], "kept");
 });
 
-test("only a delete X confirmed goes on the record Check again reads, never a post that was already gone (F531)", async () => {
+test("only a delete the run made goes on the record Check again reads, never a post that was already gone (F531)", async () => {
   const archivePass = async (id, { missing, failRecord = false }) => {
     const storage = memoryStorage();
     const recordErrors = [];
@@ -1349,6 +1349,33 @@ test("only a delete X confirmed goes on the record Check again reads, never a po
   assert.equal(unrecorded.outcome, "deleted");
   assert.notEqual(unrecorded.status, "blocked");
   assert.deepEqual(unrecorded.recordErrors, ["quota exceeded"]);
+});
+
+test("a post Check again found back is tried again by the next run, and the old run keeps its totals (F531)", async () => {
+  const storage = memoryStorage();
+  const store = new source.AccountCleanupStore(storage, () => 1_000);
+  const options = { categories: selected("posts"), pacing: "brisk", maxActions: 0 };
+  const first = await store.start("alice", "tab-a", "cleanup", options);
+  await storage.set(source.ACCOUNT_CLEANUP_KEY, {
+    ...first.run,
+    status: "complete",
+    deletedIds: ["111", "222"],
+    archiveOutcomes: { 111: "deleted", 222: "deleted", 333: "kept" },
+    archiveDeletedCount: 2
+  });
+
+  await store.forgetDeletions("Alice", ["111", "333"]);
+  const finished = await store.load();
+  assert.deepEqual(finished.deletedIds, ["222"]);
+  assert.deepEqual(Object.keys(finished.archiveOutcomes).sort(), ["222", "333"], "a kept post's outcome stays");
+  assert.equal(finished.archiveDeletedCount, 2, "the finished run's totals stay as they were");
+
+  const next = await store.start("alice", "tab-a", "cleanup", options);
+  assert.deepEqual(next.run.deletedIds, ["222"], "only 111 is tried again");
+
+  await storage.set(source.ACCOUNT_CLEANUP_KEY, { ...next.run, status: "complete", account: "bob", deletedIds: ["222"] });
+  await store.forgetDeletions("alice", ["222"]);
+  assert.deepEqual((await store.load()).deletedIds, ["222"], "another account's run is never touched");
 });
 
 test("a tab Check again sent to its posts and replies asks for the cleanup code at startup (F531)", () => {

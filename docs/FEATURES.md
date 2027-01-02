@@ -654,13 +654,15 @@ It can remove bookmarks and likes, undo reposts, then delete replies and posts.
   and **Run** won't start until it's fixed.
 - A pass can move through `/i/history`, `/i/history/likes`, `/handle/reposts`,
   `/handle/with_replies` and `/handle`. The owning tab resumes after each navigation.
-- Every post or reply X confirms deleted goes on a record for that account, kept apart from the run
-  so later runs and posts that were already gone don't muddy it (the newest 10,000 per account).
-  **Check again** opens `/handle/with_replies`, reads it from the top to the end, and lists any
-  recorded post that's back, each one linked. It only reads the page. It runs on the signed-in
-  account's own record and stops if the account changes. A check that X cuts short (a challenge, a
-  block, no connection, or a profile that keeps loading) says it couldn't finish, never that nothing
-  came back. It runs only when you press it. **Clear record** empties that account's record.
+- Every post or reply a cleanup deletes (gone from X's page after the confirm) goes on a record for
+  that account, kept apart from the run so later runs and posts that were already gone don't muddy
+  it (the newest 10,000 per account). **Check again** opens `/handle/with_replies`, reads it from
+  the top to the end a screen at a time, and lists any recorded post that's back, each one linked
+  (200 at a time, with **Show more** for the rest). The next cleanup tries those posts again. It
+  only reads the page. It runs on the signed-in account's own record and stops if the account
+  changes or the page moves to another profile. A check that X cuts short (a challenge, a block, no
+  connection, a profile that never loads or keeps loading) says it couldn't finish, never that
+  nothing came back. It runs only when you press it. **Clear record** empties that account's record.
 - End-of-list checks continue while X is adding older activity. A category finishes only after the
   timeline stops changing across consecutive checks.
 - Before a destructive category finishes, Aviary reloads that route from the top and requires a

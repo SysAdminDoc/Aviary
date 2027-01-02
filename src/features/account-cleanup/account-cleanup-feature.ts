@@ -195,6 +195,7 @@ class AccountCleanupController {
         { timeoutMs: 15_000, intervalMs: 250, signal }
       );
       const result = await checkDeletedPostsAgain({ storage: this.#ctx.storage, account, signal });
+      if (result.status !== "wrong_account") await this.#runner.retryDeletions(account, result.cameBack);
       this.#deletedCheck = result;
       this.#copy = describeCheck(result);
       void this.#ctx.auditLog.record("account.cleanup.recheck", {
@@ -371,7 +372,7 @@ function describeCheck(check: DeletedPostsCheck): AccountCleanupCopy {
     );
   }
   if (check.cameBack.length > 0) {
-    return cleanupCopy("{count} deleted posts came back. They're listed under Check again.", { count: check.cameBack.length });
+    return cleanupCopy("{count} deleted posts came back. They're listed under Check again, and the next cleanup tries them again.", { count: check.cameBack.length });
   }
   return cleanupCopy("None of the {count} deleted posts on record came back.", { count: check.recorded });
 }

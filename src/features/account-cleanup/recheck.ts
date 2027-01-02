@@ -20,7 +20,9 @@ export { deletedPostsCheckPath, onDeletedPostsCheckPage };
 /**
  * The posts and replies a cleanup actually deleted, per X account. The run state's `deletedIds`
  * can't answer that: it carries over between runs and also holds posts that were already gone.
- * Only a delete X confirmed lands here, so "Check again" looks for exactly what Aviary removed.
+ * Only a delete a run made lands here (the post left X's page after the confirm; Aviary never sees
+ * X's server answer), so "Check again" looks for exactly what Aviary removed. A delete X quietly
+ * rejected shows up as a post that came back, which is what the person needs to know.
  */
 export const CONFIRMED_DELETIONS_KEY = "aviary.accountCleanup.deleted.v1";
 const PER_ACCOUNT_LIMIT = 10_000;
@@ -59,7 +61,7 @@ function readRecord(value: unknown): ConfirmedDeletions {
 
 const accountKey = (account: string): string => account.replace(/^@/, "").toLocaleLowerCase();
 
-/** Adds deletions X confirmed. The newest are kept when an account passes its limit. */
+/** Adds a run's deletions. The newest are kept when an account passes its limit. */
 export async function recordConfirmedDeletions(
   storage: StorageGateway,
   account: string,
