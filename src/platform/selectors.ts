@@ -93,6 +93,14 @@ export const SELECTOR_COMPARISON: readonly SelectorComparison[] = [
 export const POST_GROK_BUTTON_SELECTOR =
   'article :is(button, [role="button"]):has([data-icon="icon-logo-grok"], [data-icon^="icon-grok"])';
 
+/**
+ * Photo-corner Grok "Edit Image" overlays (`/i/grok-redirect`, `/i/imagine`, `https://grok.com/imagine`)
+ * inside photo containers or the photo viewer dialog, excluding links inside post body text.
+ * Based on insin/control-panel-for-twitter#915 (commit 64908f9).
+ */
+export const PHOTO_GROK_OVERLAY_SELECTOR =
+  ':is([data-testid="tweetPhoto"], [role="dialog"]) :is(a, [role="link"]):is([href^="/i/grok-redirect"], [href^="/i/imagine"], [href^="https://grok.com/imagine"]):not([data-testid="tweetText"] *)';
+
 export interface SurfaceSelector {
   surface: string;
   stable: string;
@@ -205,7 +213,7 @@ export const SURFACE_SELECTORS: SurfaceSelector[] = [
   },
   {
     surface: "Grok",
-    stable: `[data-testid="GrokDrawer"], [data-testid="grokImgGen"], a[href="/i/grok"], button[aria-label="Grok actions"], ${POST_GROK_BUTTON_SELECTOR}`,
+    stable: `[data-testid="GrokDrawer"], [data-testid="grokImgGen"], a[href="/i/grok"], button[aria-label="Grok actions"], ${POST_GROK_BUTTON_SELECTOR}, ${PHOTO_GROK_OVERLAY_SELECTOR}`,
     fallback: 'div[id*="grok" i]',
     churnRisk: "High",
     note: "Drawer, navigation, image-generation, and per-post Grok surfaces change frequently; isolate all tweaks.",

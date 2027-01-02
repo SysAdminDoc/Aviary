@@ -132,13 +132,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: A dialog fixture at `/<handle>/status/<id>/video/1` with observed video metadata renders one Download button using the viewer action-bar placement verified with `F520` (or non-overlapping corner fallback), resolves the best direct variant under the quality cap, and cleans up on dialog close or `destroy()`. Live check owed on both X clients (run alongside `F520`).
   Complexity: M
 
-- [ ] P2 — F545: Hide X's photo-corner Grok "Edit Image" overlay under Hide Grok
-  Why: X renders a photo-corner Grok `"Edit Image"` overlay (`/i/grok-redirect`, `/i/imagine`, `https://grok.com/imagine`) that collides with Aviary's media download buttons and is missed by `POST_GROK_BUTTON_SELECTOR` (`src/platform/selectors.ts:93-94`) when lacking a Grok icon or sitting inside the photo viewer outside `<article>`.
-  Evidence: `src/features/layout/declutter.ts:535-545`, `src/platform/selectors.ts:93-94`; `insin/control-panel-for-twitter#915` (closed `2026-08-16` EST) and fixing commit `64908f9` (`:is([href^="/i/imagine"], [href^="https://grok.com/imagine"], [href^="/i/grok-redirect"])`).
-  Touches: `src/features/layout/declutter.ts`, `src/platform/selectors.ts`, `tests/grok-declutter.test.mjs`.
-  Acceptance: With `layout.hideGrok` enabled, `/i/grok-redirect`, `/i/imagine`, and `https://grok.com/imagine` photo-overlay links (with or without a Grok icon) inside `[data-testid="tweetPhoto"]` and the photo viewer dialog are hidden while keeping ordinary post-text Grok links, photo alt-text badges, and Aviary's media controls intact; disabling or destroying restores them. Live check owed on both X clients (run alongside `F514`).
-  Complexity: S
-
 - [ ] P2 — F546: Handle 5+ image and mixed photo/video carousels cleanly in Grid layout
   Why: `syncCarousels` (`src/features/media/media-presentation.ts:81-94, 185`) requires a `tweetPhoto`, caps `data-av-carousel` at `4`, and forces `padding-bottom: 56.25%`, squishing 5–20 image carousels into thin strips inside a 16:9 box.
   Evidence: `src/features/media/media-presentation.ts:81-94, 184-205`; Greasy Fork `#607842` (`2027-01-02`, 5–20 image grid with `+N` expand) and `#607722` (`2027-01-01`, mixed video/image grid with `+N`).

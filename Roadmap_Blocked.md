@@ -80,6 +80,9 @@ Added 2027-01-01 for the research items in ROADMAP.md (the maintainer's account 
 - **Quotes tab video**: on a profile's Quotes tab, scroll past a quoted video and check it stays inside its box (Control Panel #1036).
 - **"More info" on reply ads**: find an ad among replies and check Aviary's ad label catches its "More info" variant.
 
+Added 2027-01-02 for the research items in ROADMAP.md:
+- **F545, photo-corner Grok "Edit Image" overlay**: run alongside `F514` on both X clients with **Hide Grok** enabled. Check that the photo-corner Edit Image overlay (`/i/grok-redirect`, `/i/imagine`, `https://grok.com/imagine`) is hidden inside timeline photos and the full-screen photo viewer while ordinary Grok links in post text, alt-text badges, and Aviary's download button stay visible.
+
 Recommendation: Run a periodic signed-in headless Brave probe (see the repo notes) plus a real screen-reader spot check on the released `v1.55.0` build, since these weren't seen live before it shipped.
 
 Re-tested 2026-12-24: the rebuilt-client half of the old 2026-12-18 list is done (network shield matchers, carousel grid, Following sort, cleanup keep rules all checked on a signed-in session). Still open from that list: a real `yt-dlp` binary through `tools/yt-dlp-helper.mjs`, live Aria2, Bluesky, Mastodon, Anthropic, OpenAI and embedding servers, and NVDA/VoiceOver walkthroughs.

@@ -298,3 +298,82 @@ test("suppressing hover previews hides X hover portals and native titles, revers
   assert.equal(result.afterDestroy.title, "Verified account", "destroy did not restore the title");
   assert.equal(result.afterDestroy.stash, 0, "destroy left a stashed title behind");
 });
+
+test("F545: Hide Grok hides photo-corner Grok Edit Image overlays while preserving text links, alt badges, and Aviary controls", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.innerHTML = `
+      <article data-testid="tweet">
+        <div data-testid="tweetText">
+          Check out <a id="body-grok" href="https://grok.com/imagine">Grok Imagine</a>
+        </div>
+        <div data-testid="tweetPhoto">
+          <img src="https://pbs.twimg.com/media/photo.jpg" alt="Sunset">
+          <a id="photo-redirect" href="/i/grok-redirect?img=1">Edit image</a>
+          <a id="photo-imagine" href="/i/imagine?img=1">Imagine</a>
+          <a id="photo-ext" href="https://grok.com/imagine?img=1">Edit with Grok</a>
+          <button id="alt-badge" data-testid="altTextBadge" type="button">ALT</button>
+          <button id="aviary-dl" data-av-ui="1" type="button">Download</button>
+        </div>
+      </article>
+      <div role="dialog" aria-modal="true">
+        <div class="viewer-stage">
+          <img src="https://pbs.twimg.com/media/photo.jpg" alt="Sunset">
+          <a id="dialog-redirect" href="/i/grok-redirect?viewer=1">Edit image</a>
+          <a id="dialog-imagine" href="/i/imagine?viewer=1">Imagine</a>
+          <a id="dialog-ext" href="https://grok.com/imagine?viewer=1">Edit with Grok</a>
+          <button id="dialog-aviary-dl" data-av-ui="1" type="button">Download</button>
+        </div>
+        <aside>
+          <div data-testid="tweetText">
+            <a id="dialog-body-grok" href="https://grok.com/imagine">Mentioned in post</a>
+          </div>
+        </aside>
+      </div>
+    `;
+    const ids = [
+      "photo-redirect",
+      "photo-imagine",
+      "photo-ext",
+      "dialog-redirect",
+      "dialog-imagine",
+      "dialog-ext",
+      "body-grok",
+      "dialog-body-grok",
+      "alt-badge",
+      "aviary-dl",
+      "dialog-aviary-dl"
+    ];
+    const visible = () => ids.map((id) => getComputedStyle(document.getElementById(id)).display !== "none");
+    const context = {
+      settings: {
+        layout: {
+          hideGrok: true,
+          hideRightSidebar: false,
+          hideTrends: false,
+          hideNavItems: [],
+          writerMode: false
+        }
+      },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    const feature = AviaryGrok.layoutDeclutterFeature;
+    feature.init(context);
+    const whenOn = visible();
+    context.settings.layout.hideGrok = false;
+    feature.apply(context, document);
+    const whenOff = visible();
+    context.settings.layout.hideGrok = true;
+    feature.apply(context, document);
+    await feature.destroy(context);
+    const afterDestroy = visible();
+    return { whenOn, whenOff, afterDestroy };
+  });
+
+  // First 6 are photo/viewer Grok overlays (hidden when on); last 5 must stay visible.
+  assert.deepEqual(
+    result.whenOn,
+    [false, false, false, false, false, false, true, true, true, true, true]
+  );
+  assert.deepEqual(result.whenOff, Array(11).fill(true));
+  assert.deepEqual(result.afterDestroy, Array(11).fill(true));
+});

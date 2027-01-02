@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- **Hide Grok now also hides photo-corner Grok "Edit Image" overlays.** Links to `/i/grok-redirect`, `/i/imagine`, and `https://grok.com/imagine` inside photo containers and the full-screen photo viewer are hidden when **Hide Grok** is on, keeping ordinary Grok links in post text, alt-text badges, and Aviary's media download buttons untouched.
 - **Anthropic refusals are now reported clearly instead of as an empty answer.** When Anthropic returns HTTP 200 with `stop_reason: "refusal"`, Aviary now reports the refusal and notes that the provider may still charge for the request, instead of showing an empty result that encourages retrying.
 - **Userscript download refusals stop immediately instead of retrying or opening the image tab.** When Tampermonkey 5.5 denies a download (`not_permitted`) or you cancel it in the userscript manager, Aviary now stops right away without retrying fallback URLs or opening `<a download>`, halts active and resumed batches without opening the extension Options page, and shows a userscript-specific status label. Ordinary transfer errors still fall back as before.
 - **Account note cards no longer throw on Chrome 111–113.** Clicking a note badge previously assumed the browser supported the Popover API (`showPopover()` and `:popover-open`), which Chrome shipped in 114. On Chrome 111–113, the card now opens with a standard positioned fallback that closes on outside click, re-click, or `Escape` and returns focus to the badge. The recorded browser floor table also now lists Chrome 114 for the Popover API.
