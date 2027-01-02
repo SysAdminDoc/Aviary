@@ -813,10 +813,13 @@ const ACTION_BUTTON_LABELS: Record<string, string> = {
   "Retry failed media": "Retry",
   "Retry loading section": "Retry",
   "Save Notion Markdown": "Save",
+  "Save new posts for Obsidian": "Save new",
   "Save Obsidian Markdown": "Save",
   "Save records JSON": "Save",
   "Search again": "Search",
+  "Start Obsidian exports over": "Start over",
   "Stop the search": "Stop",
+  "Switched off for now": "Turn on anyway",
   "Test Aria2 connection": "Test",
   "Undo last hide": "Undo"
 };

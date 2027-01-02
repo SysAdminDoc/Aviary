@@ -352,21 +352,22 @@ function featureSwitchRows(ctx: PanelContext): HTMLElement[] {
   ];
   for (const feature of ctx.options.switchedOffFeatures?.() ?? []) {
     const values = { feature: feature.title, version: feature.fixedIn };
-    rows.push(
-      ctx.actionRow(
-        "Turn on anyway",
-        feature.issue === null
-          ? { source: "{feature} is off until version {version}, because X broke it.", values }
-          : { source: "{feature} is off until version {version}, because X broke it (issue {issue}).", values: { ...values, issue: feature.issue } },
-        async () => {
-          const overrides = ctx.options.settings.privacy.featureSwitchOverrides;
-          const key = `${feature.id}@${feature.fixedIn}`;
-          if (!overrides.includes(key)) overrides.push(key);
-          await ctx.save("The feature is on again.");
-        },
-        "Couldn't save settings. Try again."
-      )
+    const row = ctx.actionRow(
+      "Switched off for now",
+      feature.issue === null
+        ? { source: "{feature} is off until version {version}, because X broke it.", values }
+        : { source: "{feature} is off until version {version}, because X broke it (issue {issue}).", values: { ...values, issue: feature.issue } },
+      async () => {
+        const overrides = ctx.options.settings.privacy.featureSwitchOverrides;
+        const key = `${feature.id}@${feature.fixedIn}`;
+        if (!overrides.includes(key)) overrides.push(key);
+        await ctx.save("The feature is on again.");
+      },
+      "Couldn't save settings. Try again."
     );
+    // The button reads "Turn on anyway"; its name says which feature, since several rows can share the label.
+    row.querySelector("button")?.setAttribute("aria-label", ctx.localizedCopy("Turn on {feature} anyway", { feature: feature.title }));
+    rows.push(row);
   }
   return rows;
 }

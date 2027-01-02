@@ -993,7 +993,10 @@ label.av-row:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  color: var(--av-text, rgb(239, 243, 244));
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
 .av-rule-layer-meta {

@@ -1236,6 +1236,7 @@ function ruleSetLayersRow(ctx: PanelContext): HTMLElement {
     input.checked = set.enabled;
     const name = ctx.el("span", "av-rule-layer-name");
     name.textContent = set.title;
+    name.title = set.title;
     name.dir = "auto";
     toggle.append(input, name);
     const count = set.lines.filter((line) => !line.startsWith("#")).length;
@@ -1246,6 +1247,7 @@ function ruleSetLayersRow(ctx: PanelContext): HTMLElement {
         ? ctx.localizedCopy("{count} rules, from {source}", { count, source: set.source })
         : ctx.localizedCopy("{count} rules", { count })
     );
+    meta.title = meta.textContent ?? "";
     meta.dir = "auto";
     const remove = ctx.button("Remove", "av-button av-button-secondary");
     remove.type = "button";
