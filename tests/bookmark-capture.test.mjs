@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -8,6 +8,25 @@ import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const abs = (file) => path.resolve(root, file).replace(/\\/g, "/");
+
+function memoryStorage(initial = {}) {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    async get(key, fallback) {
+      return data.has(key) ? structuredClone(data.get(key)) : structuredClone(fallback);
+    },
+    async set(key, value) {
+      data.set(key, structuredClone(value));
+    },
+    async remove(key) {
+      data.delete(key);
+    }
+  };
+}
+
+const readFolderFixture = async () =>
+  JSON.parse(await readFile(path.join(root, "tests/fixtures/bookmark-folders.json"), "utf8"));
 
 async function loadBundle() {
   const temp = await mkdtemp(path.join(tmpdir(), "aviary-bookmark-capture-"));
@@ -232,6 +251,122 @@ test("mirrored bookmarks preserve user metadata and export both formats", async 
     assert.match(new TextDecoder().decode(artifacts[0].data), /"count": 2/);
     assert.match(new TextDecoder().decode(artifacts[1].data), /sourceOperation/);
     assert.match(new TextDecoder().decode(artifacts[1].data), /'=\|formula/);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("posts from an X bookmark folder get its name, and a folder the user typed stays", async () => {
+  const { module, cleanup } = await loadBundle();
+  try {
+    const fixture = await readFolderFixture();
+    const folders = module.parseBookmarkFolders(JSON.stringify(fixture.foldersSlice), "BookmarkFoldersSlice");
+    assert.deepEqual(folders, [
+      { id: "1900000000000000301", name: "Field notes" },
+      { id: "1900000000000000302", name: "Recipes" }
+    ]);
+    // Only the folder list names folders, and only a folder timeline's own request says which one.
+    assert.deepEqual(module.parseBookmarkFolders(JSON.stringify(fixture.foldersSlice), "Bookmarks"), []);
+    const folderId = module.bookmarkFolderIdFromUrl("BookmarkFolderTimeline", fixture.folderTimelineUrl);
+    assert.equal(folderId, "1900000000000000301");
+    assert.equal(module.bookmarkFolderIdFromUrl("Bookmarks", fixture.folderTimelineUrl), null);
+    assert.equal(
+      module.bookmarkFolderIdFromUrl("BookmarkFolderTimeline", "https://x.com/i/api/graphql/AviaryFixtureQuery/BookmarkFolderTimeline"),
+      null
+    );
+
+    const store = new module.BookmarkStore(memoryStorage());
+    const typed = await store.upsert({ tweetId: "1900000000000000202", folder: "Shorebird counts" });
+    await store.nameXFolders("Fixture_Wren", folders);
+    const posts = module.parseCapturedBookmarks(
+      JSON.stringify(fixture.folderTimeline),
+      "BookmarkFolderTimeline",
+      "2026-12-21T10:00:00Z",
+      fixture.folderTimelineUrl
+    );
+    assert.deepEqual(posts.map((post) => post.tweetId), ["1900000000000000202", "1900000000000000201"]);
+    assert.equal(await store.mirror(posts.map((post) => ({ ...post, folderId, folderAccount: "fixture_wren" }))), 2);
+
+    const named = store.findByTweetId("1900000000000000201");
+    assert.equal(named.folder, "Field notes");
+    assert.equal(named.folderAccount, "fixture_wren");
+    assert.equal(named.folderId, "1900000000000000301");
+    assert.equal(named.capturedAt, "2026-12-20T15:00:00.000Z");
+    assert.equal(module.bookmarkFolderLabel(named), "Field notes (@fixture_wren)");
+
+    const kept = store.findByTweetId("1900000000000000202");
+    assert.equal(kept.id, typed.id);
+    assert.equal(kept.folder, "Shorebird counts");
+    assert.equal("folderAccount" in kept, false);
+    assert.equal(kept.text, "A tally sheet for counting shorebirds");
+
+    // Saving the editor with X's name still in it leaves the folder X's. Typing another makes it the user's.
+    await store.update(named.id, { folder: "Field notes", notes: "north shore" });
+    assert.equal(store.get(named.id).folderAccount, "fixture_wren");
+    await store.update(named.id, { folder: "Tide pools" });
+    assert.equal("folderAccount" in store.get(named.id), false);
+    await store.mirror(posts.map((post) => ({ ...post, folderId, folderAccount: "fixture_wren" })));
+    assert.equal(store.get(named.id).folder, "Tide pools");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("a same-named X folder from a second account stays separate, and old records still load", async () => {
+  const { module, cleanup } = await loadBundle();
+  try {
+    const old = {
+      id: "bm-1750000000000-1-abc",
+      tweetId: "1900000000000000209",
+      handle: "fixture_heron",
+      text: "saved before folders were read",
+      url: "https://x.com/fixture_heron/status/1900000000000000209",
+      tags: [],
+      folder: "Field notes",
+      remindAt: null,
+      notes: "",
+      capturedAt: "2026-06-01T12:00:00.000Z",
+      updatedAt: "2026-06-01T12:00:00.000Z",
+      source: "manual",
+      sourceOperation: null
+    };
+    const storage = memoryStorage({ [module.BOOKMARKS_KEY]: { entries: [old] } });
+    const store = new module.BookmarkStore(storage);
+    await store.load();
+    assert.deepEqual(store.get(old.id), { ...old, lastSeenUnavailableAt: null });
+
+    const post = (tweetId, handle) => ({
+      tweetId,
+      handle,
+      text: `post ${tweetId}`,
+      capturedAt: "2026-12-20T15:00:00.000Z",
+      dated: true,
+      sourceOperation: "BookmarkFolderTimeline"
+    });
+    await store.nameXFolders("fixture_wren", [{ id: "1900000000000000301", name: "Field notes" }]);
+    await store.mirror([{ ...post("1900000000000000201", "fixture_plover"), folderId: "1900000000000000301", folderAccount: "fixture_wren" }]);
+    // The second account's folder posts arrive before its folder list, and the list names them after.
+    await store.mirror([{ ...post("1900000000000000203", "fixture_gull"), folderId: "1900000000000000311", folderAccount: "fixture_tern" }]);
+    assert.equal(store.findByTweetId("1900000000000000203").folder, null);
+    assert.equal(await store.nameXFolders("fixture_tern", [{ id: "1900000000000000311", name: "Field notes" }]), 1);
+    assert.equal(store.findByTweetId("1900000000000000203").folder, "Field notes");
+
+    assert.deepEqual(store.folders(), ["Field notes", "Field notes (@fixture_tern)", "Field notes (@fixture_wren)"]);
+    const reloaded = new module.BookmarkStore(storage);
+    await reloaded.load();
+    assert.equal(reloaded.findByTweetId("1900000000000000203").folderAccount, "fixture_tern");
+    assert.equal(reloaded.findByTweetId("1900000000000000201").folderId, "1900000000000000301");
+
+    const [html, raindrop] = module.buildBookmarkManagerArtifacts(reloaded.list(), "2026-12-21T10:00:00.000Z")
+      .map((artifact) => new TextDecoder().decode(artifact.data));
+    assert.deepEqual(
+      [...html.matchAll(/<H3>([^<]+)<\/H3>/g)].map((match) => match[1]),
+      ["Field notes", "Field notes (@fixture_tern)", "Field notes (@fixture_wren)"]
+    );
+    assert.match(raindrop, /,Field notes \(@fixture_tern\),/);
+    const csv = new TextDecoder().decode(module.buildBookmarkExportArtifacts(reloaded.list())[1].data).split("\n");
+    assert.match(csv[0], /,folderAccount,folderId$/);
+    assert.ok(csv.some((line) => line.endsWith(",fixture_tern,1900000000000000311")));
   } finally {
     await cleanup();
   }

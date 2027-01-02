@@ -119,10 +119,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: A profile fixture holding two confirmed deletions from a finished run makes "Check again" list those two and no others, and a post that was already gone before the run isn't listed. Signed in as another account, the check refuses to run. A scan cut short reports that it couldn't finish. Clearing the record empties it.
   Complexity: L
 
-- [ ] P3 — F532: Keep X's bookmark folder names
-  Why: Premium users sort bookmarks into folders on X, and Aviary's library drops those names.
-  Evidence: Dewey will "Bring your folders from X", and Tweetsmash exports "Twitter Blue bookmark folders". Huntly's `d27a139` names X's folder operation (`bookmarkCollectionQuery`). Aviary's `folder` field (`src/features/library/bookmarks.ts:44`) is a label the user sets, and `parseCapturedBookmarks` (`src/features/library/bookmark-capture.ts:24`) reads posts from bookmark responses but never a folder name.
-  Touches: `src/features/library/bookmark-capture.ts` (read the folder list and a folder's timeline when the user opens them), `src/features/library/bookmarks.ts` (fill `folder` only when the user hasn't set one, and keep which X account the folder came from, since the library is kept per Aviary profile, not per X account), library tests.
-  Acceptance: With a scrubbed folder-timeline fixture, captured bookmarks get that folder's name, and a folder the user already set isn't overwritten. A same-named folder captured from a second account stays separate. Live check owed: needs a Premium account with folders to record the fixture.
-  Complexity: M
-

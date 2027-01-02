@@ -1,7 +1,11 @@
 import { labelled } from "../../../platform/i18n-locales.ts";
 import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../platform/settings.ts";
 import { explainServiceError } from "../../../features/integrations/service-error.ts";
-import { isHandlelessMirroredBookmark, isUnavailableBookmark } from "../../../features/library/bookmarks.ts";
+import {
+  bookmarkFolderLabel,
+  isHandlelessMirroredBookmark,
+  isUnavailableBookmark
+} from "../../../features/library/bookmarks.ts";
 import { lineLimits } from "../line-limits.ts";
 import { postHeading, postLink } from "../post-heading.ts";
 import type { MeaningQuestion, PanelContext } from "../panel-context.ts";
@@ -716,7 +720,8 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
           if (value) kept.append(ctx.el("span", "av-row-description", labelled(name, value, locale)));
         };
         keep(ctx.t("Tags"), entry.tags.join(", "));
-        keep(ctx.t("Folder"), entry.folder);
+        // A folder from X names its account, since every account on this profile shares the library.
+        keep(ctx.t("Folder"), bookmarkFolderLabel(entry));
         keep(ctx.t("Reminder"), entry.remindAt && ctx.formatWhen(entry.remindAt));
         keep(ctx.t("Notes"), entry.notes);
         if (kept.childElementCount > 0) item.append(kept);

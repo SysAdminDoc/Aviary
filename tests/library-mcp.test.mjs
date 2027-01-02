@@ -14,7 +14,7 @@ const ALLOWED = new Set([
   "content", "type", "text", "structuredContent", "isError",
   "posts", "bookmarks", "totalPosts", "totalBookmarks", "total", "post", "bookmark",
   "handle", "name", "postedAt", "savedAt", "url", "language", "media", "kind",
-  "postId", "folder", "tags", "notes"
+  "postId", "folder", "folderAccount", "tags", "notes"
 ]);
 /** Each of these is in the backup file, so finding none in an answer means the server kept them back. */
 const SECRETS = ["muted-word-secret", "cleanup-history-secret", "a-note-about-someone", "sourceUrl", "httpHeaders", "participants"];

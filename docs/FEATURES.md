@@ -539,9 +539,9 @@ The Control Center **More tools → Backup & reset** page exposes:
   a read-only MCP server on stdio over one exported library backup. It offers `search` (every word
   must appear in a post's text, author, or a bookmark's tags and notes), `get_post` by X's post id,
   and `list_bookmarks` by folder or tag, 50 results at most. Answers hold an allowlist of fields:
-  id, handle, name, text, dates, link, language and media links for posts, plus folder, tags and
-  notes for bookmarks. Settings, cleanup history, mute lists, account notes, direct messages and
-  followers stay in the file. It has no network code, writes nothing, and refuses any argument that
+  id, handle, name, text, dates, link, language and media links for posts, plus folder (with the X
+  account, for a folder read from X), tags and notes for bookmarks. Settings, cleanup history, mute
+  lists, account notes, direct messages and followers stay in the file. It has no network code, writes nothing, and refuses any argument that
   names another file. Point an MCP client at it with a command like
   `{"command": "node", "args": ["<repo>/tools/library-mcp.mjs", "<backup.json>"]}`. An assistant
   that runs in the cloud sends what it reads to its provider, and post text is written by strangers,
@@ -598,6 +598,10 @@ The Control Center "Library" section exposes:
   and edit tags, folders, reminders, or notes. When **Keep X's raw responses** is enabled, bookmark
   timeline responses already sent to the page are mirrored into the same library, including a
   capture timestamp. The mirror only contains posts X has sent while you scrolled past them.
+  If you sort bookmarks into folders on X (Premium), open a folder there and its posts arrive in the
+  library with that folder's name and the account it belongs to, shown as "Recipes (@you)", so two
+  accounts' folders of the same name stay apart. A folder you typed yourself is never replaced.
+  This works on X's older web client. The rebuilt client's folder list isn't read yet.
   A long post saved before you open it holds only its opening, and the Library says so. Press Show
   more on the post, or come across the full text later, and Aviary fills in the rest.
   When you visit a saved post that X later reports as deleted or unavailable, Aviary marks it with a
@@ -608,7 +612,8 @@ The Control Center "Library" section exposes:
   CSV Raindrop.io imports. A bookmark with no link at all is left out of both. Removing a bookmark affects only
   Aviary's local library and leaves X's own bookmark action untouched. The library holds 5,000 posts.
   Past that, the oldest posts from X go first and then the oldest plain saves. A post with a note,
-  tag, folder or reminder is never removed, even if that takes the library over 5,000. The section
+  tag, reminder or a folder you typed is never removed, even if that takes the library over 5,000.
+  A folder name from X doesn't count, since X still has it. The section
   says how many were removed and when.
 - **Composer snippets**, reusable replies / templates edited in Library and inserted into the focused
   composer from the Snippets toolbar button.

@@ -42,6 +42,15 @@ export interface BookmarkRecord {
   url: string | null;
   tags: string[];
   folder: string | null;
+  /**
+   * The X account (lowercase handle) whose bookmark folder this post was seen in, and X's id for
+   * that folder. Both or neither. They're there only when `folder` came from X, which is how a
+   * folder the user typed is told apart and never replaced. The library belongs to the Aviary
+   * profile, not to one X account, so two accounts can each have a "Reading" folder and these keep
+   * them apart. `folder` is null here until X's folder list has named the folder.
+   */
+  folderAccount?: string;
+  folderId?: string;
   remindAt: string | null;
   notes: string;
   capturedAt: string;
@@ -91,7 +100,20 @@ export interface CapturedBookmarkInput {
   /** Whether X said when it was bookmarked. False means `capturedAt` is only when it was seen. */
   dated?: boolean;
   sourceOperation?: string | null;
+  /** The X folder this answer listed, and the account signed in when it came. Both or neither. */
+  folderId?: string | null;
+  folderAccount?: string | null;
 }
+
+/** One of an X account's bookmark folders, as its folder list names it. */
+export interface XBookmarkFolder {
+  id: string;
+  name: string;
+}
+
+/** Bounds on the folder names this tab remembers. Both sit far above what one person has. */
+const X_FOLDER_ACCOUNTS = 20;
+const X_FOLDERS_PER_ACCOUNT = 500;
 
 export interface BookmarkExportArtifact {
   filename: string;
@@ -110,6 +132,13 @@ export class BookmarkStore {
    * same id, and `remove()` filters by id, which would have deleted both.
    */
   #sequence = 0;
+  /**
+   * X's folder names, by account and then folder id, from the folder lists seen in this tab. They
+   * stay in memory: X sends the list when the bookmarks page opens, before the user picks a folder,
+   * and when a folder's posts come first anyway, the list names them once it arrives
+   * (`nameXFolders`). Nothing here has to survive a reload for the names to land.
+   */
+  readonly #xFolders = new Map<string, Map<string, string>>();
 
   constructor(storage: StorageGateway, limit = BOOKMARKS_LIMIT) {
     this.#storage = storage;
@@ -242,6 +271,15 @@ export class BookmarkStore {
           }
           if (url) existing.url = url;
           if (input.dated !== false) existing.capturedAt = input.capturedAt;
+          const seen = this.#seenInXFolder(input);
+          // A folder the user typed stays. One from X follows X, so a post moved or a folder
+          // renamed there shows up here.
+          if (seen && !isUserFolder(existing)) {
+            const sameFolder = existing.folderAccount === seen.folderAccount && existing.folderId === seen.folderId;
+            existing.folder = seen.name ?? (sameFolder ? existing.folder : null);
+            existing.folderAccount = seen.folderAccount;
+            existing.folderId = seen.folderId;
+          }
           existing.updatedAt = now;
           existing.source = "captured";
           existing.sourceOperation = normalizeOperation(input.sourceOperation);
@@ -250,6 +288,7 @@ export class BookmarkStore {
         }
         // It could be older than anything here, so it doesn't get to push a saved post out.
         if (input.dated === false && entries.length >= this.#limit) continue;
+        const seen = this.#seenInXFolder(input);
         const entry: BookmarkRecord = {
           id: newBookmarkId(this.#sequence += 1),
           tweetId: input.tweetId,
@@ -258,7 +297,8 @@ export class BookmarkStore {
           ...(input.shortened ? { shortened: true as const } : {}),
           url: normalizeUrl(input.url),
           tags: [],
-          folder: null,
+          folder: seen?.name ?? null,
+          ...(seen ? { folderAccount: seen.folderAccount, folderId: seen.folderId } : {}),
           remindAt: null,
           notes: "",
           capturedAt: input.capturedAt,
@@ -275,6 +315,53 @@ export class BookmarkStore {
     });
     const held = new Set(this.#state.entries.map((entry) => entry.tweetId));
     return normalized.filter((input) => held.has(input.tweetId)).length;
+  }
+
+  /**
+   * Remembers the names in one page of `account`'s folder list on X, then names the posts already
+   * here under those folders: a folder's posts can arrive before the list, and a folder renamed on
+   * X shows up here first. A folder the user typed is never touched. Returns how many posts changed.
+   */
+  async nameXFolders(account: string, folders: readonly XBookmarkFolder[]): Promise<number> {
+    await this.load();
+    const owner = normalizeHandle(account);
+    if (!owner) return 0;
+    let known = this.#xFolders.get(owner);
+    if (!known) {
+      known = new Map();
+      if (this.#xFolders.size >= X_FOLDER_ACCOUNTS) {
+        const oldest = this.#xFolders.keys().next().value;
+        if (oldest !== undefined) this.#xFolders.delete(oldest);
+      }
+      this.#xFolders.set(owner, known);
+    }
+    for (const folder of folders) {
+      const id = normalizeFolderId(folder.id);
+      const name = normalizeFolder(folder.name);
+      if (id && name && (known.has(id) || known.size < X_FOLDERS_PER_ACCOUNT)) known.set(id, name);
+    }
+    const names = known;
+    const renamed = (entry: BookmarkRecord): string | null => {
+      if (entry.folderAccount !== owner || entry.folderId === undefined) return null;
+      const name = names.get(entry.folderId);
+      return name !== undefined && name !== entry.folder ? name : null;
+    };
+    // Most lists change nothing, and then nothing is written.
+    if (!this.#state.entries.some((entry) => renamed(entry) !== null)) return 0;
+    const now = new Date().toISOString();
+    let named = 0;
+    await this.#mutate((entries) => {
+      named = 0;
+      for (const entry of entries) {
+        const name = renamed(entry);
+        if (name === null) continue;
+        entry.folder = name;
+        entry.updatedAt = now;
+        named += 1;
+      }
+      return entries;
+    });
+    return named;
   }
 
   /**
@@ -439,10 +526,12 @@ export class BookmarkStore {
     return [...set].sort();
   }
 
+  /** Folders as the library shows them, so two accounts' X folders of one name count as two. */
   folders(): string[] {
     const set = new Set<string>();
     for (const entry of this.#state.entries) {
-      if (entry.folder) set.add(entry.folder);
+      const label = bookmarkFolderLabel(entry);
+      if (label) set.add(label);
     }
     return [...set].sort();
   }
@@ -459,6 +548,16 @@ export class BookmarkStore {
     await replaceStored(this.#storage, BOOKMARKS_KEY, emptyState());
     this.#state = emptyState();
     this.#loaded = true;
+  }
+
+  /** The X folder a captured post was listed in, with its name when this tab has seen the list. */
+  #seenInXFolder(
+    input: CapturedBookmarkInput
+  ): { folderAccount: string; folderId: string; name: string | null } | null {
+    const folderAccount = normalizeHandle(input.folderAccount);
+    const folderId = normalizeFolderId(input.folderId);
+    if (!folderAccount || !folderId) return null;
+    return { folderAccount, folderId, name: this.#xFolders.get(folderAccount)?.get(folderId) ?? null };
   }
 
   #newManualEntry(input: BookmarkInput, now: string): BookmarkRecord {
@@ -545,10 +644,26 @@ export class BookmarkStore {
 /**
  * Whether the user put something of their own on this post. The limit never removes one of these: a
  * post can be captured again, but the note, tag, folder or reminder on it exists nowhere else. That
- * covers the copies Delete X activity keeps too, which carry `CLEANUP_COPY_TAG`.
+ * covers the copies Delete X activity keeps too, which carry `CLEANUP_COPY_TAG`. A folder name read
+ * from X doesn't count: X still has it, the same as the post, and counting it would let a Premium
+ * account's folders carry the library past its limit for good.
  */
 function isAnnotated(entry: BookmarkRecord): boolean {
-  return entry.notes.length > 0 || entry.tags.length > 0 || entry.folder !== null || entry.remindAt !== null;
+  return entry.notes.length > 0 || entry.tags.length > 0 || isUserFolder(entry) || entry.remindAt !== null;
+}
+
+/** A folder the user typed, as opposed to one read from X. */
+function isUserFolder(entry: BookmarkRecord): boolean {
+  return entry.folder !== null && entry.folderAccount === undefined;
+}
+
+/**
+ * How a bookmark's folder reads in the library and in exports. One from X names the account, since
+ * every X account signed in on this profile shares the library.
+ */
+export function bookmarkFolderLabel(entry: Pick<BookmarkRecord, "folder" | "folderAccount">): string | null {
+  if (!entry.folder) return null;
+  return entry.folderAccount ? `${entry.folder} (@${entry.folderAccount})` : entry.folder;
 }
 
 /**
@@ -610,6 +725,7 @@ function normalizeBookmark(entry: BookmarkRecord): BookmarkRecord {
     url: normalizeUrl(entry.url),
     tags: dedupeTags(Array.isArray(entry.tags) ? entry.tags : []),
     folder: normalizeFolder(entry.folder),
+    ...readXFolder(entry),
     remindAt: normalizeReminder(entry.remindAt),
     notes: normalizeNotes(entry.notes),
     capturedAt,
@@ -628,7 +744,16 @@ function applyInput(entry: BookmarkRecord, input: BookmarkInput): void {
   if ("text" in input) setText(entry, normalizeText(input.text), input.shortened === true);
   if ("url" in input) entry.url = normalizeUrl(input.url);
   if ("tags" in input) entry.tags = dedupeTags(input.tags ?? []);
-  if ("folder" in input) entry.folder = normalizeFolder(input.folder);
+  if ("folder" in input) {
+    const folder = normalizeFolder(input.folder);
+    // A folder typed in makes it the user's, which no capture replaces. Saving the editor with X's
+    // name still in it changes nothing, so that folder stays X's.
+    if (folder !== entry.folder) {
+      entry.folder = folder;
+      delete entry.folderAccount;
+      delete entry.folderId;
+    }
+  }
   if ("remindAt" in input) entry.remindAt = normalizeReminder(input.remindAt);
   if ("notes" in input) entry.notes = normalizeNotes(input.notes);
 }
@@ -658,7 +783,8 @@ function dedupeCaptured(inputs: readonly CapturedBookmarkInput[]): CapturedBookm
       url: input.url ?? null,
       capturedAt,
       ...(input.dated === undefined ? {} : { dated: input.dated }),
-      sourceOperation: input.sourceOperation ?? null
+      sourceOperation: input.sourceOperation ?? null,
+      ...(input.folderId && input.folderAccount ? { folderId: input.folderId, folderAccount: input.folderAccount } : {})
     };
     const previous = byTweetId.get(tweetId);
     const surer = Number(candidate.dated === true) - Number(previous?.dated === true);
@@ -691,6 +817,22 @@ function normalizeUrl(value: string | null | undefined): string | null {
 function normalizeFolder(value: string | null | undefined): string | null {
   const cleaned = typeof value === "string" ? value.trim().slice(0, 64) : "";
   return cleaned.length > 0 ? cleaned : null;
+}
+
+function normalizeFolderId(value: string | null | undefined): string | null {
+  const cleaned = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z0-9_-]{1,64}$/.test(cleaned) ? cleaned : null;
+}
+
+/**
+ * The X folder a stored record came from. A record saved before folders were read, or one whose
+ * folder the user typed, has neither field and gets neither. Half of the pair can't name anything,
+ * so it's dropped.
+ */
+function readXFolder(entry: Partial<BookmarkRecord>): { folderAccount?: string; folderId?: string } {
+  const folderAccount = normalizeHandle(entry.folderAccount);
+  const folderId = normalizeFolderId(entry.folderId);
+  return folderAccount && folderId ? { folderAccount, folderId } : {};
 }
 
 function normalizeReminder(value: string | null | undefined): string | null {
@@ -742,7 +884,10 @@ export function buildBookmarkExportArtifacts(entries: readonly BookmarkRecord[])
     "remindAt",
     "notes",
     "lastSeenUnavailableAt",
-    "shortened"
+    "shortened",
+    // Last, so a sheet built on the earlier columns still lines up.
+    "folderAccount",
+    "folderId"
   ];
   const lines = [headers.join(",")];
   for (const entry of entries) {
@@ -761,7 +906,9 @@ export function buildBookmarkExportArtifacts(entries: readonly BookmarkRecord[])
       entry.remindAt ?? "",
       entry.notes,
       entry.lastSeenUnavailableAt ?? "",
-      entry.shortened ? "true" : ""
+      entry.shortened ? "true" : "",
+      entry.folderAccount ?? "",
+      entry.folderId ?? ""
     ].map(csvCell).join(","));
   }
   const encoder = new TextEncoder();
@@ -802,7 +949,8 @@ export function buildBookmarkManagerArtifacts(
   ];
   const folders = new Map<string, typeof usable>();
   for (const item of usable) {
-    const folder = item.entry.folder ?? "";
+    // The label, so two accounts' X folders of one name land in two folders, not one.
+    const folder = bookmarkFolderLabel(item.entry) ?? "";
     let bucket = folders.get(folder);
     if (!bucket) {
       bucket = [];
@@ -830,7 +978,7 @@ export function buildBookmarkManagerArtifacts(
   for (const { entry, href } of usable) {
     raindrop.push([
       href,
-      entry.folder ?? "",
+      bookmarkFolderLabel(entry) ?? "",
       bookmarkTitle(entry),
       entry.notes,
       entry.tags.join(","),

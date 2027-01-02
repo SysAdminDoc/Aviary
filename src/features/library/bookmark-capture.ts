@@ -11,10 +11,90 @@ import {
 
 const MAX_NODES = 25_000;
 const MAX_TEXT = 20_000;
+/** X lets a Premium account make far fewer folders than this; it only bounds a strange answer. */
+const MAX_FOLDERS = 200;
+const MAX_FOLDER_NAME = 64;
+/** The older web client's folder list and one folder's posts. */
+const FOLDER_LIST_OPERATION = "BookmarkFoldersSlice";
+const FOLDER_TIMELINE_OPERATION = "BookmarkFolderTimeline";
+
+/** One of the signed-in account's bookmark folders on X. */
+export interface CapturedBookmarkFolder {
+  id: string;
+  name: string;
+}
 
 /** X uses several names for the bookmark timeline and folder queries across web releases. */
 export function isBookmarkOperation(operationName: string, url = ""): boolean {
   return /bookmark/i.test(operationName) || /bookmark/i.test(url);
+}
+
+/**
+ * Reads the folder names from the older web client's `BookmarkFoldersSlice` answer, which X sends
+ * when the bookmarks page opens for a Premium account. The answer holds a
+ * `bookmark_collections_slice` with `items` of `{ id, name, media }`, paged by
+ * `slice_info.next_cursor`. That shape comes from twikit (https://github.com/d60/twikit,
+ * `get_bookmark_folders` and `BookmarkFolder`). twikit looks for the slice anywhere in the answer
+ * rather than at a fixed path, so this does too.
+ *
+ * The rebuilt client asks for `bookmarkCollectionQuery` instead, with empty variables, and nobody
+ * has read its answer yet, so it isn't read here. Its posts still mirror like any other bookmark
+ * answer's.
+ */
+export function parseBookmarkFolders(body: string, operationName: string): CapturedBookmarkFolder[] {
+  if (operationName !== FOLDER_LIST_OPERATION || body.length === 0) return [];
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  const items = asRecord(findObjectByKey(payload, "bookmark_collections_slice"))?.items;
+  if (!Array.isArray(items)) return [];
+  const folders = new Map<string, string>();
+  for (const item of items) {
+    if (folders.size >= MAX_FOLDERS) break;
+    const folder = asRecord(item);
+    const id = cleanFolderId(folder?.id);
+    const name = cleanFolderName(folder?.name);
+    if (id && name) folders.set(id, name);
+  }
+  return [...folders].map(([id, name]) => ({ id, name }));
+}
+
+/**
+ * Which folder a `BookmarkFolderTimeline` answer lists. Its posts are an ordinary bookmark timeline
+ * and don't say, but the request's `variables` carry `bookmark_collection_id` (twikit's
+ * `bookmark_folder_timeline`).
+ */
+export function bookmarkFolderIdFromUrl(operationName: string, url: string): string | null {
+  if (operationName !== FOLDER_TIMELINE_OPERATION) return null;
+  let variables: unknown;
+  try {
+    const raw = new URL(url, "https://x.com").searchParams.get("variables");
+    if (!raw) return null;
+    variables = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  return cleanFolderId(asRecord(variables)?.bookmark_collection_id);
+}
+
+/** The first object stored under `key`, searched breadth first so the walk stays bounded. */
+function findObjectByKey(payload: unknown, key: string): unknown {
+  const queue: unknown[] = [payload];
+  for (let index = 0; index < queue.length && index < MAX_NODES; index += 1) {
+    const value = queue[index];
+    if (value === null || typeof value !== "object") continue;
+    if (!Array.isArray(value)) {
+      const found = (value as Record<string, unknown>)[key];
+      if (found !== null && typeof found === "object" && !Array.isArray(found)) return found;
+    }
+    for (const child of Object.values(value)) {
+      if (child !== null && typeof child === "object") queue.push(child);
+    }
+  }
+  return null;
 }
 
 /**
@@ -201,6 +281,20 @@ function cleanId(value: unknown): string | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const cleaned = String(value).trim();
   return /^[0-9]{1,64}$/.test(cleaned) ? cleaned : null;
+}
+
+/** X's folder ids are numeric strings in twikit's captures; this allows a little more in case that changes. */
+function cleanFolderId(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const cleaned = String(value).trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(cleaned) ? cleaned : null;
+}
+
+function cleanFolderName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  // The same bound the library puts on a folder the user types.
+  const cleaned = value.trim().slice(0, MAX_FOLDER_NAME).trim();
+  return cleaned.length > 0 ? cleaned : null;
 }
 
 function cleanHandle(value: unknown): string | null {

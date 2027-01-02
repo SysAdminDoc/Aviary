@@ -8,8 +8,9 @@ import {
 } from "../../page/page-agent.ts";
 import type { PageBridge } from "../../platform/page-bridge.ts";
 import { mutateStored } from "../../platform/storage-lock.ts";
-import { completeBookmarks, mirrorBookmarks } from "../library/bookmarks-feature.ts";
-import { parseCapturedBookmarks } from "../library/bookmark-capture.ts";
+import { completeBookmarks, mirrorBookmarks, nameBookmarkFolders } from "../library/bookmarks-feature.ts";
+import { bookmarkFolderIdFromUrl, parseBookmarkFolders, parseCapturedBookmarks } from "../library/bookmark-capture.ts";
+import { readActiveAccountHandle } from "../account-cleanup/state.ts";
 import { parseCapturedThreadRecords } from "./thread-capture.ts";
 import { MissingTextWatch } from "./capture-health.ts";
 import { ft } from "../core/feature-i18n.ts";
@@ -24,6 +25,9 @@ const MAX_PENDING_PAYLOADS = 32;
 /** When the notice about missing text was last shown. Every page load on X starts over. */
 const TEXT_NOTICE_KEY = "aviary.capture.textNoticeAt";
 const TEXT_NOTICE_QUIET_MS = 7 * 86_400_000;
+/** How long a bookmark folder answer waits for X's side navigation to name the account: 2 seconds. */
+const ACCOUNT_WAIT_TRIES = 8;
+const ACCOUNT_WAIT_MS = 250;
 
 let subscribedBridge: PageBridge | undefined;
 /** Held so `destroy` can unsubscribe the exact closure `init` registered. */
@@ -288,7 +292,23 @@ async function persistPayload(
   }
   const store = getCheckpointStore() as CheckpointStore | undefined;
   const capturedAt = new Date().toISOString();
-  const mirrored = parseCapturedBookmarks(body, operationName, capturedAt, url);
+  const parsed = parseCapturedBookmarks(body, operationName, capturedAt, url);
+  const folders = parseBookmarkFolders(body, operationName);
+  const folderId = parsed.length > 0 ? bookmarkFolderIdFromUrl(operationName, url) : null;
+  // A folder belongs to the X account signed in now, and every account on this profile shares one
+  // library. With no account to file it under, the name isn't kept, so two accounts never mix.
+  const folderAccount = folders.length > 0 || folderId ? await signedInAccount() : null;
+  if ((folders.length > 0 || folderId) && !folderAccount) {
+    ctx.diagnostics.warn("Bookmark folder names weren't kept because the signed-in account couldn't be read", {
+      code: "bookmark-folders-no-account",
+      operation: operationName
+    });
+  }
+  if (folderAccount && folders.length > 0) {
+    const named = await nameBookmarkFolders(folderAccount, folders);
+    ctx.diagnostics.info("Bookmark folder names read", { folders: folders.length, named });
+  }
+  const mirrored = folderId && folderAccount ? parsed.map((entry) => ({ ...entry, folderId, folderAccount })) : parsed;
   if (mirrored.length > 0) {
     const count = await mirrorBookmarks(mirrored);
     if (count > 0) {
@@ -329,6 +349,21 @@ async function persistPayload(
   await completeBookmarks(threadRecords.filter((record) => !record.textState));
   await noteMissingText(ctx, threadRecords);
   return true;
+}
+
+/**
+ * The X account this page is signed in to, lowercase, read from X's own side navigation. That can
+ * render after X's first answers on a page opened from the address bar, so this waits a moment for
+ * it. Only a bookmark folder answer waits, and answers behind it keep their order.
+ */
+async function signedInAccount(): Promise<string | null> {
+  if (typeof document === "undefined") return null;
+  for (let attempt = 0; ; attempt += 1) {
+    const handle = readActiveAccountHandle(document);
+    if (handle) return handle.toLowerCase();
+    if (attempt >= ACCOUNT_WAIT_TRIES) return null;
+    await new Promise((resolve) => setTimeout(resolve, ACCOUNT_WAIT_MS));
+  }
 }
 
 /** Says once that posts are arriving without text, which is how a change in X's data shows up. */

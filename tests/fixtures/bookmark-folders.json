@@ -1,0 +1,105 @@
+{
+  "note": "Synthetic and scrubbed: the answers the older X web client gets for a Premium account's bookmark folders, with invented ids, handles, folder names and text. `foldersSlice` is a BookmarkFoldersSlice answer holding two folders (shape from twikit, https://github.com/d60/twikit, which finds `bookmark_collections_slice` anywhere in the answer; the path above it here is a guess). `folderTimelineUrl` and `folderTimeline` are a BookmarkFolderTimeline request for the first folder and its answer, an ordinary bookmark timeline. Folder icons are left empty. Nobody has recorded a live answer yet.",
+  "foldersSlice": {
+    "data": {
+      "viewer": {
+        "user_results": {
+          "result": {
+            "__typename": "User",
+            "bookmark_collections_slice": {
+              "__typename": "BookmarkCollectionsSlice",
+              "items": [
+                { "id": "1900000000000000301", "name": "Field notes", "media": {} },
+                { "id": "1900000000000000302", "name": "Recipes", "media": {} }
+              ],
+              "slice_info": {}
+            }
+          }
+        }
+      }
+    }
+  },
+  "folderTimelineUrl": "https://x.com/i/api/graphql/AviaryFixtureQuery/BookmarkFolderTimeline?variables=%7B%22count%22%3A20%2C%22includePromotedContent%22%3Atrue%2C%22bookmark_collection_id%22%3A%221900000000000000301%22%7D&features=%7B%22graphql_timeline_v2_bookmark_timeline%22%3Atrue%7D",
+  "folderTimeline": {
+    "data": {
+      "bookmark_collection_timeline": {
+        "timeline": {
+          "instructions": [
+            {
+              "type": "TimelineAddEntries",
+              "entries": [
+                {
+                  "entryId": "tweet-1900000000000000201",
+                  "sortIndex": "1885107702988800000",
+                  "content": {
+                    "entryType": "TimelineTimelineItem",
+                    "itemContent": {
+                      "itemType": "TimelineTweet",
+                      "tweet_results": {
+                        "result": {
+                          "__typename": "Tweet",
+                          "rest_id": "1900000000000000201",
+                          "core": {
+                            "user_results": {
+                              "result": {
+                                "__typename": "User",
+                                "rest_id": "1900000000000000101",
+                                "core": { "screen_name": "fixture_plover", "name": "Fixture Plover" },
+                                "legacy": {}
+                              }
+                            }
+                          },
+                          "legacy": {
+                            "id_str": "1900000000000000201",
+                            "full_text": "Low tide notes from the north shore",
+                            "created_at": "Thu Mar 13 01:44:34 +0000 2025"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "entryId": "tweet-1900000000000000202",
+                  "sortIndex": "1884905747251200000",
+                  "content": {
+                    "entryType": "TimelineTimelineItem",
+                    "itemContent": {
+                      "itemType": "TimelineTweet",
+                      "tweet_results": {
+                        "result": {
+                          "__typename": "Tweet",
+                          "rest_id": "1900000000000000202",
+                          "core": {
+                            "user_results": {
+                              "result": {
+                                "__typename": "User",
+                                "rest_id": "1900000000000000102",
+                                "core": { "screen_name": "fixture_sandpiper", "name": "Fixture Sandpiper" },
+                                "legacy": {}
+                              }
+                            }
+                          },
+                          "legacy": {
+                            "id_str": "1900000000000000202",
+                            "full_text": "A tally sheet for counting shorebirds",
+                            "created_at": "Thu Mar 13 01:44:34 +0000 2025"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "entryId": "cursor-bottom-1884905747251199999",
+                  "sortIndex": "1884905747251199999",
+                  "content": { "entryType": "TimelineTimelineCursor", "value": "AviaryFixtureCursor", "cursorType": "Bottom" }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

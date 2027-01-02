@@ -19,7 +19,8 @@ import {
   type BookmarkInput,
   type BookmarkRecord,
   type CapturedBookmarkInput,
-  type TrimmedBookmarks
+  type TrimmedBookmarks,
+  type XBookmarkFolder
 } from "./bookmarks.ts";
 import { extractTweet } from "../media/extract.ts";
 import { collectArticles } from "../../platform/article-dom.ts";
@@ -144,6 +145,11 @@ export function bookmarkStatus(): {
 
 export async function mirrorBookmarks(inputs: readonly CapturedBookmarkInput[]): Promise<number> {
   return (await store?.mirror(inputs)) ?? 0;
+}
+
+/** Keeps the names in an X account's bookmark folder list. Returns how many saved posts it named. */
+export async function nameBookmarkFolders(account: string, folders: readonly XBookmarkFolder[]): Promise<number> {
+  return (await store?.nameXFolders(account, folders)) ?? 0;
 }
 
 /** Finishes saves that hold only a post's opening. Returns how many were completed. */

@@ -75,6 +75,9 @@ function pickBookmark(entry) {
     text: text(entry.text, 25_000) ?? "",
     url: webUrl(entry.url),
     folder: text(entry.folder, 100),
+    // Set only on a folder read from X: which account it belongs to, so two accounts' folders of
+    // one name can be told apart.
+    folderAccount: text(entry.folderAccount, 15),
     tags: Array.isArray(entry.tags) ? entry.tags.filter((tag) => typeof tag === "string").slice(0, 32).map((tag) => tag.slice(0, 60)) : [],
     notes: text(entry.notes, 5_000) ?? "",
     savedAt: text(entry.capturedAt, 40)
