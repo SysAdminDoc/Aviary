@@ -125,13 +125,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: When a synthetic delete-mutation HTTP `200` response reports `x-rate-limit-remaining <= 2` and a future `x-rate-limit-reset`, cleanup clamps the wait (max 20 min, ignoring past/non-finite/ms-skewed values), pauses until reset while showing remaining wait, cancels immediately on Stop/Abort, records header-observed vs. hidden state in diagnostics while preserving the existing 500/15-min Likes fallback when headers are absent, and never pauses on peripheral GraphQL operations. Live check owed: confirm whether `api.x.com` exposes those headers via CORS on X's rebuilt client.
   Complexity: M
 
-- [ ] P2 — F543: Require `npm >= 11.17.0` and document/check Playwright browser installation on clean checkouts
-  Why: `README.md:187-201` documents `npm 11.10+` and skips browser installation before `npm run verify:fast`, causing `npm audit signatures` to fail with `ETARGET` under `min-release-age=7` prior to `npm 11.17.0` (Node `22.24.0` bundles `npm 10.9.9`) and `tests/storage-authority-browser.test.mjs:65-68` to fail immediately without Playwright browsers.
-  Evidence: `README.md:187-201`, `tools/release-gate.mjs:17`, `tools/verify-fast.mjs`, `tests/storage-authority-browser.test.mjs:65-68`; `npm/cli` `v11.17.0` (`2026-06-11`) & PR `#9430` (`2026-05-28`), `nodejs.org` v22.24.0 & v24.24.0, `playwright` `v1.38.0` & `v1.66.1`.
-  Touches: `README.md`, `docs/INSTALL.md`, `tools/verify-fast.mjs`, `tools/release-gate.mjs`, `tests/local-release.test.mjs`.
-  Acceptance: `README.md` and `docs/INSTALL.md` document `npm >= 11.17.0` (noting Node 22's bundled `npm 10.9.9`) and `npx playwright install chromium firefox` between `npm ci` and `npm run verify:fast`; `release-gate.mjs` fails fast with an actionable error when the resolved npm CLI is `< 11.17.0`, and `verify-fast.mjs` reports missing Playwright browsers clearly.
-  Complexity: S
-
 - [ ] P2 — F544: Support X's full-screen video viewer in `extractMediaViewer` and media button placement
   Why: `extractMediaViewer` (`src/features/media/extract.ts:147`) only matches `/status/<id>/photo/<n>`, so opening a video in X's full-screen viewer (`/status/<id>/video/<n>`) renders no Download button.
   Evidence: `src/features/media/extract.ts:147-205`, `src/features/media/media-buttons.ts:691-730`; `ataberkcemunal/x-downloader` commit (`2027-01-01`, "place video viewer downloads next to Share").

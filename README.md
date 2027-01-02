@@ -190,11 +190,13 @@ Use the Node version in `.node-version`, then run:
 
 ```sh
 npm ci
+npx playwright install chromium firefox
 npm run verify:fast
 ```
 
 `.npmrc` keeps install scripts off and skips any package version less than a week old, which needs
-npm 11.10 or newer.
+npm 11.17.0 or newer (Node 22 bundles npm 10.9.9, below the `npm audit signatures` floor under
+`min-release-age=7`; use Node 24 from `.node-version` or upgrade npm).
 
 This builds `dist/aviary.user.js`, reloadable Chrome and Firefox directories, and the ZIP packages.
 Before releasing, run `npm run verify:release`. It adds `npm audit signatures`, which checks each

@@ -1,5 +1,30 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export function missingPlaywrightBrowsers(browsers, fileExists = existsSync) {
+  const missing = [];
+  for (const [name, browserType] of Object.entries(browsers)) {
+    let executable = "";
+    try {
+      executable = browserType?.executablePath?.() ?? "";
+    } catch {
+      executable = "";
+    }
+    if (!executable || !fileExists(executable)) {
+      missing.push(name);
+    }
+  }
+  return missing;
+}
+
+export function missingPlaywrightMessage(missing) {
+  return (
+    `[verify:fast] Playwright browser binaries are missing (${missing.join(", ")}). ` +
+    "Install them before running tests: npx playwright install chromium firefox"
+  );
+}
 
 const npm = process.platform === "win32" ? process.execPath : "npm";
 const npmCli = process.platform === "win32"
@@ -7,11 +32,20 @@ const npmCli = process.platform === "win32"
   : null;
 const steps = ["typecheck", "lint", "test", "build", "preflight"];
 
-for (const script of steps) {
-  await run(npm, npmCli ? [npmCli, "run", script] : ["run", script]);
-}
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  const { chromium, firefox } = await import("playwright");
+  const missing = missingPlaywrightBrowsers({ chromium, firefox });
+  if (missing.length > 0) {
+    console.error(missingPlaywrightMessage(missing));
+    process.exit(1);
+  }
 
-console.log("[verify:fast] passed; visual checks and all browser smoke lanes are omitted. Use npm run verify:release before publishing.");
+  for (const script of steps) {
+    await run(npm, npmCli ? [npmCli, "run", script] : ["run", script]);
+  }
+
+  console.log("[verify:fast] passed; visual checks and all browser smoke lanes are omitted. Use npm run verify:release before publishing.");
+}
 
 function run(command, args) {
   return new Promise((resolve, reject) => {

@@ -120,3 +120,31 @@ test("historical release state can resume only after the verified artifact set e
 test("release planning rejects drifted version markers", async () => {
   await assert.doesNotReject(() => assertAlignedVersions(process.cwd(), "1.56.1"));
 });
+
+test("F543: release-gate enforces npm >= 11.17.0 and verify-fast reports missing Playwright browsers", async () => {
+  const { isNpmVersionSupported, npmVersionFailureMessage, MIN_NPM_VERSION } =
+    await import("../tools/release-gate.mjs");
+  const { missingPlaywrightBrowsers, missingPlaywrightMessage } =
+    await import("../tools/verify-fast.mjs");
+
+  assert.equal(MIN_NPM_VERSION, "11.17.0");
+  assert.equal(isNpmVersionSupported("10.9.9"), false);
+  assert.equal(isNpmVersionSupported("11.10.0"), false);
+  assert.equal(isNpmVersionSupported("11.16.9"), false);
+  assert.equal(isNpmVersionSupported("11.17.0"), true);
+  assert.equal(isNpmVersionSupported("11.21.3"), true);
+  assert.equal(isNpmVersionSupported("12.0.0"), true);
+  assert.equal(isNpmVersionSupported(""), false);
+  assert.match(npmVersionFailureMessage("10.9.9"), /11\.17\.0/);
+  assert.match(npmVersionFailureMessage("10.9.9"), /10\.9\.9/);
+
+  const missing = missingPlaywrightBrowsers(
+    {
+      chromium: { executablePath: () => "/present/chrome" },
+      firefox: { executablePath: () => "/missing/firefox" }
+    },
+    (candidate) => candidate === "/present/chrome"
+  );
+  assert.deepEqual(missing, ["firefox"]);
+  assert.match(missingPlaywrightMessage(missing), /npx playwright install chromium firefox/);
+});

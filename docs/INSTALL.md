@@ -219,6 +219,11 @@ npm run build
 sha256sum dist/aviary-source-v1.56.1.zip
 ```
 
+Running the test or release gates (`npm run verify:fast` or `npm run verify:release`) on a clean
+checkout also requires npm 11.17.0 or newer (Node 22 bundles npm 10.9.9, where `npm audit signatures`
+fails with `ETARGET` under `.npmrc`'s `min-release-age=7`) and Playwright's Chromium and Firefox
+browsers (`npx playwright install chromium firefox`).
+
 The source archive is a sorted, STORE-only ZIP with a fixed timestamp. It contains the checkout
 inputs needed to reproduce the build, including the runtime icons. It leaves out `dist/`,
 dependencies, temporary directories, review images and the historical concept archive. Use a full

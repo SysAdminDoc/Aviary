@@ -1,7 +1,34 @@
+import { execFileSync, spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
-import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+export const MIN_NPM_VERSION = "11.17.0";
+
+export function parseSemver(version) {
+  const match = String(version ?? "").trim().match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export function isNpmVersionSupported(version, minimum = MIN_NPM_VERSION) {
+  const actual = parseSemver(version);
+  const floor = parseSemver(minimum);
+  if (!actual || !floor) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (actual[i] !== floor[i]) return actual[i] > floor[i];
+  }
+  return true;
+}
+
+export function npmVersionFailureMessage(detected, minimum = MIN_NPM_VERSION) {
+  const seen = String(detected ?? "").trim() || "unknown";
+  return (
+    `[verify:release] npm ${minimum} or newer is required (found ${seen}). ` +
+    `npm audit signatures fails with ETARGET under .npmrc min-release-age=7 on older npm ` +
+    `(Node 22 bundles npm 10.9.9). Switch to the Node version in .node-version or upgrade npm.`
+  );
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const npm = process.platform === "win32" ? process.execPath : "npm";
@@ -31,17 +58,29 @@ const steps = [
   [npm, npmCli ? [npmCli, "run", "smoke"] : ["run", "smoke"]]
 ];
 
-await rm(path.join(root, "dist"), { recursive: true, force: true });
-
-try {
-  for (const [command, args] of steps) {
-    await run(command, args);
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  const detectedNpm = execFileSync(npm, npmCli ? [npmCli, "--version"] : ["--version"], {
+    cwd: root,
+    encoding: "utf8",
+    windowsHide: true
+  }).trim();
+  if (!isNpmVersionSupported(detectedNpm)) {
+    console.error(npmVersionFailureMessage(detectedNpm));
+    process.exit(1);
   }
-  console.log("[verify:release] package signatures, typecheck, lint, tests, build, preflight, visual, and smoke gates passed.");
-} catch (error) {
+
   await rm(path.join(root, "dist"), { recursive: true, force: true });
-  console.error(`[verify:release] rejected artifacts were removed: ${error.message}`);
-  process.exitCode = 1;
+
+  try {
+    for (const [command, args] of steps) {
+      await run(command, args);
+    }
+    console.log("[verify:release] package signatures, typecheck, lint, tests, build, preflight, visual, and smoke gates passed.");
+  } catch (error) {
+    await rm(path.join(root, "dist"), { recursive: true, force: true });
+    console.error(`[verify:release] rejected artifacts were removed: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
 
 function run(command, args) {
