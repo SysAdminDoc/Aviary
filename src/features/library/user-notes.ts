@@ -1,6 +1,6 @@
 import { openStore, readStored, type StorageGateway } from "../../platform/storage.ts";
 import { handleFromProfileHref, normalizeHandle } from "../../platform/handles.ts";
-import { mutateStored, replaceStored } from "../../platform/storage-lock.ts";
+import { mutateStored } from "../../platform/storage-lock.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { UI_FONT_STACK } from "../../platform/ui-font.ts";
@@ -151,11 +151,11 @@ async function change(apply: (next: UserNotesStore) => void): Promise<void> {
   );
 }
 
+/** Deletes every note, in every tab. The account colors are their own labels and stay. */
 export async function clearUserNotes(): Promise<void> {
-  if (!activeStorage) return;
-  const cleared: UserNotesStore = { notes: {}, colors: {}, updatedAt: new Date().toISOString() };
-  await replaceStored(activeStorage, USER_NOTES_KEY, cleared);
-  cache = cleared;
+  await change((next) => {
+    next.notes = {};
+  });
 }
 
 async function load(storage: StorageGateway): Promise<UserNotesStore> {

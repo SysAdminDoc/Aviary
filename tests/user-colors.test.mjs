@@ -155,3 +155,34 @@ test("destroy removes every badge", async () => {
   const { afterDestroy } = await run({ notes: {}, colors: { tagged: "rose" }, updatedAt: null });
   assert.equal(afterDestroy, 0);
 });
+
+test("clearing every account note keeps the account colors", async () => {
+  const kept = await page.evaluate(async () => {
+    const values = new Map([["aviary.userNotes.v1", {
+      notes: { noted: "met at a conference", other: "a note" },
+      colors: { tagged: "rose" },
+      updatedAt: null
+    }]]);
+    const storage = {
+      async get(key, fallback) { return values.has(key) ? values.get(key) : fallback; },
+      async set(key, value) { values.set(key, JSON.parse(JSON.stringify(value))); },
+      async remove(key) { values.delete(key); }
+    };
+    const ctx = {
+      storage,
+      settings: { i18n: { locale: "en" } },
+      route: { href: "https://x.com/home", path: "/home", surface: "home" },
+      diagnostics: { info() {}, warn() {}, error() {} }
+    };
+    const feature = AviaryNotes.userNotesFeature;
+    await feature.init(ctx);
+    await AviaryNotes.clearUserNotes();
+    const result = { notes: AviaryNotes.getUserNotes(), colors: AviaryNotes.getUserColors(), stored: values.get("aviary.userNotes.v1") };
+    feature.destroy(ctx);
+    return result;
+  });
+  assert.deepEqual(kept.notes, {});
+  assert.deepEqual(kept.colors, { tagged: "rose" });
+  assert.deepEqual(kept.stored.notes, {});
+  assert.deepEqual(kept.stored.colors, { tagged: "rose" });
+});
