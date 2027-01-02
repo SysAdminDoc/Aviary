@@ -59,7 +59,11 @@ class AccountCleanupController {
         captureBeforeDelete: (target) =>
           archiveCleanupTarget(getBookmarkStore() ?? fallbackBookmarks, target, ft(ctx, "Deleted by cleanup"))
       },
-      onEvent: (event) => this.#handleEvent(event)
+      onEvent: (event) => this.#handleEvent(event),
+      onRecordError: (error) =>
+        ctx.diagnostics.warn("A deleted post couldn't be added to the record Check again reads", {
+          error: error instanceof Error ? error.message : String(error)
+        })
     });
   }
 

@@ -89,7 +89,7 @@ export interface AccountCleanupRunnerDependencies {
     target: AccountCleanupTarget,
     signal?: AbortSignal
   ) => Promise<CleanupCopyResult | "stale" | boolean>;
-  /** Notes a post or reply X confirmed deleted, for "Check again" to look for later. */
+  /** Notes a post or reply this run deleted (gone from X's page after the confirm), for "Check again". */
   recordDeletion: (account: string, id: string) => Promise<void>;
 }
 
@@ -103,6 +103,8 @@ interface AccountCleanupRunnerOptions {
   random?: () => number;
   dependencies?: Partial<AccountCleanupRunnerDependencies>;
   onEvent?: (event: AccountCleanupRunnerEvent) => void;
+  /** A deleted post couldn't be put on Check again's record. The run carries on. */
+  onRecordError?: (error: unknown) => void;
 }
 
 interface StoreStartResult extends AccountCleanupCommandResult {
@@ -293,6 +295,7 @@ export class AccountCleanupRunner {
   readonly #random: () => number;
   readonly #dependencies: AccountCleanupRunnerDependencies;
   readonly #onEvent: (event: AccountCleanupRunnerEvent) => void;
+  readonly #onRecordError: (error: unknown) => void;
   #abortController: AbortController | null = null;
   #renewTimer: ReturnType<typeof setInterval> | null = null;
   #runningPromise: Promise<void> | null = null;
@@ -336,6 +339,20 @@ export class AccountCleanupRunner {
       ...options.dependencies
     };
     this.#onEvent = options.onEvent ?? (() => undefined);
+    this.#onRecordError = options.onRecordError ?? (() => undefined);
+  }
+
+  /**
+   * Puts a deleted post on the record Check again reads. The record only feeds that check, so a
+   * write that fails is reported and the run carries on: the delete already happened, and
+   * stopping here would lose its outcome too.
+   */
+  async #noteDeletion(account: string, id: string): Promise<void> {
+    try {
+      await this.#dependencies.recordDeletion(account, id);
+    } catch (error) {
+      this.#onRecordError(error);
+    }
   }
 
   get isRunning(): boolean {
@@ -917,7 +934,7 @@ export class AccountCleanupRunner {
               let outcomeLabel: "deleted" | "skipped" | "failed";
               if (outcome.status === "success") {
                 outcomeLabel = "deleted";
-                await this.#dependencies.recordDeletion(run.account, statusId);
+                await this.#noteDeletion(run.account, statusId);
                 recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
                 deletedSet.add(statusId);
                 skipSet.add(statusId);
@@ -1184,7 +1201,7 @@ export class AccountCleanupRunner {
         processed.add(target.id);
         run.processed[category] = boundedIds(processed);
         if (category === "posts" || category === "replies") {
-          await this.#dependencies.recordDeletion(run.account, target.id);
+          await this.#noteDeletion(run.account, target.id);
           const mergedDeleted = new Set(run.deletedIds);
           mergedDeleted.add(target.id);
           run.deletedIds = [...mergedDeleted].slice(-10_000);

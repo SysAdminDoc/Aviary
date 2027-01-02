@@ -1301,10 +1301,12 @@ test("an archived post found again after its row changed is checked against the 
 });
 
 test("only a delete X confirmed goes on the record Check again reads, never a post that was already gone (F531)", async () => {
-  const archivePass = async (id, { missing }) => {
+  const archivePass = async (id, { missing, failRecord = false }) => {
     const storage = memoryStorage();
+    const recordErrors = [];
     const runner = new source.AccountCleanupRunner({
       storage,
+      onRecordError: (error) => recordErrors.push(error.message),
       documentObject: {},
       windowObject: {},
       locationObject: { pathname: `/alice/status/${id}`, assign: () => {} },
@@ -1318,7 +1320,10 @@ test("only a delete X confirmed goes on the record Check again reads, never a po
           missing ? null : { category: "posts", kind: "delete", article: {}, control: {}, author, id: statusId },
         evaluateKeepRules: () => null,
         performTarget: async () => ({ status: "success" }),
-        sleep: async () => {}
+        sleep: async () => {},
+        ...(failRecord
+          ? { recordDeletion: async () => { throw new Error("quota exceeded"); } }
+          : {})
       }
     });
     await runner.start("cleanup", "alice", {
@@ -1328,13 +1333,22 @@ test("only a delete X confirmed goes on the record Check again reads, never a po
       archiveBeforeDelete: false,
       archiveIds: [id]
     });
-    const run = await waitForRun(runner, (current) => current.archiveOutcomes?.[id] !== undefined);
+    const run = await waitForRun(runner, (current) => current.archiveOutcomes?.[id] !== undefined || current.status === "blocked");
     runner.teardown();
-    return { outcome: run.archiveOutcomes[id], record: await source.readConfirmedDeletions(storage, "Alice") };
+    return {
+      outcome: run.archiveOutcomes[id],
+      record: await source.readConfirmedDeletions(storage, "Alice"),
+      ...(failRecord ? { status: run.status, recordErrors } : {})
+    };
   };
 
   assert.deepEqual(await archivePass("111", { missing: false }), { outcome: "deleted", record: ["111"] });
   assert.deepEqual(await archivePass("222", { missing: true }), { outcome: "already_gone", record: [] });
+  // The record only feeds Check again. A write that fails never costs the delete its outcome.
+  const unrecorded = await archivePass("333", { missing: false, failRecord: true });
+  assert.equal(unrecorded.outcome, "deleted");
+  assert.notEqual(unrecorded.status, "blocked");
+  assert.deepEqual(unrecorded.recordErrors, ["quota exceeded"]);
 });
 
 test("a tab Check again sent to its posts and replies asks for the cleanup code at startup (F531)", () => {
