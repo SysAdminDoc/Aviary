@@ -81,6 +81,7 @@ Added 2027-01-01 for the research items in ROADMAP.md (the maintainer's account 
 - **"More info" on reply ads**: find an ad among replies and check Aviary's ad label catches its "More info" variant.
 
 Added 2027-01-02 for the research items in ROADMAP.md:
+- **F544, full-screen video viewer button**: run alongside `F520` on both X clients. Open a video post full screen (`/status/<id>/video/1`) and check there is one Download button in the viewer action bar (or non-overlapping corner fallback), that clicking it downloads the best direct MP4 under your quality cap, and that closing the viewer removes the button cleanly.
 - **F546, 5+ image and mixed photo/video carousels in Grid layout**: on both X clients with **Media layout: Strict grid**, open a post containing 5 or more photos and a post mixing photos with a video. Check the first 4 tiles sit cleanly in a 2x2 grid with a `+N` button that expands the rest without clipping, that video players keep usable height, and that switching back to Default restores X's carousel.
 - **F545, photo-corner Grok "Edit Image" overlay**: run alongside `F514` on both X clients with **Hide Grok** enabled. Check that the photo-corner Edit Image overlay (`/i/grok-redirect`, `/i/imagine`, `https://grok.com/imagine`) is hidden inside timeline photos and the full-screen photo viewer while ordinary Grok links in post text, alt-text badges, and Aviary's download button stay visible.
 

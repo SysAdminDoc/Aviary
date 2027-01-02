@@ -143,22 +143,20 @@ export function extractPhotoGridTile(tile: Element, options: ExtractTweetOptions
   return media.length > 0 ? { article: tile, tweetId, handle, text: "", postDate, media } : null;
 }
 
-/** The address X gives its full-screen photo viewer: the post, then which of its photos. */
-const MEDIA_VIEWER_PATH = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})\/photo\/([1-9]\d*)\/?$/;
+const MEDIA_VIEWER_PATH = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})\/(photo|video)\/([1-9]\d*)\/?$/;
+export const VIEWER_DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"], dialog[open]';
 const VIEWER_PHOTO_SELECTOR = 'img[src*="pbs.twimg.com/media/"]';
 
 export interface ExtractedMediaViewer {
   dialog: Element;
   tweet: ExtractedTweet;
-  /** The photo on show, 0-based, as the post's own buttons number it. */
+  /** The item on show, 0-based, as the post's own buttons number it. */
   index: number;
 }
 
 /**
- * Reads X's full-screen photo viewer as a post with the one photo it is showing. The viewer draws
- * photos in a dialog outside the post (the post itself sits in a side panel, without them), so
- * the post comes from the viewer's address. The photo on show is the one taking up the most of
- * the screen. Without layout, the address's photo number picks it.
+ * The viewer draws media outside the post. Use the address for ownership and the largest
+ * visible item for swipes. Without layout, the address's item number picks it.
  */
 export function extractMediaViewer(
   root: ParentNode,
@@ -169,11 +167,27 @@ export function extractMediaViewer(
   if (!address) return null;
   const handle = address[1] ?? null;
   const tweetId = address[2] ?? null;
-  const index = Number(address[3]) - 1;
-  for (const dialog of Array.from(root.querySelectorAll('[role="dialog"]'))) {
-    const photos = Array.from(dialog.querySelectorAll<HTMLImageElement>(VIEWER_PHOTO_SELECTOR))
-      .filter((img) => !img.closest("article"));
-    const shown = mostVisible(photos) ?? photos[index] ?? photos[0];
+  const index = Number(address[4]) - 1;
+  const postDate = tweetId ? snowflakeTime(tweetId) : null;
+  for (const dialog of Array.from(root.querySelectorAll(VIEWER_DIALOG_SELECTOR))) {
+    if (dialog.closest('[hidden], [aria-hidden="true"], dialog:not([open])')) continue;
+    if (address[3] === "video") {
+      const player = viewerItem<HTMLVideoElement>(dialog, "video", index);
+      if (!player) continue;
+      // Some viewers omit the timeline's player wrapper; fall back to the video element itself so
+      // a sibling or side-panel <video> under the same parent can never shadow it.
+      const container = player.closest<HTMLElement>(VIDEO_CONTAINER_SELECTOR) ?? player;
+      if (!dialog.contains(container)) continue;
+      const { video, captured } = readPlayer(container, tweetId, options);
+      if (!video) continue;
+      const owner: MediaOwner = {
+        scope: "post", tweetId, handle: captured?.authorHandle ?? handle, text: "",
+        ...(captured?.authorId ? { authorId: captured.authorId } : {})
+      };
+      const media: ExtractedMedia = { kind: "video", source: container, video, owner, ownerPostDate: postDate };
+      return { dialog, index, tweet: { article: dialog, tweetId, handle: owner.handle, text: "", postDate, media: [media] } };
+    }
+    const shown = viewerItem<HTMLImageElement>(dialog, VIEWER_PHOTO_SELECTOR, index);
     if (!shown) continue;
     const imageOptions = { preferOriginal: options.preferOriginalImages ?? true };
     const normalized = normalizeImageUrl(shown.src, imageOptions);
@@ -184,7 +198,6 @@ export function extractMediaViewer(
       poster: normalized.url,
       includePhoto: true
     });
-    const postDate = tweetId ? snowflakeTime(tweetId) : null;
     const owner: MediaOwner = { scope: "post", tweetId, handle: captured?.authorHandle ?? handle, text: "" };
     const altText = describedAlt(shown.alt);
     const media: ExtractedMedia = {
@@ -204,22 +217,35 @@ export function extractMediaViewer(
   return null;
 }
 
-function mostVisible(images: HTMLImageElement[]): HTMLImageElement | undefined {
-  const view = images[0]?.ownerDocument.defaultView;
-  if (!view) return undefined;
-  let best: HTMLImageElement | undefined;
+function viewerItem<T extends HTMLElement>(dialog: Element, selector: string, index: number): T | undefined {
+  const items = Array.from(dialog.querySelectorAll<T>(selector))
+    .filter((item) => !item.closest("article") && item.closest(VIEWER_DIALOG_SELECTOR) === dialog);
+  const view = items[0]?.ownerDocument.defaultView;
+  const fallback = items[index] ?? items[0];
+  if (!view) return fallback;
+  let best: T | undefined;
   let bestArea = 0;
-  for (const img of images) {
-    const box = img.getBoundingClientRect();
+  for (const item of items) {
+    const box = item.getBoundingClientRect();
     const width = Math.min(box.right, view.innerWidth) - Math.max(box.left, 0);
     const height = Math.min(box.bottom, view.innerHeight) - Math.max(box.top, 0);
     const area = width > 0 && height > 0 ? width * height : 0;
     if (area > bestArea) {
-      best = img;
+      best = item;
       bestArea = area;
     }
   }
-  return best;
+  return best ?? fallback;
+}
+
+function readPlayer(container: HTMLElement, tweetId: string | null, options: ExtractTweetOptions) {
+  const videoEl =
+    container.tagName === "VIDEO"
+      ? (container as HTMLVideoElement)
+      : container.querySelector<HTMLVideoElement>("video");
+  const poster = videoEl?.poster || null;
+  const captured = options.mediaMetadata?.({ tweetId, mediaId: mediaIdFromUrl(poster), poster });
+  return { video: extractVideo(container, captured ?? undefined), captured };
 }
 
 export function extractTweet(article: Element, options: ExtractTweetOptions = {}): ExtractedTweet {
@@ -288,17 +314,10 @@ export function extractTweet(article: Element, options: ExtractTweetOptions = {}
   }
 
   for (const container of videoContainers(article)) {
-    const localPoster = container.querySelector<HTMLVideoElement>("video")?.poster || null;
     const ownership = ownerOf(article, container, own, postDate);
     const owner = ownership.owner;
-    const captured = options.mediaMetadata?.({
-      // A quoted player's poster belongs to the quoted post, so filtering the lookup by the
-      // outer post's id would rule out the only entry that can match it.
-      tweetId: owner.scope === "post" ? tweetId : owner.tweetId,
-      mediaId: mediaIdFromUrl(localPoster),
-      poster: localPoster
-    });
-    const video = extractVideo(container, captured ?? undefined);
+    // A quoted player's poster belongs to the quoted post, not the outer post.
+    const { video, captured } = readPlayer(container, owner.scope === "post" ? tweetId : owner.tweetId, options);
     if (!video) {
       continue;
     }

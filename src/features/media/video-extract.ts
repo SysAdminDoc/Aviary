@@ -75,7 +75,10 @@ export function extractVideo(
   container: HTMLElement,
   metadata: VideoMetadata = {}
 ): ExtractedVideo | null {
-  const video = container.querySelector<HTMLVideoElement>("video");
+  const video =
+    container.tagName === "VIDEO"
+      ? (container as HTMLVideoElement)
+      : container.querySelector<HTMLVideoElement>("video");
   if (!video) {
     return null;
   }

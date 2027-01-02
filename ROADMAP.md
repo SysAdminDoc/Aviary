@@ -125,13 +125,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: When a synthetic delete-mutation HTTP `200` response reports `x-rate-limit-remaining <= 2` and a future `x-rate-limit-reset`, cleanup clamps the wait (max 20 min, ignoring past/non-finite/ms-skewed values), pauses until reset while showing remaining wait, cancels immediately on Stop/Abort, records header-observed vs. hidden state in diagnostics while preserving the existing 500/15-min Likes fallback when headers are absent, and never pauses on peripheral GraphQL operations. Live check owed: confirm whether `api.x.com` exposes those headers via CORS on X's rebuilt client.
   Complexity: M
 
-- [ ] P2 — F544: Support X's full-screen video viewer in `extractMediaViewer` and media button placement
-  Why: `extractMediaViewer` (`src/features/media/extract.ts:147`) only matches `/status/<id>/photo/<n>`, so opening a video in X's full-screen viewer (`/status/<id>/video/<n>`) renders no Download button.
-  Evidence: `src/features/media/extract.ts:147-205`, `src/features/media/media-buttons.ts:691-730`; `ataberkcemunal/x-downloader` commit (`2027-01-01`, "place video viewer downloads next to Share").
-  Touches: `src/features/media/extract.ts`, `src/features/media/media-buttons.ts`, `tests/media-extract.test.mjs`, `tests/media-buttons.test.mjs`.
-  Acceptance: A dialog fixture at `/<handle>/status/<id>/video/1` with observed video metadata renders one Download button using the viewer action-bar placement verified with `F520` (or non-overlapping corner fallback), resolves the best direct variant under the quality cap, and cleans up on dialog close or `destroy()`. Live check owed on both X clients (run alongside `F520`).
-  Complexity: M
-
 ### P3
 
 - [ ] P3 — F547: Add on-device "Explain" via Chrome's stable Prompt API (`LanguageModel`), gated on `F521`'s live `Permissions-Policy` check

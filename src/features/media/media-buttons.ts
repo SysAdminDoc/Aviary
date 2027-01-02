@@ -33,6 +33,7 @@ import {
   extractMediaViewer,
   extractTweet,
   mediaIdentity,
+  VIEWER_DIALOG_SELECTOR,
   type ExtractedMedia,
   type ExtractedTweet
 } from "./extract.ts";
@@ -84,14 +85,14 @@ const HELPER_SLOT_ATTR = "data-av-media-helper-slot";
 const HELPER_ACTION_ATTR = "data-av-media-helper-action";
 const PROCESSED_ATTR = "data-av-media-processed";
 const DOWNLOADED_ATTR = "data-av-downloaded";
-/** On the one Download button in X's full-screen photo viewer; the value is the viewer address it was made for. */
+/** The viewer address this Download button was made for. */
 const VIEWER_ATTR = "data-av-media-viewer";
 const MEDIA_HOST_SELECTOR =
   '[data-testid="tweetPhoto"], [data-testid="videoPlayer"], [data-testid="videoComponent"], audio';
 const MEDIA_MUTATION_SELECTOR =
   '[data-testid="tweetPhoto"], [data-testid="tweetPhoto"] img, ' +
   '[data-testid="videoPlayer"], [data-testid="videoComponent"], video, source, ' +
-  'audio, track, [role="group"], [data-testid="reply"]';
+  `audio, track, [role="group"], [data-testid="reply"], ${VIEWER_DIALOG_SELECTOR}`;
 const CONTEXT_TARGET_MAX_AGE_MS = 30_000;
 
 type ExtensionMessageListener = (
@@ -157,6 +158,7 @@ let lifecycleGeneration = 0;
 /** Stops saves that haven't reached the browser yet. */
 let saves = new AbortController();
 const buttonResetTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+let viewerButton: HTMLButtonElement | undefined;
 
 export const mediaButtonsFeature: FeatureModule = {
   id: FEATURE_ID,
@@ -379,8 +381,10 @@ export function getAria2History(): Aria2History | undefined {
 export function refreshMediaDownloadMarkers(ctx: FeatureContext): void {
   clearDecorations();
   if (!ctx.settings.media.buttons) return;
+  applyToggleClass(ctx);
   ensureMediaStyle();
   scanArticles(document, ctx);
+  decorateMediaViewer(ctx);
 }
 
 /**
@@ -480,6 +484,7 @@ function applyToggleClass(ctx: FeatureContext): void {
 }
 
 function clearDecorations(): void {
+  removeViewerButton();
   document.getElementById(STYLE_ID)?.remove();
   releasePostControlStyle(FEATURE_ID);
   document.documentElement.classList.remove("av-media-buttons-enabled");
@@ -682,36 +687,53 @@ function needsMutationReconcile(node: Element): boolean {
   return node.matches(MEDIA_MUTATION_SELECTOR) || node.querySelector(MEDIA_MUTATION_SELECTOR) !== null;
 }
 
-/**
- * X's full-screen photo viewer draws the photo in a dialog outside the post, so the per-photo
- * buttons never reach it. This keeps one Download button in the viewer: in its own action bar
- * when it has one, otherwise pinned to the top corner. The photo is read again at click time,
- * since swiping to the next one changes the address but can leave the DOM untouched.
- */
+/** X may already have detached the whole dialog from the document. */
+function removeViewerButton(): void {
+  if (!viewerButton) return;
+  clearButtonRestore(viewerButton);
+  viewerButton.remove();
+  viewerButton = undefined;
+}
+
+/** The player and action bar can mount separately. Keep one button and re-read the slide on click. */
 function decorateMediaViewer(ctx: FeatureContext): void {
   const path = location.pathname;
   const viewer = extractViewerForContext(path, ctx);
-  for (const stale of Array.from(document.querySelectorAll<HTMLElement>(`[${VIEWER_ATTR}]`))) {
-    if (viewer && stale.getAttribute(VIEWER_ATTR) === path && viewer.dialog.contains(stale)) return;
-    stale.remove();
-  }
   const media = viewer?.tweet.media[0];
-  if (!viewer || !media || !resolveTarget(media)) return;
+  if (!viewer || !media) return removeViewerButton();
+  const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight);
+  const helperEnabled = ctx.settings.integrations.ytDlp.enabled;
+  if (!target && media.kind !== "video") return removeViewerButton();
+  if (target?.helperOnly && !helperEnabled) return removeViewerButton();
+  const bar = Array.from(viewer.dialog.querySelectorAll<HTMLElement>('[role="group"]'))
+    .find((group) =>
+      group.closest(VIEWER_DIALOG_SELECTOR) === viewer.dialog &&
+      !group.closest(`article, ${VIDEO_CONTAINER_SELECTOR}, [hidden], [aria-hidden="true"]`) &&
+      !group.querySelector("video")
+    );
+  const host = bar ?? viewer.dialog;
+  const isHelperAction = Boolean(target?.helperOnly && helperEnabled);
+  if (
+    viewerButton?.getAttribute(VIEWER_ATTR) === path &&
+    viewerButton.parentElement === host &&
+    viewerButton.hasAttribute(HELPER_ACTION_ATTR) === isHelperAction &&
+    (viewerButton.dataset.pendingVideo === "true") === !target
+  ) return;
+  removeViewerButton();
   const button = buildButton(media, viewer.index, viewer.tweet, ctx, () => {
     const current = extractViewerForContext(location.pathname, ctx);
     const shown = current?.tweet.media[0];
     return current && shown ? { media: shown, index: current.index, tweet: current.tweet } : null;
   });
   button.setAttribute(VIEWER_ATTR, path);
-  const bar = Array.from(viewer.dialog.querySelectorAll<HTMLElement>('[role="group"]'))
-    .find((group) => !group.closest("article"));
-  if (bar) {
-    button.dataset.avViewerPlacement = "bar";
-    bar.append(button);
-  } else {
-    button.dataset.avViewerPlacement = "corner";
-    viewer.dialog.append(button);
+  button.dataset.avViewerPlacement = bar ? "bar" : "corner";
+  if (!target) {
+    button.dataset.pendingVideo = "true";
+    button.disabled = true;
+    button.setAttribute("aria-label", ft(ctx, "The direct video is still loading. Try again in a moment."));
   }
+  host.append(button);
+  viewerButton = button;
 }
 
 function extractViewerForContext(path: string, ctx: FeatureContext): ReturnType<typeof extractMediaViewer> {
@@ -1299,8 +1321,15 @@ function buildButton(
   button.className = "av-media-button";
   button.setAttribute(BUTTON_ATTR, media.kind);
   button.dataset.kind = media.kind;
-  const accessibleLabel = ft(ctx, buttonAriaLabel(media));
-  const idleLabel = ft(ctx, buttonLabel(media));
+  const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight);
+  const helperAction = Boolean(target?.helperOnly && ctx.settings.integrations.ytDlp.enabled);
+  const accessibleLabel = helperAction
+    ? ft(ctx, "Save this video with yt-dlp on your computer")
+    : ft(ctx, buttonAriaLabel(media));
+  const idleLabel = helperAction
+    ? ft(ctx, "Send to yt-dlp")
+    : resolve ? ft(ctx, "Download") : ft(ctx, buttonLabel(media));
+  if (helperAction) button.setAttribute(HELPER_ACTION_ATTR, "send");
   button.setAttribute("aria-label", accessibleLabel);
   button.setAttribute("aria-live", "polite");
   button.setAttribute("aria-busy", "false");
@@ -1318,8 +1347,7 @@ function buildButton(
   label.textContent = idleLabel;
   button.replaceChildren(icon, label);
 
-  const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight);
-  if (target) {
+  if (target && !target.helperOnly) {
     const receipt = downloadReceipt(media.kind, target, ctx);
     setDownloadedMarker(button, receipt !== null, ctx, receipt);
     updateOriginalRetryState(button, media, target, receipt, ctx);
@@ -1372,7 +1400,19 @@ async function handleDownload(
     return;
   }
 
-  const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight);
+  const target = resolveTarget(media, ctx.settings.media.videoDownloadHeight, button.hasAttribute(VIEWER_ATTR));
+  if (target?.helperOnly) {
+    if (target.adaptive && ctx.settings.integrations.ytDlp.enabled) {
+      const request = helperRequest(tweet, { media, index, candidate: target.adaptive }, ctx);
+      return sendYtDlp(request, button, ctx);
+    }
+    setButtonFeedback(button, {
+      label: ft(ctx, "Unavailable"),
+      icon: "!",
+      className: "is-error"
+    });
+    return;
+  }
   if (!target) {
     setButtonFeedback(button, {
       label: ft(ctx, "Unavailable"),
@@ -1890,6 +1930,7 @@ function setButtonFeedback(button: HTMLButtonElement, feedback: ButtonFeedback):
 
 function scheduleButtonRestore(button: HTMLButtonElement): void {
   clearButtonRestore(button);
+  if (!button.isConnected) return;
   const timer = setTimeout(() => {
     buttonResetTimers.delete(button);
     if (button.isConnected) {
@@ -1936,7 +1977,8 @@ function updateOriginalRetryState(
   receipt: DownloadQualityReceipt | null,
   ctx: FeatureContext
 ): void {
-  if (media.kind === "photo" && target.quality.label === "original" && receipt?.label === "fallback") {
+  if (media.kind !== "photo") return;
+  if (target.quality.label === "original" && receipt?.label === "fallback") {
     button.dataset.retryOriginal = "true";
     button.dataset.idleLabel = ft(ctx, "Original");
     button.dataset.idleAriaLabel = ft(ctx, "Retry original image");
@@ -1996,7 +2038,8 @@ function qualityReceiptLabel(receipt: DownloadQualityReceipt, ctx: FeatureContex
 /** Which of a target's addresses gave the file, since the first is a guess for a photo shown as WebP. */
 function savedUrl(target: ResolvedTarget, saved: DownloadQualityReceipt): string {
   const found = [target.quality, ...(target.fallbackQualities ?? [])].findIndex(
-    ({ label, mime }) => label === saved.label && mime === saved.mime
+    ({ label, mime, height, width, bitrate }) => label === saved.label && mime === saved.mime &&
+      height === saved.height && width === saved.width && bitrate === saved.bitrate
   );
   return [target.url, ...(target.fallbackUrls ?? [])][found] ?? target.url;
 }
@@ -2012,11 +2055,16 @@ function saveSidecarOrWarn(
   ctx.diagnostics.warn("Media sidecar could not be saved", { mediaFilename });
 }
 
-function resolveTarget(media: ExtractedMedia, limit?: VideoDownloadHeight): ResolvedTarget | null {
+function resolveTarget(
+  media: ExtractedMedia,
+  limit?: VideoDownloadHeight,
+  videoFallbacks = false
+): ResolvedTarget | null {
   if (media.kind === "video" && media.video?.preferred) {
-    const direct = media.video.variants
+    const files = media.video.variants
       .filter((variant) => isSaveableVariantUrl(variant.url, variant.type))
-      .sort((left, right) => compareVariantQuality(right, left))[0] ?? null;
+      .sort((left, right) => compareVariantQuality(right, left));
+    const direct = files[0];
     const adaptive = bestObservedAdaptive(media.video.variants);
     if (!direct && adaptive) {
       // Not "best-direct": there is no direct file here, and what the optional helper produces is
@@ -2034,9 +2082,17 @@ function resolveTarget(media: ExtractedMedia, limit?: VideoDownloadHeight): Reso
     if (!direct) return null;
     const variant = pickDownloadVariant(media.video.variants, direct, limit);
     const url = variant.url;
+    const fallbacks = videoFallbacks ? files.filter((file) =>
+      file.url !== url && /\.mp4(?:[?#]|$)/i.test(file.url) &&
+      (!limit || limit === "best" || (file.height !== null && file.height <= Number(limit)))
+    ) : [];
     return {
       url,
       quality: qualityForVariant(variant, "best-direct"),
+      ...(fallbacks.length ? {
+        fallbackUrls: fallbacks.map((file) => file.url),
+        fallbackQualities: fallbacks.map((file) => qualityForVariant(file, "fallback"))
+      } : {}),
       mediaId: mediaIdFromVideo(url),
       ext: extensionForVideo(variant.type, url),
       ...(adaptive && shouldOfferAdaptiveHelper(direct, media.video.variants) ? { adaptive } : {})
