@@ -720,7 +720,15 @@ async function cancelConfirmation(
 }
 
 function toggleMenuClosed(control: HTMLButtonElement, documentObject: Document): void {
-  if (documentObject.querySelector('[role="menu"]') && control.isConnected) control.click();
+  const menu = documentObject.querySelector<HTMLElement>('[role="menu"]');
+  if (!menu) return;
+  if (control.isConnected) {
+    control.click();
+    return;
+  }
+  // X reused the row, so the button that opened the menu is gone. X's menus also close on Escape.
+  const KeyboardEventType = documentObject.defaultView?.KeyboardEvent ?? KeyboardEvent;
+  menu.dispatchEvent(new KeyboardEventType("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
 }
 
 function normalizeText(value: string | null): string {

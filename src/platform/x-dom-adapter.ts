@@ -233,11 +233,12 @@ export function postActionBar(post: Element): Element | null {
  * rewritten one exposes it as the `-time` part or, on a focal post, the `aria-current` status link.
  */
 export function postPermalink(post: Element): HTMLAnchorElement | null {
-  // A legacy quote is a `div[role="link"]` inside the post with its own time link; a post with no
-  // timestamp of its own (an ad) must not adopt the quote's.
+  // A legacy quote is a `div[role="link"]` inside the post with its own time link, and a rebuilt
+  // one an embedded frame that may not be stamped yet; a post with no timestamp of its own (an ad,
+  // a reused row that lost its own) must not adopt the quote's.
   for (const time of Array.from(post.querySelectorAll('a[href*="/status/"] time'))) {
     const link = time.closest("a");
-    const quote = link?.closest('[data-testid="quoteTweet"], div[role="link"]');
+    const quote = link?.closest(`${QUOTE_FRAME}, [data-testid="quoteTweet"], div[role="link"]`);
     if (link instanceof HTMLAnchorElement && !(quote && post.contains(quote))) return link;
   }
   const part = postPart(post, "time");

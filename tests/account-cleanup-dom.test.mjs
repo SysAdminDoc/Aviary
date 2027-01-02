@@ -293,6 +293,47 @@ test("a plain confirmation dialog backed out of closes, and one left open is nev
   assert.deepEqual(outcome.nextClicks, [], "nothing was clicked while another post's confirmation was open");
 });
 
+test("a menu whose row X reused while it opened still closes before the next action", async () => {
+  const outcome = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const article = document.createElement("article");
+    article.dataset.testid = "tweet";
+    const status = document.createElement("a");
+    status.href = "/DuderBroder/status/300";
+    status.append(document.createElement("time"));
+    const more = document.createElement("button");
+    more.dataset.testid = "caret";
+    more.addEventListener("click", () => {
+      const menu = document.createElement("div");
+      menu.setAttribute("role", "menu");
+      const item = document.createElement("button");
+      item.setAttribute("role", "menuitem");
+      item.textContent = "Delete";
+      menu.append(item);
+      // Like X's menus, Escape closes it.
+      menu.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") menu.remove();
+      });
+      document.body.append(menu);
+      // X reuses the row for another post: its button goes and the permalink changes.
+      more.remove();
+      status.href = "/DuderBroder/status/400";
+    });
+    article.append(status, more);
+    document.body.append(article);
+    const result = await AviaryAccountCleanupDom.performAccountCleanupTarget({
+      category: "posts",
+      kind: "delete",
+      article,
+      control: more,
+      author: "DuderBroder",
+      id: "300"
+    });
+    return { result, menuOpen: document.querySelector('[role="menu"]') !== null };
+  });
+  assert.deepEqual(outcome, { result: { status: "stale", reason: "target_changed" }, menuOpen: false });
+});
+
 test("a quote of the old post never vouches for a row that lost its own permalink", async () => {
   const result = await page.evaluate(() => {
     document.body.replaceChildren();
@@ -307,13 +348,17 @@ test("a quote of the old post never vouches for a row that lost its own permalin
     document.body.append(article);
     const target = { category: "posts", kind: "delete", article, control: more, author: "DuderBroder", id: "300" };
     const quoteOnly = AviaryAccountCleanupDom.isAccountCleanupTargetCurrent(target);
+    // The rebuilt client's quote frame, before the adapter has stamped it and with no role.
+    quote.removeAttribute("data-testid");
+    quote.setAttribute("data-slot", "embedded-tweet-frame");
+    const unstampedFrame = AviaryAccountCleanupDom.isAccountCleanupTargetCurrent(target);
     const own = document.createElement("a");
     own.href = "/DuderBroder/status/300";
     own.append(document.createElement("time"));
     article.prepend(own);
-    return { quoteOnly, withOwn: AviaryAccountCleanupDom.isAccountCleanupTargetCurrent(target) };
+    return { quoteOnly, unstampedFrame, withOwn: AviaryAccountCleanupDom.isAccountCleanupTargetCurrent(target) };
   });
-  assert.deepEqual(result, { quoteOnly: false, withOwn: true });
+  assert.deepEqual(result, { quoteOnly: false, unstampedFrame: false, withOwn: true });
 });
 
 test("engagement routes expose only their active removal controls", async () => {
