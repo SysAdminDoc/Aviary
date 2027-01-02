@@ -63,6 +63,7 @@ test("prepareReleaseArtifacts isolates historical releases so dist/release is pr
 
     // Minimal files required by sourceFingerprint + RELEASE_ASSETS
     for (const rel of [
+      "LICENSE",
       "README.md",
       "package.json",
       "package-lock.json",
@@ -122,4 +123,41 @@ test("preflight covers page.js/background.js/options.js and build.mjs compiles s
   assert.ok(buildSrc.includes("const SHARED_EXTENSION_BUNDLES = ["));
   assert.ok(releaseLocal.includes('state.phase = "release-created";\n    if (statePath) await writeState(statePath, state);'));
   assert.ok(releaseLocal.includes("const resumedFrom = state.phase;"));
+});
+
+test("F539: build ships MIT license in both extension ZIPs and userscript, and preflight enforces it", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { zipEntryNames } = await import("../tools/source-archive.mjs");
+  const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  const inputs = (await listBuildInputs(root)).map((file) => path.relative(root, file).replace(/\\/g, "/"));
+  assert.ok(inputs.includes("LICENSE"), "LICENSE must be part of build inputs");
+
+  const outDir = await mkdtemp(path.join(tmpdir(), "aviary-license-dist-"));
+  try {
+    execFileSync(process.execPath, [path.join(root, "tools/build.mjs")], {
+      cwd: root,
+      env: { ...process.env, AVIARY_OUT_DIR: outDir },
+      stdio: "pipe"
+    });
+    const userscript = await readFile(path.join(outDir, "aviary.user.js"), "utf8");
+    const meta = await readFile(path.join(outDir, "aviary.meta.js"), "utf8");
+    assert.match(userscript, /\/\/ @license\s+MIT\b/);
+    assert.match(meta, /\/\/ @license\s+MIT\b/);
+    assert.ok(userscript.includes("Permission is hereby granted, free of charge"));
+    assert.ok(!meta.includes("Permission is hereby granted"), "aviary.meta.js stays metablock-only");
+
+    for (const target of ["extension-chrome", "extension-firefox"]) {
+      const copied = await readFile(path.join(outDir, target, "LICENSE"), "utf8");
+      assert.ok(copied.includes("Permission is hereby granted, free of charge"));
+      const zipPath = path.join(outDir, `${target}-v${pkg.version}.zip`);
+      const entries = zipEntryNames(new Uint8Array(await readFile(zipPath)));
+      assert.ok(entries.includes("LICENSE"), `${target} ZIP must include LICENSE`);
+    }
+
+    const preflight = await readFile(path.join(root, "tools/preflight.mjs"), "utf8");
+    assert.ok(preflight.includes("userscript bundle missing @license MIT metablock header"));
+    assert.ok(preflight.includes("missing LICENSE entry"));
+  } finally {
+    await rm(outDir, { recursive: true, force: true });
+  }
 });

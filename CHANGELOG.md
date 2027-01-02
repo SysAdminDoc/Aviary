@@ -20,6 +20,7 @@
 
 ### Changed
 
+- **Built extension packages and the userscript now include the MIT license notice.** `tools/build.mjs` copies `LICENSE` into `dist/extension-chrome/` and `dist/extension-firefox/` (and both ZIP archives), adds `@license MIT` to the userscript metablock, and places the full MIT copyright and permission notice at the top of `dist/aviary.user.js`. `tools/preflight.mjs` fails if any shipped artifact omits them.
 - **The local library MCP server now supports MCP 2026-07-28 alongside legacy clients.** `tools/library-mcp.mjs` now implements `server/discover`, modern `resultType` / `ttlMs` / `cacheScope` envelopes, per-request `_meta` protocol version validation, and JSON-RPC `-32022` (`UnsupportedProtocolVersionError`) on unsupported versions, while keeping `2025-11-25` and earlier `initialize` sessions working as before.
 - **The local yt-dlp helper now requires yt-dlp 2026.10.26 or newer before starting a download.** Previously the helper warned only after a job finished and allowed versions down to 2026.06.09. It now refuses to run an outdated or unreadable binary upfront (update with `yt-dlp -U`; 2026.10.26 requires Python 3.11+ or the standalone binary and fixes the bundled `certifi` MITM and `brotli` flaws).
 - **The userscript is about 700 KB smaller.** It carried all ten translations as plain text. Each one is packed now, and Aviary unpacks only the language you use when it starts, so English has nothing to wait for. It's still one file with nothing extra to download, and a saved copy still installs offline.

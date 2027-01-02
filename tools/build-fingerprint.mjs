@@ -4,6 +4,7 @@ import path from "node:path";
 
 const SOURCE_DIRECTORIES = ["src"];
 const SOURCE_FILES = [
+  "LICENSE",
   "README.md",
   "package.json",
   "package-lock.json",

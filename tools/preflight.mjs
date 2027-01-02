@@ -548,6 +548,12 @@ async function checkBundles() {
   if (!source.includes(`@version      ${pkg.version}`)) {
     failures.push(`userscript bundle version banner != ${pkg.version}`);
   }
+  if (!/\/\/\s*@license\s+MIT\b/.test(source)) {
+    failures.push("userscript bundle missing @license MIT metablock header");
+  }
+  if (!source.includes("Permission is hereby granted, free of charge")) {
+    failures.push("userscript bundle missing the MIT copyright and permission notice");
+  }
   if (/\beval\s*\(/.test(source)) {
     failures.push("userscript bundle contains eval() — drop it before publishing");
   }
@@ -555,6 +561,24 @@ async function checkBundles() {
   await checkUserscriptMetaCompanion(source);
 
   for (const target of ["extension-chrome", "extension-firefox"]) {
+    const licensePath = path.join(root, "dist", target, "LICENSE");
+    try {
+      const licenseText = await readFile(licensePath, "utf8");
+      if (!licenseText.includes("Permission is hereby granted, free of charge")) {
+        failures.push(`${target}: LICENSE does not carry the MIT permission notice`);
+      }
+    } catch (error) {
+      failures.push(`${target}: LICENSE missing (${error.message})`);
+    }
+    const zipRelative = `dist/${target}-v${pkg.version}.zip`;
+    try {
+      const entries = zipEntryNames(new Uint8Array(await readFile(path.join(root, zipRelative))));
+      if (!entries.includes("LICENSE")) {
+        failures.push(`${zipRelative}: missing LICENSE entry`);
+      }
+    } catch (error) {
+      failures.push(`${zipRelative}: could not verify LICENSE entry (${error.message})`);
+    }
     const contentPath = path.join(root, "dist", target, "content.js");
     const bgPath = path.join(root, "dist", target, "background.js");
     const optionsPath = path.join(root, "dist", target, "options.js");
@@ -756,7 +780,8 @@ function isScopedKeyboardInteraction(relative, text) {
   const allowed = new Set([
     path.join("src", "ui", "control-center.ts"),
     path.join("src", "features", "ai", "command-menu.ts"),
-    path.join("src", "features", "composer", "composer-snippets.ts")
+    path.join("src", "features", "composer", "composer-snippets.ts"),
+    path.join("src", "features", "library", "user-notes.ts")
   ]);
   if (!allowed.has(relative)) return false;
   return /\.key\s*(?:===|!==)\s*["'](?:Escape|Tab|Arrow(?:Up|Down|Left|Right)|Home|End|Enter|\s)["']/.test(text);

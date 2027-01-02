@@ -116,13 +116,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F539: Ship the MIT license notice inside both extension ZIPs and the built userscript
-  Why: `LICENSE:12-13` requires the copyright and permission notice in all copies of the software, yet `tools/build.mjs` copies no `LICENSE` into extension directories/ZIPs and `dist/aviary.user.js` carries no `@license MIT` or permission notice.
-  Evidence: `LICENSE:12-13`, `tools/build.mjs:258-277, 409-465`, `dist/aviary.user.js:1-23`.
-  Touches: `tools/build.mjs`, `tools/userscript-meta.mjs`, `tools/preflight.mjs`, packaging contract test.
-  Acceptance: `npm run build` includes `LICENSE` inside `dist/extension-chrome/` and `dist/extension-firefox/` (and both ZIPs), emits `@license MIT` and the full MIT copyright/permission header in `dist/aviary.user.js`, and `tools/preflight.mjs` fails if any shipped artifact omits them.
-  Complexity: S
-
 - [ ] P1 — F540: Handle Anthropic HTTP 200 `stop_reason: "refusal"` explicitly
   Why: Anthropic resumed billing for pre-output refusal categories on `2026-09-24` (returning HTTP `200` with `stop_reason: "refusal"` and `stop_details`), yet `ai-provider.ts` reports it as `{ ok: true, text: "" }`, inviting the user to re-run and pay twice.
   Evidence: `src/features/integrations/ai-provider.ts:203-217`, `src/features/ai/command-menu.ts:353-380`; Anthropic release notes (`2026-09-24`) and billing guide (`2026-06-09`).

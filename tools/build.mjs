@@ -255,6 +255,12 @@ const contentDefines = {
   __AVIARY_EXTENSION_LAZY__: "false"
 };
 
+const licenseText = (await readFile(path.join(root, "LICENSE"), "utf8")).trim();
+const userscriptLicenseHeader = `/*\n${licenseText
+  .split(/\r?\n/)
+  .map((line) => (line.length > 0 ? ` * ${line}` : " *"))
+  .join("\n")}\n */\n`;
+
 await esbuild.build({
   entryPoints: [path.join(root, "src/entrypoints/userscript.ts")],
   outfile: path.join(dist, "aviary.user.js"),
@@ -268,7 +274,7 @@ await esbuild.build({
   minify: false,
   legalComments: "inline",
   banner: {
-    js: userscriptBanner(pkg.version)
+    js: `${userscriptBanner(pkg.version)}\n${userscriptLicenseHeader}`
   },
   plugins: [userscriptPackedCatalogPlugin(packedCatalogSource(panelCatalogModule))]
 });
@@ -418,6 +424,7 @@ for (const target of ["extension-chrome", "extension-firefox"]) {
   for (const asset of ["options.html", "options.css"]) {
     await copyFile(path.join(root, "src/extension", asset), path.join(targetDir, asset));
   }
+  await copyFile(path.join(root, "LICENSE"), path.join(targetDir, "LICENSE"));
   await writeNativeLocaleBundles(targetDir, nativeI18nCopy, panelCatalog);
   const targetIcons = path.join(targetDir, "icons");
   await mkdir(targetIcons, { recursive: true });
@@ -659,6 +666,7 @@ function userscriptBanner(version) {
 // @version      ${version}
 // @description  Local-first X/Twitter enhancer with reversible controls and privacy-first defaults.
 // @author       ${pkg.author}
+// @license      MIT
 // @homepage     ${repositoryUrl(pkg)}
 ${matches}
 // @run-at       document-start
