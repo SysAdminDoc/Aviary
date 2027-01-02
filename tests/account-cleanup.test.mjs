@@ -1337,6 +1337,17 @@ test("only a delete X confirmed goes on the record Check again reads, never a po
   assert.deepEqual(await archivePass("222", { missing: true }), { outcome: "already_gone", record: [] });
 });
 
+test("a tab Check again sent to its posts and replies asks for the cleanup code at startup (F531)", () => {
+  const session = sessionStorageStub();
+  assert.equal(source.deletedPostsCheckPending("/Alice/with_replies", session), false);
+  session.setItem(source.DELETED_CHECK_PENDING_KEY, "alice");
+  assert.equal(source.deletedPostsCheckPending("/Alice/with_replies/", session), true);
+  assert.equal(source.deletedPostsCheckPending("/alice", session), false, "only on the page it was sent to");
+  assert.equal(session.getItem(source.DELETED_CHECK_PENDING_KEY), "alice", "reading it at startup leaves it for the check");
+  const blocked = { getItem() { throw new Error("The operation is insecure."); } };
+  assert.equal(source.deletedPostsCheckPending("/alice/with_replies", blocked), false);
+});
+
 /** Runs a posts cleanup over two posts against a real library, with whatever storage is given. */
 async function runPostsWithLibrary(bookmarks, targets) {
   const performed = [];

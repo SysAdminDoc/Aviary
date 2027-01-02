@@ -21,7 +21,7 @@ before(async () => {
     entry,
     [
       `export * from ${JSON.stringify(abs("src/features/account-cleanup/dom.ts"))};`,
-      `export { checkDeletedPostsAgain, clearConfirmedDeletions, readConfirmedDeletions, recordConfirmedDeletions } from ${JSON.stringify(abs("src/features/account-cleanup/recheck.ts"))};`,
+      `export { checkDeletedPostsAgain, clearConfirmedDeletions, readConfirmedDeletions, recordConfirmedDeletions, stepDeletedPostsCheck } from ${JSON.stringify(abs("src/features/account-cleanup/recheck.ts"))};`,
       `export { cleanupCopy } from ${JSON.stringify(abs("src/features/account-cleanup/state.ts"))};`,
       `export { mountControlCenter } from ${JSON.stringify(abs("src/ui/control-center.ts"))};`,
       `export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};`
@@ -1097,18 +1097,45 @@ test("Check again lists only recorded deletions that came back, and says when it
       storage,
       account: "DuderBroder",
       activeHandle: () => "DuderBroder",
-      scroll: async () => ({ changed: false }),
+      scroll: async () => ({ changed: false, atEnd: true }),
       sleep: async () => {},
       locationObject: { pathname: "/DuderBroder/with_replies" }
     };
     const complete = await D.checkDeletedPostsAgain(base);
     const otherAccount = await D.checkDeletedPostsAgain({ ...base, activeHandle: () => "someone_else" });
-    const cutShort = await D.checkDeletedPostsAgain({ ...base, scroll: async () => ({ changed: true }), maxScrolls: 4 });
+    const cutShort = await D.checkDeletedPostsAgain({ ...base, scroll: async () => ({ changed: true, atEnd: false }), maxScrolls: 4 });
+    // The account changes, or the page moves to someone else's profile, during the last look.
+    let looks = 0;
+    let handle = "DuderBroder";
+    const switched = await D.checkDeletedPostsAgain({
+      ...base,
+      activeHandle: () => handle,
+      scroll: async () => {
+        looks += 1;
+        if (looks === 3) handle = "someone_else";
+        return { changed: false, atEnd: true };
+      }
+    });
+    const leftPage = await D.checkDeletedPostsAgain({ ...base, locationObject: { pathname: "/someone/with_replies" } });
+    const posts = document.body.innerHTML;
+    // A profile that never drew a post or X's empty profile can't say nothing came back.
+    document.body.innerHTML = "<main></main>";
+    const neverLoaded = await D.checkDeletedPostsAgain(base);
+    document.body.innerHTML = '<main><div data-testid="emptyState">@DuderBroder hasn’t posted</div></main>';
+    const emptyProfile = await D.checkDeletedPostsAgain(base);
+    document.body.innerHTML = `${posts}<div role="progressbar"></div>`;
+    const stillLoading = await D.checkDeletedPostsAgain(base);
+    document.body.innerHTML = posts;
     await D.clearConfirmedDeletions(storage, "DuderBroder");
     return {
       complete,
       otherAccount: { status: otherAccount.status, cameBack: otherAccount.cameBack },
       cutShort: { status: cutShort.status, cameBack: cutShort.cameBack },
+      switched: switched.status,
+      leftPage: leftPage.status,
+      neverLoaded: neverLoaded.status,
+      emptyProfile: emptyProfile.status,
+      stillLoading: stillLoading.status,
       cleared: await D.readConfirmedDeletions(storage, "DuderBroder"),
       afterClear: (await D.checkDeletedPostsAgain(base)).status
     };
@@ -1119,6 +1146,53 @@ test("Check again lists only recorded deletions that came back, and says when it
   assert.equal(result.complete.seen, 4);
   assert.deepEqual(result.otherAccount, { status: "wrong_account", cameBack: [] }, "another account's profile is never read as this one's");
   assert.equal(result.cutShort.status, "incomplete", "a scan that never reached the end can't say nothing came back");
+  assert.equal(result.switched, "wrong_account", "an account switch during the last look still stops the check");
+  assert.equal(result.leftPage, "incomplete", "someone else's profile is never read as this account's");
+  assert.equal(result.neverLoaded, "incomplete", "a profile that drew nothing can't say nothing came back");
+  assert.equal(result.emptyProfile, "complete", "X's empty profile is a real end");
+  assert.equal(result.stillLoading, "incomplete", "X still loading at the bottom isn't the end");
   assert.deepEqual(result.cleared, []);
   assert.equal(result.afterClear, "nothing_recorded");
+});
+
+test("Check again reads the rows X keeps in the page only while they're near the screen (F531)", async () => {
+  const result = await page.evaluate(async () => {
+    const D = AviaryAccountCleanupDom;
+    const values = new Map();
+    const storage = {
+      async get(key, fallback) { return values.has(key) ? structuredClone(values.get(key)) : fallback; },
+      async set(key, value) { values.set(key, structuredClone(value)); },
+      async remove(key) { values.delete(key); }
+    };
+    const rowHeight = Math.ceil(window.innerHeight / 3);
+    const ids = Array.from({ length: 9 }, (_, index) => String(601 + index));
+    document.body.innerHTML = `<main><div id="feed" style="position: relative; height: ${rowHeight * ids.length}px"></div></main>`;
+    const feed = document.getElementById("feed");
+    // Like X's timeline, only the rows on screen are in the page. 605 is in the middle screen.
+    const mount = () => {
+      const top = window.scrollY;
+      feed.replaceChildren(...ids.flatMap((id, index) => {
+        const y = index * rowHeight;
+        if (y + rowHeight <= top || y >= top + window.innerHeight) return [];
+        const row = document.createElement("div");
+        row.style.cssText = `position: absolute; top: ${y}px; height: ${rowHeight}px`;
+        row.innerHTML = `<article data-testid="tweet"><a href="/DuderBroder/status/${id}"><time datetime="2026-09-01T00:00:00.000Z">1h</time></a></article>`;
+        return [row];
+      }));
+    };
+    mount();
+    window.addEventListener("scroll", mount);
+    await D.recordConfirmedDeletions(storage, "DuderBroder", ["605"]);
+    const check = await D.checkDeletedPostsAgain({
+      storage,
+      account: "DuderBroder",
+      activeHandle: () => "DuderBroder",
+      sleep: () => new Promise((resolve) => setTimeout(resolve, 60)),
+      locationObject: { pathname: "/DuderBroder/with_replies" }
+    });
+    window.removeEventListener("scroll", mount);
+    document.body.innerHTML = "";
+    return { status: check.status, seen: check.seen, cameBack: check.cameBack };
+  });
+  assert.deepEqual(result, { status: "complete", seen: 9, cameBack: ["605"] });
 });

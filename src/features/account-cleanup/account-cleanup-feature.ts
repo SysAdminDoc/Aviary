@@ -13,6 +13,7 @@ import { BookmarkStore } from "../library/bookmarks.ts";
 import { getBookmarkStore } from "../library/bookmarks-feature.ts";
 import {
   ACCOUNT_CLEANUP_CATEGORIES,
+  DELETED_CHECK_PENDING_KEY,
   cleanupCopy,
   formatAccountCleanupCopy,
   readAccountCleanupTabToken,
@@ -25,9 +26,6 @@ import {
   type AccountCleanupStatus,
   type DeletedPostsCheck
 } from "./state.ts";
-
-/** Set before the page moves to the posts-and-replies tab, so the check carries on once it loads. */
-const DELETED_CHECK_PENDING_KEY = "aviary.accountCleanup.checkAgain";
 
 const EMPTY_STATUS: AccountCleanupStatus = {
   activeHandle: null,
@@ -183,12 +181,15 @@ class AccountCleanupController {
     this.#copy = cleanupCopy("Checking your posts and replies for deleted ones that came back…");
     this.#ctx.refreshControlCenter?.();
     try {
-      // X draws the account switcher and the first posts a moment after the page loads.
+      // X draws the account switcher and the first posts (or its empty profile) a moment after the
+      // page loads. A page that shows neither in time is read anyway, and the check then says it
+      // couldn't finish.
       await waitForAccountCleanupValue(
-        () => readActiveAccountHandle() && document.querySelector('article[data-testid="tweet"]'),
+        () =>
+          readActiveAccountHandle() &&
+          document.querySelector('article[data-testid="tweet"], [data-testid="emptyState"]'),
         { timeoutMs: 15_000, intervalMs: 250, signal }
       );
-      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
       const result = await checkDeletedPostsAgain({ storage: this.#ctx.storage, account, signal });
       this.#deletedCheck = result;
       this.#copy = describeCheck(result);

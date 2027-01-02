@@ -744,6 +744,31 @@ export function accountCleanupNeedsResume(value: unknown): boolean {
   return readAccountCleanupTabToken() === run.ownerId;
 }
 
+/** Which account a tab that Check again sent to its posts and replies should check, in sessionStorage. */
+export const DELETED_CHECK_PENDING_KEY = "aviary.accountCleanup.checkAgain";
+
+export function deletedPostsCheckPath(account: string): string {
+  return `/${account.replace(/^@/, "")}/with_replies`;
+}
+
+export function onDeletedPostsCheckPage(account: string, pathname: string): boolean {
+  return pathname.replace(/\/+$/, "").toLocaleLowerCase() === deletedPostsCheckPath(account).toLocaleLowerCase();
+}
+
+/**
+ * Whether this tab was sent here to run Check again, without taking the request. The extension
+ * reads it at startup so the cleanup code loads on that page even when nothing else needs it.
+ */
+export function deletedPostsCheckPending(pathname: string, storage?: Storage): boolean {
+  try {
+    const account = (storage ?? globalThis.sessionStorage)?.getItem(DELETED_CHECK_PENDING_KEY);
+    return !!account && onDeletedPostsCheckPage(account, pathname);
+  } catch {
+    // A page that blocks sessionStorage never had a request saved either.
+    return false;
+  }
+}
+
 export function readAccountCleanupTabToken(
   storage?: Storage
 ): string | null {

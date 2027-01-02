@@ -4,15 +4,18 @@ import {
   accountCleanupSleep,
   classifyAccountCleanupBlock,
   getPrimaryAccountCleanupStatus,
-  isAccountCleanupOffline,
-  scrollAccountCleanupForMore
+  isAccountCleanupOffline
 } from "./dom.ts";
 import {
+  deletedPostsCheckPath,
+  onDeletedPostsCheckPage,
   readActiveAccountHandle,
   sameAccountCleanupHandle,
   type DeletedPostsCheck,
   type DeletedPostsCheckStatus
 } from "./state.ts";
+
+export { deletedPostsCheckPath, onDeletedPostsCheckPage };
 
 /**
  * The posts and replies a cleanup actually deleted, per X account. The run state's `deletedIds`
@@ -22,10 +25,14 @@ import {
 export const CONFIRMED_DELETIONS_KEY = "aviary.accountCleanup.deleted.v1";
 const PER_ACCOUNT_LIMIT = 10_000;
 const ACCOUNT_LIMIT = 8;
-/** Scrolls that load nothing new before the profile counts as read to the end. */
+/** Looks at the bottom that load nothing new before the profile counts as read to the end. */
 const SETTLED_SCROLLS = 3;
-const MAX_SCROLLS = 400;
-const SCROLL_REST_MS = 600;
+/** Looks at the bottom with no posts, no empty profile, or X still loading, before giving up. */
+const STALLED_SCROLLS = 20;
+/** Enough three-quarter-screen steps for the 3,200 posts X lets a profile scroll back through. */
+const MAX_STEPS = 6_000;
+const STEP_PAUSE_MS = 350;
+const END_REST_MS = 1_000;
 
 interface ConfirmedDeletions {
   schemaVersion: 1;
@@ -92,14 +99,6 @@ export async function clearConfirmedDeletions(storage: StorageGateway, account: 
 }
 
 /** The profile tab that lists both posts and replies, where a deleted one that came back shows. */
-export function deletedPostsCheckPath(account: string): string {
-  return `/${account.replace(/^@/, "")}/with_replies`;
-}
-
-export function onDeletedPostsCheckPage(account: string, pathname: string): boolean {
-  return pathname.replace(/\/+$/, "").toLocaleLowerCase() === deletedPostsCheckPath(account).toLocaleLowerCase();
-}
-
 export interface DeletedPostsCheckOptions {
   storage: StorageGateway;
   account: string;
@@ -108,24 +107,71 @@ export interface DeletedPostsCheckOptions {
   locationObject?: Pick<Location, "pathname">;
   signal?: AbortSignal;
   activeHandle?: (documentObject: Document) => string | null;
-  scroll?: (options: { documentObject: Document; windowObject: Window; signal?: AbortSignal }) => Promise<{ changed: boolean }>;
+  scroll?: (options: {
+    documentObject: Document;
+    windowObject: Window;
+    signal?: AbortSignal;
+    sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  }) => Promise<DeletedPostsCheckStep>;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   maxScrolls?: number;
   now?: () => Date;
 }
 
+export interface DeletedPostsCheckStep {
+  /** The page moved or grew. */
+  changed: boolean;
+  /** The bottom of the page is on screen. */
+  atEnd: boolean;
+}
+
+/**
+ * Moves down three quarters of a screen. X keeps only the rows near the screen mounted, so a jump
+ * straight to the bottom would skip the rows in between; this way every row passes through view.
+ */
+export async function stepDeletedPostsCheck(options: {
+  documentObject: Document;
+  windowObject: Window;
+  signal?: AbortSignal;
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+}): Promise<DeletedPostsCheckStep> {
+  const { documentObject, windowObject } = options;
+  const scroller = documentObject.scrollingElement ?? documentObject.documentElement;
+  const top = (): number => scroller.scrollTop || windowObject.scrollY || 0;
+  const height = (): number => scroller.scrollHeight || documentObject.body?.scrollHeight || 0;
+  const viewport = windowObject.innerHeight || scroller.clientHeight || 800;
+  const beforeTop = top();
+  const beforeHeight = height();
+  windowObject.scrollTo({ top: beforeTop + Math.max(200, Math.floor(viewport * 0.75)), left: 0, behavior: "auto" });
+  await options.sleep(STEP_PAUSE_MS, options.signal);
+  const afterTop = top();
+  const afterHeight = height();
+  return {
+    changed: afterTop !== beforeTop || afterHeight !== beforeHeight,
+    atEnd: afterTop + viewport >= afterHeight - 2
+  };
+}
+
+/** X's spinner while it fetches more of the timeline, never one inside a post. */
+function timelineLoading(documentObject: Document): boolean {
+  return Array.from(documentObject.querySelectorAll('[role="progressbar"]')).some(
+    (spinner) => !spinner.closest("article")
+  );
+}
+
 /**
  * Reads the account's posts-and-replies tab from the top to the end and lists the recorded
- * deletions it finds there again. Only a scan that reached the end may say nothing came back: one
- * that X cut short (a challenge, a block, no connection, the scroll limit) says it couldn't finish.
- * It reads the page and never clicks anything.
+ * deletions it finds there again. Only a scan that reached the end may say nothing came back: the
+ * bottom of the page, X done loading, and either posts read or X's empty profile. One that X cut
+ * short (a challenge, a block, no connection, leaving the page, the step limit, a profile that
+ * never loaded) says it couldn't finish. It reads the page and never clicks anything.
  */
 export async function checkDeletedPostsAgain(options: DeletedPostsCheckOptions): Promise<DeletedPostsCheck> {
   const documentObject = options.documentObject ?? document;
   const windowObject = options.windowObject ?? window;
   const locationObject = options.locationObject ?? location;
   const activeHandle = options.activeHandle ?? readActiveAccountHandle;
-  const scroll = options.scroll ?? scrollAccountCleanupForMore;
+  const scroll = options.scroll ?? stepDeletedPostsCheck;
   const sleep = options.sleep ?? accountCleanupSleep;
   const now = options.now ?? (() => new Date());
   const recorded = new Set(await readConfirmedDeletions(options.storage, options.account));
@@ -141,28 +187,53 @@ export async function checkDeletedPostsAgain(options: DeletedPostsCheckOptions):
   });
   if (recorded.size === 0) return result("nothing_recorded");
 
-  let settled = 0;
-  for (let scrolls = 0; scrolls < (options.maxScrolls ?? MAX_SCROLLS); scrolls += 1) {
-    if (options.signal?.aborted) return result("incomplete");
+  // Checked before every read, so nothing read after a change of page or account counts.
+  const stopped = (): DeletedPostsCheckStatus | null => {
+    if (options.signal?.aborted) return "incomplete";
     // Another account's profile would say nothing about this one's deletions.
-    if (!sameAccountCleanupHandle(activeHandle(documentObject), options.account)) return result("wrong_account");
+    if (!sameAccountCleanupHandle(activeHandle(documentObject), options.account)) return "wrong_account";
+    if (!onDeletedPostsCheckPage(options.account, locationObject.pathname)) return "incomplete";
     if (classifyAccountCleanupBlock(documentObject, locationObject) || isAccountCleanupOffline(windowObject)) {
-      return result("incomplete");
+      return "incomplete";
     }
+    return null;
+  };
+  const read = (): void => {
     for (const article of Array.from(documentObject.querySelectorAll('article[data-testid="tweet"]'))) {
       const status = getPrimaryAccountCleanupStatus(article);
       if (!status || !sameAccountCleanupHandle(status.author, options.account)) continue;
       seen.add(status.id);
       if (recorded.has(status.id)) cameBack.add(status.id);
     }
-    const { changed } = await scroll({
+  };
+
+  windowObject.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  await sleep(STEP_PAUSE_MS, options.signal);
+  let settled = 0;
+  for (let steps = 0; steps < (options.maxScrolls ?? MAX_STEPS); steps += 1) {
+    const before = stopped();
+    if (before) return result(before);
+    read();
+    const { changed, atEnd } = await scroll({
       documentObject,
       windowObject,
+      sleep,
       ...(options.signal ? { signal: options.signal } : {})
     });
-    settled = changed ? 0 : settled + 1;
-    if (settled >= SETTLED_SCROLLS) return result("complete");
-    await sleep(SCROLL_REST_MS, options.signal);
+    const after = stopped();
+    if (after) return result(after);
+    read();
+    if (changed || !atEnd) {
+      settled = 0;
+      continue;
+    }
+    settled += 1;
+    const reachedEnd =
+      !timelineLoading(documentObject) &&
+      (seen.size > 0 || documentObject.querySelector('[data-testid="emptyState"]') !== null);
+    if (settled >= SETTLED_SCROLLS && reachedEnd) return result("complete");
+    if (settled >= STALLED_SCROLLS) return result("incomplete");
+    await sleep(END_REST_MS, options.signal);
   }
   return result("incomplete");
 }

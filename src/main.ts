@@ -11,7 +11,8 @@ import { controlCenterLauncherFeature } from "./extension/control-center-launche
 import { optionalFeatureModules } from "./features/core/optional-features.ts";
 import {
   ACCOUNT_CLEANUP_KEY,
-  accountCleanupNeedsResume
+  accountCleanupNeedsResume,
+  deletedPostsCheckPending
 } from "./features/account-cleanup/state.ts";
 import { ft } from "./features/core/feature-i18n.ts";
 import { removeFeatureToast, showFeatureToast } from "./features/core/feature-toast.ts";
@@ -372,8 +373,10 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   const freshInstall = settingsRead && storedSettings === undefined;
   const settingsEnvelope = readSettingsEnvelope(storedSettings ?? startingSettings());
   const settings = settingsEnvelope.settings;
-  const resumeAccountCleanup = EXTENSION_LAZY && accountCleanupNeedsResume(
-    await storage.get<unknown>(ACCOUNT_CLEANUP_KEY, null)
+  // A run this tab owns, or a Check again that sent this tab here, needs the cleanup code now.
+  const resumeAccountCleanup = EXTENSION_LAZY && (
+    accountCleanupNeedsResume(await storage.get<unknown>(ACCOUNT_CLEANUP_KEY, null)) ||
+    deletedPostsCheckPending(location.pathname)
   );
   let lastSavedSettings = cloneSettings(settings);
   if (settingsEnvelope.applied.length > 0) {
