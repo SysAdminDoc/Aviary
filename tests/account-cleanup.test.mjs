@@ -1207,6 +1207,52 @@ test("archive-before-delete captures posts tagged Deleted by cleanup before clic
   assert.equal(savedStore.findByTweetId("1002"), null);
 });
 
+test("a post whose row keeps showing another post is skipped after a few looks, never deleted", async () => {
+  const storage = memoryStorage();
+  const session = sessionStorageStub();
+  const captured = [];
+  const performed = [];
+  const assigned = [];
+  const visible = [{ category: "posts", kind: "delete", article: {}, control: {}, author: "alice", id: "1001" }];
+
+  const runner = new source.AccountCleanupRunner({
+    storage,
+    documentObject: {},
+    windowObject: {},
+    locationObject: { pathname: "/alice", assign: (url) => assigned.push(url) },
+    sessionStorageObject: session,
+    dependencies: {
+      getActiveHandle: () => "alice",
+      waitForValue: async (read) => read(),
+      isChallengePresent: () => false,
+      findTargets: () => visible,
+      captureBeforeDelete: async (target) => {
+        captured.push(target.id);
+        return "stale";
+      },
+      performTarget: async (target) => {
+        performed.push(target.id);
+        return { status: "success" };
+      },
+      scrollForMore: async () => ({ changed: false, visible: visible.length }),
+      sleep: async () => {}
+    }
+  });
+
+  const started = await runner.start("cleanup", "alice", {
+    categories: selected("posts"),
+    pacing: "brisk",
+    maxActions: 0
+  });
+  assert.equal(started.ok, true);
+  const run = await waitForRun(runner, (current) => current.stats.posts.skipped > 0 || assigned.length > 0);
+  runner.teardown();
+
+  assert.deepEqual(performed, [], "a post whose copy never matched must not be deleted");
+  assert.equal(run.stats.posts.skipped, 1);
+  assert.equal(captured.length, source.ACCOUNT_CLEANUP_TIMING.staleRetryLimit, "it looks again a bounded number of times");
+});
+
 /** Runs a posts cleanup over two posts against a real library, with whatever storage is given. */
 async function runPostsWithLibrary(bookmarks, targets) {
   const performed = [];

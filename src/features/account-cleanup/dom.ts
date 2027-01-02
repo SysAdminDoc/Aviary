@@ -117,6 +117,18 @@ export function getPrimaryAccountCleanupStatus(article: Element): StatusIdentity
   return null;
 }
 
+/**
+ * Whether the target's article still shows the post it was picked for. X reuses timeline rows, so
+ * after the pacing wait the same article and button can belong to another post, and acting then
+ * would delete, unlike or unbookmark that one instead.
+ */
+export function isAccountCleanupTargetCurrent(target: AccountCleanupTarget): boolean {
+  const { article, control } = target;
+  if (!article.isConnected || !control.isConnected || !article.contains(control)) return false;
+  const status = getPrimaryAccountCleanupStatus(article);
+  return status !== null && status.id === target.id && sameAccountCleanupHandle(status.author, target.author);
+}
+
 export function findAccountCleanupTargets(
   category: AccountCleanupCategory,
   handle: string,
@@ -204,6 +216,7 @@ export async function performAccountCleanupTarget(
   const windowObject = options.windowObject ?? window;
   if (options.signal?.aborted) throw abortError();
   if (!target.control.isConnected) return { status: "stale", reason: "control_missing" };
+  if (!isAccountCleanupTargetCurrent(target)) return { status: "stale", reason: "target_changed" };
 
   if (target.kind === "delete") {
     return deleteAccountCleanupPost(target, documentObject, windowObject, options.signal);
@@ -576,6 +589,10 @@ async function deleteAccountCleanupPost(
     toggleMenuClosed(target.control, documentObject);
     throw abortError();
   }
+  if (!isAccountCleanupTargetCurrent(target)) {
+    toggleMenuClosed(target.control, documentObject);
+    return { status: "stale", reason: "target_changed" };
+  }
   deleteItem.click();
   const confirmButton = await waitForAccountCleanupValue(
     () => findAccountCleanupConfirmationButton(documentObject, windowObject),
@@ -588,6 +605,11 @@ async function deleteAccountCleanupPost(
   if (signal?.aborted) {
     toggleMenuClosed(target.control, documentObject);
     throw abortError();
+  }
+  // The last look before a delete that can't be undone.
+  if (!isAccountCleanupTargetCurrent(target)) {
+    cancelConfirmation(documentObject);
+    return { status: "stale", reason: "target_changed" };
   }
   confirmButton.click();
   return waitForAccountCleanupTargetChange(
@@ -613,6 +635,10 @@ async function clickAndConfirmAccountCleanupTarget(
   );
   if (!confirmButton) return { status: "failed", reason: "confirmation_missing" };
   if (signal?.aborted) throw abortError();
+  if (!isAccountCleanupTargetCurrent(target)) {
+    cancelConfirmation(documentObject);
+    return { status: "stale", reason: "target_changed" };
+  }
   confirmButton.click();
   return waitForAccountCleanupTargetChange(target, documentObject, signal, activeSelector);
 }
@@ -640,6 +666,11 @@ function visibleElement<T extends Element>(element: T | null, windowObject: Wind
   if (!element) return null;
   const style = windowObject.getComputedStyle(element);
   return style.display === "none" || style.visibility === "hidden" ? null : element;
+}
+
+/** Backs out of X's confirmation sheet without confirming. */
+function cancelConfirmation(documentObject: Document): void {
+  documentObject.querySelector<HTMLElement>('[data-testid="confirmationSheetCancel"]')?.click();
 }
 
 function toggleMenuClosed(control: HTMLButtonElement, documentObject: Document): void {

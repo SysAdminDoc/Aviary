@@ -169,6 +169,58 @@ test("delete action waits for X menu and confirmation controls", async () => {
   assert.deepEqual(outcome, { status: "success" });
 });
 
+test("a row X reused for another post is never acted on, before or during the delete", async () => {
+  const outcome = await page.evaluate(async () => {
+    const clicks = [];
+    const build = (reuseAt) => {
+      document.body.replaceChildren();
+      const article = document.createElement("article");
+      article.dataset.testid = "tweet";
+      const status = document.createElement("a");
+      status.href = "/DuderBroder/status/300";
+      status.append(document.createElement("time"));
+      // X puts another of your posts in the same row, keeping the article and its buttons.
+      const reuse = () => { status.href = "/DuderBroder/status/400"; };
+      const more = document.createElement("button");
+      more.dataset.testid = "caret";
+      more.addEventListener("click", () => {
+        clicks.push("menu");
+        const menu = document.createElement("div");
+        menu.setAttribute("role", "menu");
+        const item = document.createElement("button");
+        item.setAttribute("role", "menuitem");
+        item.textContent = "Delete";
+        item.addEventListener("click", () => {
+          clicks.push("delete");
+          const confirm = document.createElement("button");
+          confirm.dataset.testid = "confirmationSheetConfirm";
+          confirm.addEventListener("click", () => clicks.push("confirm"));
+          const cancel = document.createElement("button");
+          cancel.dataset.testid = "confirmationSheetCancel";
+          cancel.addEventListener("click", () => clicks.push("cancel"));
+          document.body.append(confirm, cancel);
+          if (reuseAt === "confirmation") reuse();
+        });
+        menu.append(item);
+        document.body.append(menu);
+      });
+      article.append(status, more);
+      document.body.append(article);
+      if (reuseAt === "before") reuse();
+      return { category: "posts", kind: "delete", article, control: more, author: "DuderBroder", id: "300" };
+    };
+    const before = await AviaryAccountCleanupDom.performAccountCleanupTarget(build("before"));
+    const beforeClicks = clicks.splice(0);
+    const during = await AviaryAccountCleanupDom.performAccountCleanupTarget(build("confirmation"));
+    return { before, beforeClicks, during, duringClicks: clicks.splice(0) };
+  });
+
+  assert.deepEqual(outcome.before, { status: "stale", reason: "target_changed" });
+  assert.deepEqual(outcome.beforeClicks, [], "nothing was clicked for the post that left the row");
+  assert.deepEqual(outcome.during, { status: "stale", reason: "target_changed" });
+  assert.deepEqual(outcome.duringClicks, ["menu", "delete", "cancel"], "the delete was backed out, never confirmed");
+});
+
 test("engagement routes expose only their active removal controls", async () => {
   const result = await page.evaluate(() => {
     const fixture = (id, testId) => {

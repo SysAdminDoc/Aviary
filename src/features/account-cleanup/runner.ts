@@ -37,6 +37,7 @@ import {
   findStatusPageDeleteTarget,
   isAccountCleanupChallengePresent,
   isAccountCleanupOffline,
+  isAccountCleanupTargetCurrent,
   isStatusPageMissing,
   performAccountCleanupTarget,
   readAccountCleanupTargetMetrics,
@@ -79,11 +80,14 @@ export interface AccountCleanupRunnerDependencies {
     rules: AccountCleanupKeepRules,
     nowMs: number
   ) => string | null;
-  /** Anything but "saved" (or true) means there is no copy, and the post must not be deleted. */
+  /**
+   * Anything but "saved" (or true) means there is no copy, and the post must not be deleted.
+   * "stale" means the row now shows another post, so the pass looks again.
+   */
   captureBeforeDelete: (
     target: AccountCleanupTarget,
     signal?: AbortSignal
-  ) => Promise<CleanupCopyResult | boolean>;
+  ) => Promise<CleanupCopyResult | "stale" | boolean>;
 }
 
 interface AccountCleanupRunnerOptions {
@@ -851,14 +855,22 @@ export class AccountCleanupRunner {
             })
           );
         } else {
-          const copy = run.settings.archiveBeforeDelete
+          let copy: CleanupCopyResult | "stale" = run.settings.archiveBeforeDelete
             ? await this.#captureCopy(target, signal)
             : "saved";
+          // The row showed another post by the time the copy was read. Find this post again and
+          // retry a few times; a post that never settles is skipped, never deleted uncopied.
+          for (let attempt = 1; copy === "stale" && attempt < ACCOUNT_CLEANUP_TIMING.staleRetryLimit; attempt += 1) {
+            const refreshed = this.#dependencies.findStatusTarget(statusId, run.account, this.#document);
+            if (!refreshed) break;
+            target = refreshed;
+            copy = await this.#captureCopy(target, signal);
+          }
           if (copy === "full") {
             await this.#blockRun("library_full");
             return "blocked";
           }
-          if (copy === "failed") {
+          if (copy === "failed" || copy === "stale") {
             recordAccountCleanupArchiveOutcome(run, statusId, "skipped");
             this.#countOnce(run, "posts", "skipped", statusId);
             run.archiveIndex += 1;
@@ -1111,11 +1123,22 @@ export class AccountCleanupRunner {
 
       if (target.kind === "delete" && run.settings.archiveBeforeDelete && target.control.isConnected !== false) {
         const copy = await this.#captureCopy(target, signal);
+        if (copy === "stale") {
+          // X put another post in this row during the wait. Nothing was saved or acted on, so the
+          // next look picks targets from what the page shows now, up to the same limit as a
+          // control that keeps detaching; past it the post is skipped, never deleted uncopied.
+          const streak = (staleStreaks.get(target.id) ?? 0) + 1;
+          if (streak < ACCOUNT_CLEANUP_TIMING.staleRetryLimit) {
+            staleStreaks.set(target.id, streak);
+            continue;
+          }
+          staleStreaks.delete(target.id);
+        }
         if (copy === "full") {
           await this.#blockRun("library_full");
           return "blocked";
         }
-        if (copy === "failed") {
+        if (copy === "failed" || copy === "stale") {
           processed.add(target.id);
           run.processed[category] = boundedIds(processed);
           this.#countOnce(run, category, "skipped", target.id);
@@ -1270,8 +1293,8 @@ export class AccountCleanupRunner {
     return "complete";
   }
 
-  async #captureCopy(target: AccountCleanupTarget, signal: AbortSignal): Promise<CleanupCopyResult> {
-    let result: CleanupCopyResult | boolean;
+  async #captureCopy(target: AccountCleanupTarget, signal: AbortSignal): Promise<CleanupCopyResult | "stale"> {
+    let result: CleanupCopyResult | "stale" | boolean;
     try {
       result = await this.#dependencies.captureBeforeDelete(target, signal);
     } catch (error) {
@@ -1640,7 +1663,11 @@ export async function archiveCleanupTarget(
   store: BookmarkStore,
   target: AccountCleanupTarget,
   folder = "Deleted by cleanup"
-): Promise<CleanupCopyResult> {
+): Promise<CleanupCopyResult | "stale"> {
+  // A copy is read from the article, so it has to be the article of the post about to go. Like
+  // extractAccountCleanupRecord, a target with no page behind it is read from its id alone.
+  const hasDom = typeof target.article?.querySelector === "function";
+  if (hasDom && !isAccountCleanupTargetCurrent(target)) return "stale";
   const record = extractAccountCleanupRecord(target);
   await store.load();
   const existing = store.findByTweetId(record.tweetId);
