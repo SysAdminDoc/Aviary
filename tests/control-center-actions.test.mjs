@@ -1093,3 +1093,74 @@ test("a pasted set can be kept as its own layer, then switched off or removed on
   assert.deepEqual(result.afterRemove.saved.ruleSets.map((set) => set.title), ["Crypto noise"]);
   assert.deepEqual(result.afterRemove.names, ["Crypto noise"]);
 });
+
+test("F551: archive import dropzone highlights on drag, imports .zip files, rejects non-ZIP drops, and keeps the file picker accessible", async () => {
+  const result = await page.evaluate(async () => {
+    document.body.replaceChildren();
+    const settings = AviaryActions.cloneSettings(AviaryActions.DEFAULT_SETTINGS);
+    const imported = [];
+    const panel = AviaryActions.mountControlCenter({
+      settings,
+      diagnostics: () => [],
+      onChange: async () => {},
+      onError: () => {},
+      importArchive: async (file) => {
+        imported.push(file.name);
+        return { records: 12, warnings: 0, errors: 0, layout: "2024+", recognizedFiles: 3, skippedFiles: 0, malformedFiles: 0 };
+      }
+    });
+    const shadow = document.getElementById("av-control-center").shadowRoot;
+    shadow.querySelector(".av-launcher").click();
+    shadow.querySelector('[data-av-section="snapshots"]').click();
+
+    const dropzone = shadow.querySelector('[data-av-archive-dropzone="1"]');
+    const input = shadow.querySelector("#av-import-archive");
+    const status = () => shadow.querySelector(".av-status")?.textContent?.trim() ?? "";
+
+    // 1. Highlight on dragenter/dragover and clear on dragleave
+    const dtOver = new DataTransfer();
+    dropzone.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dtOver }));
+    const highlighted = dropzone.dataset.dragging === "true";
+    dropzone.dispatchEvent(new DragEvent("dragleave", { bubbles: true, cancelable: true, dataTransfer: dtOver }));
+    const cleared = dropzone.dataset.dragging === undefined;
+
+    // 2. Reject non-ZIP drop with an accessible status error
+    const dtBad = new DataTransfer();
+    dtBad.items.add(new File(["hello"], "notes.txt", { type: "text/plain" }));
+    dropzone.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dtBad }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const badStatus = status();
+    const importedAfterBad = [...imported];
+
+    // 3. Accept .zip drop and invoke the staged import pipeline
+    const dtZip = new DataTransfer();
+    dtZip.items.add(new File([new Uint8Array([0x50, 0x4b, 0x05, 0x06])], "twitter-archive.zip", { type: "application/zip" }));
+    dropzone.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dtZip }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const goodStatus = status();
+    const importedAfterGood = [...imported];
+
+    // 4. File picker remains keyboard-accessible and labelled
+    const inputInfo = {
+      type: input?.type,
+      accept: input?.accept,
+      labelledBy: input?.getAttribute("aria-labelledby"),
+      describedBy: input?.getAttribute("aria-describedby"),
+      disabled: input?.disabled
+    };
+
+    panel.destroy();
+    return { highlighted, cleared, badStatus, importedAfterBad, goodStatus, importedAfterGood, inputInfo };
+  });
+
+  assert.equal(result.highlighted, true);
+  assert.equal(result.cleared, true);
+  assert.deepEqual(result.importedAfterBad, []);
+  assert.match(result.badStatus, /Drop a \.zip X archive file/i);
+  assert.deepEqual(result.importedAfterGood, ["twitter-archive.zip"]);
+  assert.match(result.goodStatus, /Imported 12 records/);
+  assert.equal(result.inputInfo.type, "file");
+  assert.equal(result.inputInfo.labelledBy, "av-import-archive-label");
+  assert.equal(result.inputInfo.describedBy, "av-import-archive-hint");
+  assert.equal(result.inputInfo.disabled, false);
+});

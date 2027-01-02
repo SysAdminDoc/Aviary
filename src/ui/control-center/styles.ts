@@ -2617,6 +2617,28 @@ input[type="checkbox"]:disabled {
   }
 }
 
+.av-archive-dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1.5px dashed var(--av-border-strong, var(--av-border));
+  border-radius: 10px;
+  background: var(--av-surface-raised);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.av-archive-dropzone[data-dragging="true"] {
+  border-color: var(--av-accent);
+  background: color-mix(in srgb, var(--av-accent) 12%, var(--av-surface-raised));
+}
+
+.av-archive-drop-hint {
+  color: var(--av-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
 /* Motion reduction is decided once, in prefersReducedMotion(), and stamped on the host as
    data-av-motion, because a page-level class cannot cross into this shadow tree. There is
    deliberately no @media (prefers-reduced-motion: reduce) block beside this. That block used to

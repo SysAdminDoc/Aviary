@@ -269,9 +269,7 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
     input.className = "av-file-input";
     input.id = "av-import-archive";
     input.setAttribute("aria-labelledby", archiveLabel.id);
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      if (!file) return;
+    const runArchiveFile = (file: File): void => {
       void (async () => {
         ctx.setStatus("Reading archive, large files take a moment…");
         try {
@@ -343,8 +341,53 @@ export function buildSnapshotRows(ctx: PanelContext): HTMLElement[] {
           input.value = "";
         }
       })();
+    };
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      runArchiveFile(file);
     });
-    row.append(copy, input);
+    const dropzone = ctx.el("div", "av-archive-dropzone");
+    dropzone.dataset.avArchiveDropzone = "1";
+    const dropHint = ctx.el("span", "av-archive-drop-hint", ctx.t("Drop an X archive .zip here, or choose a file."));
+    dropHint.id = "av-import-archive-hint";
+    input.setAttribute("aria-describedby", dropHint.id);
+    let dragDepth = 0;
+    const clearDrag = () => {
+      dragDepth = 0;
+      delete dropzone.dataset.dragging;
+    };
+    dropzone.addEventListener("dragenter", (event) => {
+      event.preventDefault();
+      dragDepth += 1;
+      dropzone.dataset.dragging = "true";
+    });
+    dropzone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      dropzone.dataset.dragging = "true";
+    });
+    dropzone.addEventListener("dragleave", () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) delete dropzone.dataset.dragging;
+    });
+    dropzone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      clearDrag();
+      const file = event.dataTransfer?.files?.[0];
+      if (!file) return;
+      const isZip =
+        /\.zip$/i.test(file.name) ||
+        file.type === "application/zip" ||
+        file.type === "application/x-zip-compressed";
+      if (!isZip) {
+        ctx.setStatus("Drop a .zip X archive file, or choose one with the file picker.");
+        return;
+      }
+      runArchiveFile(file);
+    });
+    dropzone.append(dropHint, input);
+    row.append(copy, dropzone);
     rows.push(row);
   }
 
