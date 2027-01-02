@@ -120,13 +120,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F547: Add on-device "Explain" via Chrome's stable Prompt API (`LanguageModel`), gated on `F521`'s live `Permissions-Policy` check
-  Why: Translate and Summarize already run locally on Chrome `138+` with zero keys, while Explain still requires copying a prompt or a paid BYOK provider even though Chrome's Prompt API (`LanguageModel`) is stable in Chrome `138+` Extensions and `148+` Desktop Web.
-  Evidence: `src/features/ai/command-menu.ts:73-77, 282-308`; `developer.chrome.com/docs/ai/built-in-apis` (`2026-12-02`) and `developer.chrome.com/docs/ai/prompt-api` (`2026-05-05`).
-  Touches: new `src/features/ai/on-device-explain.ts`, `src/features/ai/command-menu.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `docs/PRIVACY.md`, `docs/FEATURES.md`, `tests/on-device-explain.test.mjs`.
-  Acceptance: Prerequisite: `F521`'s live Chrome `138+` check confirms `x.com` `Permissions-Policy` exposes built-in AI (or routes via extension context). When `LanguageModel` is available or downloadable, the AI menu offers "Explain on this device" (working in Local-only mode, wrapping post text in untrusted-data framing, truncating to `inputQuota`, downloading only on explicit click with progress, rendering plain text, and never offering Fact-check on-device); when absent, the menu is unchanged.
-  Complexity: M
-
 - [ ] P3 — F548: Package filtered Library or bookmark-folder captured media into a single local ZIP
   Why: Saving dozens of bookmarked images today triggers dozens of individual browser downloads, whereas Dewey (`$90/yr`) and Greasy Fork `#529453` (`13,532` installs) package multi-media saves into one ZIP, and Aviary already ships a zero-dependency ZIP writer (`src/features/export/zip-store.ts`) and asset packager (`src/features/export/assets.ts`).
   Evidence: `getdewey.co/pricing` (`$90/yr`), Greasy Fork `#529453` (`2027-01-01`, "ZIP packaging"), `EltonChou/TwitterMediaHarvest#137`, `r/DataHoarder 1yctn9o` (`2026-12-04`); `src/features/library/query-model.ts:509, 526-527`, `src/features/export/assets.ts:160-181`, `src/features/export/zip-store.ts`.
