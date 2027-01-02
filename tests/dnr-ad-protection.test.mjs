@@ -167,6 +167,8 @@ test("content-to-background synchronization is extension-only and validates the 
     globalThis.chrome = {
       runtime: {
         async sendMessage(message) {
+          // Stands in for a browser API that checks its receiver.
+          if (this !== globalThis.chrome.runtime) throw new TypeError("Illegal invocation");
           messages.push(message);
           return { ok: true, enabled: message.enabled };
         }

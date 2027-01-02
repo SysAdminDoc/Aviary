@@ -271,13 +271,14 @@ export async function requestExtensionAdRuleSync(
   }
 
   const api = globalThis.chrome as unknown as ExtensionAdRuleApi | undefined;
-  const sendMessage = api?.runtime?.sendMessage;
-  if (typeof sendMessage !== "function") {
+  const runtime = api?.runtime;
+  if (typeof runtime?.sendMessage !== "function") {
     return { ok: false, enabled, error: "extension messaging is unavailable" };
   }
 
   try {
-    const response = await sendMessage({ type: AD_RULE_SYNC_MESSAGE, enabled });
+    // Called on the runtime, not pulled off it: browser APIs may check their receiver.
+    const response = await runtime.sendMessage({ type: AD_RULE_SYNC_MESSAGE, enabled });
     if (!response || typeof response !== "object") {
       return { ok: false, enabled, error: "background returned no ad-rule status" };
     }
