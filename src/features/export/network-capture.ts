@@ -287,7 +287,10 @@ async function persistPayload(
   body: string,
   epoch: number
 ): Promise<boolean> {
-  if (epoch !== captureEpoch || activeContext !== ctx) {
+  // Asked again after every wait below: capture switched off meanwhile keeps nothing.
+  const live = (): boolean =>
+    epoch === captureEpoch && activeContext === ctx && ctx.settings.export.preserveRawPayloads;
+  if (!live()) {
     return false;
   }
   const store = getCheckpointStore() as CheckpointStore | undefined;
@@ -298,6 +301,7 @@ async function persistPayload(
   // A folder belongs to the X account signed in now, and every account on this profile shares one
   // library. With no account to file it under, the name isn't kept, so two accounts never mix.
   const folderAccount = folders.length > 0 || folderId ? await signedInAccount() : null;
+  if (!live()) return false;
   if ((folders.length > 0 || folderId) && !folderAccount) {
     ctx.diagnostics.warn("Bookmark folder names weren't kept because the signed-in account couldn't be read", {
       code: "bookmark-folders-no-account",
@@ -322,6 +326,7 @@ async function persistPayload(
       });
     }
   }
+  if (!live()) return false;
   if (!store) throw new Error("the capture store isn't open");
   const jobId = `capture-${operationName}`;
   const scrubbed = truncateUtf8(scrubAuth(body), MAX_GRAPHQL_PAYLOAD_BYTES);

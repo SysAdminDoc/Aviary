@@ -443,3 +443,35 @@ test("the export page shows how complete the latest captures are", async () => {
   );
   assert.match(await rowText([record(1), record(2)]), /2 posts checked · all complete/);
 });
+
+test("a folder list that arrives as capture is switched off is never kept", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const fixture = JSON.parse(await readFile(path.join(root, "tests/fixtures/bookmark-folders.json"), "utf8"));
+  const result = await page.evaluate(async (body) => {
+    // No side navigation, so the folder list waits for the signed-in account.
+    document.body.innerHTML = "";
+    const ctx = window.makeCtx([]);
+    let deliver;
+    ctx.pageBridge = { on: (_kind, handler) => { deliver = handler; }, off() {}, status: () => "ready", reason: () => "" };
+    ctx.settings.export.preserveRawPayloads = true;
+    await Aviary.exportFeature.init(ctx);
+    await Aviary.networkCaptureFeature.init(ctx);
+    deliver({
+      url: "https://x.com/i/api/graphql/abc/BookmarkFoldersSlice",
+      operation: "BookmarkFoldersSlice",
+      status: 200,
+      bytes: body.length,
+      at: new Date().toISOString(),
+      body
+    });
+    await window.settle(100);
+    ctx.settings.export.preserveRawPayloads = false;
+    Aviary.networkCaptureFeature.apply(ctx);
+    await window.settle(2600);
+    const kept = ctx.audit.filter((entry) => entry.action === "capture.payload").length;
+    await Aviary.networkCaptureFeature.destroy(ctx);
+    await Aviary.exportFeature.destroy(ctx);
+    return { kept };
+  }, JSON.stringify(fixture.foldersSlice));
+  assert.equal(result.kept, 0, "nothing reaches the capture store once capture is off");
+});
