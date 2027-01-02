@@ -180,13 +180,31 @@ export class FeatureRegistry {
     }
     try {
       await feature.init(ctx);
-      this.#active.add(id);
+      if (!(await this.#activate(ctx, feature))) return false;
       ctx.diagnostics.info(`Feature initialized: ${id}`);
       return true;
     } catch (error) {
       ctx.diagnostics.error(`Feature failed to initialize: ${id}`, errorDetails(error));
       return false;
     }
+  }
+
+  /**
+   * Counts a feature whose init just finished as running, unless the broken-feature list switched
+   * it off while that init was in flight. `switchOff` only tears down what is already running, so
+   * that one is torn down here instead, and stays off.
+   */
+  async #activate(ctx: FeatureContext, feature: FeatureModule): Promise<boolean> {
+    if (!this.#switchedOff.has(feature.id)) {
+      this.#active.add(feature.id);
+      return true;
+    }
+    try {
+      await feature.destroy(ctx);
+    } catch (error) {
+      ctx.diagnostics.error(`Feature failed to destroy: ${feature.id}`, errorDetails(error));
+    }
+    return false;
   }
 
   /**
@@ -306,9 +324,10 @@ export class FeatureRegistry {
       }
       try {
         await feature.init(ctx);
-        this.#active.add(id);
-        resumed.push(id);
-        ctx.diagnostics.info(`Feature resumed: ${id}`);
+        if (await this.#activate(ctx, feature)) {
+          resumed.push(id);
+          ctx.diagnostics.info(`Feature resumed: ${id}`);
+        }
       } catch (error) {
         ctx.diagnostics.error(`Feature failed to resume: ${id}`, errorDetails(error));
       }
@@ -323,8 +342,7 @@ export class FeatureRegistry {
       if (this.#switchedOff.has(feature.id)) continue;
       try {
         await feature.init(ctx);
-        this.#active.add(feature.id);
-        ctx.diagnostics.info(`Feature initialized: ${feature.id}`);
+        if (await this.#activate(ctx, feature)) ctx.diagnostics.info(`Feature initialized: ${feature.id}`);
       } catch (error) {
         ctx.diagnostics.error(`Feature failed to initialize: ${feature.id}`, errorDetails(error));
       }

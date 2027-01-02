@@ -125,3 +125,30 @@ test("a feature that throws does not poison later passes", async () => {
   await registry.applyAll(ctx, {}, ["b"]);
   assert.deepEqual(log, ["attempt", "attempt"]);
 });
+
+test("a feature switched off while it is still starting is torn down, never left running", async () => {
+  const { FeatureRegistry } = await importSourceModule("src/features/registry.ts");
+  const calls = [];
+  let finishInit;
+  const registry = new FeatureRegistry();
+  registry.register({
+    id: "test.starting",
+    title: "Starting",
+    category: "core",
+    init: () => new Promise((resolve) => { finishInit = resolve; }),
+    destroy() { calls.push("destroy"); },
+    apply() { calls.push("apply"); }
+  });
+  const ctx = context();
+  const started = registry.initAll(ctx);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // The broken-feature list lands while init is still waiting on something.
+  await registry.switchOff(ctx, ["test.starting"]);
+  finishInit();
+  await started;
+  await registry.applyAll(ctx, {});
+
+  assert.equal(registry.isActive("test.starting"), false);
+  assert.deepEqual(registry.switchedOffIds(), ["test.starting"]);
+  assert.deepEqual(calls, ["destroy"], "it was torn down once and never applied");
+});
