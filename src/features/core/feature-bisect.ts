@@ -202,6 +202,12 @@ const IDLE: BisectStatus = {
 export class FeatureBisect {
   #session: BisectSession | null = null;
   #recorded = false;
+  /**
+   * What this search turned off. The registry holds other suspended features too (the launcher,
+   * once the full panel has taken its place), and resuming those would start them beside what
+   * replaced them.
+   */
+  readonly #held = new Set<string>();
 
   status(): BisectStatus {
     return this.#session ? this.#session.status() : { ...IDLE };
@@ -248,6 +254,7 @@ export class FeatureBisect {
   forget(): void {
     this.#session = null;
     this.#recorded = false;
+    this.#held.clear();
   }
 
   /** Abandoning is a first-class outcome: the page must come back exactly as it was. */
@@ -281,14 +288,14 @@ export class FeatureBisect {
 
   async #sync(ctx: FeatureContext, registry: FeatureRegistry): Promise<void> {
     const wanted = new Set(this.#session?.disabled ?? []);
-    const held = registry.suspendedIds();
-    const toResume = held.filter((id) => !wanted.has(id));
-    const toSuspend = [...wanted].filter((id) => !held.includes(id));
+    const toResume = [...this.#held].filter((id) => !wanted.has(id));
+    const toSuspend = [...wanted].filter((id) => !this.#held.has(id));
     if (toSuspend.length > 0) {
-      await registry.suspend(ctx, toSuspend);
+      for (const id of await registry.suspend(ctx, toSuspend)) this.#held.add(id);
     }
     if (toResume.length > 0) {
       await registry.resume(ctx, toResume);
+      for (const id of toResume) this.#held.delete(id);
     }
     // Resumed features have torn their own state down; only a pass over the document puts their
     // markers back on posts X rendered while they were off.

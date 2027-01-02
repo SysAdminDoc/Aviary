@@ -40,6 +40,7 @@ before(async () => {
         abs("src/features/core/feature-bisect.ts")
       )};`,
       `export { mountControlCenter } from ${JSON.stringify(abs("src/ui/control-center.ts"))};`,
+      `export { FeatureRegistry } from ${JSON.stringify(abs("src/features/registry.ts"))};`,
       `export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};`
     ].join("\n"),
     "utf8"
@@ -244,6 +245,47 @@ test("suspending a feature runs its own destroy, and resuming puts the page back
   assert.equal(observed.after.enabled, true);
   assert.equal(observed.after.active, true);
   assert.deepEqual(observed.after.suspended, []);
+});
+
+test("a search only resumes what it turned off, never a feature something else suspended", async () => {
+  await blankPage();
+
+  const observed = await page.evaluate(async () => {
+    const running = new Set();
+    const plain = (id) => ({ id, title: id, category: "core", init() { running.add(id); }, destroy() { running.delete(id); } });
+    const registry = new AviaryBisect.FeatureRegistry({ instrumentation: false });
+    // The launcher stands for any feature suspended by its owner: opening the full panel stops it.
+    for (const id of ["core.controlCenterLauncher", "media.buttons", "layout.declutter", "filtering.engine"]) {
+      registry.register(plain(id));
+    }
+    const ctx = {
+      settings: AviaryBisect.cloneSettings(AviaryBisect.DEFAULT_SETTINGS),
+      registry,
+      auditLog: { record: async () => {} },
+      diagnostics: { warn() {}, info() {}, error() {} },
+      requestApply: async () => {}
+    };
+    await registry.initAll(ctx);
+    await registry.suspend(ctx, ["core.controlCenterLauncher"]);
+
+    const bisect = new AviaryBisect.FeatureBisect();
+    await bisect.start(ctx);
+    const duringSearch = running.has("core.controlCenterLauncher");
+    await bisect.answer(ctx, "fixed");
+    const afterAnswer = running.has("core.controlCenterLauncher");
+    await bisect.cancel(ctx);
+    return {
+      duringSearch,
+      afterAnswer,
+      suspended: registry.suspendedIds(),
+      running: [...running].sort()
+    };
+  });
+
+  assert.equal(observed.duringSearch, false, "the search started the launcher beside the panel");
+  assert.equal(observed.afterAnswer, false, "an answer started the launcher beside the panel");
+  assert.deepEqual(observed.suspended, ["core.controlCenterLauncher"]);
+  assert.deepEqual(observed.running, ["filtering.engine", "layout.declutter", "media.buttons"], "abandoning put back what the search turned off");
 });
 
 test("run against the live page, the search names the feature that is really changing it", async () => {

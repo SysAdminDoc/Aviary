@@ -214,3 +214,43 @@ test("a hidden tab, or tabs along the top, don't put the button in the wrong pla
     await page.close();
   }
 });
+
+test("with the full panel's host already on the page, the launcher never touches or removes it", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent("<!doctype html><html><body><nav><a data-testid=\"AppTabBar_Home_Link\">Home</a></nav></body></html>");
+    await page.addScriptTag({ content: bundleCode });
+    const seen = await page.evaluate(() => {
+      const { controlCenterLauncherFeature, DEFAULT_SETTINGS, cloneSettings } = window.LauncherTest;
+      // The full panel mounts under the launcher's id once it takes over.
+      const panel = document.createElement("div");
+      panel.id = "av-control-center";
+      panel.dataset.avLoadState = "ready";
+      const shadow = panel.attachShadow({ mode: "open" });
+      const button = document.createElement("button");
+      button.className = "av-launcher";
+      const label = document.createElement("span");
+      label.className = "av-nav-launcher-label";
+      label.textContent = "panel";
+      button.append(label);
+      shadow.append(button);
+      document.body.append(panel);
+
+      const ctx = { settings: cloneSettings(DEFAULT_SETTINGS) };
+      controlCenterLauncherFeature.init(ctx);
+      controlCenterLauncherFeature.apply?.(ctx);
+      const label1 = label.textContent;
+      const mode = panel.dataset.avColorMode;
+      controlCenterLauncherFeature.destroy(ctx);
+      return {
+        hosts: document.querySelectorAll("#av-control-center").length,
+        panelKept: document.getElementById("av-control-center") === panel,
+        label: label1,
+        mode: mode ?? null
+      };
+    });
+    assert.deepEqual(seen, { hosts: 1, panelKept: true, label: "panel", mode: null });
+  } finally {
+    await page.close();
+  }
+});

@@ -166,7 +166,8 @@ export const controlCenterLauncherFeature: FeatureModule = {
   },
 
   apply(ctx) {
-    const host = document.getElementById(HOST_ID);
+    // Only the host this launcher made. The full panel's host has the same id once it takes over.
+    const host = activeLauncher?.host;
     const button = host?.shadowRoot?.querySelector<HTMLButtonElement>(".av-launcher");
     const label = button?.querySelector<HTMLElement>(".av-nav-launcher-label");
     if (!host || !button || !label) return;
@@ -203,7 +204,6 @@ export const controlCenterLauncherFeature: FeatureModule = {
       state.sizes.disconnect();
       state.host.remove();
     }
-    document.getElementById(HOST_ID)?.remove();
   }
 };
 
