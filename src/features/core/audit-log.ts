@@ -103,7 +103,14 @@ export class AuditLog {
     if (this.#isEnabled && !this.#isEnabled()) {
       return;
     }
-    await this.load();
+    // Callers fire and forget, so a read that fails goes where a failed write goes, not out as an
+    // unhandled rejection.
+    try {
+      await this.load();
+    } catch (error) {
+      this.#onPersistError?.(error);
+      return;
+    }
     const entry: AuditEntry = { at: new Date().toISOString(), action };
     if (detail) entry.detail = detail;
     this.#entries.push(entry);

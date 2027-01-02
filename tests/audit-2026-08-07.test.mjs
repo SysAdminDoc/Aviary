@@ -410,3 +410,17 @@ test("a blob download releases its object URL when the click throws", async () =
     else globalThis.document = originalDocument;
   }
 });
+
+test("the action log reports a store it can't read instead of rejecting a fire-and-forget record", async () => {
+  const { AuditLog } = await importSourceModule("src/features/core/audit-log.ts");
+  const reported = [];
+  const closed = {
+    async get() { throw new Error("storage closed"); },
+    async set() { throw new Error("storage closed"); },
+    async remove() { throw new Error("storage closed"); }
+  };
+  const log = new AuditLog(closed, 500, (error) => reported.push(error.message), () => true);
+  await log.record("settings.reset");
+  assert.deepEqual(reported, ["storage closed"]);
+  assert.equal(log.size(), 0);
+});
