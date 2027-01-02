@@ -12,6 +12,7 @@ import { sharedDownloadWatcher } from "./download-watch.ts";
 import {
   createDownloader,
   DownloadPermissionError,
+  UserscriptDownloadPermissionError,
   queryExtensionDownload,
   requestDownloadPermissionSurface,
   type Downloader,
@@ -689,6 +690,8 @@ async function runTasks(
               permissionSurfaceRequested = true;
               void requestDownloadPermissionSurface();
             }
+          } else if (error instanceof UserscriptDownloadPermissionError) {
+            needsDownloadPermission = true;
           }
           fail(task, error);
         }
@@ -1026,6 +1029,8 @@ async function runPersistedJobs(
         if (error instanceof DownloadPermissionError) {
           needsDownloadPermission = true;
           void requestDownloadPermissionSurface();
+        } else if (error instanceof UserscriptDownloadPermissionError) {
+          needsDownloadPermission = true;
         }
         ctx.diagnostics.error("Resumed media download failed", {
           filename: job.filename,

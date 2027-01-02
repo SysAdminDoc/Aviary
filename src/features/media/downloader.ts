@@ -430,6 +430,30 @@ export class DownloadPermissionError extends Error {
   }
 }
 
+export type UserscriptDownloadRefusalReason = "not_permitted" | "canceled";
+
+/**
+ * Thrown when the userscript manager's `GM_download` explicitly refuses the transfer (for example
+ * Tampermonkey 5.5's `not_permitted` when the user declined its optional download permission) or
+ * reports an explicit user cancellation. Unlike `DownloadPermissionError`, the browser extension's
+ * Options page cannot fix a userscript manager setting, and retrying fallback URLs or navigating
+ * with `<a download>` would only repeat the prompt or open the media tab.
+ */
+export class UserscriptDownloadPermissionError extends Error {
+  readonly code = "gm-download-refused";
+  readonly reason: UserscriptDownloadRefusalReason;
+
+  constructor(reason: UserscriptDownloadRefusalReason) {
+    super(
+      reason === "canceled"
+        ? "The download was cancelled in your userscript manager."
+        : "Your userscript manager blocked this download. Allow download permission in its settings and try again."
+    );
+    this.name = "UserscriptDownloadPermissionError";
+    this.reason = reason;
+  }
+}
+
 type ExtensionAttempt =
   | { status: "ok"; id?: number; pending?: boolean }
   | { status: "unavailable" }
@@ -565,6 +589,9 @@ export function createDownloader(options: DownloaderOptions = {}): Downloader {
     if (gmResult?.status === "ok") {
       return { ok: true, via: "gm", ...(gmResult.quality ? { quality: gmResult.quality } : {}) };
     }
+    if (gmResult?.status === "refused") {
+      throw new UserscriptDownloadPermissionError(gmResult.reason);
+    }
     if (gmResult?.status === "stalled") {
       throw new Error("The browser blocked or stalled this download before it started.");
     }
@@ -661,10 +688,45 @@ async function estimateBytes(url: string): Promise<number | null> {
   }
 }
 
+function classifyGmDownloadRefusal(detail: unknown): UserscriptDownloadRefusalReason | null {
+  const code =
+    typeof detail === "string"
+      ? detail
+      : detail && typeof detail === "object" && typeof (detail as { error?: unknown }).error === "string"
+        ? (detail as { error: string }).error
+        : "";
+  const normalized = code.trim().toLowerCase();
+  if (normalized === "not_permitted") {
+    return "not_permitted";
+  }
+  if (
+    normalized === "user_canceled" ||
+    normalized === "user_cancelled" ||
+    normalized === "canceled" ||
+    normalized === "cancelled" ||
+    normalized === "aborted"
+  ) {
+    return "canceled";
+  }
+  const details =
+    detail && typeof detail === "object" && typeof (detail as { details?: unknown }).details === "string"
+      ? (detail as { details: string }).details
+      : "";
+  if (/\buser_cancel(?:ed|led)\b/i.test(details)) {
+    return "canceled";
+  }
+  return null;
+}
+
 async function tryGmDownload(
   request: DownloadRequest,
   timeoutMs = GM_DOWNLOAD_TIMEOUT_MS
-): Promise<{ status: "ok"; quality?: DownloadQualityReceipt } | { status: "stalled" } | undefined> {
+): Promise<
+  | { status: "ok"; quality?: DownloadQualityReceipt }
+  | { status: "stalled" }
+  | { status: "refused"; reason: UserscriptDownloadRefusalReason }
+  | undefined
+> {
   const globals = globalThis as GlobalWithDownload;
   if (typeof globals.GM_download !== "function") {
     return undefined;
@@ -683,12 +745,17 @@ async function tryGmDownload(
     )
     .slice(0, 4);
   const boundedTimeoutMs = Math.max(10, Math.trunc(timeoutMs));
+  type GmOutcome =
+    | { kind: "ok" }
+    | { kind: "error" }
+    | { kind: "timeout" }
+    | { kind: "refused"; reason: UserscriptDownloadRefusalReason };
   for (let index = 0; index < candidates.length; index += 1) {
     const candidate = candidates[index]!;
-    const outcome = await new Promise<"ok" | "error" | "timeout">((resolve) => {
+    const outcome = await new Promise<GmOutcome>((resolve) => {
       let settled = false;
       let handle: unknown;
-      const finish = (result: "ok" | "error" | "timeout") => {
+      const finish = (result: GmOutcome) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -697,7 +764,7 @@ async function tryGmDownload(
       const timer = setTimeout(() => {
         // Lock the timeout outcome before aborting so a synchronous `onerror` inside `abort()`
         // cannot overwrite the stall signal with a generic error.
-        finish("timeout");
+        finish({ kind: "timeout" });
         if (handle && typeof (handle as { abort?: unknown }).abort === "function") {
           try {
             (handle as { abort: () => void }).abort();
@@ -710,18 +777,24 @@ async function tryGmDownload(
         handle = globals.GM_download?.({
           url: candidate.url,
           name: index === 0 ? request.filename : imageFilename(request.filename, candidate.url),
-          onload: () => finish("ok"),
-          onerror: () => finish("error"),
-          ontimeout: () => finish("timeout")
+          onload: () => finish({ kind: "ok" }),
+          onerror: (error) => {
+            const reason = classifyGmDownloadRefusal(error);
+            finish(reason ? { kind: "refused", reason } : { kind: "error" });
+          },
+          ontimeout: () => finish({ kind: "timeout" })
         });
       } catch {
-        finish("error");
+        finish({ kind: "error" });
       }
     });
-    if (outcome === "ok") {
+    if (outcome.kind === "ok") {
       return candidate.quality ? { status: "ok", quality: candidate.quality } : { status: "ok" };
     }
-    if (outcome === "timeout") {
+    if (outcome.kind === "refused") {
+      return { status: "refused", reason: outcome.reason };
+    }
+    if (outcome.kind === "timeout") {
       // Stop immediately rather than multiplying the stall timeout across fallback URLs.
       return { status: "stalled" };
     }

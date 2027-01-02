@@ -288,6 +288,83 @@ test("F443: captureMediaBytes recovers from Firefox FPI uncached fetch drop, and
     else globalThis.GM_download = origGm;
   }
 
+  // 2b. F538: GM_download not_permitted and explicit user_canceled abort immediately without
+  //     retrying fallback URLs or falling through to <a download>, while generic not_succeeded
+  //     continues retrying fallback URLs.
+  const origDoc = globalThis.document;
+  let anchorClicks = 0;
+  globalThis.document = {
+    body: { append() {} },
+    createElement() {
+      return { style: {}, click() { anchorClicks += 1; }, remove() {} };
+    }
+  };
+  try {
+    const dl = createDownloader({ gmTimeoutMs: 200 });
+
+    // not_permitted stops immediately on first candidate
+    let calls = 0;
+    globalThis.GM_download = (opts) => {
+      calls += 1;
+      opts.onerror?.({ error: "not_permitted", details: "Permission denied by user" });
+      return {};
+    };
+    await assert.rejects(
+      () =>
+        dl({
+          url: "https://pbs.twimg.com/media/Refused.jpg?name=orig",
+          fallbackUrls: ["https://pbs.twimg.com/media/Refused.jpg?name=large"],
+          filename: "refused.jpg"
+        }),
+      (err) => err?.name === "UserscriptDownloadPermissionError" && err?.reason === "not_permitted"
+    );
+    assert.equal(calls, 1, "not_permitted must not retry fallback URLs");
+    assert.equal(anchorClicks, 0, "not_permitted must not fall through to triggerAnchor");
+
+    // explicit USER_CANCELED stops immediately without retrying fallbacks
+    calls = 0;
+    globalThis.GM_download = (opts) => {
+      calls += 1;
+      opts.onerror?.({ error: "not_succeeded", details: "USER_CANCELED" });
+      return {};
+    };
+    await assert.rejects(
+      () =>
+        dl({
+          url: "https://pbs.twimg.com/media/Cancel.jpg?name=orig",
+          fallbackUrls: ["https://pbs.twimg.com/media/Cancel.jpg?name=large"],
+          filename: "cancel.jpg"
+        }),
+      (err) => err?.name === "UserscriptDownloadPermissionError" && err?.reason === "canceled"
+    );
+    assert.equal(calls, 1, "explicit user cancel must not retry fallback URLs");
+    assert.equal(anchorClicks, 0, "explicit user cancel must not fall through to triggerAnchor");
+
+    // generic not_succeeded (without explicit USER_CANCELED) still retries fallback URLs
+    calls = 0;
+    globalThis.GM_download = (opts) => {
+      calls += 1;
+      if (calls === 1) {
+        opts.onerror?.({ error: "not_succeeded", details: "HTTP 404" });
+      } else {
+        opts.onload?.();
+      }
+      return {};
+    };
+    const recovered = await dl({
+      url: "https://pbs.twimg.com/media/Retry.jpg?name=orig",
+      fallbackUrls: ["https://pbs.twimg.com/media/Retry.jpg?name=large"],
+      filename: "retry.jpg"
+    });
+    assert.equal(recovered.via, "gm");
+    assert.equal(calls, 2, "generic not_succeeded must still retry fallback URLs");
+  } finally {
+    if (origGm === undefined) delete globalThis.GM_download;
+    else globalThis.GM_download = origGm;
+    if (origDoc === undefined) delete globalThis.document;
+    else globalThis.document = origDoc;
+  }
+
   // 3. Stalled extension AVIARY_DOWNLOAD handoff times out cleanly
   const origChrome = globalThis.chrome;
   globalThis.chrome = {

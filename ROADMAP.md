@@ -116,13 +116,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F538: Treat Tampermonkey `GM_download` permission refusal as terminal in single and batch downloads
-  Why: `tryGmDownload` discards `onerror`'s reason code (including Tampermonkey 5.5's `not_permitted` when the user declines the optional download permission prompt), retrying fallback URLs and falling through to `triggerAnchor`, while `batch-downloader.ts` stops subsequent jobs only for the extension-specific `DownloadPermissionError`.
-  Evidence: `src/features/media/downloader.ts:564-586, 686-729`, `src/features/media/batch-downloader.ts:686-693, 1026-1029`; Tampermonkey `5.5.0` changelog (`2026-05-08`) and `GM_download` docs (`not_permitted`).
-  Touches: `src/features/media/downloader.ts`, `src/features/media/batch-downloader.ts`, `src/features/media/media-buttons.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/media-downloader.test.mjs`, `tests/media-batch-pacing.test.mjs`.
-  Acceptance: A `GM_download` `onerror` carrying `not_permitted` (or an explicitly observed user-cancellation payload — never classifying generic `not_succeeded` as user cancel) aborts immediately without retrying remaining URLs or calling `triggerAnchor`, stops a multi-item serial batch and resumed queue without invoking the extension Options page, surfaces a localized userscript-appropriate message, and preserves fallback retries for ordinary transfer failures.
-  Complexity: S
-
 - [ ] P1 — F539: Ship the MIT license notice inside both extension ZIPs and the built userscript
   Why: `LICENSE:12-13` requires the copyright and permission notice in all copies of the software, yet `tools/build.mjs` copies no `LICENSE` into extension directories/ZIPs and `dist/aviary.user.js` carries no `@license MIT` or permission notice.
   Evidence: `LICENSE:12-13`, `tools/build.mjs:258-277, 409-465`, `dist/aviary.user.js:1-23`.

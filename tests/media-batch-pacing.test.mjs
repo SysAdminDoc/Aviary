@@ -1089,3 +1089,87 @@ test("a batch on the profile Photos grid saves every photo tile", async () => {
   );
   assert.ok(attempts.every((url) => /name=orig/.test(url)), "the full-size photo, not the grid thumbnail");
 });
+
+test("F538: GM_download not_permitted stops serial batch and resumed queue without opening extension Options", async () => {
+  await page.setContent(`<!doctype html><meta charset=utf-8><body>${FIXTURE}</body>`);
+  await page.addScriptTag({ path: path.join(temp, "bundle.js") });
+  await page.evaluate(() => AviaryBatch.setLocalOnlyPolicy(() => false));
+
+  const outcome = await page.evaluate(async () => {
+    const settings = AviaryBatch.cloneSettings(AviaryBatch.DEFAULT_SETTINGS);
+    settings.media.downloadHistory = false;
+    settings.jobs.concurrentDownloads = 1;
+
+    const stored = new Map();
+    const storage = {
+      async get(key, fallback) { return stored.has(key) ? structuredClone(stored.get(key)) : fallback; },
+      async set(key, value) { stored.set(key, structuredClone(value)); },
+      async remove(key) { stored.delete(key); }
+    };
+    let optionsOpened = 0;
+    let gmCalls = 0;
+    const origChrome = globalThis.chrome;
+    const origGm = globalThis.GM_download;
+
+    globalThis.chrome = {
+      runtime: {
+        async sendMessage(msg) {
+          if (msg?.type === "AVIARY_OPEN_OPTIONS") optionsOpened += 1;
+          return { ok: true };
+        }
+      }
+    };
+    globalThis.GM_download = (opts) => {
+      gmCalls += 1;
+      opts.onerror?.({ error: "not_permitted" });
+      return {};
+    };
+
+    try {
+      const ctx = {
+        storage,
+        settings,
+        route: { surface: "home", path: "/home" },
+        limiter: { async waitForToken() {} },
+        auditLog: { async record() {} },
+        diagnostics: { info() {}, warn() {}, error() {} }
+      };
+      await AviaryBatch.mediaButtonsFeature.init(ctx);
+      const batchResult = await AviaryBatch.runMediaBatch(ctx);
+      const afterBatchCalls = gmCalls;
+      const afterBatchOptions = optionsOpened;
+
+      // Resume the remaining queued jobs — should also stop after the first refusal without opening Options.
+      const resumeResult = await AviaryBatch.resumePendingMediaJobs(ctx);
+      const afterResumeCalls = gmCalls - afterBatchCalls;
+      const afterResumeOptions = optionsOpened;
+      await AviaryBatch.mediaButtonsFeature.destroy(ctx);
+
+      return {
+        batchTotal: batchResult.total,
+        batchFailed: batchResult.failed,
+        batchStopped: batchResult.needsDownloadPermission,
+        afterBatchCalls,
+        afterBatchOptions,
+        resumeTotal: resumeResult.total,
+        resumeFailed: resumeResult.failed,
+        resumeStopped: resumeResult.needsDownloadPermission,
+        afterResumeCalls,
+        afterResumeOptions
+      };
+    } finally {
+      globalThis.chrome = origChrome;
+      if (origGm === undefined) delete globalThis.GM_download;
+      else globalThis.GM_download = origGm;
+    }
+  });
+
+  assert.ok(outcome.batchTotal >= 10);
+  assert.equal(outcome.afterBatchCalls, 1, "serial batch must stop after the first GM_download not_permitted");
+  assert.equal(outcome.batchStopped, true);
+  assert.equal(outcome.afterBatchOptions, 0, "must never open extension Options for a userscript refusal");
+  assert.ok(outcome.resumeTotal >= 9, "remaining queued jobs stay ready to resume");
+  assert.equal(outcome.afterResumeCalls, 1, "resumed queue must also stop on the first GM_download not_permitted");
+  assert.equal(outcome.resumeStopped, true);
+  assert.equal(outcome.afterResumeOptions, 0, "resumed queue must never open extension Options for a userscript refusal");
+});

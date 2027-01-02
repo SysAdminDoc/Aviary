@@ -23,6 +23,7 @@ import type { VideoDownloadHeight } from "../../platform/settings.ts";
 import {
   createDownloader,
   DownloadPermissionError,
+  UserscriptDownloadPermissionError,
   queryExtensionDownload,
   requestDownloadPermissionSurface,
   type Downloader
@@ -1518,7 +1519,11 @@ async function handlePostDownload(
       completed.add(key);
     } catch (error) {
       firstError ??= error;
-      if (error instanceof DownloadPermissionError || isStalledDownloadError(error)) {
+      if (
+        error instanceof DownloadPermissionError ||
+        error instanceof UserscriptDownloadPermissionError ||
+        isStalledDownloadError(error)
+      ) {
         break;
       }
     }
@@ -1777,12 +1782,18 @@ async function performMediaDownload(
     // Aviary was turned off before the save began. It stays queued, and Resume picks it up.
     if (signal.aborted && error === signal.reason) throw error;
     const needsPermission = error instanceof DownloadPermissionError;
+    const userscriptRefusal =
+      error instanceof UserscriptDownloadPermissionError ? error.reason : undefined;
     activeQueue.mark(job.id, "failed", String((error as Error)?.message ?? error));
     ctx.diagnostics.error("Media download failed", errorDetails(error));
     void ctx.auditLog.record("media.download.failed", {
       filename,
       kind: media.kind,
-      ...(needsPermission ? { reason: "downloads-permission-missing" } : {})
+      ...(needsPermission
+        ? { reason: "downloads-permission-missing" }
+        : userscriptRefusal
+          ? { reason: userscriptRefusal === "canceled" ? "gm-download-canceled" : "gm-download-not-permitted" }
+          : {})
     });
     throw error;
   } finally {
@@ -1807,6 +1818,23 @@ function showDownloadError(
   ctx: FeatureContext
 ): void {
   const needsPermission = error instanceof DownloadPermissionError;
+  if (error instanceof UserscriptDownloadPermissionError) {
+    setButtonFeedback(button, {
+      label: ft(ctx, error.reason === "canceled" ? "Cancelled" : "Blocked"),
+      icon: "!",
+      className: "is-error"
+    });
+    button.setAttribute(
+      "aria-label",
+      ft(
+        ctx,
+        error.reason === "canceled"
+          ? "The download was cancelled in your userscript manager."
+          : "Your userscript manager blocked this download. Allow download permission in its settings and try again."
+      )
+    );
+    return;
+  }
   setButtonFeedback(button, {
     label: ft(ctx, needsPermission ? "Allow" : "Retry"),
     icon: needsPermission ? "↗" : "!",
