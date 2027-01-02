@@ -886,8 +886,8 @@ test("a yt-dlp with the known security hole gets an update message along with th
     const seen = [];
     try {
       for (const answer of [
-        { state: "completed", ytDlpVersion: "2026.06.08" },
-        { state: "completed", ytDlpVersion: "2026.06.09" },
+        { state: "completed", ytDlpVersion: "2026.10.25" },
+        { state: "completed", ytDlpVersion: "2026.10.26" },
         { state: "completed" },
         { state: "failed", error: "ERROR: no formats", ytDlpVersion: "2025.01.15" }
       ]) {
@@ -916,9 +916,9 @@ test("a yt-dlp with the known security hole gets an update message along with th
     return seen;
   }, body);
 
-  const update = (version) => `Your yt-dlp ${version} has a known security hole. Update it to 2026.06.09 or newer.`;
+  const update = (version) => `Your yt-dlp ${version} has a known security hole. Update it to 2026.10.26 or newer.`;
   assert.deepEqual(messages.slice(0, 3), [
-    `Adaptive video saved by yt-dlp. ${update("2026.06.08")}`,
+    `Adaptive video saved by yt-dlp. ${update("2026.10.25")}`,
     "Adaptive video saved by yt-dlp.",
     "Adaptive video saved by yt-dlp."
   ]);
