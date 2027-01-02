@@ -156,11 +156,21 @@ export class ProfileManager {
 
   async load(): Promise<void> {
     if (this.#loaded) return;
-    const registry = await tryRead<ProfileState>(this.#base, PROFILE_REGISTRY_KEY, EMPTY);
+    let registry = await tryRead<ProfileState>(this.#base, PROFILE_REGISTRY_KEY, EMPTY);
     const active = await tryRead<string | null>(this.#base, ACTIVE_PROFILE_KEY, null);
     this.#state = normalizeState(registry.value);
     // A database that has never opened here answers "nothing stored", which proves nothing.
-    const answered = registry.ok && active.ok && this.#base.getStatus?.().backend !== "indexeddb-fallback";
+    let answered = registry.ok && active.ok && this.#base.getStatus?.().backend !== "indexeddb-fallback";
+    const listed = (): boolean => this.#state.profiles.some((profile) => profile.id === active.value);
+    if (answered && active.value !== null && !listed()) {
+      // Another tab created and switched to a profile between the two reads. A profile is listed
+      // before anything switches to it, so the list read again has it. Falling to the default
+      // here would file this tab's saves under a profile nobody chose.
+      registry = await tryRead<ProfileState>(this.#base, PROFILE_REGISTRY_KEY, EMPTY);
+      this.#state = normalizeState(registry.value);
+      // Still missing, the pair can't be trusted: take the stored choice and leave the copy alone.
+      if (!registry.ok || !listed()) answered = false;
+    }
     if (answered) {
       if (this.#state.profiles.some((profile) => profile.id === active.value)) {
         this.#activeId = active.value!;

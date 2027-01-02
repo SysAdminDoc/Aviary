@@ -285,3 +285,43 @@ test("loading a profile does not walk the legacy keys before boot continues", as
     "the sweep must still cover every migration key"
   );
 });
+
+test("a tab that loads while another creates and switches profiles uses the new profile", async () => {
+  const { ProfileManager, ACTIVE_PROFILE_KEY, ACTIVE_PROFILE_COPY_KEY, DEFAULT_PROFILE_ID } =
+    await importSourceModule("src/platform/profile.ts");
+  const store = new Map();
+  const base = {
+    async get(key, fallback) {
+      return store.has(key) ? structuredClone(store.get(key)) : fallback;
+    },
+    async set(key, value) {
+      store.set(key, structuredClone(value));
+    },
+    async remove(key) {
+      store.delete(key);
+    }
+  };
+  const first = new ProfileManager(base);
+  const work = await first.create("Work");
+  await first.switchTo(work.id);
+
+  // Tab A has read the profile list when tab B makes "Side" and switches to it.
+  const other = new ProfileManager(base);
+  let side = null;
+  const tabA = new ProfileManager({
+    ...base,
+    async get(key, fallback) {
+      if (key === ACTIVE_PROFILE_KEY && !side) {
+        side = await other.create("Side");
+        await other.switchTo(side.id);
+      }
+      return base.get(key, fallback);
+    }
+  });
+  await tabA.load();
+  await tabA.legacyDataSettled();
+
+  assert.equal(tabA.activeId, side.id, "it follows the profile that was switched to");
+  assert.notEqual(tabA.activeId, DEFAULT_PROFILE_ID);
+  assert.equal(store.get(ACTIVE_PROFILE_COPY_KEY).id, side.id, "the recovery copy still names it");
+});
