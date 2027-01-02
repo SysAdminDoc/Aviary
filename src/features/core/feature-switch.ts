@@ -27,6 +27,8 @@ let off: SwitchedOffFeature[] = [];
 let lastKey: string | undefined;
 let wanted: boolean | undefined;
 let chain: Promise<void> = Promise.resolve();
+/** Which ask an answer belongs to, so a late one from an earlier ask can't replace a newer list. */
+let asked = 0;
 
 /**
  * Keeps a feature X has broken off until the version that fixes it, when the reader opts in.
@@ -54,6 +56,7 @@ export const featureSwitchFeature: FeatureModule = {
     off = [];
     lastKey = undefined;
     wanted = undefined;
+    asked += 1;
     removeFeatureToast(FEATURE_ID);
   }
 };
@@ -64,7 +67,11 @@ export function switchedOffFeatures(): readonly SwitchedOffFeature[] {
 }
 
 function queue(ctx: FeatureContext, waitMs: number): Promise<void> {
-  const run = chain.then(() => follow(ctx, waitMs));
+  return enqueue(ctx, () => follow(ctx, waitMs));
+}
+
+function enqueue(ctx: FeatureContext, step: () => Promise<void>): Promise<void> {
+  const run = chain.then(step);
   chain = run.catch((error: unknown) => {
     ctx.diagnostics.warn("The broken-feature list couldn't be applied", {
       error: error instanceof Error ? error.message : String(error)
@@ -95,17 +102,38 @@ async function follow(ctx: FeatureContext, waitMs: number): Promise<void> {
 }
 
 async function ask(ctx: FeatureContext, waitMs: number): Promise<FeatureSwitchAnswer | undefined> {
+  const ticket = asked += 1;
   try {
     const sent = globalThis.chrome?.runtime?.sendMessage?.({ type: FEATURE_SWITCH_MESSAGE }) as
       | Promise<FeatureSwitchAnswer | undefined>
       | undefined;
     if (!sent) return undefined;
-    return await Promise.race([
+    let waited = false;
+    const answer = await Promise.race([
       sent,
       new Promise<undefined>((resolve) => {
-        setTimeout(() => resolve(undefined), waitMs);
+        setTimeout(() => {
+          waited = true;
+          resolve(undefined);
+        }, waitMs);
       })
     ]);
+    // The day's first read fetches the list before answering, which can outlast the wait. The page
+    // has started by then, so the list still applies when it lands instead of waiting for a reload.
+    if (waited) {
+      sent.then(
+        (late) => {
+          if (!late?.ok || ticket !== asked || !wanted) return;
+          void enqueue(ctx, async () => {
+            if (ticket !== asked || !wanted) return;
+            rows = late.rows;
+            await reconcile(ctx);
+          });
+        },
+        () => undefined
+      );
+    }
+    return answer;
   } catch (error) {
     ctx.diagnostics.warn("Could not read the broken-feature list", {
       error: error instanceof Error ? error.message : String(error)

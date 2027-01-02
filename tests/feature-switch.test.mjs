@@ -110,7 +110,7 @@ test("F529: the background asks GitHub at most once a day, only with access, and
 });
 
 /** A page with the feature switch and two plain features, against a background that answers `rows`. */
-async function load({ featureSwitch = true, updateCheck = true, localOnly = false, rows, overrides = [] }) {
+async function load({ featureSwitch = true, updateCheck = true, localOnly = false, rows, overrides = [], delayMs = 0 }) {
   return page.evaluate(async (options) => {
     const { featureSwitchFeature, FeatureRegistry, setLocalOnlyPolicy, cloneSettings, DEFAULT_SETTINGS } = window.AviarySwitch;
     // Each load is a new page: the last one is torn down first.
@@ -127,6 +127,7 @@ async function load({ featureSwitch = true, updateCheck = true, localOnly = fals
     window.sent = [];
     window.chrome = { runtime: { id: "test", sendMessage: async (message) => {
       window.sent.push(message.type);
+      if (options.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
       return message.type === "AVIARY_FEATURE_SWITCH" ? { ok: true, access: true, rows: options.rows } : { ok: true };
     } } };
     window.running = new Set();
@@ -151,7 +152,7 @@ async function load({ featureSwitch = true, updateCheck = true, localOnly = fals
     };
     await registry.initAll(window.ctx);
     return { running: [...window.running], sent: window.sent };
-  }, { featureSwitch, updateCheck, localOnly, rows, overrides });
+  }, { featureSwitch, updateCheck, localOnly, rows, overrides, delayMs });
 }
 
 const BROKEN = [{ id: "media.buttons", issue: 412, fixedIn: "1.57.0" }];
@@ -179,6 +180,21 @@ test("F529: a listed feature never starts, the page says why, and Turn on anyway
 
   const newer = await load({ rows: [{ id: "media.buttons", issue: null, fixedIn: "1.56.1" }] });
   assert.deepEqual(newer.running.sort(), ["layout.declutter", "media.buttons"], "a running version that's the fixed one ignores the row");
+});
+
+test("F529: a list that answers after the start-up wait still switches the feature off on that page", async () => {
+  // The day's first read fetches from GitHub before the background answers.
+  const started = await load({ rows: BROKEN, delayMs: 1_200 });
+  assert.deepEqual(started.running.sort(), ["layout.declutter", "media.buttons"], "the page didn't wait past 800 ms");
+  const later = await page.evaluate(async () => {
+    const deadline = Date.now() + 3_000;
+    while (window.running.has("media.buttons") && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return { running: [...window.running], panel: window.AviarySwitch.switchedOffFeatures().map((row) => row.id) };
+  });
+  assert.deepEqual(later.running, ["layout.declutter"]);
+  assert.deepEqual(later.panel, ["media.buttons"]);
 });
 
 test("F529: switched off, or in Local-only mode, the list is never asked for, even with the version check on", async () => {
