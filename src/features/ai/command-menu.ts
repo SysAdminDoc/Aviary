@@ -380,7 +380,7 @@ function openMenu(
               owner: FEATURE_ID,
               tone: "error",
               ctx,
-              action: (result.cutOff || result.modelGone) && ctx.loadControlCenter
+              action: (result.cutOff || result.modelGone || result.refused) && ctx.loadControlCenter
                 ? { label: ft(ctx, "Choose a model"), onClick: (toast) => openModelSetting(ctx, toast.dismiss) }
                 : undefined
             });
@@ -700,6 +700,12 @@ function aiFailure(ctx: FeatureContext, result: AiProviderResponse): string {
   if (result.modelGone) {
     return ft(ctx, "Your provider doesn't offer {model}, or your key can't use it. Pick another model.")
       .replace("{model}", () => ctx.settings.integrations.ai.model);
+  }
+  if (result.refused) {
+    return ft(
+      ctx,
+      "The provider refused this request and may still charge for it. Rephrasing or choosing another model avoids retrying the same refusal."
+    );
   }
   if (result.cutOff) {
     return ft(ctx, "The model used up its answer limit on thinking, so nothing came back. Try again, or pick another model.");

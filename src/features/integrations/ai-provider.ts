@@ -26,6 +26,8 @@ export interface AiProviderResponse {
   cutOff?: boolean;
   /** The provider doesn't have the chosen model, and only another model fixes that. */
   modelGone?: boolean;
+  /** The provider refused the request under HTTP 200 (e.g. Anthropic stop_reason: "refusal"). */
+  refused?: boolean;
 }
 
 export interface AiProviderOptions {
@@ -206,12 +208,25 @@ async function callAnthropic(
         content?: Array<{ type?: string; text?: string }>;
         error?: { message?: string };
         stop_reason?: string;
+        stop_details?: { explanation?: string; category?: string };
       }
     };
   }, NETWORK_TIMEOUTS.ai));
   if (wasRefused(result)) return refusal("Anthropic", result);
   const payload = result.payload;
   if (payload?.error) return { ok: false, error: payload.error.message ?? "Anthropic error" };
+  if (payload?.stop_reason === "refusal") {
+    const detail =
+      boundedProviderText(payload.stop_details?.explanation) ??
+      boundedProviderText(payload.stop_details?.category);
+    return {
+      ok: false,
+      refused: true,
+      error: detail
+        ? `Anthropic refused this request (${detail}). The provider may still charge for refused requests.`
+        : "Anthropic refused this request. The provider may still charge for refused requests."
+    };
+  }
   const text = payload?.content?.filter((block) => block?.type === "text").map((block) => block.text ?? "").join("\n");
   const cutOff = payload?.stop_reason === "max_tokens" || payload?.stop_reason === "model_context_window_exceeded";
   return { ok: true, text: text ?? "", ...(cutOff ? { cutOff } : {}) };

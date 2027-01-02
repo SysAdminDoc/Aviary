@@ -116,13 +116,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F540: Handle Anthropic HTTP 200 `stop_reason: "refusal"` explicitly
-  Why: Anthropic resumed billing for pre-output refusal categories on `2026-09-24` (returning HTTP `200` with `stop_reason: "refusal"` and `stop_details`), yet `ai-provider.ts` reports it as `{ ok: true, text: "" }`, inviting the user to re-run and pay twice.
-  Evidence: `src/features/integrations/ai-provider.ts:203-217`, `src/features/ai/command-menu.ts:353-380`; Anthropic release notes (`2026-09-24`) and billing guide (`2026-06-09`).
-  Touches: `src/features/integrations/ai-provider.ts`, `src/features/ai/command-menu.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/ai-provider.test.mjs`.
-  Acceptance: A synthetic HTTP `200` Anthropic response with `stop_reason: "refusal"` returns `{ ok: false, refused: true, ... }`, renders a clear localized refusal message noting the provider may still charge for the request instead of an empty answer, and keeps `max_tokens` handling intact.
-  Complexity: S
-
 ### P2
 
 - [ ] P2 — F541: Passively observe X deletion rate-limit headers to pause Account Cleanup before hitting 429

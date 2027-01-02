@@ -286,6 +286,52 @@ test("semantic auto-index stops at the record budget and does not send later rec
   }
 });
 
+test("F540: Anthropic HTTP 200 stop_reason refusal returns ok:false refused:true while keeping max_tokens intact", async () => {
+  const { runAiPrompt } = await importSourceModule("src/features/integrations/ai-provider.ts");
+  const originalFetch = globalThis.fetch;
+  const config = {
+    enabled: true,
+    provider: "anthropic",
+    endpoint: "https://api.anthropic.com/v1/messages",
+    apiKey: "secret-key",
+    model: "claude-sonnet-4-6",
+    maxRequestBytes: 32_000,
+    dailyRequestBytes: 200_000
+  };
+  try {
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          content: [],
+          stop_reason: "refusal",
+          stop_details: { category: "cyber", explanation: "Policy refusal" }
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const refused = await runAiPrompt(config, { prompt: "explain this post" });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.refused, true);
+    assert.match(refused.error ?? "", /refused/i);
+    assert.match(refused.error ?? "", /charge/i);
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          content: [{ type: "text", text: "Partial summary" }],
+          stop_reason: "max_tokens"
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    const truncated = await runAiPrompt(config, { prompt: "summarize this post" });
+    assert.equal(truncated.ok, true);
+    assert.equal(truncated.refused, undefined);
+    assert.equal(truncated.cutOff, true);
+    assert.equal(truncated.text, "Partial summary");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 function record(tweetId, text) {
   return {
     tweetId,
