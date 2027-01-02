@@ -29,6 +29,7 @@ export type PageAgentKind =
   | "ready"
   | "config"
   | "graphql"
+  | "rate-limit"
   | "blocked"
   | "playlist"
   | "teardown";
@@ -77,6 +78,29 @@ export interface SanitizedCapturedGraphqlPayload extends CapturedGraphqlPayload 
   originalBytes?: number;
 }
 
+export type DeleteRateLimitOperation =
+  | "DeleteTweet"
+  | "DeleteRetweet"
+  | "UnfavoriteTweet"
+  | "DeleteBookmark";
+
+export const DELETE_RATE_LIMIT_OPERATIONS: ReadonlySet<string> = new Set<DeleteRateLimitOperation>([
+  "DeleteTweet",
+  "DeleteRetweet",
+  "UnfavoriteTweet",
+  "DeleteBookmark"
+]);
+
+export interface DeleteRateLimitPayload {
+  operation: DeleteRateLimitOperation;
+  status: number;
+  /** Numeric `x-rate-limit-remaining` header, or null if absent or hidden by CORS. */
+  remaining: number | null;
+  /** Numeric Unix-seconds `x-rate-limit-reset` header, or null if absent or hidden by CORS. */
+  reset: number | null;
+  at: string;
+}
+
 export interface BlockedBeaconPayload {
   url: string;
   via: "fetch" | "xhr" | "sendBeacon";
@@ -102,6 +126,7 @@ const PAGE_AGENT_KINDS = new Set<PageAgentKind>([
   "ready",
   "config",
   "graphql",
+  "rate-limit",
   "blocked",
   "playlist",
   "teardown"
@@ -205,6 +230,39 @@ export function sanitizeCapturedGraphqlPayload(
     };
   }
   return { url: route.href, operation: route.operation, status, bytes, at, body };
+}
+
+/** Validates passive delete-mutation rate-limit headers across the MAIN -> isolated boundary. */
+export function sanitizeDeleteRateLimitPayload(value: unknown): DeleteRateLimitPayload | null {
+  if (!isRecord(value)) return null;
+  const operation = typeof value.operation === "string" ? value.operation : "";
+  if (!DELETE_RATE_LIMIT_OPERATIONS.has(operation)) return null;
+  const status = value.status;
+  if (typeof status !== "number" || !Number.isSafeInteger(status) || status < 100 || status > 599) {
+    return null;
+  }
+  const remaining = value.remaining;
+  if (
+    remaining !== null &&
+    (typeof remaining !== "number" || !Number.isSafeInteger(remaining) || remaining < 0 || remaining > 1_000_000)
+  ) {
+    return null;
+  }
+  const reset = value.reset;
+  if (reset !== null && (typeof reset !== "number" || !Number.isSafeInteger(reset) || reset <= 0)) {
+    return null;
+  }
+  const at = typeof value.at === "string" ? value.at : "";
+  if (at.length === 0 || at.length > 80 || !Number.isFinite(Date.parse(at))) {
+    return null;
+  }
+  return {
+    operation: operation as DeleteRateLimitOperation,
+    status,
+    remaining,
+    reset,
+    at
+  };
 }
 
 /**
@@ -717,6 +775,7 @@ export function installPageAgent(
           return;
         }
         armXhrGraphqlCapture(this, url, config);
+        armXhrDeleteRateLimitCapture(this, url);
       } catch {
         // fall through to the original
       }
@@ -867,6 +926,21 @@ function makePatchedFetch(
 
     const response = await originalFetch(input, init);
 
+    const deleteOp = deleteRateLimitOperation(url);
+    if (deleteOp) {
+      try {
+        emit("rate-limit", {
+          operation: deleteOp,
+          status: response.status,
+          remaining: parseNumericHeader(response.headers.get("x-rate-limit-remaining")),
+          reset: parseNumericHeader(response.headers.get("x-rate-limit-reset")),
+          at: now()
+        });
+      } catch {
+        // Passive header observation must never interfere with X's mutation response.
+      }
+    }
+
     if (config.forceVideoQuality && isPlaylistUrl(url) && response.ok) {
       try {
         const cloned = response.clone();
@@ -964,6 +1038,61 @@ function armXhrGraphqlCapture(
     }
   };
 
+  (addEventListener as (
+    type: string,
+    listener: () => void,
+    options?: { once: boolean }
+  ) => void).call(xhr, "loadend", capture, { once: true });
+}
+
+function parseNumericHeader(raw: string | null | undefined): number | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^\d{1,15}$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+function deleteRateLimitOperation(url: string): DeleteRateLimitOperation | null {
+  if (
+    !url.includes("DeleteTweet") &&
+    !url.includes("DeleteRetweet") &&
+    !url.includes("UnfavoriteTweet") &&
+    !url.includes("DeleteBookmark")
+  ) {
+    return null;
+  }
+  const route = parseGraphqlRoute(url);
+  if (!route || !DELETE_RATE_LIMIT_OPERATIONS.has(route.operation)) return null;
+  return route.operation as DeleteRateLimitOperation;
+}
+
+function armXhrDeleteRateLimitCapture(xhr: Record<string, unknown>, url: string): void {
+  const operation = deleteRateLimitOperation(url);
+  if (!operation) return;
+  const addEventListener = xhr.addEventListener;
+  if (typeof addEventListener !== "function") return;
+  const capture = (): void => {
+    try {
+      const numericStatus = Number(xhr.status);
+      const status = Number.isSafeInteger(numericStatus) && numericStatus >= 100 && numericStatus <= 599
+        ? numericStatus
+        : 0;
+      if (status === 0) return;
+      const getHeader = xhr.getResponseHeader;
+      const read = (name: string): string | null =>
+        typeof getHeader === "function" ? (getHeader.call(xhr, name) as string | null) : null;
+      emit("rate-limit", {
+        operation,
+        status,
+        remaining: parseNumericHeader(read("x-rate-limit-remaining")),
+        reset: parseNumericHeader(read("x-rate-limit-reset")),
+        at: now()
+      });
+    } catch {
+      // Passive header observation must never interfere with X's mutation response.
+    }
+  };
   (addEventListener as (
     type: string,
     listener: () => void,

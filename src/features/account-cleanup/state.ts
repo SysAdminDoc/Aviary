@@ -1,3 +1,5 @@
+import { DELETE_RATE_LIMIT_OPERATIONS, type DeleteRateLimitPayload } from "../../page/page-agent.ts";
+
 export const ACCOUNT_CLEANUP_KEY = "aviary.accountCleanup.v1";
 export const ACCOUNT_CLEANUP_TAB_TOKEN_KEY = "aviary.accountCleanup.tabToken.v1";
 /** The posts each account's cleanups deleted, which Check again looks for (see recheck.ts). */
@@ -122,6 +124,10 @@ export const ACCOUNT_CLEANUP_TIMING = {
   likeRateWindowActionLimit: 500,
   likeRateWindowMs: 15 * 60_000,
   rateWindowGraceMs: 5_000,
+  /** Pause before 429 when a delete mutation's `x-rate-limit-remaining` drops to this or below. */
+  deleteRateLimitThreshold: 2,
+  /** Upper bound on a header-driven rate-limit wait (20 minutes) to guard against skewed clocks. */
+  deleteRateLimitMaxWaitMs: 20 * 60_000,
   recoveryFailureThreshold: 2,
   maxPageRecoveryAttempts: 5,
   recoveryPauseBaseMs: 30_000,
@@ -137,6 +143,40 @@ export const ACCOUNT_CLEANUP_TIMING = {
   leaseMs: 30_000,
   leaseRenewMs: 10_000
 } as const;
+
+/**
+ * Computes how long to wait from passively observed `x-rate-limit-remaining` / `x-rate-limit-reset`
+ * headers on a delete mutation, or returns `null` if no pause is needed or the values are invalid.
+ *
+ * Rejects peripheral operations, missing/non-finite headers, past timestamps, and millisecond-skewed
+ * reset values (`>= 1e11`), and clamps any future wait to 20 minutes.
+ */
+export function computeDeleteRateLimitWaitMs(
+  payload: Pick<DeleteRateLimitPayload, "operation" | "remaining" | "reset">,
+  nowMs: number
+): number | null {
+  if (!DELETE_RATE_LIMIT_OPERATIONS.has(payload.operation)) return null;
+  const { remaining, reset } = payload;
+  if (
+    typeof remaining !== "number" ||
+    !Number.isFinite(remaining) ||
+    remaining < 0 ||
+    remaining > ACCOUNT_CLEANUP_TIMING.deleteRateLimitThreshold
+  ) {
+    return null;
+  }
+  // X sends `x-rate-limit-reset` in Unix seconds (~1.7e9). Values >= 1e11 are ms-skewed or invalid.
+  if (typeof reset !== "number" || !Number.isFinite(reset) || reset <= 0 || reset >= 1e11) {
+    return null;
+  }
+  const resetMs = reset * 1_000;
+  const rawWaitMs = resetMs - nowMs;
+  if (!Number.isFinite(rawWaitMs) || rawWaitMs <= 0) return null;
+  return Math.min(
+    rawWaitMs + ACCOUNT_CLEANUP_TIMING.rateWindowGraceMs,
+    ACCOUNT_CLEANUP_TIMING.deleteRateLimitMaxWaitMs
+  );
+}
 
 export interface AccountCleanupKeepRules {
   /** Only act on items older than this many days. 0 disables the date cutoff. */

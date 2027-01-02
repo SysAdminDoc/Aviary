@@ -118,13 +118,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P2
 
-- [ ] P2 — F541: Passively observe X deletion rate-limit headers to pause Account Cleanup before hitting 429
-  Why: Account Cleanup paces only Likes via a hard-coded 500/15-min counter and reacts to Posts/Replies/Reposts/Bookmarks limits only after X returns errors or Cloudflare 1015, whereas Cyd (`v1.2.5`, PR `#734`) reads `x-rate-limit-remaining` and `x-rate-limit-reset` on delete mutations to pause beforehand.
-  Evidence: `lockdown-systems/cyd` PR `#734` (`2026-10-18`, released in `v1.2.5`, `2026-12-21`); `src/page/page-agent.ts` (0 rate-limit header readers), `src/features/account-cleanup/runner.ts`.
-  Touches: `src/page/page-agent.ts` (forward numeric `x-rate-limit-remaining`/`x-rate-limit-reset` only for `DeleteTweet`, `DeleteRetweet`, `UnfavoriteTweet`, `DeleteBookmark`), `src/platform/page-bridge.ts`, `src/features/account-cleanup/runner.ts`, `src/features/account-cleanup/state.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/account-cleanup*.test.mjs`.
-  Acceptance: When a synthetic delete-mutation HTTP `200` response reports `x-rate-limit-remaining <= 2` and a future `x-rate-limit-reset`, cleanup clamps the wait (max 20 min, ignoring past/non-finite/ms-skewed values), pauses until reset while showing remaining wait, cancels immediately on Stop/Abort, records header-observed vs. hidden state in diagnostics while preserving the existing 500/15-min Likes fallback when headers are absent, and never pauses on peripheral GraphQL operations. Live check owed: confirm whether `api.x.com` exposes those headers via CORS on X's rebuilt client.
-  Complexity: M
-
 ### P3
 
 - [ ] P3 — F547: Add on-device "Explain" via Chrome's stable Prompt API (`LanguageModel`), gated on `F521`'s live `Permissions-Policy` check

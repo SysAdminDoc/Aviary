@@ -4,6 +4,8 @@ import {
   installPageAgent,
   isPageAgentEnvelope,
   sanitizeCapturedGraphqlPayload,
+  sanitizeDeleteRateLimitPayload,
+  type DeleteRateLimitPayload,
   type PageAgentConfig,
   type PageAgentEnvelope,
   type PageAgentKind,
@@ -58,6 +60,7 @@ export type PageScopeReason =
 export type PageEventHandler = (payload: unknown) => void;
 export type PageMediaMetadataHandler = (payload: CapturedMediaMetadata) => void;
 export type PageMutedAccountsHandler = (rows: readonly MutedAccountRow[]) => void;
+export type PageDeleteRateLimitHandler = (payload: DeleteRateLimitPayload) => void;
 
 /**
  * The early page agent can observe a response before feature initialization finishes. Keep only
@@ -132,6 +135,9 @@ export interface PageBridge {
   /** Called as soon as a response changes how any post was placed. Says nothing about which. */
   onAdMarks(handler: () => void): void;
   offAdMarks(handler: () => void): void;
+  /** Passively observed rate-limit headers from X delete mutations. */
+  onDeleteRateLimit(handler: PageDeleteRateLimitHandler): void;
+  offDeleteRateLimit(handler: PageDeleteRateLimitHandler): void;
   destroy(): void;
 }
 
@@ -259,6 +265,7 @@ export function createPageBridge(options: {
   let adMarksWanted = false;
   const adMarks = new Map<string, { ad: boolean; ordinary: boolean }>();
   const adMarkHandlers = new Set<() => void>();
+  const deleteRateLimitHandlers = new Set<PageDeleteRateLimitHandler>();
 
   function noteAdMarks(payloads: readonly unknown[]): void {
     let changed = false;
@@ -589,6 +596,22 @@ export function createPageBridge(options: {
         noteAdMarks([sanitized]);
       }
       noteMutedAccounts(sanitized);
+    } else if (envelope.kind === "rate-limit") {
+      const sanitized = sanitizeDeleteRateLimitPayload(payload);
+      if (!sanitized) {
+        rejectMessage("invalid rate-limit payload");
+        return;
+      }
+      payload = sanitized;
+      for (const handler of deleteRateLimitHandlers) {
+        try {
+          handler(sanitized);
+        } catch (error) {
+          options.diagnostics.error("Page bridge rate-limit handler failed", {
+            message: error instanceof Error ? error.message : String(error)
+          });
+        }
+      }
     }
     for (const handler of handlers.get(envelope.kind) ?? []) {
       deliver(envelope.kind, handler, payload);
@@ -787,6 +810,12 @@ export function createPageBridge(options: {
     offAdMarks(handler) {
       adMarkHandlers.delete(handler);
     },
+    onDeleteRateLimit(handler) {
+      deleteRateLimitHandlers.add(handler);
+    },
+    offDeleteRateLimit(handler) {
+      deleteRateLimitHandlers.delete(handler);
+    },
     destroy() {
       if (handshakeTimer) {
         clearTimeout(handshakeTimer);
@@ -815,6 +844,7 @@ export function createPageBridge(options: {
       heldMutedAccountPages.length = 0;
       adMarkHandlers.clear();
       adMarks.clear();
+      deleteRateLimitHandlers.clear();
       clearMediaMetadataReplay();
       earlyResponses = undefined;
       status = "unavailable";

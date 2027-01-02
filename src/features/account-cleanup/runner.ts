@@ -12,6 +12,7 @@ import {
   cleanupCopy,
   clearAccountCleanupTransientState,
   compileAccountCleanupTextPattern,
+  computeDeleteRateLimitWaitMs,
   createAccountCleanupRun,
   createAccountCleanupToken,
   formatAccountCleanupCopy,
@@ -50,6 +51,10 @@ import {
   type AccountCleanupActionOutcome,
   type AccountCleanupTarget
 } from "./dom.ts";
+import {
+  DELETE_RATE_LIMIT_OPERATIONS,
+  type DeleteRateLimitPayload
+} from "../../page/page-agent.ts";
 import { BookmarkStore, CLEANUP_COPY_TAG, type CleanupCopyResult } from "../library/bookmarks.ts";
 import { recordConfirmedDeletions } from "./recheck.ts";
 
@@ -93,6 +98,15 @@ export interface AccountCleanupRunnerDependencies {
   recordDeletion: (account: string, id: string) => Promise<void>;
 }
 
+export type DeleteRateLimitHeaderState = "unknown" | "observed" | "hidden";
+
+export interface DeleteRateLimitDiagnostic {
+  state: Exclude<DeleteRateLimitHeaderState, "unknown">;
+  operation: string;
+  remaining: number | null;
+  reset: number | null;
+}
+
 interface AccountCleanupRunnerOptions {
   storage: StorageGateway;
   documentObject?: Document;
@@ -105,6 +119,8 @@ interface AccountCleanupRunnerOptions {
   onEvent?: (event: AccountCleanupRunnerEvent) => void;
   /** A deleted post couldn't be put on Check again's record. The run carries on. */
   onRecordError?: (error: unknown) => void;
+  /** Reports whether X exposed or hid delete-mutation rate-limit headers. */
+  onRateLimitHeaderState?: (diagnostic: DeleteRateLimitDiagnostic) => void;
 }
 
 interface StoreStartResult extends AccountCleanupCommandResult {
@@ -319,12 +335,15 @@ export class AccountCleanupRunner {
   readonly #dependencies: AccountCleanupRunnerDependencies;
   readonly #onEvent: (event: AccountCleanupRunnerEvent) => void;
   readonly #onRecordError: (error: unknown) => void;
+  readonly #onRateLimitHeaderState: (diagnostic: DeleteRateLimitDiagnostic) => void;
   #abortController: AbortController | null = null;
   #renewTimer: ReturnType<typeof setInterval> | null = null;
   #runningPromise: Promise<void> | null = null;
   #launching = false;
   #ownerId: string | null = null;
   #runId: string | null = null;
+  #rateLimitHeaderState: DeleteRateLimitHeaderState = "unknown";
+  #pendingHeaderLimit: { operation: string; resetAtMs: number; waitMs: number } | null = null;
 
   constructor(options: AccountCleanupRunnerOptions) {
     this.#clock = options.clock ?? Date.now;
@@ -363,6 +382,39 @@ export class AccountCleanupRunner {
     };
     this.#onEvent = options.onEvent ?? (() => undefined);
     this.#onRecordError = options.onRecordError ?? (() => undefined);
+    this.#onRateLimitHeaderState = options.onRateLimitHeaderState ?? (() => undefined);
+  }
+
+  get rateLimitHeaderState(): DeleteRateLimitHeaderState {
+    return this.#rateLimitHeaderState;
+  }
+
+  /**
+   * Records passively observed rate-limit headers from an X delete mutation. Peripheral GraphQL
+   * operations are ignored; hidden/missing headers are noted for diagnostics without disturbing
+   * the existing 500/15-min Likes fallback.
+   */
+  observeDeleteRateLimit(payload: DeleteRateLimitPayload): void {
+    if (!DELETE_RATE_LIMIT_OPERATIONS.has(payload.operation)) return;
+    const hasHeaders = payload.remaining !== null && payload.reset !== null;
+    const nextState: Exclude<DeleteRateLimitHeaderState, "unknown"> = hasHeaders ? "observed" : "hidden";
+    if (this.#rateLimitHeaderState !== nextState) {
+      this.#rateLimitHeaderState = nextState;
+      this.#onRateLimitHeaderState({
+        state: nextState,
+        operation: payload.operation,
+        remaining: payload.remaining,
+        reset: payload.reset
+      });
+    }
+    if (!hasHeaders) return;
+    const nowMs = this.#clock();
+    const waitMs = computeDeleteRateLimitWaitMs(payload, nowMs);
+    if (waitMs === null) return;
+    const resetAtMs = nowMs + waitMs;
+    if (!this.#pendingHeaderLimit || resetAtMs > this.#pendingHeaderLimit.resetAtMs) {
+      this.#pendingHeaderLimit = { operation: payload.operation, resetAtMs, waitMs };
+    }
   }
 
   /**
@@ -446,6 +498,7 @@ export class AccountCleanupRunner {
   }
 
   async stop(): Promise<AccountCleanupCommandResult> {
+    this.#pendingHeaderLimit = null;
     this.#abortController?.abort();
     this.#stopRenewal();
     const current = await this.#store.load();
@@ -473,6 +526,7 @@ export class AccountCleanupRunner {
   }
 
   teardown(): void {
+    this.#pendingHeaderLimit = null;
     this.#abortController?.abort();
     this.#abortController = null;
     this.#stopRenewal();
@@ -1003,6 +1057,7 @@ export class AccountCleanupRunner {
       }
 
       if (run.archiveIndex < run.archiveIds.length) {
+        await this.#waitForHeaderRateLimit(run, signal);
         if (actedSuccessfully && run.stats.posts.completed > 0 && run.stats.posts.completed % pacing.batchSize === 0) {
           run.phase = "batch_pause";
           await this.#save(run);
@@ -1170,6 +1225,7 @@ export class AccountCleanupRunner {
       if (category === "likes" && await this.#waitForLikeRateWindow(run, signal)) {
         return "navigating";
       }
+      await this.#waitForHeaderRateLimit(run, signal);
 
       const delay = randomBetween(pacing.minDelayMs, pacing.maxDelayMs, this.#random);
       run.phase = "waiting";
@@ -1442,6 +1498,30 @@ export class AccountCleanupRunner {
     this.#emit("navigation", run, cleanupCopy("Reloading Likes for the next X rate window."));
     this.#stopRenewal();
     this.#location.assign(new URL(this.#location.pathname, this.#navigationOrigin()).href);
+    return true;
+  }
+
+  async #waitForHeaderRateLimit(run: AccountCleanupRun, signal: AbortSignal): Promise<boolean> {
+    const pending = this.#pendingHeaderLimit;
+    if (!pending) return false;
+    const remainingMs = Math.min(
+      pending.resetAtMs - this.#clock(),
+      ACCOUNT_CLEANUP_TIMING.deleteRateLimitMaxWaitMs
+    );
+    if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+      this.#pendingHeaderLimit = null;
+      return false;
+    }
+    run.phase = "rate_limit_wait";
+    run.reason = pending.operation;
+    await this.#save(run);
+    this.#emit("status", run, deleteRateLimitWindowCopy(remainingMs));
+    await this.#dependencies.sleep(remainingMs, signal);
+    this.#pendingHeaderLimit = null;
+    await this.#waitWhileOffline(run, signal);
+    run.phase = "scanning";
+    await this.#save(run);
+    throwIfAborted(signal);
     return true;
   }
 
@@ -1721,6 +1801,23 @@ function likeWindowCopy(milliseconds: number): AccountCleanupCopy {
     ? cleanupCopy("X's 500-action Like limit was reached. Waiting 1 minute for the next window. Deletion continues automatically.")
     : cleanupCopy(
       "X's 500-action Like limit was reached. Waiting {minutes} minutes for the next window. Deletion continues automatically.",
+      { minutes }
+    );
+}
+
+function deleteRateLimitWindowCopy(milliseconds: number): AccountCleanupCopy {
+  const seconds = Math.max(1, Math.ceil(milliseconds / 1_000));
+  if (seconds < 60) {
+    return cleanupCopy(
+      "X's deletion rate limit is nearly reached. Waiting {seconds} seconds for the next window. Deletion continues automatically.",
+      { seconds }
+    );
+  }
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1
+    ? cleanupCopy("X's deletion rate limit is nearly reached. Waiting 1 minute for the next window. Deletion continues automatically.")
+    : cleanupCopy(
+      "X's deletion rate limit is nearly reached. Waiting {minutes} minutes for the next window. Deletion continues automatically.",
       { minutes }
     );
 }

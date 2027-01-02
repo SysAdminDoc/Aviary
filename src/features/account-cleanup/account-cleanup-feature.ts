@@ -1,3 +1,4 @@
+import type { DeleteRateLimitPayload } from "../../page/page-agent.ts";
 import type { FeatureContext, FeatureModule, FeatureStatus } from "../registry.ts";
 import { AccountCleanupRunner, archiveCleanupTarget, type AccountCleanupRunnerEvent } from "./runner.ts";
 import { waitForAccountCleanupValue } from "./dom.ts";
@@ -49,6 +50,7 @@ class AccountCleanupController {
   #deletedCheck: DeletedPostsCheck | null = null;
   #checking = false;
   #checkAbort: AbortController | null = null;
+  readonly #onDeleteRateLimit: (payload: DeleteRateLimitPayload) => void;
 
   constructor(ctx: FeatureContext) {
     this.#ctx = ctx;
@@ -63,8 +65,17 @@ class AccountCleanupController {
       onRecordError: (error) =>
         ctx.diagnostics.warn("A deleted post couldn't be added to the record Check again reads", {
           error: error instanceof Error ? error.message : String(error)
+        }),
+      onRateLimitHeaderState: (diagnostic) =>
+        ctx.diagnostics.info("Account cleanup delete rate-limit header visibility", {
+          state: diagnostic.state,
+          operation: diagnostic.operation,
+          ...(diagnostic.remaining !== null ? { remaining: diagnostic.remaining } : {}),
+          ...(diagnostic.reset !== null ? { reset: diagnostic.reset } : {})
         })
     });
+    this.#onDeleteRateLimit = (payload) => this.#runner.observeDeleteRateLimit(payload);
+    ctx.pageBridge?.onDeleteRateLimit(this.#onDeleteRateLimit);
   }
 
   async init(): Promise<void> {
@@ -174,6 +185,7 @@ class AccountCleanupController {
   }
 
   destroy(): void {
+    this.#ctx.pageBridge?.offDeleteRateLimit(this.#onDeleteRateLimit);
     this.#checkAbort?.abort();
     this.#runner.teardown();
   }
