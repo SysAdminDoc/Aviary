@@ -489,10 +489,11 @@ test("a payload whose capture job is still opening when capture is switched off 
     const open = store.open.bind(store);
     const append = store.append.bind(store);
     let release = () => {};
-    let opening = false;
+    // An object, so the wait loop below reads the flag the async open sets.
+    const seen = { opening: false };
     let appended = 0;
     store.open = async (...args) => {
-      opening = true;
+      seen.opening = true;
       await new Promise((resolve) => { release = resolve; });
       return open(...args);
     };
@@ -509,7 +510,7 @@ test("a payload whose capture job is still opening when capture is switched off 
       at: new Date().toISOString(),
       body
     });
-    for (let tries = 0; tries < 100 && !opening; tries += 1) await window.settle(20);
+    for (let tries = 0; tries < 100 && !seen.opening; tries += 1) await window.settle(20);
     ctx.settings.export.preserveRawPayloads = false;
     Aviary.networkCaptureFeature.apply(ctx);
     release();
@@ -519,7 +520,7 @@ test("a payload whose capture job is still opening when capture is switched off 
     const kept = ctx.audit.filter((entry) => entry.action === "capture.payload").length;
     await Aviary.networkCaptureFeature.destroy(ctx);
     await Aviary.exportFeature.destroy(ctx);
-    return { opening, appended, kept };
+    return { opening: seen.opening, appended, kept };
   });
   assert.deepEqual(result, { opening: true, appended: 0, kept: 0 });
 });
