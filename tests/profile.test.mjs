@@ -325,3 +325,30 @@ test("a tab that loads while another creates and switches profiles uses the new 
   assert.notEqual(tabA.activeId, DEFAULT_PROFILE_ID);
   assert.equal(store.get(ACTIVE_PROFILE_COPY_KEY).id, side.id, "the recovery copy still names it");
 });
+
+test("a stored choice naming a profile that's gone falls back to the default, never a ghost profile", async () => {
+  const { ProfileManager, ACTIVE_PROFILE_KEY, DEFAULT_PROFILE_ID } = await importSourceModule("src/platform/profile.ts");
+  const store = new Map();
+  const base = {
+    async get(key, fallback) {
+      return store.has(key) ? structuredClone(store.get(key)) : fallback;
+    },
+    async set(key, value) {
+      store.set(key, structuredClone(value));
+    },
+    async remove(key) {
+      store.delete(key);
+    }
+  };
+  const first = new ProfileManager(base);
+  await first.load();
+  // A restored profile list that doesn't have the profile this install last used.
+  store.set(ACTIVE_PROFILE_KEY, "profile-that-was-deleted");
+
+  const tab = new ProfileManager(base);
+  await tab.load();
+  await tab.legacyDataSettled();
+  assert.equal(tab.activeId, DEFAULT_PROFILE_ID);
+  assert.equal(tab.activeKnown, true);
+  assert.ok(!tab.status().profiles.some((profile) => profile.id === "profile-that-was-deleted"), "no made-up profile joins the list");
+});

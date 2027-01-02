@@ -157,19 +157,22 @@ export class ProfileManager {
   async load(): Promise<void> {
     if (this.#loaded) return;
     let registry = await tryRead<ProfileState>(this.#base, PROFILE_REGISTRY_KEY, EMPTY);
-    const active = await tryRead<string | null>(this.#base, ACTIVE_PROFILE_KEY, null);
+    let active = await tryRead<string | null>(this.#base, ACTIVE_PROFILE_KEY, null);
     this.#state = normalizeState(registry.value);
     // A database that has never opened here answers "nothing stored", which proves nothing.
     let answered = registry.ok && active.ok && this.#base.getStatus?.().backend !== "indexeddb-fallback";
     const listed = (): boolean => this.#state.profiles.some((profile) => profile.id === active.value);
     if (answered && active.value !== null && !listed()) {
       // Another tab created and switched to a profile between the two reads. A profile is listed
-      // before anything switches to it, so the list read again has it. Falling to the default
-      // here would file this tab's saves under a profile nobody chose.
+      // before anything switches to it, so the choice read again, then the list, agree. Falling to
+      // the default here would file this tab's saves under a profile nobody chose.
+      active = await tryRead<string | null>(this.#base, ACTIVE_PROFILE_KEY, null);
       registry = await tryRead<ProfileState>(this.#base, PROFILE_REGISTRY_KEY, EMPTY);
       this.#state = normalizeState(registry.value);
-      // Still missing, the pair can't be trusted: take the stored choice and leave the copy alone.
-      if (!registry.ok || !listed()) answered = false;
+      // A read that fails now can't be trusted: take the stored choice and leave the copy alone.
+      // A pair that reads fine and still disagrees names a profile that's gone (deleted, or left
+      // out of a restored list), and the default profile takes over, as it always has.
+      if (!registry.ok || !active.ok) answered = false;
     }
     if (answered) {
       if (this.#state.profiles.some((profile) => profile.id === active.value)) {
