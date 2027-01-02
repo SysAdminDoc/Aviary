@@ -354,8 +354,10 @@ export class BookmarkStore {
       const name = names.get(entry.folderId);
       return name !== undefined && name !== entry.folder ? name : null;
     };
-    // Most lists change nothing, and then nothing is written.
-    if (!this.#state.entries.some((entry) => renamed(entry) !== null)) return 0;
+    // Most lists change nothing, and then nothing is written. Asked of what's stored, not this tab's
+    // copy: another tab may have mirrored the folder's posts since this one loaded.
+    const stored = readState(await readStored<BookmarksState>(this.#storage, BOOKMARKS_KEY, emptyState()));
+    if (!stored.entries.some((entry) => renamed(entry) !== null)) return 0;
     const now = new Date().toISOString();
     let named = 0;
     await this.#mutate((entries) => {

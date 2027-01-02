@@ -307,6 +307,19 @@ test("posts from an X bookmark folder get its name, and a folder the user typed 
     assert.equal("folderAccount" in store.get(named.id), false);
     await store.mirror(posts.map((post) => ({ ...post, folderId, folderAccount: "fixture_wren" })));
     assert.equal(store.get(named.id).folder, "Tide pools");
+
+    // One tab mirrors a folder's posts before any tab has read the folder list. Another tab, opened
+    // before those posts arrived, reads the list, and the posts get their name all the same.
+    const shared = memoryStorage();
+    const listTab = new module.BookmarkStore(shared);
+    await listTab.load();
+    const timelineTab = new module.BookmarkStore(shared);
+    await timelineTab.mirror(posts.map((post) => ({ ...post, folderId, folderAccount: "fixture_wren" })));
+    assert.equal(timelineTab.findByTweetId("1900000000000000201").folder, null);
+    assert.equal(await listTab.nameXFolders("fixture_wren", folders), 2);
+    const reopened = new module.BookmarkStore(shared);
+    await reopened.load();
+    assert.equal(reopened.findByTweetId("1900000000000000201").folder, "Field notes");
   } finally {
     await cleanup();
   }
