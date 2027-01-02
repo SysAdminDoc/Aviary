@@ -280,9 +280,17 @@ export async function createLibraryBackup(
   // lived only in the active profile's scope would restore into an install that had never heard
   // of the other profiles it carries.
   if (profiles.length > 0) {
+    let roster: { read: boolean; value: unknown } = { read: false, value: undefined };
     for (const definition of selectedGlobalDefinitions(options.selectedKeys)) {
       const current = await readForBackup(storage, definition.key);
+      if (definition.key === PROFILE_REGISTRY_KEY) roster = { read: true, value: current };
       collections.push(makeCollection(definition.key, current, includeCredentials, null));
+    }
+    // The caller's list is what its tab loaded, and another tab may have made a profile since.
+    // A restore brings back the stored list, so every profile on it needs its own collections.
+    const stored = storedRosterProfiles(roster.read ? roster.value : await readForBackup(storage, PROFILE_REGISTRY_KEY));
+    for (const entry of stored) {
+      if (!profiles.some((profile) => profile.id === entry.id)) profiles.push(entry);
     }
   }
 
@@ -1177,6 +1185,16 @@ function nonEmptyString(value: unknown, what: string): string {
     throw new LibraryBackupError(`${what} must be a non-empty string.`);
   }
   return value;
+}
+
+/** The id and label of each profile on a stored roster, skipping anything that isn't one. */
+function storedRosterProfiles(value: unknown): LibraryBackupProfile[] {
+  const entries = (value as { profiles?: unknown } | null | undefined)?.profiles;
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap((entry: unknown) => {
+    const { id, label } = (entry ?? {}) as { id?: unknown; label?: unknown };
+    return typeof id === "string" && id.length > 0 ? [{ id, label: typeof label === "string" ? label : id }] : [];
+  });
 }
 
 function normalizeProfile(profile: LibraryBackupProfile | null | undefined): LibraryBackupProfile | null {

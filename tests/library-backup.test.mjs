@@ -722,6 +722,34 @@ test("a backup with no signing identity does not delete the one already saved", 
   );
 });
 
+test("a backup from a tab that missed a new profile still carries that profile's library", async () => {
+  const { createLibraryBackup, restoreLibraryBackup } =
+    await importSourceModule("src/features/core/library-backup.ts");
+  const { ACTIVE_PROFILE_KEY, PROFILE_REGISTRY_KEY } = await importSourceModule("src/platform/profile.ts");
+  const BOOKMARKS_KEY = "aviary.library.bookmarks.v1";
+  const entry = (id) => ({ id: `b-${id}`, tweetId: id, handle: "alice", text: `post ${id}`, url: `https://x.com/alice/status/${id}` });
+  const source = storageFrom(new Map([
+    // Another tab made "Two" and saved a bookmark there after this tab loaded its list.
+    [PROFILE_REGISTRY_KEY, { profiles: [{ id: "p1", label: "One", kind: "offline" }, { id: "p2", label: "Two", kind: "offline" }] }],
+    [ACTIVE_PROFILE_KEY, "p1"],
+    ["aviary.profile.p1.library.bookmarks.v1", { version: 1, entries: [entry("1001")] }],
+    ["aviary.profile.p2.library.bookmarks.v1", { version: 1, entries: [entry("2002")] }]
+  ]));
+  const { envelope, artifact } = await createLibraryBackup(source, {
+    profiles: [{ id: "p1", label: "One" }],
+    activeProfileId: "p1",
+    selectedKeys: [PROFILE_REGISTRY_KEY, ACTIVE_PROFILE_KEY, BOOKMARKS_KEY],
+    createdAt: "2026-09-05T00:00:00.000Z"
+  });
+  assert.deepEqual(envelope.profiles.map((profile) => profile.id), ["p1", "p2"]);
+
+  const target = storageFrom(new Map());
+  const result = await restoreLibraryBackup(target, new TextDecoder().decode(artifact.data), {});
+  assert.equal(result.applied, true, result.errors.join("; "));
+  const restored = target.store.get("aviary.profile.p2.library.bookmarks.v1");
+  assert.deepEqual(restored?.entries?.map((bookmark) => bookmark.tweetId), ["2002"], "the second profile's bookmark came back");
+});
+
 /** The roster the preview names has to be covered by the checksum that proves the file intact. */
 test("tampering with the profile list invalidates the backup checksum", async () => {
   const { createLibraryBackup, parseLibraryBackup } =
