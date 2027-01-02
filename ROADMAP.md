@@ -120,13 +120,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F548: Package filtered Library or bookmark-folder captured media into a single local ZIP
-  Why: Saving dozens of bookmarked images today triggers dozens of individual browser downloads, whereas Dewey (`$90/yr`) and Greasy Fork `#529453` (`13,532` installs) package multi-media saves into one ZIP, and Aviary already ships a zero-dependency ZIP writer (`src/features/export/zip-store.ts`) and asset packager (`src/features/export/assets.ts`).
-  Evidence: `getdewey.co/pricing` (`$90/yr`), Greasy Fork `#529453` (`2027-01-01`, "ZIP packaging"), `EltonChou/TwitterMediaHarvest#137`, `r/DataHoarder 1yctn9o` (`2026-12-04`); `src/features/library/query-model.ts:509, 526-527`, `src/features/export/assets.ts:160-181`, `src/features/export/zip-store.ts`.
-  Touches: new `src/features/media/zip-batch.ts`, `src/features/export/assets.ts`, `src/features/core/control-center.ts`, `src/ui/control-center/sections/library.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/library-media-zip.test.mjs`.
-  Acceptance: Joins bookmark records to captured export records by `tweetId` (preserving `folderAccount`), reuses `prepareExportPackage()` and Aviary's existing CORS-safe extension/userscript media-byte fetch path (explicitly disabled with an explanation in Local-only/offline mode or when media-host grant is absent), enforces a concrete ZIP byte ceiling, bounded concurrency (2–3), and `AbortSignal` cancel/navigation teardown, writes one deterministic ZIP via `zip-store.ts`, and records any failed/expired (`403`/`404`) URLs in an archive manifest.
-  Complexity: L
-
 - [ ] P3 — F550: Add schema-constrained bulk bookmark auto-tagging (on-device `LanguageModel` or BYOK)
   Why: Keyword-guided bulk auto-tagging is Dewey's headline `$90/yr` feature, and Chrome's `LanguageModel` supports JSON-Schema `responseConstraint`, allowing zero-key local auto-tagging (or budgeted BYOK tagging with explicit disclosure) against user-supplied tags.
   Evidence: `getdewey.co/pricing`, `karakeep.app`, `developer.chrome.com/docs/ai/prompt-api` (`responseConstraint`); `src/features/library/bookmarks.ts:219-236, 756`, `src/features/integrations/ai-provider.ts`.

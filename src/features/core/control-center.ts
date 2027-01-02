@@ -118,6 +118,11 @@ import {
   runMediaBatch,
   suspendMediaBatch
 } from "../media/batch-downloader.ts";
+import {
+  LIBRARY_MEDIA_ZIP_MAX_BYTES,
+  joinBookmarkMediaRecords,
+  packageLibraryMediaZip
+} from "../media/zip-batch.ts";
 import { LocalSearchIndex } from "../library/local-search.ts";
 import { buildMarkdownReport } from "../library/reports.ts";
 import { captureSnapshotFromDom, getSnapshotStore } from "../library/snapshots-feature.ts";
@@ -951,6 +956,38 @@ export const controlCenterFeature: FeatureModule = {
           opened: result.opened,
           duplicate: result.duplicate,
           failed: result.failed,
+          cancelled: result.cancelled
+        };
+      },
+      async packageLibraryMediaZip(query, signal) {
+        const inputs = matchingLibraryMediaInputs(query);
+        const result = await packageLibraryMediaZip({
+          records: inputs.records,
+          bookmarks: inputs.bookmarks,
+          allCapturedRecords: inputs.allCapturedRecords,
+          localOnly: ctx.settings.privacy.localOnly,
+          offline: globalThis.navigator?.onLine === false,
+          maxBytes: LIBRARY_MEDIA_ZIP_MAX_BYTES,
+          ...(signal ? { signal } : {})
+        });
+        if (!result.cancelled && (result.packagedCount > 0 || result.failedCount > 0)) {
+          downloadBlob(result.zip, result.filename, "application/zip");
+        }
+        void ctx.auditLog.record("export.complete", {
+          format: "library-media-zip",
+          query: query.slice(0, 512),
+          packaged: result.packagedCount,
+          failed: result.failedCount,
+          skippedOverLimit: result.skippedOverLimitCount,
+          bytes: result.totalBytes,
+          cancelled: result.cancelled
+        });
+        return {
+          filename: result.filename,
+          packagedCount: result.packagedCount,
+          failedCount: result.failedCount,
+          skippedOverLimitCount: result.skippedOverLimitCount,
+          totalBytes: result.totalBytes,
           cancelled: result.cancelled
         };
       },
@@ -2100,15 +2137,49 @@ function exportAudienceSelection(ctx: { settings: AviarySettings }): ExportAudie
   };
 }
 
-function matchingCapturedRecords(query: string): Array<import("../export/types.ts").ExportRecord> {
+function matchingLibraryMediaInputs(query: string): {
+  records: Array<import("../export/types.ts").ExportRecord>;
+  bookmarks: Array<import("../library/bookmarks.ts").BookmarkRecord>;
+  allCapturedRecords: Array<import("../export/types.ts").ExportRecord>;
+} {
   const store = getCheckpointStore();
-  if (query.trim().length === 0) {
-    return collectAllRecords(store).filter((record) => record.media.length > 0);
+  const allCapturedRecords = collectAllRecords(store).filter((record) => record.media.length > 0);
+  const allBookmarks = getBookmarks();
+  const trimmed = query.trim();
+  if (trimmed.length === 0) {
+    return { records: allCapturedRecords, bookmarks: allBookmarks, allCapturedRecords };
   }
+  const hits = searchOfflineLibrary(trimmed, 5_000);
+  const records: Array<import("../export/types.ts").ExportRecord> = [];
+  const bookmarks: Array<import("../library/bookmarks.ts").BookmarkRecord> = [];
+  for (const hit of hits) {
+    const payload = hit.document.payload;
+    if (hit.document.collection === "bookmarks" && payload && typeof payload === "object") {
+      bookmarks.push(payload as import("../library/bookmarks.ts").BookmarkRecord);
+    } else if (
+      payload &&
+      typeof payload === "object" &&
+      Array.isArray((payload as { media?: unknown }).media)
+    ) {
+      records.push(payload as import("../export/types.ts").ExportRecord);
+    }
+  }
+  return { records, bookmarks, allCapturedRecords };
+}
+
+function matchingCapturedRecords(query: string): Array<import("../export/types.ts").ExportRecord> {
+  const inputs = matchingLibraryMediaInputs(query);
+  if (query.trim().length === 0) {
+    return inputs.allCapturedRecords;
+  }
+  const joined = joinBookmarkMediaRecords(inputs.bookmarks, inputs.allCapturedRecords, inputs.records);
+  if (joined.length > 0) {
+    return joined.map((entry) => entry.record);
+  }
+  const store = getCheckpointStore();
   const signature = checkpointRevision(store);
   if (signature !== capturedMediaQuerySignature) {
-    const records = collectAllRecords(store).filter((record) => record.media.length > 0);
-    capturedMediaQueryIndex.rebuild(records.map(documentFromExportRecord));
+    capturedMediaQueryIndex.rebuild(inputs.allCapturedRecords.map(documentFromExportRecord));
     capturedMediaQuerySignature = signature;
   }
   return capturedMediaQueryIndex

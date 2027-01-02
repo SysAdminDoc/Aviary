@@ -1,5 +1,6 @@
 import { labelled } from "../../../platform/i18n-locales.ts";
 import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../platform/settings.ts";
+import { LibraryMediaZipBlockedError } from "../../../features/media/zip-batch.ts";
 import { explainServiceError } from "../../../features/integrations/service-error.ts";
 import {
   bookmarkFolderLabel,
@@ -443,6 +444,89 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         openReview();
       });
       libraryTools.append(download, mediaCount);
+    }
+
+    if (ctx.options.packageLibraryMediaZip) {
+      const zipButton = ctx.el(
+        "button",
+        "av-button av-button-secondary av-library-media-zip",
+        ctx.t("Save media ZIP")
+      ) as HTMLButtonElement;
+      zipButton.type = "button";
+      const zipBlocked = ctx.options.settings.privacy.localOnly || globalThis.navigator?.onLine === false;
+      if (zipBlocked) {
+        zipButton.disabled = true;
+        zipButton.title = ctx.t("Turn off Local-only mode or reconnect to package remote media into a ZIP.");
+        zipButton.setAttribute(
+          "aria-label",
+          ctx.t("Media ZIP packaging is unavailable in Local-only mode or while offline.")
+        );
+      }
+      let activeZipAbort: AbortController | null = null;
+      ctx.registerCleanup(() => {
+        activeZipAbort?.abort();
+        activeZipAbort = null;
+      });
+      zipButton.addEventListener("click", () => {
+        if (activeZipAbort) {
+          activeZipAbort.abort();
+          activeZipAbort = null;
+          return;
+        }
+        const query = ctx.state.libraryQuery.trim();
+        const controller = new AbortController();
+        activeZipAbort = controller;
+        zipButton.textContent = ctx.t("Cancel ZIP");
+        ctx.setStatus("Packaging media ZIP…");
+        void ctx.options
+          .packageLibraryMediaZip!(query, controller.signal)
+          .then((result) => {
+            if (result.cancelled) {
+              ctx.setStatus("Media ZIP packaging cancelled.");
+              return;
+            }
+            if (result.packagedCount === 0 && result.failedCount === 0) {
+              ctx.setStatus("No captured media matches this filter.");
+              return;
+            }
+            if (result.failedCount > 0) {
+              ctx.setStatusCopy(
+                "Saved {count} media files into {filename} ({bytes}); {failed} couldn't be fetched and are listed in manifest.json.",
+                {
+                  count: result.packagedCount,
+                  filename: result.filename,
+                  bytes: ctx.formatBytes(result.totalBytes),
+                  failed: result.failedCount
+                }
+              );
+              return;
+            }
+            ctx.setStatusCopy("Saved {count} media files into {filename} ({bytes}).", {
+              count: result.packagedCount,
+              filename: result.filename,
+              bytes: ctx.formatBytes(result.totalBytes)
+            });
+          })
+          .catch((error: unknown) => {
+            if (controller.signal.aborted) {
+              ctx.setStatus("Media ZIP packaging cancelled.");
+              return;
+            }
+            if (error instanceof LibraryMediaZipBlockedError) {
+              ctx.setStatus("Turn off Local-only mode or reconnect to package remote media into a ZIP.");
+              return;
+            }
+            ctx.options.onError("Media ZIP packaging failed", error);
+            ctx.setStatus("Media ZIP packaging failed.");
+          })
+          .finally(() => {
+            if (activeZipAbort === controller) {
+              activeZipAbort = null;
+            }
+            zipButton.textContent = ctx.t("Save media ZIP");
+          });
+      });
+      libraryTools.append(zipButton);
     }
 
     const showMatches = (matches: ReturnType<NonNullable<typeof ctx.options.offlineSearch>>): void => {

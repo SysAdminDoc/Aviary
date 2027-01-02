@@ -368,6 +368,17 @@ export interface ControlCenterOptions {
     failed: number;
     cancelled?: boolean;
   }>;
+  packageLibraryMediaZip?: (
+    query: string,
+    signal?: AbortSignal
+  ) => Promise<{
+    filename: string;
+    packagedCount: number;
+    failedCount: number;
+    skippedOverLimitCount: number;
+    totalBytes: number;
+    cancelled: boolean;
+  }>;
   updateBookmark?: (id: string, input: BookmarkInput) => Promise<BookmarkRecord | null>;
   removeBookmark?: (id: string) => Promise<boolean>;
   removeBookmarks?: (ids: readonly string[]) => Promise<number>;
