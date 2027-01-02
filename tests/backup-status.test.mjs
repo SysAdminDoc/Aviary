@@ -174,6 +174,14 @@ test("the reminder comes after 30 days with 50 new items, and only once", async 
   assert.equal(await checkBackupReminder(ctx, new Date(NOW.getTime() + 300 * DAY)), null);
 });
 
+test("a last check dated ahead of the clock doesn't hold the reminder back", async () => {
+  const store = disk({
+    ...alreadySaved(library(60), 5),
+    [STATUS]: { version: 1, since: daysAgo(90), checkedAt: daysAgo(-400), last: { at: daysAgo(31), items: { "": 5 } } }
+  });
+  assert.deepEqual(await checkBackupReminder(context(store), NOW), { days: 31, added: 55, never: false });
+});
+
 test("a new backup makes the next reminder possible again", async () => {
   const store = disk({
     ...library(60),

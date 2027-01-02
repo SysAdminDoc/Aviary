@@ -117,7 +117,7 @@ export async function checkBackupReminder(ctx: FeatureContext, now = new Date())
       await changeBackupStatus(storage, (stored) => ({ ...stored, since: stored.since ?? now.toISOString() }));
       return null;
     }
-    if (!canRemind(status, now) || daysBetween(status.checkedAt, now) < 1) return null;
+    if (!canRemind(status, now) || checkedToday(status.checkedAt, now)) return null;
 
     const { items, newer } = await countEveryProfile(ctx, status.last?.at);
     let reminder: BackupReminder | null = null;
@@ -184,6 +184,12 @@ function waited(status: BackupStatus, now: Date): number {
 
 function startOfWait(status: BackupStatus): string | null {
   return status.last?.at ?? status.since;
+}
+
+/** A check in the last day. One dated ahead of now came from a wrong clock and would hold every check until then. */
+function checkedToday(checkedAt: string | null | undefined, now: Date): boolean {
+  const days = daysBetween(checkedAt, now);
+  return days >= 0 && days < 1;
 }
 
 function daysBetween(from: string | null | undefined, now: Date, unknown = Infinity): number {
