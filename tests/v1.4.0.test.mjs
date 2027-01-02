@@ -416,7 +416,8 @@ test("smoke spec scaffold ships with explicit setup instructions", async () => {
     assert.match(source, /promoted_content\/log/);
   }
   assert.match(dnrChromium, /tab-scoped/);
-  assert.match(dnrFirefox, /CONNECT x\.com:443/);
+  assert.match(dnrFirefox, /`CONNECT \$\{host\}:443`/);
+  assert.match(dnrFirefox, /function xConnectCount\(seen, host = "x\.com"\)/);
   // `error` logs nothing geckodriver said, so a failed launch has to be read at `info` or the
   // captured output the throw below carries is only Firefox's console noise.
   assert.match(dnrFirefox, /"--log",\s+"info"/);
