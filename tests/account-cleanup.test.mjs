@@ -1253,6 +1253,52 @@ test("a post whose row keeps showing another post is skipped after a few looks, 
   assert.equal(captured.length, source.ACCOUNT_CLEANUP_TIMING.staleRetryLimit, "it looks again a bounded number of times");
 });
 
+test("an archived post found again after its row changed is checked against the keep rules before it goes", async () => {
+  const storage = memoryStorage();
+  const performed = [];
+  let looks = 0;
+  const runner = new source.AccountCleanupRunner({
+    storage,
+    documentObject: {},
+    windowObject: {},
+    locationObject: { pathname: "/alice/status/111", assign: () => {} },
+    sessionStorageObject: sessionStorageStub(),
+    dependencies: {
+      getActiveHandle: () => "alice",
+      waitForValue: async (read) => read(),
+      isChallengePresent: () => false,
+      isStatusMissing: () => false,
+      // The first look reads a row X was reusing; every later look finds the post itself.
+      findStatusTarget: (id, author) => {
+        looks += 1;
+        const text = looks === 1 ? "someone else's post" : "keep this one";
+        return { category: "posts", kind: "delete", article: { text }, control: {}, author, id };
+      },
+      evaluateKeepRules: (target) => (target.article.text === "keep this one" ? "keyword" : null),
+      captureBeforeDelete: async () => "stale",
+      performTarget: async (target) => {
+        performed.push(target.id);
+        return { status: "success" };
+      },
+      sleep: async () => {}
+    }
+  });
+
+  const started = await runner.start("cleanup", "alice", {
+    categories: selected(),
+    pacing: "brisk",
+    maxActions: 0,
+    archiveBeforeDelete: true,
+    archiveIds: ["111"]
+  });
+  assert.equal(started.ok, true);
+  const run = await waitForRun(runner, (current) => current.archiveOutcomes?.["111"] !== undefined);
+  runner.teardown();
+
+  assert.deepEqual(performed, [], "a post the keep rules protect must never be deleted");
+  assert.equal(run.archiveOutcomes["111"], "kept");
+});
+
 /** Runs a posts cleanup over two posts against a real library, with whatever storage is given. */
 async function runPostsWithLibrary(bookmarks, targets) {
   const performed = [];

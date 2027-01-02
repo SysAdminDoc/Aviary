@@ -826,10 +826,12 @@ export class AccountCleanupRunner {
         }
       } else {
         let target = probe.target;
-        const keepReason = pinnedIds.has(statusId)
-          ? "pinned"
-          : this.#dependencies.evaluateKeepRules(target, run.settings.keepRules, this.#clock());
-        if (keepReason) {
+        // Asked again of every fresh copy of the row below: X can swap the post a row shows, and
+        // the keep rules have to read the post that is about to go.
+        const kept = (candidate: AccountCleanupTarget): boolean =>
+          pinnedIds.has(statusId) ||
+          this.#dependencies.evaluateKeepRules(candidate, run.settings.keepRules, this.#clock()) !== null;
+        const recordKept = async (): Promise<void> => {
           recordAccountCleanupArchiveOutcome(run, statusId, "kept");
           this.#countOnce(run, "posts", "kept", statusId);
           run.archiveConsecutiveFailures = 0;
@@ -840,6 +842,10 @@ export class AccountCleanupRunner {
             run,
             cleanupCopy("Kept archived post {id} under your keep rules.", { id: statusId })
           );
+        };
+        let keptOnRefresh = false;
+        if (kept(target)) {
+          await recordKept();
         } else if (run.settings.mode === "preview") {
           run.stats.posts.previewed += 1;
           run.actionsThisSession += 1;
@@ -864,13 +870,18 @@ export class AccountCleanupRunner {
             const refreshed = this.#dependencies.findStatusTarget(statusId, run.account, this.#document);
             if (!refreshed) break;
             target = refreshed;
+            if (kept(target)) {
+              keptOnRefresh = true;
+              break;
+            }
             copy = await this.#captureCopy(target, signal);
           }
-          if (copy === "full") {
+          if (keptOnRefresh) {
+            await recordKept();
+          } else if (copy === "full") {
             await this.#blockRun("library_full");
             return "blocked";
-          }
-          if (copy === "failed" || copy === "stale") {
+          } else if (copy === "failed" || copy === "stale") {
             recordAccountCleanupArchiveOutcome(run, statusId, "skipped");
             this.#countOnce(run, "posts", "skipped", statusId);
             run.archiveIndex += 1;
@@ -889,45 +900,53 @@ export class AccountCleanupRunner {
               const refreshed = this.#dependencies.findStatusTarget(statusId, run.account, this.#document);
               if (!refreshed) break;
               target = refreshed;
+              if (kept(target)) {
+                keptOnRefresh = true;
+                break;
+              }
             }
-            // Retried once the network is back rather than recorded as a failure.
-            if (outcome.status === "failed" && this.#dependencies.isOffline(this.#window)) continue;
-            let outcomeLabel: "deleted" | "skipped" | "failed";
-            if (outcome.status === "success") {
-              outcomeLabel = "deleted";
-              recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
-              deletedSet.add(statusId);
-              skipSet.add(statusId);
-              run.deletedIds = [...deletedSet].slice(-10_000);
-              run.stats.posts.completed += 1;
-              run.actionsThisSession += 1;
-              run.archiveConsecutiveFailures = 0;
-              actedSuccessfully = true;
-            } else if (outcome.status === "skipped") {
-              outcomeLabel = "skipped";
-              recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
-              this.#countOnce(run, "posts", "skipped", statusId);
-              run.archiveConsecutiveFailures = 0;
+            if (keptOnRefresh) {
+              await recordKept();
             } else {
-              outcomeLabel = "failed";
-              recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
-              run.stats.posts.failed += 1;
-              run.archiveConsecutiveFailures = (run.archiveConsecutiveFailures ?? 0) + 1;
-            }
-            run.archiveIndex += 1;
-            await this.#save(run);
-            this.#emit(
-              "action",
-              run,
-              cleanupCopy("Archived post {current} of {total}: {outcome}.", {
-                current: run.archiveIndex,
-                total: run.archiveIds.length,
-                outcome: outcomeLabel
-              })
-            );
-            if (run.archiveConsecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
-              await this.#blockRun("repeated_action_failures");
-              return "blocked";
+              // Retried once the network is back rather than recorded as a failure.
+              if (outcome.status === "failed" && this.#dependencies.isOffline(this.#window)) continue;
+              let outcomeLabel: "deleted" | "skipped" | "failed";
+              if (outcome.status === "success") {
+                outcomeLabel = "deleted";
+                recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
+                deletedSet.add(statusId);
+                skipSet.add(statusId);
+                run.deletedIds = [...deletedSet].slice(-10_000);
+                run.stats.posts.completed += 1;
+                run.actionsThisSession += 1;
+                run.archiveConsecutiveFailures = 0;
+                actedSuccessfully = true;
+              } else if (outcome.status === "skipped") {
+                outcomeLabel = "skipped";
+                recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
+                this.#countOnce(run, "posts", "skipped", statusId);
+                run.archiveConsecutiveFailures = 0;
+              } else {
+                outcomeLabel = "failed";
+                recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
+                run.stats.posts.failed += 1;
+                run.archiveConsecutiveFailures = (run.archiveConsecutiveFailures ?? 0) + 1;
+              }
+              run.archiveIndex += 1;
+              await this.#save(run);
+              this.#emit(
+                "action",
+                run,
+                cleanupCopy("Archived post {current} of {total}: {outcome}.", {
+                  current: run.archiveIndex,
+                  total: run.archiveIds.length,
+                  outcome: outcomeLabel
+                })
+              );
+              if (run.archiveConsecutiveFailures >= ACCOUNT_CLEANUP_TIMING.maxPageRecoveryAttempts) {
+                await this.#blockRun("repeated_action_failures");
+                return "blocked";
+              }
             }
           }
         }
