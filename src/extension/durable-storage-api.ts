@@ -673,15 +673,26 @@ async function importHostEntries(
 
   const preservedKeys = new Set<string>();
   const missingEntries: LegacyMigrationEntry[] = [];
+  // Keys this import wrote on an earlier pass whose value has changed in the old database since:
+  // a tab still on the old build kept writing there. Unless a tab wrote the key here after the
+  // copy, the newer old-database value has to win, or deleting that database loses it.
+  const changedEntries: LegacyMigrationEntry[] = [];
   for (const entry of entries) {
     if (entry.key === DURABLE_META_KEY) continue;
-    const alreadyExists = backend.read
-      ? (await backend.read(entry.key)).found
-      : (await backend.get(entry.key)) !== undefined;
-    if (alreadyExists) {
-      preservedKeys.add(entry.key);
-    } else {
+    const current = backend.read
+      ? await backend.read(entry.key)
+      : await backend.get(entry.key).then((value) => ({ found: value !== undefined, removed: false, value }));
+    if (!current.found) {
       missingEntries.push(entry);
+      continue;
+    }
+    preservedKeys.add(entry.key);
+    if (
+      backend.replaceLegacyEntries &&
+      !current.removed &&
+      (await hashStorageValue(current.value)) !== entry.hash
+    ) {
+      changedEntries.push(entry);
     }
   }
 
@@ -714,10 +725,16 @@ async function importHostEntries(
 
   const skipped = await backend.putMany(
     missingEntries.map((entry) => [entry.key, entry.value]),
-    meta
+    meta,
+    { fromLegacy: true }
   );
   if (Array.isArray(skipped)) {
     for (const key of skipped) preservedKeys.add(key);
+  }
+  if (changedEntries.length > 0 && backend.replaceLegacyEntries) {
+    // Replaced keys are checked against what was read back below, like every other copied key.
+    const replaced = await backend.replaceLegacyEntries(changedEntries.map((entry) => [entry.key, entry.value]));
+    for (const key of replaced) preservedKeys.delete(key);
   }
 
   const hashes: Record<string, string> = {};

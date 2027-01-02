@@ -48,7 +48,8 @@ before(async () => {
     `export { replaceStored } from ${source("src/platform/storage-lock.ts")};`,
     `export { createLibraryBackup, restoreLibraryBackup } from ${source("src/features/core/library-backup.ts")};`,
     `export { normalizeSettings } from ${source("src/platform/settings.ts")};`,
-    `export { migrateLegacyHostDurableStorage } from ${source("src/extension/durable-storage-api.ts")};`,
+    `export { migrateLegacyHostDurableStorage, handleDurableStorageRequest } from ${source("src/extension/durable-storage-api.ts")};`,
+    `export { IndexedDbStorageBackend } from ${source("src/platform/durable-storage.ts")};`,
     `export { hashStorageValue } from ${source("src/platform/storage-value-hash.ts")};`
   ].join("\n"), "utf8");
   await build({
@@ -306,6 +307,47 @@ test("host migration copies a late write committed before the seal", { timeout: 
       key: "aviary.profile.inactive.userNotes.v1",
       value: { alice: "late" }
     });
+  } finally {
+    await context.close();
+  }
+});
+
+test("a later pass of the old-database copy brings over a changed value, and keeps a tab's newer write", { timeout: 30_000 }, async () => {
+  const context = await chromiumBrowser.newContext();
+  await context.route("**/*", (route) => route.fulfill({
+    status: 200,
+    contentType: "text/html; charset=utf-8",
+    body: "<!doctype html><meta charset=utf-8><title>legacy copy passes</title>"
+  }));
+  const page = await context.newPage();
+  try {
+    await page.goto("https://x.com/home");
+    await page.addScriptTag({ path: bundle });
+    const result = await page.evaluate(async () => {
+      const { IndexedDbStorageBackend, handleDurableStorageRequest, hashStorageValue } = AviaryStorageAuthority;
+      const backend = new IndexedDbStorageBackend(indexedDB);
+      const entry = async (key, value) => ({ key, value, hash: await hashStorageValue(value) });
+      const pass = async (entries) => handleDurableStorageRequest(
+        { type: "AVIARY_DURABLE_STORAGE", operation: "migrate-host", entries },
+        backend
+      );
+      await pass([await entry("aviary.userNotes.v1", { alice: "first" }), await entry("aviary.settings.v1", { theme: "first" })]);
+      // A tab on the new build changes settings. A tab still on the old build changes the notes in
+      // the old database, and the next pass carries that.
+      await backend.put("aviary.settings.v1", { theme: "tab" });
+      const notes = await entry("aviary.userNotes.v1", { alice: "late" });
+      const second = await pass([notes, await entry("aviary.settings.v1", { theme: "old database" })]);
+      return {
+        ok: second.ok,
+        notesReceipt: second.result?.hashes?.["aviary.userNotes.v1"] === notes.hash,
+        notes: await backend.get("aviary.userNotes.v1"),
+        settings: await backend.get("aviary.settings.v1")
+      };
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.notes, { alice: "late" }, "the value the old tab wrote after the first copy came over");
+    assert.equal(result.notesReceipt, true, "and the receipt is the hash of what's stored");
+    assert.deepEqual(result.settings, { theme: "tab" }, "a write made here after the copy is never replaced");
   } finally {
     await context.close();
   }

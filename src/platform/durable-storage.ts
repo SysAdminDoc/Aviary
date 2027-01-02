@@ -182,8 +182,14 @@ export interface DurableStorageBackend {
   getMeta(): Promise<DurableStorageMeta | undefined>;
   putMany(
     entries: ReadonlyArray<readonly [string, unknown]>,
-    meta: DurableStorageMeta
+    meta: DurableStorageMeta,
+    options?: { fromLegacy?: boolean }
   ): Promise<readonly string[] | undefined>;
+  /**
+   * Replaces each key whose record still holds what an earlier legacy copy wrote, untouched since,
+   * and leaves every other key as it is. Resolves to the keys it replaced.
+   */
+  replaceLegacyEntries?(entries: ReadonlyArray<readonly [string, unknown]>): Promise<readonly string[]>;
   stagePendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<void>;
   commitPendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<DurablePendingWriteReceipt>;
   estimate(): Promise<DurableStorageEstimate>;
@@ -219,6 +225,11 @@ export interface DurableIndexedValue {
   /** Applied-operation receipt committed with the value or tombstone. */
   operationId?: string;
   operationOrder?: number;
+  /**
+   * Copied in from the old x.com-origin database and not written since. Every other write builds a
+   * new record without it, so it marks a value a later pass of that copy may still replace.
+   */
+  fromLegacy?: true;
 }
 
 interface PendingWriteLedger {
@@ -1137,10 +1148,12 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
 
   async putMany(
     entries: ReadonlyArray<readonly [string, unknown]>,
-    meta: DurableStorageMeta
+    meta: DurableStorageMeta,
+    options?: { fromLegacy?: boolean }
   ): Promise<string[]> {
     const database = await this.#open();
     const skippedKeys: string[] = [];
+    const marker = options?.fromLegacy ? { fromLegacy: true as const } : {};
     await idbTransaction(database, "readwrite", (store) => {
       for (const [key, value] of entries) {
         // Insert-if-absent inside the transaction so a concurrent first-boot migration from another
@@ -1155,7 +1168,8 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
             key,
             value,
             updatedAt: new Date().toISOString(),
-            ...createDurableOperation()
+            ...createDurableOperation(),
+            ...marker
           } satisfies DurableIndexedValue);
         };
       }
@@ -1179,6 +1193,30 @@ export class IndexedDbStorageBackend implements DurableStorageBackend {
       };
     });
     return skippedKeys;
+  }
+
+  async replaceLegacyEntries(entries: ReadonlyArray<readonly [string, unknown]>): Promise<string[]> {
+    const database = await this.#open();
+    const replaced: string[] = [];
+    await idbTransaction(database, "readwrite", (store) => {
+      for (const [key, value] of entries) {
+        // Checked in the same transaction as the write, so a tab's write can't land in between.
+        const existing = store.get(key);
+        existing.onsuccess = () => {
+          const record = existing.result as DurableIndexedValue | undefined;
+          if (record?.fromLegacy !== true || record.removed === true) return;
+          store.put({
+            key,
+            value,
+            updatedAt: new Date().toISOString(),
+            ...createDurableOperation(record.operationOrder ?? 0),
+            fromLegacy: true
+          } satisfies DurableIndexedValue);
+          replaced.push(key);
+        };
+      }
+    });
+    return replaced;
   }
 
   async stagePendingWrite(write: DurablePendingWrite, fence?: StorageLockFence): Promise<void> {
