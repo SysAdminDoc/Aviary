@@ -30,6 +30,12 @@ import { hiddenPostsFeature } from "./features/filtering/hidden-posts-feature.ts
 import { quickMuteFeature } from "./features/filtering/quick-mute-feature.ts";
 import { viewCountsFeature } from "./features/layout/view-counts-feature.ts";
 import { relationshipBadgesFeature } from "./features/layout/relationship-badges.ts";
+import {
+  clearMutedAccounts,
+  exportMutedAccounts,
+  getMutedAccountLists,
+  mutedAccountsFeature
+} from "./features/library/muted-accounts.ts";
 import { layoutDeclutterFeature } from "./features/layout/declutter.ts";
 import { threadRecommendationsFeature } from "./features/layout/thread-recommendations.ts";
 import { focusModeFeature } from "./features/layout/focus-mode.ts";
@@ -276,6 +282,8 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
     // MediaSource players; all the DOM can expose afterward is a tab-local `blob:` handle.
     captureMediaMetadata: DEFAULT_SETTINGS.media.buttons,
     captureAdMarks: DEFAULT_SETTINGS.privacy.blockAds,
+    // Opened straight from the address bar, the muted-accounts page answers before storage opens.
+    captureMutedAccounts: true,
     forceVideoQuality: false
   }, { provisional: true });
   const extensionBackend =
@@ -535,6 +543,9 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   registry.register(quickMuteFeature);
   registry.register(viewCountsFeature);
   registry.register(relationshipBadgesFeature);
+  // In the first chunk, not the panel's: X answers the muted-accounts page whether or not the
+  // panel has ever been opened in this tab.
+  registry.register(mutedAccountsFeature);
   registry.register(mediaButtonsFeature);
   registry.register(postCardFeature);
   registry.register(browserContextMenuFeature);
@@ -701,6 +712,9 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
   context.getAdProtectionCounters = adProtectionCounters;
   context.getSelectorHealth = getSelectorHealthSnapshot;
   context.clearSelectorAdObservations = () => clearSelectorAdObservations(context.storage);
+  context.getMutedAccountLists = getMutedAccountLists;
+  context.exportMutedAccounts = (handle) => exportMutedAccounts(context.storage, handle);
+  context.clearMutedAccounts = (handle) => clearMutedAccounts(context.storage, handle);
 
   // Before the first button is drawn, so it's already in the reader's language. English and the
   // userscript have nothing to wait for, and a slow or missing catalog only costs the translation.

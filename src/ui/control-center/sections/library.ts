@@ -1107,6 +1107,10 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
     );
   }
 
+  if (ctx.options.getMutedAccountLists) {
+    rows.push(mutedAccountsRow(ctx));
+  }
+
   rows.push(
     ctx.checkLines(
       ctx.textareaRow(
@@ -1131,6 +1135,95 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
 
   rows.push(...maintenanceRows);
   return rows;
+}
+
+/**
+ * X has no export for the accounts you mute, so this lists what Aviary kept from X's own list, one
+ * line per signed-in account. Nothing here mutes anyone on X, which is why there's no import.
+ */
+function mutedAccountsRow(ctx: PanelContext): HTMLElement {
+  const row = ctx.el("div", "av-row av-row-stack av-muted-accounts");
+  row.dataset.avLabel = "Muted accounts";
+  const copy = ctx.el("span", "av-row-copy");
+  copy.append(
+    ctx.el("span", "av-row-label", ctx.t("Muted accounts")),
+    ctx.el(
+      "span",
+      "av-row-description",
+      ctx.t(
+        "X can't export the accounts you mute. Open X's Settings, then Privacy and safety, Mute and block, Muted accounts, and scroll to the end. Aviary keeps a copy for each account you sign in with."
+      )
+    )
+  );
+  row.append(copy);
+
+  // With nothing kept yet, the directions above are the whole row.
+  const lists = ctx.options.getMutedAccountLists?.() ?? [];
+  const locale = ctx.options.settings.i18n.locale;
+  for (const list of lists) {
+    const account = `@${list.handle}`;
+    const line = ctx.el("div", "av-row-head");
+    line.append(
+      ctx.el(
+        "span",
+        "av-row-description",
+        ctx.localizedCopy(
+          list.count === 1
+            ? "{account} · 1 muted account · last captured {when}"
+            : "{account} · {count} muted accounts · last captured {when}",
+          { account, count: list.count, when: ctx.formatWhen(list.capturedAt) }
+        )
+      )
+    );
+    const controls = ctx.el("div", "av-inline-controls");
+    const download = ctx.button("Download CSV", "av-button av-button-secondary");
+    download.type = "button";
+    download.setAttribute("aria-label", labelled(ctx.t("Download CSV"), account, locale));
+    download.disabled = !ctx.options.exportMutedAccounts;
+    download.addEventListener("click", () => {
+      download.disabled = true;
+      void ctx.options.exportMutedAccounts!(list.handle)
+        .then((result) => {
+          if (!result) {
+            ctx.setStatus("Nothing is kept for that account any more.");
+            ctx.render();
+            return;
+          }
+          ctx.setStatusCopy(
+            result.records === 1 ? "Exported 1 muted account to {filename}." : "Exported {records} muted accounts to {filename}.",
+            { records: result.records, filename: result.filename }
+          );
+        })
+        .catch((error: unknown) => {
+          ctx.options.onError("Muted accounts export failed", error);
+          ctx.setStatus("Couldn't export the muted accounts.");
+        })
+        .finally(() => {
+          download.disabled = false;
+        });
+    });
+    const clear = ctx.button("Clear", "av-button av-button-secondary");
+    clear.type = "button";
+    clear.setAttribute("aria-label", labelled(ctx.t("Clear"), account, locale));
+    clear.disabled = !ctx.options.clearMutedAccounts;
+    clear.addEventListener("click", () => {
+      clear.disabled = true;
+      void ctx.options.clearMutedAccounts!(list.handle)
+        .then(() => {
+          ctx.setStatusCopy("Cleared the muted accounts kept for {account}.", { account });
+          ctx.render();
+        })
+        .catch((error: unknown) => {
+          ctx.options.onError("Could not clear muted accounts", error);
+          ctx.setStatus("Couldn't clear the muted accounts.");
+          clear.disabled = false;
+        });
+    });
+    controls.append(download, clear);
+    line.append(controls);
+    row.append(line);
+  }
+  return row;
 }
 
 const COLOR_LINE_RE = /^@?([A-Za-z0-9_]{1,15})\s*[:\-]\s*(\w*)$/;
@@ -1238,6 +1331,8 @@ function collectionName(ctx: PanelContext, key: string): string | null {
       return ctx.t("Follower snapshots");
     case "userNotes":
       return ctx.t("Notes");
+    case "mutedAccounts":
+      return ctx.t("Muted accounts");
     default:
       return null;
   }

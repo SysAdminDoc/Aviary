@@ -540,6 +540,7 @@ Every control Aviary offers, by Control Center page. 187 controls across 15 page
 | Account colors | One per line, as handle: color. Colors are amber, rose, violet, sky, green or slate. Delete a line to remove its tag. |
 | Account notes | One per line, as handle: note. Delete a line to remove its note. |
 | Composer snippets | One per line. Insert them from the Snippets button in the composer. |
+| Muted accounts | X can't export the accounts you mute. Open X's Settings, then Privacy and safety, Mute and block, Muted accounts, and scroll to the end. Aviary keeps a copy for each account you sign in with. |
 | Storage cap warning | Warns you before saved data passes this many megabytes. 0 turns it off. Aviary never deletes anything on its own. |
 | Downscale captured images | Choose one: Keep the original, Three quarters, Half, Quarter. |
 | Video poster frames only | Saves a video's still picture instead of the video. The record says the video was left out. |

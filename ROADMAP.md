@@ -126,10 +126,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: With a scrubbed folder-timeline fixture, captured bookmarks get that folder's name, and a folder the user already set isn't overwritten. A same-named folder captured from a second account stays separate. Live check owed: needs a Premium account with folders to record the fixture.
   Complexity: M
 
-- [ ] P3 — F533: Export X's mute list from what the page already loads
-  Why: X has no export for muted accounts, so moving to a new account means muting everyone again by hand.
-  Evidence: Greasy Fork script 613013 (created 2026-12-26, updated 2026-12-30): "X has no way to save your mute list or move it to another account. This script adds one." Aviary keeps its own mute words (`docs/FEATURES.md:207`) but never reads X's muted accounts.
-  Touches: passive capture of the muted-accounts response when the user opens that settings page (the operation name needs a live check), kept per X account, plus a CSV export and a place in the library backup. No requests of its own, and no import that would mute accounts on X.
-  Acceptance: A scrubbed muted-accounts fixture yields every handle and id in the export, and no other operation's responses add to it. Lists captured on two accounts export separately.
-  Complexity: M
-

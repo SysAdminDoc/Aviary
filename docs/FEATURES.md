@@ -33,7 +33,7 @@ map, [FAQ.md](FAQ.md) for the selector-regression workflow and export tips.
 - Export core: `src/features/export/` (`export-feature.ts`, `collector.ts`, `formatters.ts`, `assets.ts`, `viewer.ts`, `zip-store.ts`, `zip-reader.ts`, `jobs.ts`, `query-discovery.ts`, `network-capture.ts`, `xlsx.ts`, `warc.ts`, `wacz.ts`, `wacz-signing.ts`, `wacz-worker-client.ts`, `external-targets.ts`, `types.ts`)
 - AI: `src/features/ai/command-menu.ts` (local prompt builder; optionally runs through `features/integrations/ai-provider.ts` when the user supplies an API key)
 - Integrations: `src/features/integrations/` (`aria2.ts`, `crosspost.ts`, `ai-provider.ts`, `semantic-search.ts`, `usage.ts`)
-- Library: `src/features/library/` (`user-notes.ts`, `link-unshorten.ts`, `snapshots.ts`, `snapshots-feature.ts`, `archive-import.ts`, `cleanup-preview.ts`, `cleanup-queue.ts`, `reports.ts`, `local-search.ts`, `bookmarks.ts`, `bookmark-capture.ts`, `bookmarks-feature.ts`, `under-the-hood.ts`)
+- Library: `src/features/library/` (`user-notes.ts`, `link-unshorten.ts`, `snapshots.ts`, `snapshots-feature.ts`, `archive-import.ts`, `cleanup-preview.ts`, `cleanup-queue.ts`, `reports.ts`, `local-search.ts`, `bookmarks.ts`, `bookmark-capture.ts`, `bookmarks-feature.ts`, `under-the-hood.ts`, `muted-accounts.ts`, with the parser in `src/platform/muted-accounts.ts`)
 - Account cleanup: `src/features/account-cleanup/` (`state.ts`, `dom.ts`, `runner.ts`, `account-cleanup-feature.ts`)
 - Composer: `src/features/composer/composer-snippets.ts`
 - i18n: `src/platform/i18n.ts` + `src/features/core/i18n-feature.ts`
@@ -585,6 +585,15 @@ The Control Center "Library" section exposes:
   **Note** badge beside the name. Press it to read the note on the page, and press Escape or
   anywhere else to close it. You edit notes in the Library.
 - **Clear all account notes**, drops every persisted note.
+- **Muted accounts**, a copy of the accounts you've muted on X, which X itself won't export. Open
+  X's Settings, then Privacy and safety, Mute and block, Muted accounts, and scroll to the end.
+  Aviary reads each page of that list as X sends it to the page (the `MutedAccounts` request, and
+  no other) and keeps the id, handle and name of every account, one list per signed-in X account.
+  It makes no requests of its own and never mutes or unmutes anyone. Each account gets a
+  **Download CSV** (`id,handle,name,captured_at`) and a **Clear**, and the lists travel in the
+  library backup. A list holds up to 20,000 accounts. A suspended account comes with its id only,
+  since that's all X sends. If Aviary can't tell which account is signed in, it keeps nothing and
+  says so in diagnostics.
 - **Local bookmarks**, use the Save locally control on a rendered post, then search the Library
   and edit tags, folders, reminders, or notes. When **Keep X's raw responses** is enabled, bookmark
   timeline responses already sent to the page are mirrored into the same library, including a

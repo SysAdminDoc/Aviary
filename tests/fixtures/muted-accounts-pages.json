@@ -1,0 +1,211 @@
+{
+  "note": "Synthetic and scrubbed: the response shape X's MutedAccounts operation sends, with invented ids, handles and names. Two pages, a suspended account X sends without details, a module entry, and the cursors X pages the list with. `other` is a BlockedAccountsAll answer, whose users must never count as muted.",
+  "pages": [
+    {
+      "data": {
+        "viewer": {
+          "muting_timeline": {
+            "timeline": {
+              "instructions": [
+                { "type": "TimelineClearCache" },
+                {
+                  "type": "TimelineAddEntries",
+                  "entries": [
+                    {
+                      "entryId": "user-1900000000000000101",
+                      "sortIndex": "1900000000000000999",
+                      "content": {
+                        "entryType": "TimelineTimelineItem",
+                        "itemContent": {
+                          "itemType": "TimelineUser",
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "rest_id": "1900000000000000101",
+                              "core": { "screen_name": "quiet_heron", "name": "Quiet Heron" },
+                              "legacy": { "description": "" }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "entryId": "user-1900000000000000102",
+                      "sortIndex": "1900000000000000998",
+                      "content": {
+                        "entryType": "TimelineTimelineItem",
+                        "itemContent": {
+                          "itemType": "TimelineUser",
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "rest_id": "1900000000000000102",
+                              "core": { "screen_name": "LoudPelican", "name": "=SUM(1,2) Pelican, loud" }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "entryId": "user-1900000000000000103",
+                      "sortIndex": "1900000000000000997",
+                      "content": {
+                        "entryType": "TimelineTimelineItem",
+                        "itemContent": {
+                          "itemType": "TimelineUser",
+                          "user_results": {
+                            "result": {
+                              "__typename": "User",
+                              "rest_id": "1900000000000000103",
+                              "legacy": { "screen_name": "legacy_wren", "name": "Wren \"the old shape\"" }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "entryId": "user-1900000000000000104",
+                      "sortIndex": "1900000000000000996",
+                      "content": {
+                        "entryType": "TimelineTimelineItem",
+                        "itemContent": {
+                          "itemType": "TimelineUser",
+                          "user_results": { "result": { "__typename": "UserUnavailable", "reason": "Suspended" } }
+                        }
+                      }
+                    },
+                    {
+                      "entryId": "cursor-top-1900000000000000999",
+                      "sortIndex": "1900000000000001000",
+                      "content": { "entryType": "TimelineTimelineCursor", "value": "TOP-CURSOR", "cursorType": "Top" }
+                    },
+                    {
+                      "entryId": "cursor-bottom-1900000000000000995",
+                      "sortIndex": "1900000000000000995",
+                      "content": { "entryType": "TimelineTimelineCursor", "value": "BOTTOM-CURSOR-1", "cursorType": "Bottom" }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "data": {
+        "viewer": {
+          "muting_timeline": {
+            "timeline": {
+              "instructions": [
+                {
+                  "type": "TimelineAddEntries",
+                  "entries": [
+                    {
+                      "entryId": "user-1900000000000000105",
+                      "sortIndex": "1900000000000000994",
+                      "content": {
+                        "entryType": "TimelineTimelineItem",
+                        "itemContent": {
+                          "itemType": "TimelineUser",
+                          "user_results": {
+                            "result": {
+                              "__typename": "UserWithVisibilityResults",
+                              "user": {
+                                "__typename": "User",
+                                "rest_id": "1900000000000000105",
+                                "core": { "screen_name": "owl_at_noon", "name": "Owl\nat noon" }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "entryId": "muted-module-1900000000000000993",
+                      "sortIndex": "1900000000000000993",
+                      "content": {
+                        "entryType": "TimelineTimelineModule",
+                        "items": [
+                          {
+                            "entryId": "muted-module-1900000000000000993-user-1900000000000000106",
+                            "item": {
+                              "itemContent": {
+                                "itemType": "TimelineUser",
+                                "user_results": {
+                                  "result": {
+                                    "__typename": "User",
+                                    "rest_id": "1900000000000000106",
+                                    "core": { "screen_name": "module_kite", "name": "Kite" }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "entryId": "cursor-bottom-1900000000000000992",
+                      "sortIndex": "1900000000000000992",
+                      "content": { "entryType": "TimelineTimelineCursor", "value": "BOTTOM-CURSOR-2", "cursorType": "Bottom" }
+                    }
+                  ]
+                },
+                {
+                  "type": "TimelineReplaceEntry",
+                  "entry_id_to_replace": "cursor-top-1900000000000000999",
+                  "entry": {
+                    "entryId": "cursor-top-1900000000000000999",
+                    "content": { "entryType": "TimelineTimelineCursor", "value": "TOP-CURSOR-2", "cursorType": "Top" }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expected": [
+    { "id": "1900000000000000101", "handle": "quiet_heron", "name": "Quiet Heron" },
+    { "id": "1900000000000000102", "handle": "LoudPelican", "name": "=SUM(1,2) Pelican, loud" },
+    { "id": "1900000000000000103", "handle": "legacy_wren", "name": "Wren \"the old shape\"" },
+    { "id": "1900000000000000104", "handle": "", "name": "" },
+    { "id": "1900000000000000105", "handle": "owl_at_noon", "name": "Owl at noon" },
+    { "id": "1900000000000000106", "handle": "module_kite", "name": "Kite" }
+  ],
+  "other": {
+    "data": {
+      "viewer": {
+        "timeline": {
+          "timeline": {
+            "instructions": [
+              {
+                "type": "TimelineAddEntries",
+                "entries": [
+                  {
+                    "entryId": "user-1900000000000000201",
+                    "content": {
+                      "entryType": "TimelineTimelineItem",
+                      "itemContent": {
+                        "itemType": "TimelineUser",
+                        "user_results": {
+                          "result": {
+                            "__typename": "User",
+                            "rest_id": "1900000000000000201",
+                            "core": { "screen_name": "blocked_gull", "name": "Gull" }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

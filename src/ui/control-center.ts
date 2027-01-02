@@ -326,6 +326,11 @@ export interface ControlCenterOptions {
   getUserNotes?: () => Record<string, string>;
   setUserNote?: (handle: string, note: string) => Promise<void>;
   clearUserNotes?: () => Promise<void>;
+  /** One line per X account whose muted-accounts list Aviary kept, newest first. */
+  getMutedAccountLists?: () => Array<{ handle: string; count: number; capturedAt: string }>;
+  /** Downloads that account's list as CSV. Null when nothing is kept for it any more. */
+  exportMutedAccounts?: (handle: string) => Promise<{ records: number; filename: string } | null>;
+  clearMutedAccounts?: (handle: string) => Promise<void>;
   getBookmarkStatus?: () => BookmarkStatus;
   exportBookmarks?: () => Promise<{ records: number; files: number; filenames: string[] }>;
   exportBookmarksForManagers?: () => Promise<{ records: number; files: number; filenames: string[] }>;

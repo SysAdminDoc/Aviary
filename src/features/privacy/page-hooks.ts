@@ -90,6 +90,7 @@ export const pageHooksFeature: FeatureModule = {
       captureViewCounts: false,
       captureAdMarks: false,
       captureRelationships: false,
+      captureMutedAccounts: false,
       cleanCopiedLinks: false,
       forceVideoQuality: false
     });
@@ -148,6 +149,8 @@ function pushConfig(ctx: FeatureContext): void {
     captureViewCounts: ctx.settings.appearance.showViewCounts,
     captureAdMarks: ctx.settings.privacy.blockAds,
     captureRelationships: ctx.settings.appearance.relationshipBadges,
+    // No setting of its own: only X's muted-accounts list is read, and only when you open it.
+    captureMutedAccounts: true,
     cleanCopiedLinks: ctx.settings.links.cleanShareButtons,
     forceVideoQuality: ctx.settings.performance.forceVideoQuality
   });

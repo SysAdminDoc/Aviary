@@ -10,6 +10,7 @@ import type { TokenBucket } from "../platform/rate-limit.ts";
 import type { AuditLog } from "./core/audit-log.ts";
 import type { IntegrationUsageLedger } from "./integrations/usage.ts";
 import type { SelectorHealthSnapshot } from "./core/selector-health.ts";
+import type { MutedAccountListSummary, MutedAccountsCsv } from "./library/muted-accounts.ts";
 import {
   FeaturePerformanceDiagnostics,
   type PerformanceMetricsSnapshot
@@ -77,6 +78,10 @@ export interface FeatureContext {
   /** Repaints the mounted Control Center when a first-chunk health sample changes. */
   refreshControlCenter?: () => void;
   clearSelectorAdObservations?: () => Promise<void>;
+  /** The muted-accounts lists, kept by the first chunk because that's where X's answer arrives. */
+  getMutedAccountLists?: () => MutedAccountListSummary[];
+  exportMutedAccounts?: (handle: string) => Promise<MutedAccountsCsv | null>;
+  clearMutedAccounts?: (handle: string) => Promise<void>;
 }
 
 export interface FeatureStatus {

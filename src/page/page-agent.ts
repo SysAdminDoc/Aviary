@@ -44,6 +44,8 @@ export interface PageAgentConfig {
   captureAdMarks?: boolean;
   /** Who follows the viewer, for the author badges. Absent means off. */
   captureRelationships?: boolean;
+  /** X's own muted-accounts list, and no other response. Absent means off. */
+  captureMutedAccounts?: boolean;
   cleanCopiedLinks?: boolean;
   forceVideoQuality: boolean;
 }
@@ -90,6 +92,9 @@ export interface PlaylistRewritePayload {
 
 /** Mirrors the isolated-world cap so a hostile response cannot grow the message channel. */
 export const MAX_GRAPHQL_PAYLOAD_BYTES = 1_500_000;
+
+/** X's name for the request behind Settings, Privacy and safety, Mute and block, Muted accounts. */
+export const MUTED_ACCOUNTS_OPERATION = "MutedAccounts";
 
 const PAGE_AGENT_KINDS = new Set<PageAgentKind>([
   "hello",
@@ -440,6 +445,8 @@ const INITIAL_CONFIG: PageAgentConfig = {
   captureGraphql: false,
   captureMediaMetadata: true,
   captureAdMarks: true,
+  // The muted-accounts page can be the first page loaded, and its first answer comes with it.
+  captureMutedAccounts: true,
   forceVideoQuality: false
 };
 
@@ -890,7 +897,7 @@ function makePatchedFetch(
     // The export feature and the media feature share this bounded response event. Media metadata
     // is page-local too, but it needs the page world's response because the isolated world only
     // sees X's MediaSource blob after the player has consumed the direct variants.
-    if (wantsResponses(config) && isGraphqlUrl(url)) {
+    if (wantsGraphqlResponse(config, url)) {
       try {
         const cloned = response.clone();
         void cloned
@@ -921,7 +928,7 @@ function armXhrGraphqlCapture(
   url: string,
   config: PageAgentConfig
 ): void {
-  if (!wantsResponses(config) || !isGraphqlUrl(url)) {
+  if (!wantsGraphqlResponse(config, url)) {
     return;
   }
   const addEventListener = xhr.addEventListener;
@@ -1046,10 +1053,10 @@ function flushEarlySsrPayloads(ownState: AgentState): void {
   }
   const pending = ownState.earlySsrPayloads.splice(0);
   ownState.earlySsrBytes = 0;
-  if (!wantsResponses(ownState.config)) {
-    return;
-  }
   for (const item of pending) {
+    if (!wantsGraphqlResponse(ownState.config, item.url)) {
+      continue;
+    }
     emitCapturedGraphql(item.url, item.status, item.body, item.oversizeBytes);
   }
 }
@@ -1123,7 +1130,7 @@ function installSsrObserver(
     if (body.length === 0) {
       return;
     }
-    if (!wantsResponses(ownState.config)) {
+    if (!wantsResponses(ownState.config, operation)) {
       return;
     }
     const url = buildSsrGraphqlUrl(target.location?.origin, msg.key, operation);
@@ -1516,8 +1523,8 @@ function parseGraphqlRoute(
   return { href: url.href, operation: match[2] ?? "" };
 }
 
-/** Five features read X's responses. Any one of them is reason enough to pass them on. */
-function wantsResponses(config: PageAgentConfig): boolean {
+/** Five features read every response X sends. Any one of them is reason enough to pass them on. */
+function wantsEveryResponse(config: PageAgentConfig): boolean {
   return (
     config.captureGraphql ||
     config.captureMediaMetadata ||
@@ -1525,6 +1532,20 @@ function wantsResponses(config: PageAgentConfig): boolean {
     config.captureAdMarks === true ||
     config.captureRelationships === true
   );
+}
+
+/** The muted-accounts export wants one operation, so alone it costs nothing on any other response. */
+function wantsResponses(config: PageAgentConfig, operation: string): boolean {
+  return wantsEveryResponse(config) || (config.captureMutedAccounts === true && operation === MUTED_ACCOUNTS_OPERATION);
+}
+
+function wantsGraphqlResponse(config: PageAgentConfig, url: string): boolean {
+  // Before the URL is parsed, so a page with every capture off pays nothing per request.
+  if (!wantsEveryResponse(config) && config.captureMutedAccounts !== true) {
+    return false;
+  }
+  const route = parseGraphqlRoute(url);
+  return route !== null && wantsResponses(config, route.operation);
 }
 
 function normalizeConfig(payload: unknown): PageAgentConfig {
@@ -1537,6 +1558,7 @@ function normalizeConfig(payload: unknown): PageAgentConfig {
     captureViewCounts: value.captureViewCounts === true,
     captureAdMarks: value.captureAdMarks === true,
     captureRelationships: value.captureRelationships === true,
+    captureMutedAccounts: value.captureMutedAccounts === true,
     cleanCopiedLinks: value.cleanCopiedLinks === true,
     forceVideoQuality: value.forceVideoQuality === true
   };

@@ -136,6 +136,13 @@ function stubs(variant) {
   applyFilterRuleImport: async () => ({ mode: "add", lines: [], added: 2, duplicates: 0, replaced: 0, total: 2, errors: [] }),
   setUserNote: async () => {},
   clearUserNotes: async () => {},
+  // One list of one and one of several, in both variants, so both line templates are drawn.
+  getMutedAccountLists: () => [
+    { handle: "someone", count: 1, capturedAt: "2026-08-0${v ? 6 : 5}T00:00:00Z" },
+    { handle: "another", count: ${v ? 3 : 7}, capturedAt: "2026-08-0${v ? 6 : 5}T00:00:00Z" }
+  ],
+  exportMutedAccounts: async () => ({ records: 1, filename: "aviary-muted-accounts.csv" }),
+  clearMutedAccounts: async () => {},
   // The real preset list, not a copy of it. This used to be a hand-written duplicate carrying the
   // comment "a stub phrase here would enter the manifest and give translators a string the product
   // never shows" -- and that is exactly what had happened: the product's Quiet Reader description

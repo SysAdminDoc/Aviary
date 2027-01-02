@@ -20,6 +20,7 @@ import type { Diagnostics } from "./diagnostics.ts";
 import { extractAdMarks, type AdPlacement } from "./ad-marks.ts";
 import { extractViewCounts } from "./view-counts.ts";
 import { extractRelationships, type Relationship } from "./relationships.ts";
+import { extractMutedAccounts, type MutedAccountRow } from "./muted-accounts.ts";
 
 /**
  * The isolated-world half of the page bridge.
@@ -56,6 +57,7 @@ export type PageScopeReason =
 
 export type PageEventHandler = (payload: unknown) => void;
 export type PageMediaMetadataHandler = (payload: CapturedMediaMetadata) => void;
+export type PageMutedAccountsHandler = (rows: readonly MutedAccountRow[]) => void;
 
 /**
  * The early page agent can observe a response before feature initialization finishes. Keep only
@@ -85,6 +87,13 @@ export const AD_MARK_LIMIT = 4_000;
 /** The same for who follows whom, by author handle. */
 export const RELATIONSHIP_LIMIT = 4_000;
 
+/**
+ * Pages of X's muted-accounts list read before anyone is there to keep them. Opening that page
+ * straight from the address bar answers before the features start; past this it's a scroll's
+ * worth nobody took, and the next scroll brings them again.
+ */
+export const MUTED_ACCOUNT_PAGE_HOLD_LIMIT = 8;
+
 export interface PageBridge {
   status(): PageScopeStatus;
   reason(): PageScopeReason;
@@ -112,6 +121,12 @@ export interface PageBridge {
   /** Called after a response changes who follows whom. Says nothing about which accounts. */
   onRelationships(handler: () => void): void;
   offRelationships(handler: () => void): void;
+  /**
+   * Called with each page of X's own muted-accounts list: the accounts' ids, handles and names,
+   * nothing else. Pages that came before the first handler are handed to it once.
+   */
+  onMutedAccounts(handler: PageMutedAccountsHandler): void;
+  offMutedAccounts(handler: PageMutedAccountsHandler): void;
   /** How X placed a post, or undefined when it has never sent it as an ad. */
   adPlacement(postId: string): AdPlacement | undefined;
   /** Called as soon as a response changes how any post was placed. Says nothing about which. */
@@ -236,6 +251,11 @@ export function createPageBridge(options: {
   const relationships = new Map<string, Relationship>();
   const relationshipHandlers = new Set<() => void>();
 
+  /** Undefined until the saved settings say whether anyone wants them. */
+  let mutedAccountsWanted: boolean | undefined;
+  const heldMutedAccountPages: MutedAccountRow[][] = [];
+  const mutedAccountHandlers = new Set<PageMutedAccountsHandler>();
+
   let adMarksWanted = false;
   const adMarks = new Map<string, { ad: boolean; ordinary: boolean }>();
   const adMarkHandlers = new Set<() => void>();
@@ -345,6 +365,42 @@ export function createPageBridge(options: {
       relationships.clear();
     }
     relationshipsWanted = next;
+  }
+
+  function noteMutedAccounts(payload: SanitizedCapturedGraphqlPayload): void {
+    if (mutedAccountsWanted === false) return;
+    // Reads nothing from any other operation's response.
+    const rows = extractMutedAccounts(payload);
+    if (rows.length === 0) return;
+    if (heldMutedAccountPages.length < MUTED_ACCOUNT_PAGE_HOLD_LIMIT) {
+      heldMutedAccountPages.push(rows);
+    }
+    deliverMutedAccounts();
+  }
+
+  function deliverMutedAccounts(): void {
+    if (mutedAccountsWanted !== true || mutedAccountHandlers.size === 0) return;
+    const pages = heldMutedAccountPages.splice(0);
+    for (const rows of pages) {
+      for (const handler of mutedAccountHandlers) {
+        try {
+          handler(rows);
+        } catch (error) {
+          options.diagnostics.error("Page bridge muted accounts handler failed", {
+            message: error instanceof Error ? error.message : String(error)
+          });
+        }
+      }
+    }
+  }
+
+  function setMutedAccountsWanted(next: boolean): void {
+    mutedAccountsWanted = next;
+    if (!next) {
+      heldMutedAccountPages.length = 0;
+      return;
+    }
+    deliverMutedAccounts();
   }
 
   function holdEarlyResponse(payload: SanitizedCapturedGraphqlPayload): void {
@@ -532,6 +588,7 @@ export function createPageBridge(options: {
       if (adMarksWanted) {
         noteAdMarks([sanitized]);
       }
+      noteMutedAccounts(sanitized);
     }
     for (const handler of handlers.get(envelope.kind) ?? []) {
       deliver(envelope.kind, handler, payload);
@@ -639,6 +696,7 @@ export function createPageBridge(options: {
         // Before the held responses go: they carry the counts of the first posts on the page.
         setViewCountsWanted(config.captureViewCounts === true);
         setRelationshipsWanted(config.captureRelationships === true);
+        setMutedAccountsWanted(config.captureMutedAccounts === true);
       }
       // Ad blocking is on before the settings are read, so this one doesn't wait for them.
       setAdMarksWanted(config.captureAdMarks === true);
@@ -712,6 +770,13 @@ export function createPageBridge(options: {
     offRelationships(handler) {
       relationshipHandlers.delete(handler);
     },
+    onMutedAccounts(handler) {
+      mutedAccountHandlers.add(handler);
+      deliverMutedAccounts();
+    },
+    offMutedAccounts(handler) {
+      mutedAccountHandlers.delete(handler);
+    },
     adPlacement(postId) {
       const known = adMarks.get(postId);
       return known?.ad ? (known.ordinary ? "both" : "ad") : undefined;
@@ -746,6 +811,8 @@ export function createPageBridge(options: {
       viewCounts.clear();
       relationshipHandlers.clear();
       relationships.clear();
+      mutedAccountHandlers.clear();
+      heldMutedAccountPages.length = 0;
       adMarkHandlers.clear();
       adMarks.clear();
       clearMediaMetadataReplay();

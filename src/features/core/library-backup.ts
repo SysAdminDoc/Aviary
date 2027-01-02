@@ -9,6 +9,7 @@ import { ACCOUNT_CLEANUP_KEY } from "../account-cleanup/state.ts";
 import { BOOKMARKS_KEY } from "../library/bookmarks.ts";
 import { SNAPSHOTS_KEY } from "../library/snapshots.ts";
 import { USER_NOTES_KEY } from "../library/user-notes.ts";
+import { MUTED_ACCOUNTS_KEY } from "../library/muted-accounts.ts";
 import { UNDER_THE_HOOD_KEY } from "../library/under-the-hood.ts";
 import { VANISHED_INDEX_KEY } from "../library/vanished-post-feature.ts";
 import { AUDIT_LOG_KEY } from "./audit-log.ts";
@@ -76,6 +77,7 @@ export const LIBRARY_BACKUP_COLLECTIONS = [
   { key: CLEANUP_QUEUE_KEY, label: "Cleanup queue", version: 1 },
   { key: ACCOUNT_CLEANUP_KEY, label: "Account cleanup state", version: 1 },
   { key: USER_NOTES_KEY, label: "User notes", version: 1 },
+  { key: MUTED_ACCOUNTS_KEY, label: "Muted accounts", version: 1 },
   { key: AUDIT_LOG_KEY, label: "Audit log", version: 1 },
   { key: BOOKMARKS_KEY, label: "Bookmarks", version: 1 },
   { key: VANISHED_INDEX_KEY, label: "Vanished-post index", version: 1 },
@@ -947,6 +949,14 @@ function compareCollections(
 
 function collectionCount(key: string, value: unknown): number {
   if (key === SETTINGS_KEY || key === LAST_DOWNLOAD_KEY) return 1;
+  // One list per X account, and the accounts in them are what the backup carries.
+  if (key === MUTED_ACCOUNTS_KEY && isRecord(value)) {
+    const lists = isRecord(value.lists) ? Object.values(value.lists) : [];
+    return lists.reduce<number>(
+      (total, list) => total + (isRecord(list) && Array.isArray(list.entries) ? list.entries.length : 0),
+      0
+    );
+  }
   if (key === CHECKPOINT_KEY && isRecord(value)) {
     const records = isRecord(value.records) ? value.records : {};
     return Object.values(records).reduce(

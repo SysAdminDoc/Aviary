@@ -883,6 +883,25 @@ export const controlCenterFeature: FeatureModule = {
         await clearUserNotes();
         ctx.requestApply();
       },
+      // Through the context, because the extension loads this panel as a separate bundle and its
+      // own copy of the muted-accounts module would never have seen a capture.
+      getMutedAccountLists() {
+        return ctx.getMutedAccountLists?.() ?? [];
+      },
+      async exportMutedAccounts(handle: string) {
+        const file = await ctx.exportMutedAccounts?.(handle);
+        if (!file) return null;
+        downloadBlob(file.data, file.filename, "text/csv;charset=utf-8");
+        void ctx.auditLog.record("export.complete", {
+          format: "muted-accounts",
+          records: file.records,
+          files: 1
+        });
+        return { records: file.records, filename: file.filename };
+      },
+      async clearMutedAccounts(handle: string) {
+        await ctx.clearMutedAccounts?.(handle);
+      },
       getBookmarkStatus() {
         return bookmarkStatus();
       },
