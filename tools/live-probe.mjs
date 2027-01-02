@@ -34,12 +34,21 @@ const STEP_TIMEOUT_MS = 45_000;
 /** Video bytes are the heaviest thing X loads and the probe never looks at them. */
 const SKIPPED_MEDIA = /^https:\/\/video\.twimg\.com\/|\.(?:mp4|m3u8|m4s)(?:\?|$)/;
 
-function withTimeout(promise, label) {
+export function withTimeout(promise, label, ms = STEP_TIMEOUT_MS) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} took longer than ${STEP_TIMEOUT_MS / 1000} s`)), STEP_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error(`${label} took longer than ${Math.round(ms / 1000)} s`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * A browser that dies mid-run (a refused allocation under a memory cap) can leave a Playwright call
+ * pending forever, so the run as a whole gets a budget: one load, settle and read per page, plus
+ * the entry page and the browser start.
+ */
+export function runBudgetMs(targets) {
+  return (targets + 2) * (2 * STEP_TIMEOUT_MS + SETTLE_MS);
 }
 const USAGE =
   "Usage: AVIARY_PROBE_PROFILE=<Chromium profile folder> node tools/live-probe.mjs [--logged-out] [--rebuilt] [--no-extension] [--out <file>] <path or URL>...";
@@ -96,7 +105,7 @@ function launchTarget(executablePath) {
  * probe sends the plain Chrome agent for the same version.
  */
 async function plainUserAgent(executablePath) {
-  const browser = await chromium.launch({ ...launchTarget(executablePath), headless: true });
+  const browser = await chromium.launch({ ...launchTarget(executablePath), headless: true, timeout: STEP_TIMEOUT_MS });
   try {
     const major = browser.version().split(".")[0];
     return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
@@ -140,33 +149,45 @@ export async function runLiveProbe(options) {
     const context = await chromium.launchPersistentContext(profileDir, {
       ...launchTarget(options.executablePath),
       headless: true,
+      timeout: STEP_TIMEOUT_MS,
       userAgent,
       args
     });
+    const gone = new Promise((_, reject) => {
+      context.once("close", () => reject(new Error("The browser closed during the run (often a refused allocation)")));
+    });
+    // Closing the browser on the way out rejects this too, after the race is settled.
+    gone.catch(() => undefined);
     try {
-      await context.route(SKIPPED_MEDIA, (route) => route.abort());
-      const page = context.pages()[0] ?? (await context.newPage());
-      page.setDefaultTimeout(STEP_TIMEOUT_MS);
-      const steps = [];
-      if (options.rebuilt) {
-        await page.goto(REBUILT_ENTRY, { waitUntil: "domcontentloaded" });
-        await page.waitForTimeout(SETTLE_MS);
-        steps.push({ label: "entry", method: "load", observed: await collect(page) });
-      }
-      for (const [index, target] of options.targets.entries()) {
-        let method = "load";
-        if (options.rebuilt) method = await navigateInApp(page, target);
-        else {
-          await page.goto(target, { waitUntil: "domcontentloaded" });
-          await page.waitForTimeout(SETTLE_MS);
-        }
-        steps.push({ label: `page ${index + 1}`, method, observed: await collect(page) });
-      }
-      return buildProbeReport(steps, { mode: options.loggedOut ? "logged-out" : "signed-in", rebuilt: options.rebuilt });
+      const visit = visitTargets(context, options, collect);
+      return await withTimeout(Promise.race([visit, gone]), "the whole run", runBudgetMs(options.targets.length));
     } finally {
-      await context.close();
+      // The profile copy is deleted only after this returns, so a wedged browser can't keep it.
+      await withTimeout(context.close(), "closing the browser").catch((error) => console.error(error.message));
     }
   });
+}
+
+async function visitTargets(context, options, collect) {
+  await context.route(SKIPPED_MEDIA, (route) => route.abort());
+  const page = context.pages()[0] ?? (await context.newPage());
+  page.setDefaultTimeout(STEP_TIMEOUT_MS);
+  const steps = [];
+  if (options.rebuilt) {
+    await page.goto(REBUILT_ENTRY, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(SETTLE_MS);
+    steps.push({ label: "entry", method: "load", observed: await collect(page) });
+  }
+  for (const [index, target] of options.targets.entries()) {
+    let method = "load";
+    if (options.rebuilt) method = await navigateInApp(page, target);
+    else {
+      await page.goto(target, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(SETTLE_MS);
+    }
+    steps.push({ label: `page ${index + 1}`, method, observed: await collect(page) });
+  }
+  return buildProbeReport(steps, { mode: options.loggedOut ? "logged-out" : "signed-in", rebuilt: options.rebuilt });
 }
 
 async function main() {

@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-import { bundleCollector, parseProbeArgs } from "../tools/live-probe.mjs";
+import { bundleCollector, parseProbeArgs, runBudgetMs, withTimeout } from "../tools/live-probe.mjs";
 import { buildProbeReport, withProfileCopy } from "../tools/live-probe-report.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -118,4 +118,23 @@ test("the profile copy is gone after a run that throws", async () => {
   }
   assert.throws(() => parseProbeArgs(["/home"], {}), /AVIARY_PROBE_PROFILE/);
   assert.deepEqual(parseProbeArgs(["--logged-out", "/explore"], {}).targets, ["https://x.com/explore"]);
+});
+
+test("a run whose browser never answers times out and still deletes the profile copy", async () => {
+  const source = await mkdtemp(path.join(tmpdir(), "aviary-probe-source-"));
+  let copy = null;
+  try {
+    await writeFile(path.join(source, "Cookies"), "x", "utf8");
+    await assert.rejects(
+      withProfileCopy(source, (dir) => {
+        copy = dir;
+        return withTimeout(new Promise(() => {}), "the whole run", 50);
+      }),
+      /the whole run took longer than/
+    );
+    assert.ok(copy && !existsSync(copy), "the copy was deleted");
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+  assert.ok(runBudgetMs(5) >= 5 * 95_000, "every page gets a load, a settle and a read");
 });
