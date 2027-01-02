@@ -78,6 +78,12 @@ function isScopedKeyboardInteraction(relative, text) {
       /if \(scrollKeys\.has\(event\.code\) \|\| scrollKeys\.has\(event\.key\)\) registerUserIntent\(event\);/.test(text) &&
       !/preventDefault\(|stopPropagation\(|location\s*=|\.click\(\)/.test(text);
   }
+  if (relative === path.join("src", "features", "account-cleanup", "dom.ts")) {
+    // Nothing here listens for keys. When X reuses a row, the button that opened its menu is gone,
+    // so cleanup closes X's own menu the way X does: one Escape keydown sent to that menu.
+    return /menu\.dispatchEvent\(new KeyboardEventType\("keydown", \{ key: "Escape", code: "Escape"/.test(text) &&
+      !/addEventListener\(\s*["']key(?:down|up|press)["']|\.onkey(?:down|up|press)\s*=/.test(text);
+  }
   const allowed = new Set([
     path.join("src", "ui", "control-center.ts"),
     path.join("src", "features", "ai", "command-menu.ts"),
