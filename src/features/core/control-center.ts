@@ -58,7 +58,7 @@ import { summarizeAudience, type ExportAudienceSelection } from "../export/audie
 import { captureHealth } from "../export/capture-health.ts";
 import { filterExpiredRules } from "../filtering/filter-engine.ts";
 import { regexLineProblems } from "../filtering/predicates.ts";
-import { applyFilterRuleImportAtomic } from "../filtering/rule-import.ts";
+import { applyFilterRuleImportAtomic, changeRuleSetAtomic } from "../filtering/rule-import.ts";
 import { compileRules, exportRuleSet, previewRuleSetImport, renewRuleLine } from "../filtering/rules.ts";
 import { seenPostsReader } from "../filtering/seen-posts-feature.ts";
 import { closeCatchUpDigest, openCatchUpDigest } from "../filtering/catch-up-ui.ts";
@@ -762,6 +762,11 @@ export const controlCenterFeature: FeatureModule = {
           rules: plan.total
         });
         return plan;
+      },
+      async changeFilterRuleSet(id, change) {
+        const outcome = await changeRuleSetAtomic(ctx, id, change);
+        if (outcome.found) ctx.requestApply();
+        return outcome;
       },
       checkFilterLines(kind, lines) {
         return kind === "regex" ? regexLineProblems(lines) : compileRules(lines).errors;

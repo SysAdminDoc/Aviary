@@ -310,6 +310,11 @@ export interface ControlCenterOptions {
     currentSets?: readonly FilterRuleSet[]
   ) => RuleSetImportPreview;
   applyFilterRuleImport?: (payload: string, mode: RuleSetImportMode) => Promise<RuleSetImportPlan>;
+  /** Switches a kept rule set on or off, or removes it, against the stored sets; resolves to them as stored. */
+  changeFilterRuleSet?: (
+    id: string,
+    change: { enabled: boolean } | { remove: true }
+  ) => Promise<{ sets: readonly FilterRuleSet[]; found: boolean }>;
   /** The lines of a rule list that won't run, checked as written whether or not filters are on. */
   checkFilterLines?: (
     kind: "rules" | "regex",

@@ -91,6 +91,31 @@ test("two imported sets filter beside My rules, and switching one off stops only
   assert.deepEqual(store.value.filter.rules, ["text contains knitting"]);
 });
 
+test("switching a set off in a tab opened before another tab's import keeps that import", async () => {
+  const settings = mod.cloneSettings(mod.DEFAULT_SETTINGS);
+  const store = stored(settings);
+  const tabA = { settings: mod.cloneSettings(settings), storage: store.storage };
+  await mod.applyFilterRuleImportAtomic(tabA, "# name: Crypto noise\ntext contains crypto", "layer");
+  // Tab B opened here, then tab A kept a second set.
+  const tabB = { settings: mod.cloneSettings(store.value), storage: store.storage };
+  await mod.applyFilterRuleImportAtomic(tabA, "# name: Giveaways\ntext contains giveaway", "layer");
+  const [crypto, giveaways] = store.value.filter.ruleSets;
+
+  const off = await mod.changeRuleSetAtomic(tabB, crypto.id, { enabled: false });
+  assert.equal(off.found, true);
+  assert.deepEqual(store.value.filter.ruleSets.map((set) => [set.title, set.enabled]), [
+    ["Crypto noise", false],
+    ["Giveaways", true]
+  ], "the other tab's set survives the toggle");
+  assert.deepEqual(tabB.settings.filter.ruleSets, store.value.filter.ruleSets, "and this tab now sees it");
+
+  await mod.changeRuleSetAtomic(tabA, giveaways.id, { remove: true });
+  const gone = await mod.changeRuleSetAtomic(tabB, giveaways.id, { enabled: false });
+  assert.equal(gone.found, false, "a set removed elsewhere isn't written back");
+  assert.deepEqual(store.value.filter.ruleSets.map((set) => set.title), ["Crypto noise"]);
+  assert.deepEqual(gone.sets.map((set) => set.title), ["Crypto noise"]);
+});
+
 test("settings from before rule sets keep every rule in My rules and filter exactly as before (F527)", () => {
   const old = structuredClone(mod.DEFAULT_SETTINGS);
   delete old.filter.ruleSets;

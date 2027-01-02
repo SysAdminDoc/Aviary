@@ -27,6 +27,61 @@ export interface RuleImportContext {
   ) => Promise<T>;
 }
 
+export type RuleSetChange = { enabled: boolean } | { remove: true };
+
+/**
+ * Switches one kept rule set on or off, or removes it, against the latest stored settings. The
+ * sets are saved as one list, so a toggle written from this tab's copy would drop a set another
+ * tab imported since. Returns the sets as stored, and whether the set was still there to change.
+ */
+export async function changeRuleSetAtomic(
+  ctx: RuleImportContext,
+  id: string,
+  change: RuleSetChange
+): Promise<{ sets: AviarySettings["filter"]["ruleSets"]; found: boolean }> {
+  const copySets = (sets: AviarySettings["filter"]["ruleSets"]): AviarySettings["filter"]["ruleSets"] =>
+    sets.map((set) => ({ ...set, lines: [...set.lines] }));
+  const syncSets = (target: AviarySettings, committed: AviarySettings): void => {
+    target.filter.ruleSets = copySets(committed.filter.ruleSets);
+  };
+  const changed = (latest: AviarySettings): AviarySettings | null => {
+    if (!latest.filter.ruleSets.some((set) => set.id === id)) return null;
+    const next = cloneSettings(latest);
+    next.filter.ruleSets =
+      "remove" in change
+        ? next.filter.ruleSets.filter((set) => set.id !== id)
+        : next.filter.ruleSets.map((set) => (set.id === id ? { ...set, enabled: change.enabled } : set));
+    return next;
+  };
+
+  if (ctx.mutateSettings) {
+    return ctx.mutateSettings((latest) => {
+      const next = changed(latest);
+      if (!next) return { result: { sets: copySets(latest.filter.ruleSets), found: false } };
+      const sets = copySets(normalizeSettings(cloneSettings(next)).filter.ruleSets);
+      return { next, result: { sets, found: true }, sync: syncSets };
+    });
+  }
+
+  return withStorageLock(SETTINGS_KEY, async (fence) => {
+    const current = await readStored<unknown>(ctx.storage, SETTINGS_KEY, cloneSettings(ctx.settings), "write");
+    const envelope = readSettingsEnvelope(current);
+    const next = changed(envelope.settings);
+    if (!next) {
+      syncSets(ctx.settings, envelope.settings);
+      return { sets: copySets(envelope.settings.filter.ruleSets), found: false };
+    }
+    const normalized = normalizeSettings(next);
+    const toStore =
+      envelope.fromFuture && envelope.future
+        ? applyKnownSettingsPatch(envelope.future, diffKnownSettings(envelope.settings, normalized))
+        : normalized;
+    await ctx.storage.set(SETTINGS_KEY, toStore, fence);
+    syncSets(ctx.settings, normalized);
+    return { sets: copySets(normalized.filter.ruleSets), found: true };
+  });
+}
+
 /**
  * Applies a portable rule set against the latest stored settings, not the tab's boot snapshot.
  * The live object changes only after the durable write succeeds.

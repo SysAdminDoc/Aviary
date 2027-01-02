@@ -1252,9 +1252,31 @@ function ruleSetLayersRow(ctx: PanelContext): HTMLElement {
     const remove = ctx.button("Remove", "av-button av-button-secondary");
     remove.type = "button";
     remove.setAttribute("aria-label", ctx.localizedCopy("Remove {title}", { title: set.title }));
+    // The sets are stored as one list, so a change goes through the stored copy when it can; a
+    // save from this panel's copy would drop a set another tab kept since the panel opened.
+    const change = (next: { enabled: boolean } | { remove: true }, done: string, control: HTMLElement): void => {
+      control.setAttribute("aria-busy", "true");
+      void ctx.options
+        .changeFilterRuleSet!(set.id, next)
+        .then(({ sets: stored, found }) => {
+          ctx.options.settings.filter.ruleSets = stored.map((entry) => ({ ...entry, lines: [...entry.lines] }));
+          ctx.render();
+          ctx.setStatus(found ? done : "Rule set removed.");
+        })
+        .catch((error: unknown) => {
+          control.removeAttribute("aria-busy");
+          input.checked = set.enabled;
+          ctx.options.onError("Control Center could not save settings", error);
+          ctx.setStatus("Couldn't save settings. Try again.");
+        });
+    };
     input.addEventListener("change", () => {
       if (ctx.guardDraft()) {
         input.checked = set.enabled;
+        return;
+      }
+      if (ctx.options.changeFilterRuleSet) {
+        change({ enabled: input.checked }, input.checked ? "Rule set on." : "Rule set off.", input);
         return;
       }
       set.enabled = input.checked;
@@ -1262,6 +1284,10 @@ function ruleSetLayersRow(ctx: PanelContext): HTMLElement {
     });
     remove.addEventListener("click", () => {
       if (ctx.guardDraft()) return;
+      if (ctx.options.changeFilterRuleSet) {
+        change({ remove: true }, "Rule set removed.", remove);
+        return;
+      }
       ctx.options.settings.filter.ruleSets = sets.filter((entry) => entry.id !== set.id);
       void ctx.save("Rule set removed.");
     });

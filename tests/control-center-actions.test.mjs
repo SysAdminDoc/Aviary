@@ -1035,6 +1035,15 @@ test("a pasted set can be kept as its own layer, then switched off or removed on
         const plan = AviaryActions.previewRuleSetImport(payload, settings.filter.rules, Date.now(), settings.filter.ruleSets)[mode];
         if (plan.errors.length === 0 && plan.ruleSets) settings.filter.ruleSets = plan.ruleSets;
         return plan;
+      },
+      // Stands in for the stored copy: the switch and Remove change it, never the panel's own list.
+      changeFilterRuleSet: async (id, change) => {
+        const found = settings.filter.ruleSets.some((set) => set.id === id);
+        settings.filter.ruleSets = "remove" in change
+          ? settings.filter.ruleSets.filter((set) => set.id !== id)
+          : settings.filter.ruleSets.map((set) => (set.id === id ? { ...set, enabled: change.enabled } : set));
+        saves.push(structuredClone(settings.filter));
+        return { sets: structuredClone(settings.filter.ruleSets), found };
       }
     });
     const shadow = document.getElementById("av-control-center").shadowRoot;
