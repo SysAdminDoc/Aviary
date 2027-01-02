@@ -129,6 +129,15 @@ test("a library full of annotated posts grows instead of dropping one", async ()
   assert.equal(reopened.size(), LIMIT + 1);
   await reopened.markUnavailable("1900000000000000000");
   assert.equal(reopened.size(), LIMIT + 1, "marking a post as gone cut the library");
+
+  // Clearing the only note on one of them leaves it the one post the limit may remove, and the
+  // edit that did it must not be what removes it.
+  const [first] = reopened.list();
+  const edited = await reopened.update(first.id, { notes: "" });
+  assert.equal(edited?.id, first.id);
+  const afterEdit = new BookmarkStore(storage, LIMIT);
+  await afterEdit.load();
+  assert.ok(afterEdit.get(first.id), "the bookmark being edited was deleted by its own edit");
 });
 
 test("syncing the same old bookmarks again changes neither the library nor the removed count", async () => {

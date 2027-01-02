@@ -222,7 +222,8 @@ export class BookmarkStore {
       return null;
     }
     // Edited as stored, under the lock: a bookmark another tab deleted while this editor was open
-    // stays deleted, and only the fields this edit names change on the stored copy.
+    // stays deleted, and only the fields this edit names change on the stored copy. The post being
+    // edited is never the one the limit takes to make room.
     const result: { entry: BookmarkRecord | null } = { entry: null };
     await this.#mutate((entries) => {
       result.entry = null;
@@ -232,7 +233,7 @@ export class BookmarkStore {
       stored.updatedAt = new Date().toISOString();
       result.entry = cloneBookmark(stored);
       return entries;
-    });
+    }, () => new Set([id]));
     return result.entry;
   }
 
