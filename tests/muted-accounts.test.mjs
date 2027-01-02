@@ -186,6 +186,31 @@ test("two signed-in accounts keep separate lists, export separate CSVs, and clea
   assert.equal(handlers.size, 0, "destroy stops listening");
 });
 
+test("an account named after an object key keeps its own list, and a full profile says which limit it hit", async () => {
+  const muted = await importSourceModule("src/features/library/muted-accounts.ts");
+  const row = { id: "101", handle: "someone", name: "Someone" };
+  const read = muted.normalizeMutedAccountsStore(
+    JSON.parse('{"version":1,"lists":{"__proto__":{"handle":"__proto__","capturedAt":"","entries":[{"id":"7"}]}}}')
+  );
+  assert.equal(Object.getPrototypeOf(read.lists), Object.prototype, "the store's prototype is untouched");
+  assert.deepEqual(Object.keys(read.lists), ["__proto__"]);
+
+  const first = muted.mergeMutedAccounts(muted.emptyMutedAccountsStore(), "constructor", [row], "2027-01-01T00:00:00.000Z");
+  assert.equal(first.added, 1);
+  assert.deepEqual(first.store.lists.constructor.entries.map((entry) => entry.id), ["101"]);
+
+  const stored = new Map();
+  assert.equal(await muted.exportMutedAccounts(storageFrom(stored), "toString"), null, "nothing kept is null, not a crash");
+
+  let full = muted.emptyMutedAccountsStore();
+  for (let index = 0; index < muted.MUTED_ACCOUNT_LIST_LIMIT; index += 1) {
+    full = muted.mergeMutedAccounts(full, `account${index}`, [row], "2027-01-01T00:00:00.000Z").store;
+  }
+  const refused = muted.mergeMutedAccounts(full, "valueOf", [row], "2027-01-01T00:00:00.000Z");
+  assert.equal(refused.dropped, 1, "a 51st account is refused even when its name is on Object.prototype");
+  assert.equal(refused.limit, muted.MUTED_ACCOUNT_LIST_LIMIT);
+});
+
 test("the library backup carries the muted lists as their own section and restores them whole", async () => {
   const { createLibraryBackup, parseLibraryBackup, restoreLibraryBackup, LIBRARY_BACKUP_COLLECTIONS } =
     await importSourceModule("src/features/core/library-backup.ts");

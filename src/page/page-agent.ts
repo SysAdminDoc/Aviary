@@ -1540,8 +1540,8 @@ function wantsResponses(config: PageAgentConfig, operation: string): boolean {
 }
 
 function wantsGraphqlResponse(config: PageAgentConfig, url: string): boolean {
-  // Before the URL is parsed, so a page with every capture off pays nothing per request.
-  if (!wantsEveryResponse(config) && config.captureMutedAccounts !== true) {
+  // Before the URL is parsed, so a page that only keeps muted accounts pays a substring check per request.
+  if (!wantsEveryResponse(config) && (config.captureMutedAccounts !== true || !url.includes(MUTED_ACCOUNTS_OPERATION))) {
     return false;
   }
   const route = parseGraphqlRoute(url);

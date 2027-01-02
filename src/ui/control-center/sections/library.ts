@@ -1193,6 +1193,8 @@ function mutedAccountsRow(ctx: PanelContext): HTMLElement {
             result.records === 1 ? "Exported 1 muted account to {filename}." : "Exported {records} muted accounts to {filename}.",
             { records: result.records, filename: result.filename }
           );
+          // The export read the list fresh, and another tab may have added to it.
+          if (result.records !== list.count) ctx.render();
         })
         .catch((error: unknown) => {
           ctx.options.onError("Muted accounts export failed", error);

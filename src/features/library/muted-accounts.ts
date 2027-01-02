@@ -70,10 +70,10 @@ export function emptyMutedAccountsStore(): MutedAccountsStore {
 
 /** A backup can be edited by hand before it's restored, so every read checks every field. */
 export function normalizeMutedAccountsStore(value: unknown): MutedAccountsStore {
-  const store = emptyMutedAccountsStore();
+  const kept: [string, MutedAccountList][] = [];
   const lists = record(record(value).lists);
   for (const [key, raw] of Object.entries(lists)) {
-    if (Object.keys(store.lists).length >= MUTED_ACCOUNT_LIST_LIMIT) break;
+    if (kept.length >= MUTED_ACCOUNT_LIST_LIMIT) break;
     const list = record(raw);
     const handle = normalizeAccountCleanupHandle(list.handle);
     if (!handle || handle.toLowerCase() !== key) continue;
@@ -92,9 +92,15 @@ export function normalizeMutedAccountsStore(value: unknown): MutedAccountsStore 
         capturedAt: isoOrEmpty(entry.capturedAt)
       });
     }
-    store.lists[key] = { handle, capturedAt: isoOrEmpty(list.capturedAt), entries };
+    kept.push([key, { handle, capturedAt: isoOrEmpty(list.capturedAt), entries }]);
   }
-  return store;
+  // fromEntries defines own keys, so an account named __proto__ can't reach the object's prototype.
+  return { version: MUTED_ACCOUNTS_STORE_VERSION, lists: Object.fromEntries(kept) };
+}
+
+/** Own keys only: an account can be called constructor or toString. */
+function listFor(store: MutedAccountsStore, key: string): MutedAccountList | undefined {
+  return Object.hasOwn(store.lists, key) ? store.lists[key] : undefined;
 }
 
 /**
@@ -106,11 +112,11 @@ export function mergeMutedAccounts(
   account: string,
   rows: readonly MutedAccountRow[],
   capturedAt: string
-): { store: MutedAccountsStore; added: number; dropped: number } {
+): { store: MutedAccountsStore; added: number; dropped: number; limit?: number } {
   const key = account.toLowerCase();
-  const current = stored.lists[key];
+  const current = listFor(stored, key);
   if (!current && Object.keys(stored.lists).length >= MUTED_ACCOUNT_LIST_LIMIT) {
-    return { store: stored, added: 0, dropped: rows.length };
+    return { store: stored, added: 0, dropped: rows.length, limit: MUTED_ACCOUNT_LIST_LIMIT };
   }
   const byId = new Map((current?.entries ?? []).map((entry) => [entry.id, entry] as const));
   let added = 0;
@@ -140,7 +146,8 @@ export function mergeMutedAccounts(
       lists: { ...stored.lists, [key]: { handle: account, capturedAt, entries: [...byId.values()] } }
     },
     added,
-    dropped
+    dropped,
+    ...(dropped > 0 ? { limit: MUTED_ACCOUNTS_PER_LIST_LIMIT } : {})
   };
 }
 
@@ -243,12 +250,12 @@ function flush(): void {
   saveTail = saveTail
     .then(() => recordMutedAccounts(storage, account, rows, new Date().toISOString()))
     .then(
-      ({ added, dropped, total }) => {
+      ({ added, dropped, limit, total }) => {
         ctx.diagnostics.info("Muted accounts kept", { added, total });
         if (dropped > 0) {
           ctx.diagnostics.warn("Muted accounts list reached its limit", {
             code: "muted-accounts-limit",
-            limit: MUTED_ACCOUNTS_PER_LIST_LIMIT,
+            limit: limit ?? MUTED_ACCOUNTS_PER_LIST_LIMIT,
             dropped
           });
         }
@@ -268,17 +275,20 @@ export async function recordMutedAccounts(
   account: string,
   rows: readonly MutedAccountRow[],
   capturedAt: string
-): Promise<{ added: number; dropped: number; total: number }> {
+): Promise<{ added: number; dropped: number; limit: number | undefined; total: number }> {
   let added = 0;
   let dropped = 0;
-  const next = await mutateStored<unknown>(storage, MUTED_ACCOUNTS_KEY, null, (stored) => {
+  let limit: number | undefined;
+  // The merge of a normalized store is already normal, so it's kept as written.
+  let written = emptyMutedAccountsStore();
+  await mutateStored<unknown>(storage, MUTED_ACCOUNTS_KEY, null, (stored) => {
     const merged = mergeMutedAccounts(normalizeMutedAccountsStore(stored), account, rows, capturedAt);
-    added = merged.added;
-    dropped = merged.dropped;
-    return merged.store;
+    ({ added, dropped, limit } = merged);
+    written = merged.store;
+    return written;
   });
-  cache = normalizeMutedAccountsStore(next);
-  return { added, dropped, total: cache.lists[account.toLowerCase()]?.entries.length ?? 0 };
+  cache = written;
+  return { added, dropped, limit, total: listFor(cache, account.toLowerCase())?.entries.length ?? 0 };
 }
 
 /** What the panel lists: one line per X account, newest capture first. */
@@ -293,7 +303,7 @@ export async function exportMutedAccounts(
   exportedAt = new Date().toISOString()
 ): Promise<MutedAccountsCsv | null> {
   cache = normalizeMutedAccountsStore(await readStored<unknown>(storage, MUTED_ACCOUNTS_KEY, null));
-  const list = cache.lists[handle.toLowerCase()];
+  const list = listFor(cache, handle.toLowerCase());
   return list ? mutedAccountsCsv(list, exportedAt) : null;
 }
 
