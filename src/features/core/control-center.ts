@@ -803,6 +803,8 @@ export const controlCenterFeature: FeatureModule = {
       async setUserColor(handle: string, color: string) {
         // An unknown colour clears rather than storing a value no stylesheet can render.
         await setUserColor(handle, isUserColor(color) ? color : "");
+        // Badges already on the page repaint only on a full pass, as after a note change.
+        ctx.requestApply();
       },
       async clearSeenPosts() {
         await seenPosts(ctx).forget();
