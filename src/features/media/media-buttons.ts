@@ -1961,6 +1961,7 @@ function qualityReceiptLabel(receipt: DownloadQualityReceipt, ctx: FeatureContex
   if (receipt.label === "original") return ft(ctx, "Original quality");
   if (receipt.label === "fallback") return ft(ctx, "Fallback quality. Click to retry original");
   if (receipt.label === "best-direct") return ft(ctx, "Best direct quality");
+  if (receipt.label === "adaptive-remux") return ft(ctx, "Rebuilt from the video stream");
   return ft(ctx, "Quality unknown");
 }
 

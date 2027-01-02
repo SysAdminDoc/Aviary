@@ -726,6 +726,31 @@ function findEntry(
  * manifest offered, and below `original` because it is not the file X served -- it is a container
  * this machine wrote. Nothing here re-encodes, so the ordering is about provenance, not loss.
  */
+export interface DownloadQualityCounts {
+  original: number;
+  fallback: number;
+  bestDirect: number;
+  /** Written here from the adaptive streams by the optional helper, so never the file X served. */
+  remux: number;
+  unknown: number;
+}
+
+/** How many saved downloads carry each quality label, for the panel's Download quality row. */
+export function countDownloadQualities(
+  entries: readonly { quality?: Pick<DownloadQualityReceipt, "label"> | null }[]
+): DownloadQualityCounts {
+  const counts: DownloadQualityCounts = { original: 0, fallback: 0, bestDirect: 0, remux: 0, unknown: 0 };
+  for (const entry of entries) {
+    const label = entry.quality?.label;
+    if (label === "original") counts.original += 1;
+    else if (label === "fallback") counts.fallback += 1;
+    else if (label === "best-direct") counts.bestDirect += 1;
+    else if (label === "adaptive-remux") counts.remux += 1;
+    else counts.unknown += 1;
+  }
+  return counts;
+}
+
 function qualityRank(value: DownloadQualityReceipt): number {
   return value.label === "original" ? 5 : value.label === "adaptive-remux" ? 4 :
     value.label === "best-direct" ? 3 : value.label === "fallback" ? 2 : 1;

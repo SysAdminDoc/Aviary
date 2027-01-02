@@ -384,10 +384,11 @@ export function buildMediaRows(ctx: PanelContext): HTMLElement[] {
         ctx.dataRow(
           "Download quality",
           ctx.localizedCopy(
-            "{original} original · {bestDirect} best direct · {fallback} smaller copy · {unknown} unknown",
+            "{original} original · {bestDirect} best direct · {remux} rebuilt from the stream · {fallback} smaller copy · {unknown} unknown",
             {
               original: status.qualityReceipts.original,
               bestDirect: status.qualityReceipts.bestDirect,
+              remux: status.qualityReceipts.remux ?? 0,
               fallback: status.qualityReceipts.fallback,
               unknown: status.qualityReceipts.unknown
             }

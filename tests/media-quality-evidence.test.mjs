@@ -309,6 +309,14 @@ test("the optional helper produces a remux, and never offers it as the original"
   assert.notEqual(receipt.label, "original");
 });
 
+test("the panel counts a remuxed download as its own kind, not as unknown", async () => {
+  const { countDownloadQualities } = await importSourceModule("src/features/media/history.ts");
+  const entries = ["original", "adaptive-remux", "adaptive-remux", "best-direct", "fallback", "quality-unknown"]
+    .map((label) => ({ quality: { label } }));
+  entries.push({});
+  assert.deepEqual(countDownloadQualities(entries), { original: 1, fallback: 1, bestDirect: 1, remux: 2, unknown: 2 });
+});
+
 function fakeContainer({ currentSrc = "", readyState = 0, sources = [] } = {}) {
   const video = {
     currentSrc,

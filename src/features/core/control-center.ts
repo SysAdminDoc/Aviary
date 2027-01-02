@@ -163,7 +163,7 @@ import { getLastDownload } from "../media/last-download.ts";
 import { createDownloader, queryExtensionDownload } from "../media/downloader.ts";
 import { DOWNLOAD_TERMINAL_TIMEOUT_MS, sharedDownloadWatcher } from "../media/download-watch.ts";
 import { forgetObsidianExports, saveObsidianExport } from "../export/obsidian-record.ts";
-import { buildMediaHistoryExportArtifacts } from "../media/history.ts";
+import { buildMediaHistoryExportArtifacts, countDownloadQualities } from "../media/history.ts";
 import type { FeatureContext, FeatureModule } from "../registry.ts";
 import { openStore } from "../../platform/storage.ts";
 import type { PerformanceMetricsSnapshot } from "../../platform/performance-diagnostics.ts";
@@ -358,17 +358,7 @@ export const controlCenterFeature: FeatureModule = {
         const historySnapshot = history?.snapshot();
         const snapshot = queue?.snapshot();
         const batch = getMediaBatchStatus();
-        const qualityReceipts = (historySnapshot?.entries ?? []).reduce(
-          (counts, entry) => {
-            const label = entry.quality?.label ?? "quality-unknown";
-            if (label === "original") counts.original += 1;
-            else if (label === "fallback") counts.fallback += 1;
-            else if (label === "best-direct") counts.bestDirect += 1;
-            else counts.unknown += 1;
-            return counts;
-          },
-          { original: 0, fallback: 0, bestDirect: 0, unknown: 0 }
-        );
+        const qualityReceipts = countDownloadQualities(historySnapshot?.entries ?? []);
         return {
           historySize: history?.size() ?? 0,
           historyMatches: historySnapshot?.matches ?? { identity: 0, exact: 0, perceptual: 0 },

@@ -105,6 +105,8 @@ export interface MediaStatus {
     original: number;
     fallback: number;
     bestDirect: number;
+    /** Put together on this machine from X's adaptive streams by the optional helper. */
+    remux: number;
     unknown: number;
   };
   completed: number;
