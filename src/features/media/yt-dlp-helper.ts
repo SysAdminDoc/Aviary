@@ -19,15 +19,22 @@ export const YTDLP_FORMAT_POLICY = "bv*+ba/b";
  */
 export const YTDLP_MERGE_POLICY = "mp4/mkv";
 
-/** The first yt-dlp without GHSA-vx4q-3cr2-7cg2, where a manifest downloaded with aria2c could run code. */
-export const YTDLP_SAFE_VERSION = "2026.06.09";
+/**
+ * The first yt-dlp with the 2026-06-09 manifest/filename fixes (GHSA-vx4q-3cr2-7cg2), the
+ * 2026-07-04 --write-link fix (GHSA-6v4j-43gg-vj32), and the 2026-10-26 bundled certifi/brotli
+ * MITM fixes (GHSA-6q48-6c7w-9gw2).
+ */
+export const YTDLP_SAFE_VERSION = "2026.10.26";
 
-/** yt-dlp versions are dates, sometimes with a build number after them. */
+/** yt-dlp versions start with YYYY.MM.DD and may carry nightly build numbers or distro suffixes. */
 export function isYtDlpOutdated(version: string | undefined): boolean {
-  const found = version?.split(".").map(Number);
+  if (typeof version !== "string") return false;
+  const match = /^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:$|[^0-9])/.exec(version.trim());
+  if (!match) return false;
+  const found = [Number(match[1]), Number(match[2]), Number(match[3])];
   const safe = YTDLP_SAFE_VERSION.split(".").map(Number);
-  const differs = safe.findIndex((part, index) => part !== found?.[index]);
-  return found !== undefined && differs !== -1 && (found[differs] ?? 0) < (safe[differs] ?? 0);
+  const differs = safe.findIndex((part, index) => part !== found[index]);
+  return differs !== -1 && (found[differs] ?? 0) < (safe[differs] ?? 0);
 }
 
 /**

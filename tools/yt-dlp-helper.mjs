@@ -10,6 +10,7 @@ export const DEFAULT_PORT = 8787;
 export const DEFAULT_OUTPUT = path.resolve("aviary-downloads");
 export const FORMAT_POLICY = "bv*+ba/b";
 export const MERGE_POLICY = "mp4/mkv";
+export const YTDLP_SAFE_VERSION = "2026.10.26";
 const MAX_BODY = 16_384;
 const MAX_JOBS = 64;
 const MAX_CONCURRENT_JOBS = 4;
@@ -236,6 +237,17 @@ export function safeFilename(value) {
   return cleaned.join(path.sep);
 }
 
+/** Returns true when `version` is older than `YTDLP_SAFE_VERSION` (date-prefixed YYYY.MM.DD). */
+export function isYtDlpOutdated(version) {
+  if (typeof version !== "string") return false;
+  const match = /^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:$|[^0-9])/.exec(version.trim());
+  if (!match) return false;
+  const found = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const safe = YTDLP_SAFE_VERSION.split(".").map(Number);
+  const differs = safe.findIndex((part, index) => part !== found[index]);
+  return differs !== -1 && found[differs] < safe[differs];
+}
+
 /** What `yt-dlp --version` answers, or null when it can't be started or says something else. */
 export function readYtDlpVersion(spawnProcess = spawn, activeChildren = new Set()) {
   return new Promise((resolve) => {
@@ -266,10 +278,20 @@ async function runJob(job, input, { outputDir, spawnProcess, activeChildren, isC
   try {
     await mkdir(outputDir, { recursive: true });
     if (isStopped()) return;
-    // Read for each job, so an update counts without restarting the helper.
+    // Read and enforce before spawning, so an outdated or unreadable binary never downloads.
     const version = await readYtDlpVersion(spawnProcess, activeChildren);
     if (version) job.ytDlpVersion = version;
     if (isStopped()) return;
+    if (!version) {
+      job.state = "refused";
+      job.error = `Could not verify yt-dlp version. Install or update to yt-dlp ${YTDLP_SAFE_VERSION} or newer (yt-dlp -U; requires Python 3.11+ or the latest standalone binary), then retry.`;
+      return;
+    }
+    if (isYtDlpOutdated(version)) {
+      job.state = "refused";
+      job.error = `yt-dlp ${version} is older than ${YTDLP_SAFE_VERSION} and has known security flaws. Update it with "yt-dlp -U" (requires Python 3.11+ or the latest standalone binary), then retry.`;
+      return;
+    }
     const child = spawnProcess("yt-dlp", [
       // A personal config can add an external downloader, cookies or a different output folder.
       "--ignore-config",

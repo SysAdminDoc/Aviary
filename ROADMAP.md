@@ -116,13 +116,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F536: Refuse outdated `yt-dlp` binaries before spawning and raise the floor to `2026.10.26`
-  Why: `tools/yt-dlp-helper.mjs` reads `yt-dlp --version` and launches the download anyway (warning only afterward), and `YTDLP_SAFE_VERSION` (`2026.06.09`) predates `GHSA-6v4j-43gg-vj32` (`2026-07-04`) and the `2026.10.26` bundled-executable MITM fix (`certifi` `GHSA-6q48-6c7w-9gw2` critical + `brotli`).
-  Evidence: `tools/yt-dlp-helper.mjs:270-281`, `src/features/media/yt-dlp-helper.ts:23`, `src/features/media/media-buttons.ts:1058-1065`; `yt-dlp` `GHSA-vx4q-3cr2-7cg2` (`2026-06-09`), `GHSA-6v4j-43gg-vj32` (`2026-07-04`), release `2026.10.26` (`2026-10-26`, also requires Python `3.11+`), `certifi` `GHSA-6q48-6c7w-9gw2` (`2026-10-20`).
-  Touches: `tools/yt-dlp-helper.mjs`, `src/features/media/yt-dlp-helper.ts`, `src/features/media/media-buttons.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `docs/INSTALL.md`, `CHANGELOG.md`, `tests/yt-dlp-helper.test.mjs`.
-  Acceptance: A job whose `yt-dlp --version` returns an unparseable string or a version `< 2026.10.26` fails before spawning the download process with an actionable upgrade message (`yt-dlp -U`), prefix-parses valid nightly/distro suffixes (`2026.10.26.232812`, `2026.10.26+debian1`) without false refusal, documents the Python `3.11+` floor change in `docs/INSTALL.md` and `CHANGELOG.md`, and unit tests prove `spawnProcess` is called only for `--version` and never for the download.
-  Complexity: S
-
 - [ ] P1 — F537: Guard Popover API calls in account notes on Chrome 111–113 and fix the recorded floor
   Why: `src/features/library/user-notes.ts:245-283` calls `matches(":popover-open")`, `hidePopover()`, and `showPopover()` with no feature detection, throwing `SyntaxError`/`TypeError` on Chrome `111–113` under Aviary's declared `CHROME_FLOOR = "111"`, while `browser-floors.ts:46` misstates Popover API as Chrome `116` instead of `114`.
   Evidence: `src/features/library/user-notes.ts:245-283`, `src/extension/browser-floors.ts:36,46`, `src/features/core/feature-toast.ts:135`; Chrome Popover API announcement (`developer.chrome.com/blog/introducing-popover-api/`, `2023-05-23`, Chromium `114`).

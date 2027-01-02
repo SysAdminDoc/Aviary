@@ -330,18 +330,104 @@ test("the helper reads yt-dlp's version, and does without one it can't read", as
 test("only a yt-dlp older than the fixed release counts as outdated", async () => {
   const { isYtDlpOutdated } = await importSourceModule("src/features/media/yt-dlp-helper.ts");
   for (const [version, outdated] of [
-    ["2026.06.08", true],
+    ["2026.06.09", true],
+    ["2026.10.25", true],
     ["2025.12.31", true],
-    ["2026.5.30", true],
-    ["2026.06.08.232843", true],
-    ["2026.06.09", false],
-    ["2026.6.9", false],
-    ["2026.06.09.232843", false],
+    ["2026.9.30", true],
+    ["2026.10.25.232843", true],
+    ["2026.10.26", false],
+    ["2026.10.26.232812", false],
+    ["2026.10.26+debian1", false],
     ["2026.12.12", false],
     ["2027.01.01", false],
     [undefined, false]
   ]) {
     assert.equal(isYtDlpOutdated(version), outdated, String(version));
+    assert.equal(helperTool.isYtDlpOutdated(version), outdated, `helper ${String(version)}`);
+  }
+});
+
+test("the helper refuses outdated or unreadable yt-dlp binaries before spawning a download", async () => {
+  for (const [label, versionText, pattern] of [
+    ["outdated", "2026.10.25\n", /2026\.10\.26.*yt-dlp -U/],
+    ["legacy-floor", "2026.06.09\n", /2026\.10\.26.*yt-dlp -U/],
+    ["unreadable", "Usage: yt-dlp [OPTIONS]\n", /Could not verify yt-dlp version.*2026\.10\.26/],
+    ["missing", new Error("spawn yt-dlp ENOENT"), /Could not verify yt-dlp version.*2026\.10\.26/]
+  ]) {
+    const calls = [];
+    const helper = helperTool.createYtDlpHelper({
+      token: "secret-secret-secret",
+      port: 0,
+      spawnProcess(_command, args) {
+        calls.push(args);
+        if (args.includes("--version")) return answerVersion(versionText, args);
+        throw new Error(`download must not spawn for ${label}`);
+      }
+    });
+    const address = await helper.listen();
+    try {
+      const create = await fetch(`http://127.0.0.1:${address.port}/v1/jobs`, {
+        method: "POST",
+        headers: { authorization: "Bearer secret-secret-secret", "content-type": "application/json" },
+        body: JSON.stringify({ manifestUrl: adaptive.url, filename: "alice_123.%(ext)s", formatPolicy: "bv*+ba/b" })
+      });
+      assert.equal(create.status, 202);
+      const created = await create.json();
+      let finalStatus;
+      for (let tries = 0; tries < 50; tries += 1) {
+        const res = await fetch(`http://127.0.0.1:${address.port}/v1/jobs/${created.jobId}`, {
+          headers: { authorization: "Bearer secret-secret-secret" }
+        });
+        finalStatus = await res.json();
+        if (finalStatus.state !== "running") break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(finalStatus.state, "refused", label);
+      assert.match(finalStatus.error ?? "", pattern, label);
+      assert.deepEqual(calls, [["--ignore-config", "--version"]], `${label} must only probe --version`);
+    } finally {
+      await helper.close();
+    }
+  }
+});
+
+test("the helper accepts valid nightly and distro yt-dlp version suffixes at or above the floor", async () => {
+  for (const versionOutput of ["2026.10.26.232812\r\n", "2026.10.26+debian1\n"]) {
+    let downloadCalls = 0;
+    const helper = helperTool.createYtDlpHelper({
+      token: "secret-secret-secret",
+      port: 0,
+      spawnProcess(_command, args) {
+        if (args.includes("--version")) return answerVersion(versionOutput, args);
+        downloadCalls += 1;
+        const child = new EventEmitter();
+        child.stderr = new EventEmitter();
+        setTimeout(() => child.emit("close", 0), 5);
+        return child;
+      }
+    });
+    const address = await helper.listen();
+    try {
+      const create = await fetch(`http://127.0.0.1:${address.port}/v1/jobs`, {
+        method: "POST",
+        headers: { authorization: "Bearer secret-secret-secret", "content-type": "application/json" },
+        body: JSON.stringify({ manifestUrl: adaptive.url, filename: "alice_123.%(ext)s", formatPolicy: "bv*+ba/b" })
+      });
+      const created = await create.json();
+      let finalStatus;
+      for (let tries = 0; tries < 50; tries += 1) {
+        const res = await fetch(`http://127.0.0.1:${address.port}/v1/jobs/${created.jobId}`, {
+          headers: { authorization: "Bearer secret-secret-secret" }
+        });
+        finalStatus = await res.json();
+        if (finalStatus.state !== "running") break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(finalStatus.state, "completed", versionOutput);
+      assert.equal(downloadCalls, 1, versionOutput);
+    } finally {
+      await helper.close();
+    }
   }
 });
 
@@ -352,7 +438,7 @@ test("a helper that is closing starts nothing for a job it just took", async () 
     port: 0,
     spawnProcess: (command, args) => {
       started.push(args[0]);
-      return answerVersion("2026.06.09", args);
+      return answerVersion("2026.10.26", args);
     }
   });
   const add = helper.jobs.set.bind(helper.jobs);
@@ -383,7 +469,7 @@ test("the local helper requires auth, never creates jobs through GET, and report
     spawnProcess(command, args, options) {
       assert.equal(command, "yt-dlp");
       assert.equal(options.shell, false);
-      if (args.includes("--version")) return answerVersion("2026.06.09\r\n", args);
+      if (args.includes("--version")) return answerVersion("2026.10.26\r\n", args);
       assert.deepEqual(args.slice(0, 6), ["--ignore-config", "--no-playlist", "--format", "bv*+ba/b", "--merge-output-format", "mp4/mkv"]);
       const child = new EventEmitter();
       child.stderr = new EventEmitter();
@@ -424,7 +510,7 @@ test("the local helper requires auth, never creates jobs through GET, and report
     const completed = await fetch(`${origin}/v1/jobs/${running.jobId}`, {
       headers: { authorization: "Bearer secret-secret-secret" }
     });
-    assert.deepEqual(await completed.json(), { jobId: running.jobId, state: "completed", ytDlpVersion: "2026.06.09" });
+    assert.deepEqual(await completed.json(), { jobId: running.jobId, state: "completed", ytDlpVersion: "2026.10.26" });
 
     const extra = await fetch(`${origin}/v1/jobs`, {
       method: "POST",
