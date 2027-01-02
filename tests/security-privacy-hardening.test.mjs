@@ -341,3 +341,42 @@ test("checkRegexBudget rejects chained variable quantifiers inside lookarounds",
   assert.ok(checkRegexBudget("(?=\\w+\\w+\\w+\\w+\\w+\\w+!)").reason);
   assert.ok(checkRegexBudget("(?<=\\w+\\w+\\w+\\w+\\w+\\w+!)").reason);
 });
+
+test("a fenced write that outlasts its lease still reports the value it committed", async () => {
+  const { ExtensionStorageFenceAuthority } = await importSourceModule("src/extension/storage-fence.ts");
+  const area = new Map();
+  const storage = {
+    async get(keys) {
+      const list = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : [...area.keys()];
+      return Object.fromEntries(list.filter((key) => area.has(key)).map((key) => [key, area.get(key)]));
+    },
+    async set(items) {
+      for (const [key, value] of Object.entries(items)) area.set(key, value);
+    },
+    async remove(keys) {
+      for (const key of Array.isArray(keys) ? keys : [keys]) area.delete(key);
+    }
+  };
+  const authority = new ExtensionStorageFenceAuthority(storage, async () => "session-a");
+  // A closing page's short lease, and a write slower than it.
+  const fence = await authority.acquire({
+    version: 1,
+    name: "aviary.settings.v1",
+    owner: "tab-a",
+    generation: 1,
+    expiresAt: Date.now() + 40
+  });
+  let committed = false;
+  const result = await authority.mutate(fence, async () => {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    committed = true;
+    return "saved";
+  });
+  assert.equal(committed, true);
+  assert.equal(result, "saved");
+  await assert.rejects(
+    authority.mutate(fence, async () => "late"),
+    /expired before the write could commit/,
+    "a write that starts after the lease ran out is still refused"
+  );
+});

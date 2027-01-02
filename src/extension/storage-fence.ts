@@ -129,8 +129,11 @@ export class ExtensionStorageFenceAuthority implements StorageFenceMutationAutho
         expiresAt: current!.expiresAt
       };
       const result = await action(activeFence);
+      // Only a different holder counts here. Nobody can acquire, renew or release this name while
+      // the write holds its chain, and the write has committed by now, so a lease that ran out
+      // mid-write (the 1.5 s lease a closing page gets) must not report a saved value as lost.
       const after = await this.read(fence.name);
-      if (!matchesFence(after, fence) || after!.expiresAt <= Date.now()) {
+      if (!matchesFence(after, fence)) {
         throw new StorageFenceLostError("The storage lease changed before the write completed.");
       }
       return result;
