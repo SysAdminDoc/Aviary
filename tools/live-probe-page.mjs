@@ -35,6 +35,18 @@ function controlShape(element) {
 
 const distinct = (values, limit = 4) => [...new Set(values)].slice(0, limit);
 
+/** An icon's first few descendants by tag, with a sprite reference's id when there is one. */
+function iconParts(svg) {
+  if (!svg) return "none";
+  const parts = Array.from(svg.querySelectorAll("*"))
+    .slice(0, 6)
+    .map((part) => {
+      const href = part.getAttribute("href") ?? part.getAttribute("xlink:href");
+      return `${part.tagName.toLowerCase()}${href ? `[href=${href.slice(0, 32)}]` : ""}`;
+    });
+  return parts.join(" ") || "empty";
+}
+
 /**
  * The markup the options that may work on only one client read (F534): photo descriptions, the
  * verified badge, the heading over a conversation's recommendations, and the Media tab's filter.
@@ -74,7 +86,11 @@ function singleClientMarkup(doc, location, count) {
       shapes: distinct(verified.map((element) => controlShape(verifiedIcon(element)))),
       iconPaths: distinct(
         verified.map((element) => verifiedIcon(element)?.querySelector("path")?.getAttribute("d")?.slice(0, 24) ?? "none")
-      )
+      ),
+      // What a language-free match could key on when the icon draws no path of its own.
+      parts: distinct(verified.map((element) => iconParts(verifiedIcon(element)))),
+      fills: distinct(verified.map((element) => verifiedIcon(element)?.getAttribute("fill") ?? "none")),
+      inUserName: verified.filter((element) => element.closest('[data-testid="User-Name"]')).length
     },
     recommendations: {
       cells: cells.length,

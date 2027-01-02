@@ -69,7 +69,10 @@ test("the probe report carries counts, booleans and Aviary's own strings, and ma
     testIds: 1,
     labelled: 1,
     shapes: ["svg[testid=icon-verified] aria-label,data-testid,viewBox"],
-    iconPaths: ["M20.396 11c-.018-.646-.2"]
+    iconPaths: ["M20.396 11c-.018-.646-.2"],
+    parts: ["path"],
+    fills: ["none"],
+    inUserName: 0
   });
   assert.deepEqual(markup.recommendations.labelsAsAviaryReads, ["discover more"]);
   assert.equal(markup.recommendations.postlessCellsWithH2Role, 1);
