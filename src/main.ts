@@ -668,6 +668,12 @@ async function bootInternal(options: BootOptions): Promise<AviaryApp | undefined
           const decision = mutator(cloneSettings(envelope.settings));
           outcome = decision.result;
           if (!decision.next) {
+            // Nothing to write, but what's stored can still be newer than this tab: a sync the
+            // mutator asked for brings the live settings and the save baseline up to it.
+            if (decision.sync) {
+              decision.sync(settings, envelope.settings);
+              decision.sync(lastSavedSettings, envelope.settings);
+            }
             return;
           }
           const normalizedNext = normalizeSettings(cloneSettings(decision.next));

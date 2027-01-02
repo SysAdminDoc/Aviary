@@ -62,7 +62,8 @@ export async function changeRuleSetAtomic(
   if (ctx.mutateSettings) {
     return ctx.mutateSettings<RuleSetChangeOutcome>((latest) => {
       const next = changed(latest);
-      if (!next) return { result: { sets: copySets(latest.filter.ruleSets), found: false } };
+      // Another tab removed it. Nothing is written, and this tab stops filtering by it too.
+      if (!next) return { result: { sets: copySets(latest.filter.ruleSets), found: false }, sync: syncSets };
       const sets = copySets(normalizeSettings(cloneSettings(next)).filter.ruleSets);
       return { next, result: { sets, found: true }, sync: syncSets };
     });

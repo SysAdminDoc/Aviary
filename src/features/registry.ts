@@ -56,7 +56,8 @@ export interface FeatureContext {
   /**
    * Atomically mutates persisted settings against the latest stored envelope inside the settings
    * lock and save queue, keeping `lastSavedSettings` and forward-compatible (`fromFuture`) keys
-   * intact across concurrent tabs.
+   * intact across concurrent tabs. With no `next`, nothing is written, and `sync` (when given) runs
+   * against what's stored, so the tab still catches up with another tab's change.
    */
   mutateSettings?<T>(
     mutator: (latest: AviarySettings) => {

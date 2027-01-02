@@ -757,7 +757,9 @@ export const controlCenterFeature: FeatureModule = {
       },
       async changeFilterRuleSet(id, change) {
         const outcome = await changeRuleSetAtomic(ctx, id, change);
-        if (outcome.found) ctx.requestApply();
+        // A set another tab removed has left this tab's settings too, so the page filters again
+        // either way.
+        ctx.requestApply();
         return outcome;
       },
       checkFilterLines(kind, lines) {

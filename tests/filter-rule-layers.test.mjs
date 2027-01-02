@@ -114,6 +114,41 @@ test("switching a set off in a tab opened before another tab's import keeps that
   assert.equal(gone.found, false, "a set removed elsewhere isn't written back");
   assert.deepEqual(store.value.filter.ruleSets.map((set) => set.title), ["Crypto noise"]);
   assert.deepEqual(gone.sets.map((set) => set.title), ["Crypto noise"]);
+  assert.deepEqual(tabB.settings.filter.ruleSets.map((set) => set.title), ["Crypto noise"], "and this tab stops filtering by it");
+});
+
+test("a tab whose set another tab removed stops filtering by it through the page's own settings queue", async () => {
+  const settings = mod.cloneSettings(mod.DEFAULT_SETTINGS);
+  const store = stored(settings);
+  const seed = { settings: mod.cloneSettings(settings), storage: store.storage };
+  await mod.applyFilterRuleImportAtomic(seed, "# name: Giveaways\ntext contains giveaway", "layer");
+  const [giveaways] = store.value.filter.ruleSets;
+
+  // What the page's settings queue does with a change that writes nothing: no write, then the
+  // mutator's sync against what's stored.
+  const live = mod.cloneSettings(store.value);
+  let writes = 0;
+  const tab = {
+    settings: live,
+    storage: store.storage,
+    async mutateSettings(mutator) {
+      const latest = mod.readSettingsEnvelope(await store.storage.get(mod.SETTINGS_KEY, undefined)).settings;
+      const decision = mutator(mod.cloneSettings(latest));
+      if (decision.next) {
+        writes += 1;
+        await store.storage.set(mod.SETTINGS_KEY, mod.normalizeSettings(decision.next));
+        decision.sync?.(live, mod.normalizeSettings(decision.next));
+      } else {
+        decision.sync?.(live, latest);
+      }
+      return decision.result;
+    }
+  };
+  await mod.changeRuleSetAtomic(seed, giveaways.id, { remove: true });
+  const outcome = await mod.changeRuleSetAtomic(tab, giveaways.id, { enabled: false });
+  assert.equal(outcome.found, false);
+  assert.equal(writes, 0, "a set that's gone is never written back");
+  assert.deepEqual(live.filter.ruleSets, [], "the tab's own settings dropped the removed set");
 });
 
 test("settings from before rule sets keep every rule in My rules and filter exactly as before (F527)", () => {
