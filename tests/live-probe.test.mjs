@@ -57,6 +57,23 @@ test("the probe report carries counts, booleans and Aviary's own strings, and ma
   assert.equal(rebuilt.aviary.stamped, 2);
   assert.equal(rebuilt.toast.selectorHealth, "Selector health: Required parts missing");
   assert.deepEqual(other.toast, { shown: true, selectorHealth: null }, "another toast's words stay out");
+  const markup = rebuilt.singleClient;
+  assert.deepEqual(markup.photos, {
+    count: 1,
+    withOwnAlt: 1,
+    altButtons: 1,
+    altBadges: 1,
+    altBadgeHosts: ["button aria-describedby,aria-haspopup,type"]
+  });
+  assert.deepEqual(markup.verified, {
+    testIds: 1,
+    labelled: 1,
+    shapes: ["svg[testid=icon-verified] aria-label,data-testid,viewBox"],
+    iconPaths: ["M20.396 11c-.018-.646-.2"]
+  });
+  assert.deepEqual(markup.recommendations.labelsAsAviaryReads, ["discover more"]);
+  assert.equal(markup.recommendations.postlessCellsWithH2Role, 1);
+  assert.equal(markup.media, null, "the Media filter is read only on a Media tab");
 
   const report = buildProbeReport(
     [
