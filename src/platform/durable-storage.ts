@@ -65,6 +65,7 @@ export const DURABLE_STORAGE_KEYS = [
   "aviary.media.last-download.v1",
   "aviary.cleanupQueue.v1",
   "aviary.accountCleanup.v1",
+  "aviary.accountCleanup.deleted.v1",
   "aviary.userNotes.v1",
   "aviary.mutedAccounts.v1",
   "aviary.audit.v1",

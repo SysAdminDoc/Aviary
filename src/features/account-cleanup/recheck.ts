@@ -7,6 +7,7 @@ import {
   isAccountCleanupOffline
 } from "./dom.ts";
 import {
+  CONFIRMED_DELETIONS_KEY,
   deletedPostsCheckPath,
   onDeletedPostsCheckPage,
   readActiveAccountHandle,
@@ -22,9 +23,10 @@ export { deletedPostsCheckPath, onDeletedPostsCheckPage };
  * can't answer that: it carries over between runs and also holds posts that were already gone.
  * Only a delete a run made lands here (the post left X's page after the confirm; Aviary never sees
  * X's server answer), so "Check again" looks for exactly what Aviary removed. A delete X quietly
- * rejected shows up as a post that came back, which is what the person needs to know.
+ * rejected shows up as a post that came back, which is what the person needs to know. It lives
+ * under `CONFIRMED_DELETIONS_KEY` in state.ts, so the library backup can name it without loading
+ * this page code.
  */
-export const CONFIRMED_DELETIONS_KEY = "aviary.accountCleanup.deleted.v1";
 const PER_ACCOUNT_LIMIT = 10_000;
 const ACCOUNT_LIMIT = 8;
 /** Looks at the bottom that load nothing new before the profile counts as read to the end. */

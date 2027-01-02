@@ -1,5 +1,7 @@
 export const ACCOUNT_CLEANUP_KEY = "aviary.accountCleanup.v1";
 export const ACCOUNT_CLEANUP_TAB_TOKEN_KEY = "aviary.accountCleanup.tabToken.v1";
+/** The posts each account's cleanups deleted, which Check again looks for (see recheck.ts). */
+export const CONFIRMED_DELETIONS_KEY = "aviary.accountCleanup.deleted.v1";
 
 export const ACCOUNT_CLEANUP_CATEGORIES = [
   "bookmarks",

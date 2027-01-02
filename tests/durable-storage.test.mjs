@@ -187,6 +187,13 @@ test("every durable store key declared in src is registered everywhere it must b
       profile: "session-only cleanup ownership token",
       backup: "session-only cleanup ownership token"
     },
+    // Check again leaves the account name in this tab's sessionStorage while it sends the tab to
+    // that profile, and takes it on arrival. It is a per-tab hand-off, never a stored collection.
+    "aviary.accountCleanup.checkAgain": {
+      durable: "session-only hand-off to the tab Check again opened",
+      profile: "session-only hand-off to the tab Check again opened",
+      backup: "session-only hand-off to the tab Check again opened"
+    },
     // Lives in the extension service worker's chrome.storage, not the page StorageGateway, and is
     // derived from settings — it mirrors whether one DNR rule is installed.
     "aviary.runtime.adLoggerRule.v1": { durable: "extension realm, not the page gateway", profile: "extension realm, not the page gateway", backup: "derived runtime state, rebuilt from settings" },
