@@ -14,8 +14,14 @@ import { fileURLToPath } from "node:url";
  */
 
 export const SERVER_NAME = "aviary-library";
-/** Newest first. A client asking for one of these gets it, and any other gets the newest. */
-export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const MODERN_VERSION = "2026-07-28";
+const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+export const PROTOCOL_VERSIONS = [MODERN_VERSION, ...LEGACY_VERSIONS];
+const PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
+const CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+const CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+// Discovery names the user's backup. Keep cached metadata private to this client.
+const CACHE = { ttlMs: 300_000, cacheScope: "private" };
 export const MAX_BACKUP_BYTES = 100 * 1024 * 1024;
 export const MAX_RESULTS = 50;
 const MAX_LINE = 1_000_000;
@@ -245,10 +251,18 @@ function serverVersion() {
   }
 }
 
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
 /** Answers one JSON-RPC message, or returns null for a notification. */
 export function createLibraryServer(library, { backupName = "the backup", version = serverVersion() } = {}) {
-  const reply = (id, result) => ({ jsonrpc: "2.0", id, result });
-  const fail = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+  const serverInfo = { name: SERVER_NAME, title: "Aviary library (read-only)", version };
+  const capabilities = { tools: { listChanged: false } };
+  const instructions = `Read-only access to one Aviary library backup, ${backupName}. ${UNTRUSTED}`;
+  const complete = { resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } };
+  const fail = (id, code, message, data) => ({
+    jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data ? { data } : {}) }
+  });
+  let legacyInitialized = false;
   return (message) => {
     if (Array.isArray(message)) return fail(null, -32600, "Batches aren't supported. Send one request at a time.");
     if (!message || typeof message !== "object" || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
@@ -257,26 +271,54 @@ export function createLibraryServer(library, { backupName = "the backup", versio
     const { id, method, params } = message;
     // A notification gets no answer, whatever it is.
     if (id === undefined) return null;
-    if (method === "initialize") {
+    const meta = params?._meta;
+    if (meta !== undefined && !isObject(meta)) return fail(id, -32602, "params._meta must be an object.");
+
+    // Legacy requests can carry unrelated metadata such as progressToken. A modern
+    // request always supplies its own version and never changes the legacy session.
+    const modern = meta !== undefined &&
+      [PROTOCOL_VERSION, CLIENT_CAPABILITIES, CLIENT_INFO].some((key) => Object.hasOwn(meta, key));
+    const reply = (result) => ({ jsonrpc: "2.0", id, result: modern ? { ...complete, ...result } : result });
+    if (method === "initialize" && !modern) {
       const asked = params?.protocolVersion;
-      return reply(id, {
-        protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: SERVER_NAME, title: "Aviary library (read-only)", version },
-        instructions: `Read-only access to one Aviary library backup, ${backupName}. ${UNTRUSTED}`
+      if (typeof asked !== "string" || !asked.trim()) return fail(id, -32602, "initialize requires a protocolVersion.");
+      legacyInitialized = true;
+      return reply({
+        protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_VERSIONS[0],
+        capabilities, serverInfo, instructions
       });
     }
-    if (method === "ping") return reply(id, {});
-    if (method === "tools/list") return reply(id, { tools: TOOLS });
+    if (method === "ping" && !modern) return reply({});
+    if (modern || !legacyInitialized || method === "server/discover") {
+      const requested = meta?.[PROTOCOL_VERSION];
+      if (typeof requested !== "string" || !requested.trim()) {
+        return fail(id, -32602, `params._meta requires a nonempty ${PROTOCOL_VERSION} string.`);
+      }
+      if (!PROTOCOL_VERSIONS.includes(requested)) {
+        return fail(id, -32022, "Unsupported protocol version", { supported: PROTOCOL_VERSIONS, requested });
+      }
+      if (requested !== MODERN_VERSION) return fail(id, -32602, "Use initialize for a legacy protocol version.");
+      if (!isObject(meta[CLIENT_CAPABILITIES])) {
+        return fail(id, -32602, `params._meta requires a ${CLIENT_CAPABILITIES} object.`);
+      }
+      const info = meta[CLIENT_INFO];
+      if (info !== undefined && (!isObject(info) || typeof info.name !== "string" || typeof info.version !== "string")) {
+        return fail(id, -32602, `${CLIENT_INFO} must include a name and version.`);
+      }
+    }
+    if (method === "server/discover") {
+      return reply({ ...CACHE, supportedVersions: PROTOCOL_VERSIONS, capabilities, instructions });
+    }
+    if (method === "tools/list") return reply(modern ? { ...CACHE, tools: TOOLS } : { tools: TOOLS });
     if (method === "tools/call") {
       const tool = TOOLS.find((entry) => entry.name === params?.name);
       if (!tool) return fail(id, -32602, `There's no tool named ${JSON.stringify(String(params?.name ?? ""))}.`);
       try {
         const result = runTool(library, tool.name, readArguments(tool, params.arguments, backupName));
-        return reply(id, { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result });
+        return reply({ content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: result });
       } catch (error) {
         if (!(error instanceof ToolError)) throw error;
-        return reply(id, { content: [{ type: "text", text: error.message }], isError: true });
+        return reply({ content: [{ type: "text", text: error.message }], isError: true });
       }
     }
     return fail(id, -32601, `This server doesn't offer ${method}.`);

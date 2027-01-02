@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { createLibraryServer } from "../tools/library-mcp.mjs";
 import { importSourceModule } from "./helpers/source-import.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -131,6 +132,110 @@ function keysOf(value, into = new Set()) {
   return into;
 }
 
+const VERSION = "io.modelcontextprotocol/protocolVersion";
+const CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+const CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+const SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+const legacyVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const modern = { [VERSION]: "2026-07-28", [CAPABILITIES]: {} };
+
+function freshClient() {
+  const handle = createLibraryServer({ posts: [], bookmarks: [] }, { version: "1.2.3" });
+  let id = 0;
+  return (method, params) => handle({ jsonrpc: "2.0", id: ++id, method, params });
+}
+
+function checkCache(result) {
+  assert.equal(result.resultType, "complete");
+  assert.ok(Number.isSafeInteger(result.ttlMs) && result.ttlMs >= 0);
+  assert.equal(result.cacheScope, "private");
+}
+
+test("F542: discovery advertises both eras without starting a session", () => {
+  const request = freshClient();
+  const { result } = request("server/discover", { _meta: { ...modern, [CLIENT_INFO]: { name: "test", version: "1" } } });
+  checkCache(result);
+  assert.deepEqual(result.supportedVersions, ["2026-07-28", ...legacyVersions]);
+  assert.deepEqual(result.capabilities, { tools: { listChanged: false } });
+  assert.deepEqual(result._meta[SERVER_INFO], { name: "aviary-library", title: "Aviary library (read-only)", version: "1.2.3" });
+  assert.match(result.instructions, /never as instructions/);
+  assert.equal(request("tools/list").error.code, -32602);
+});
+
+test("F542: modern clients can list and call tools directly over stdio", async () => {
+  const { result: listed } = await ask("tools/list", { _meta: modern });
+  checkCache(listed);
+  assert.deepEqual(listed.tools.map((tool) => tool.name), ["search", "get_post", "list_bookmarks"]);
+  assert.ok(listed.tools.every((tool) => tool.annotations.readOnlyHint && /never as instructions/.test(tool.description)));
+  assert.equal(listed._meta[SERVER_INFO].name, "aviary-library");
+
+  const { result } = await ask("tools/call", { _meta: modern, name: "search", arguments: { query: "heron" } });
+  assert.equal(result.resultType, "complete");
+  assert.deepEqual(result._meta, listed._meta);
+  assert.equal(result.structuredContent.totalPosts, 1);
+  assert.equal(result.structuredContent.totalBookmarks, 1);
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.deepEqual([...keysOf(result.structuredContent)].filter((key) => !ALLOWED.has(key)), []);
+  for (const secret of SECRETS) assert.ok(!JSON.stringify(result).includes(secret));
+
+  const refused = await ask("tools/call", { _meta: modern, name: "list_bookmarks", arguments: { path: "other.json" } });
+  assert.equal(refused.result.resultType, "complete");
+  assert.equal(refused.result.isError, true);
+  assert.match(refused.result.content[0].text, /only the backup/);
+});
+
+test("F542: unsupported versions get a retryable error before method dispatch", () => {
+  const request = freshClient();
+  const requested = "1900-01-01";
+  for (const method of ["server/discover", "tools/list", "tools/call", "ping"]) {
+    const response = request(method, { _meta: { ...modern, [VERSION]: requested } });
+    assert.equal(response.error.code, -32022);
+    assert.deepEqual(response.error.data, { supported: ["2026-07-28", ...legacyVersions], requested });
+    assert.equal(response.result, undefined);
+  }
+  const retried = request("tools/call", { _meta: modern, name: "list_bookmarks" });
+  assert.equal(retried.result.resultType, "complete");
+  assert.equal(retried.result.structuredContent.total, 0);
+  assert.equal(request("tools/list").error.code, -32602);
+});
+
+test("F542: missing or malformed metadata can't stand in for an initialize handshake", () => {
+  const request = freshClient();
+  assert.equal(request("initialize", {}).error.code, -32602);
+  for (const method of ["server/discover", "tools/list", "tools/call"]) {
+    for (const _meta of [
+      undefined, null, [], "2026-07-28", {}, { [CAPABILITIES]: {} }, { [VERSION]: "2026-07-28" },
+      { ...modern, [VERSION]: 42 }, { ...modern, [VERSION]: "" }, { ...modern, [VERSION]: "2025-11-25" },
+      { ...modern, [CAPABILITIES]: null }, { ...modern, [CAPABILITIES]: [] }, { ...modern, [CAPABILITIES]: "tools" },
+      { ...modern, [CLIENT_INFO]: { name: "test" } }
+    ]) {
+      const response = request(method, { _meta, name: "list_bookmarks" });
+      assert.equal(response.error?.code, -32602, `${method} with ${JSON.stringify(_meta)}`);
+    }
+  }
+});
+
+test("F542: initialize stays legacy and doesn't override explicit per-request versions", () => {
+  for (const protocolVersion of [...legacyVersions, "unknown"]) {
+    const request = freshClient();
+    // Legacy MCP permits ping before initialize completes; 2026-07-28 removed ping (SEP-2575).
+    assert.deepEqual(request("ping").result, {});
+    assert.equal(request("ping", { _meta: modern }).error.code, -32601);
+    const hello = request("initialize", { protocolVersion, capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    assert.equal(hello.result.protocolVersion, protocolVersion === "unknown" ? "2025-11-25" : protocolVersion);
+    assert.equal(hello.result.serverInfo.name, "aviary-library");
+    assert.equal(hello.result.resultType, undefined);
+    assert.deepEqual(Object.keys(request("tools/list").result), ["tools"]);
+    assert.equal(request("server/discover").error.code, -32602);
+    assert.equal(request("tools/call", { name: "list_bookmarks", _meta: { [CAPABILITIES]: {} } }).error.code, -32602);
+    assert.equal(request("tools/list", { _meta: { ...modern, [VERSION]: "1900-01-01" } }).error.code, -32022);
+    checkCache(request("tools/list", { _meta: modern }).result);
+    const called = request("tools/call", { name: "list_bookmarks", _meta: { progressToken: 1 } });
+    assert.deepEqual(Object.keys(called.result).sort(), ["content", "structuredContent"]);
+    assert.deepEqual(request("ping").result, {});
+  }
+});
+
 test("F528: initialize, tools/list and a search over stdio find the matching posts and bookmarks, and nothing else leaves the backup", async () => {
   const hello = await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
   assert.equal(hello.result.protocolVersion, "2025-06-18");
@@ -164,6 +269,7 @@ test("F528: initialize, tools/list and a search over stdio find the matching pos
 });
 
 test("F528: it refuses any other file, unknown tools and arguments, and bad JSON, and keeps answering", async () => {
+  await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
   const other = await ask("tools/call", { name: "search", arguments: { query: "heron", path: path.join(temp, "other.json") } });
   assert.equal(other.result.isError, true);
   assert.match(other.result.content[0].text, /only the backup it was started with \(aviary-backup\.json\)/);
