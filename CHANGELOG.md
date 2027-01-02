@@ -27,6 +27,7 @@
 - **The docs catch up with X's two web clients.** The README no longer says X replaced its web app outright. The FAQ explains why the one you get can change and where to see which you have, and how to save a snapshot as a PDF. The install guide mentions the download permission Tampermonkey 5.5 asks for on Chrome.
 - **Noir looks like one surface.** The side menu, header and timeline share one background, the composer lost its boxed field, photos and videos no longer get a second border inside X's own, and action rows and media line up with the post text instead of sitting off to one side. The search box is styled on X's current layout, and Get verified is a plain button beside Edit profile rather than a bright filled one.
 - **The Aviary button in X's menu looks the same before and after the panel loads.** The extension showed a plain text box until you opened the panel once. It's now the same icon button the panel uses, follows your theme's colors, and shrinks to just the icon when X collapses its menu.
+- **Post links in the cleanup lists use Aviary's accent color.** The archive outcome list and the posts that came back showed the browser's default blue and purple links. They're teal now in both the dark and light panel.
 
 ### Fixed
 

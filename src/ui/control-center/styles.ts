@@ -1864,6 +1864,11 @@ input[type="checkbox"]:disabled {
   line-height: 1.45;
 }
 
+.av-cleanup-archive-list a,
+.av-cleanup-archive-list a:visited {
+  color: var(--av-accent);
+}
+
 .av-cleanup-buttons {
   display: flex;
   flex-wrap: wrap;

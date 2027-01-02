@@ -604,14 +604,16 @@ test("every post Check again found back gets a link, a page at a time (F531)", a
     const row = shadow.querySelector(".av-cleanup-recheck");
     const links = () => row.querySelectorAll(".av-cleanup-archive-list a").length;
     const more = [...row.querySelectorAll("button")].find((button) => /more/.test(button.textContent));
-    const before = { links: links(), more: more?.textContent, hidden: more?.hidden };
+    const firstLink = getComputedStyle(row.querySelector(".av-cleanup-archive-list a"));
+    const accentLinks = firstLink.color === firstLink.getPropertyValue("--av-accent").trim();
+    const before = { links: links(), more: more?.textContent, hidden: more?.hidden, accentLinks };
     more.click();
     const last = row.querySelector(`a[href$="/status/700200"]`)?.getAttribute("href") ?? null;
     const after = { links: links(), hidden: more.hidden, last };
     handle.destroy();
     return { before, after };
   });
-  assert.deepEqual(result.before, { links: 200, more: "Show 1 more", hidden: false });
+  assert.deepEqual(result.before, { links: 200, more: "Show 1 more", hidden: false, accentLinks: true });
   assert.deepEqual(result.after, { links: 201, hidden: true, last: "https://x.com/alice/status/700200" });
 });
 
