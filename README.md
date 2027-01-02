@@ -124,6 +124,8 @@ pass so items omitted by a long scrolled timeline are not missed. X currently li
 to 500 in a 15-minute window. Aviary displays the
 remaining wait and continues automatically in the next window. Deleted posts and replies cannot be
 restored. Cleanup history keeps counts and status only. Post text is never copied into it.
+Aviary also keeps the ids of posts and replies X confirmed deleted, so **Check again** can show
+any that came back later.
 
 ## Keep a copy you can use later
 

@@ -46,6 +46,8 @@ export type AuditAction =
   | "account.cleanup.resume"
   | "account.cleanup.stop"
   | "account.cleanup.complete"
+  | "account.cleanup.recheck"
+  | "account.cleanup.record.clear"
   | "semantic.index"
   | "snippet.insert"
   | "diagnostics.copy"

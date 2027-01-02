@@ -97,6 +97,8 @@ import {
 import { previewCleanup } from "../library/cleanup-preview.ts";
 import { CleanupQueue } from "../library/cleanup-queue.ts";
 import {
+  checkDeletedPostsAgainNow,
+  clearDeletedPostsRecord,
   getAccountCleanupStatus,
   pauseAccountCleanup,
   resumeAccountCleanup,
@@ -1194,6 +1196,8 @@ export const controlCenterFeature: FeatureModule = {
       pauseAccountCleanup,
       resumeAccountCleanup,
       stopAccountCleanup,
+      checkDeletedPostsAgain: checkDeletedPostsAgainNow,
+      clearDeletedPostsRecord,
       getCleanupArchiveIds: (handle) => collectArchiveCleanupIds(getCheckpointStore(), handle),
       openProfileMediaGallery(handle) {
         controlCenter?.close();

@@ -110,12 +110,3 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: Each option that works on only one client names that client in its description, checked live on both clients. Options that work on both say nothing new.
   Complexity: M
 
-### P3
-
-- [ ] P3 — F531: Check a finished cleanup again later
-  Why: Users report deleted posts coming back days later. Aviary only checks within the same run.
-  Evidence: tweetdelete #1: deletions reappeared, "including tweets I deleted by hand", and r/Twitter 1yws6tc reports the same. Aviary's cleanup has a same-run verification reload (`src/features/account-cleanup/runner.ts:1196`) and nothing after the run ends. The run state's `deletedIds` (`state.ts:487`, the last 10,000) can't answer "what did that run delete": it's carried into the next run (`runner.ts:145`), it also holds posts that were already gone (`runner.ts:754-755`), and an archive retry skips ids that already have an outcome (`runner.ts:675`).
-  Touches: `src/features/account-cleanup/state.ts` (a separate, capped record of confirmed deletions per run, tied to the X account it ran on, with a clear button), `src/features/account-cleanup/runner.ts` (a "Check again" scan of that account's profile that lists any that came back, and a retry that isn't skipped by old outcomes), the cleanup page. A scan that didn't reach the end reports "couldn't finish", never "nothing came back". No schedule; it runs only when the user asks.
-  Acceptance: A profile fixture holding two confirmed deletions from a finished run makes "Check again" list those two and no others, and a post that was already gone before the run isn't listed. Signed in as another account, the check refuses to run. A scan cut short reports that it couldn't finish. Clearing the record empties it.
-  Complexity: L
-

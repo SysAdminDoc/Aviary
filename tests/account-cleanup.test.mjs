@@ -5,7 +5,8 @@ import { importSourceEntry, importSourceModule } from "./helpers/source-import.m
 const source = await importSourceEntry([
   "src/features/account-cleanup/state.ts",
   "src/features/account-cleanup/runner.ts",
-  "src/features/account-cleanup/account-cleanup-feature.ts"
+  "src/features/account-cleanup/account-cleanup-feature.ts",
+  "src/features/account-cleanup/recheck.ts"
 ]);
 
 function memoryStorage(seed = {}) {
@@ -1297,6 +1298,43 @@ test("an archived post found again after its row changed is checked against the 
 
   assert.deepEqual(performed, [], "a post the keep rules protect must never be deleted");
   assert.equal(run.archiveOutcomes["111"], "kept");
+});
+
+test("only a delete X confirmed goes on the record Check again reads, never a post that was already gone (F531)", async () => {
+  const archivePass = async (id, { missing }) => {
+    const storage = memoryStorage();
+    const runner = new source.AccountCleanupRunner({
+      storage,
+      documentObject: {},
+      windowObject: {},
+      locationObject: { pathname: `/alice/status/${id}`, assign: () => {} },
+      sessionStorageObject: sessionStorageStub(),
+      dependencies: {
+        getActiveHandle: () => "alice",
+        waitForValue: async (read) => read(),
+        isChallengePresent: () => false,
+        isStatusMissing: () => missing,
+        findStatusTarget: (statusId, author) =>
+          missing ? null : { category: "posts", kind: "delete", article: {}, control: {}, author, id: statusId },
+        evaluateKeepRules: () => null,
+        performTarget: async () => ({ status: "success" }),
+        sleep: async () => {}
+      }
+    });
+    await runner.start("cleanup", "alice", {
+      categories: selected(),
+      pacing: "brisk",
+      maxActions: 0,
+      archiveBeforeDelete: false,
+      archiveIds: [id]
+    });
+    const run = await waitForRun(runner, (current) => current.archiveOutcomes?.[id] !== undefined);
+    runner.teardown();
+    return { outcome: run.archiveOutcomes[id], record: await source.readConfirmedDeletions(storage, "Alice") };
+  };
+
+  assert.deepEqual(await archivePass("111", { missing: false }), { outcome: "deleted", record: ["111"] });
+  assert.deepEqual(await archivePass("222", { missing: true }), { outcome: "already_gone", record: [] });
 });
 
 /** Runs a posts cleanup over two posts against a real library, with whatever storage is given. */

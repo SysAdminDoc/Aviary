@@ -387,6 +387,11 @@ reloads the current X page, and continues. Later recovery waits grow if X still 
 action. You can also set a batch limit, pause, resume or stop. Deleted posts and replies cannot be
 restored.
 
+Some people see deleted posts turn up again days later. Aviary keeps a record of the posts and
+replies X confirmed it deleted, and **Check again** on the same page reads your posts and replies
+and lists any of them that are back. If X stops the check partway, it says so instead of reporting
+that nothing came back.
+
 ## Will Aviary post, follow, like, or delete for me?
 
 Aviary never auto-posts, follows or adds likes. Crossposting is an explicit Control Center action to

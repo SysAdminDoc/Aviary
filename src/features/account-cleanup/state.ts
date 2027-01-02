@@ -318,6 +318,24 @@ export interface AccountCleanupStatus {
   /** English rendering of `copy`, for diagnostics and anything that cannot translate. */
   message: string;
   copy: AccountCleanupCopy;
+  /** How many posts and replies cleanups deleted on the signed-in account, as recorded here. */
+  deletedOnRecord: number;
+  /** The last "Check again" this tab ran for the signed-in account. */
+  deletedCheck: DeletedPostsCheck | null;
+}
+
+export type DeletedPostsCheckStatus = "complete" | "incomplete" | "wrong_account" | "nothing_recorded";
+
+export interface DeletedPostsCheck {
+  account: string;
+  status: DeletedPostsCheckStatus;
+  /** Recorded deletions at the time of the check. */
+  recorded: number;
+  /** Posts by this account the profile showed during the scan. */
+  seen: number;
+  /** Recorded deletions that showed up on the profile again, in the order they were seen. */
+  cameBack: string[];
+  checkedAt: string;
 }
 
 /**

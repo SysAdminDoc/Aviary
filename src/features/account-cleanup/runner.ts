@@ -51,6 +51,7 @@ import {
   type AccountCleanupTarget
 } from "./dom.ts";
 import { BookmarkStore, CLEANUP_COPY_TAG, type CleanupCopyResult } from "../library/bookmarks.ts";
+import { recordConfirmedDeletions } from "./recheck.ts";
 
 export interface AccountCleanupRunnerEvent {
   type: "status" | "progress" | "action" | "navigation" | "complete" | "blocked" | "error";
@@ -88,6 +89,8 @@ export interface AccountCleanupRunnerDependencies {
     target: AccountCleanupTarget,
     signal?: AbortSignal
   ) => Promise<CleanupCopyResult | "stale" | boolean>;
+  /** Notes a post or reply X confirmed deleted, for "Check again" to look for later. */
+  recordDeletion: (account: string, id: string) => Promise<void>;
 }
 
 interface AccountCleanupRunnerOptions {
@@ -329,6 +332,7 @@ export class AccountCleanupRunner {
           nowMs
         ),
       captureBeforeDelete: (target) => archiveCleanupTarget(fallbackBookmarks, target),
+      recordDeletion: (account, id) => recordConfirmedDeletions(options.storage, account, [id]),
       ...options.dependencies
     };
     this.#onEvent = options.onEvent ?? (() => undefined);
@@ -913,6 +917,7 @@ export class AccountCleanupRunner {
               let outcomeLabel: "deleted" | "skipped" | "failed";
               if (outcome.status === "success") {
                 outcomeLabel = "deleted";
+                await this.#dependencies.recordDeletion(run.account, statusId);
                 recordAccountCleanupArchiveOutcome(run, statusId, outcomeLabel);
                 deletedSet.add(statusId);
                 skipSet.add(statusId);
@@ -1179,6 +1184,7 @@ export class AccountCleanupRunner {
         processed.add(target.id);
         run.processed[category] = boundedIds(processed);
         if (category === "posts" || category === "replies") {
+          await this.#dependencies.recordDeletion(run.account, target.id);
           const mergedDeleted = new Set(run.deletedIds);
           mergedDeleted.add(target.id);
           run.deletedIds = [...mergedDeleted].slice(-10_000);

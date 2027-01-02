@@ -21,6 +21,7 @@ before(async () => {
     entry,
     [
       `export * from ${JSON.stringify(abs("src/features/account-cleanup/dom.ts"))};`,
+      `export { checkDeletedPostsAgain, clearConfirmedDeletions, readConfirmedDeletions, recordConfirmedDeletions } from ${JSON.stringify(abs("src/features/account-cleanup/recheck.ts"))};`,
       `export { cleanupCopy } from ${JSON.stringify(abs("src/features/account-cleanup/state.ts"))};`,
       `export { mountControlCenter } from ${JSON.stringify(abs("src/ui/control-center.ts"))};`,
       `export { DEFAULT_SETTINGS, cloneSettings } from ${JSON.stringify(abs("src/platform/settings.ts"))};`
@@ -1075,4 +1076,49 @@ test("performAccountCleanupTarget throws AbortError without clicking when signal
   });
 
   assert.deepEqual(result, { clicked: false, errorName: "AbortError" });
+});
+
+test("Check again lists only recorded deletions that came back, and says when it couldn't finish (F531)", async () => {
+  const result = await page.evaluate(async () => {
+    const D = AviaryAccountCleanupDom;
+    const values = new Map();
+    const storage = {
+      async get(key, fallback) { return values.has(key) ? structuredClone(values.get(key)) : fallback; },
+      async set(key, value) { values.set(key, structuredClone(value)); },
+      async remove(key) { values.delete(key); }
+    };
+    const post = (id, author = "DuderBroder") =>
+      `<article data-testid="tweet"><a href="/${author}/status/${id}"><time datetime="2026-09-01T00:00:00.000Z">1h</time></a></article>`;
+    // 501 and 502 were deleted by a finished run and are back. 503 and 504 were never deleted here.
+    // Someone else's post with the id 599 says nothing about this account's 599.
+    document.body.innerHTML = [post("501"), post("502"), post("503"), post("504"), post("599", "someone")].join("");
+    await D.recordConfirmedDeletions(storage, "DuderBroder", ["501", "502", "599"]);
+    const base = {
+      storage,
+      account: "DuderBroder",
+      activeHandle: () => "DuderBroder",
+      scroll: async () => ({ changed: false }),
+      sleep: async () => {},
+      locationObject: { pathname: "/DuderBroder/with_replies" }
+    };
+    const complete = await D.checkDeletedPostsAgain(base);
+    const otherAccount = await D.checkDeletedPostsAgain({ ...base, activeHandle: () => "someone_else" });
+    const cutShort = await D.checkDeletedPostsAgain({ ...base, scroll: async () => ({ changed: true }), maxScrolls: 4 });
+    await D.clearConfirmedDeletions(storage, "DuderBroder");
+    return {
+      complete,
+      otherAccount: { status: otherAccount.status, cameBack: otherAccount.cameBack },
+      cutShort: { status: cutShort.status, cameBack: cutShort.cameBack },
+      cleared: await D.readConfirmedDeletions(storage, "DuderBroder"),
+      afterClear: (await D.checkDeletedPostsAgain(base)).status
+    };
+  });
+  assert.equal(result.complete.status, "complete");
+  assert.deepEqual(result.complete.cameBack, ["501", "502"]);
+  assert.equal(result.complete.recorded, 3);
+  assert.equal(result.complete.seen, 4);
+  assert.deepEqual(result.otherAccount, { status: "wrong_account", cameBack: [] }, "another account's profile is never read as this one's");
+  assert.equal(result.cutShort.status, "incomplete", "a scan that never reached the end can't say nothing came back");
+  assert.deepEqual(result.cleared, []);
+  assert.equal(result.afterClear, "nothing_recorded");
 });

@@ -391,6 +391,9 @@ export interface ControlCenterOptions {
   pauseAccountCleanup?: () => Promise<AccountCleanupCommandResult>;
   resumeAccountCleanup?: () => Promise<AccountCleanupCommandResult>;
   stopAccountCleanup?: () => Promise<AccountCleanupCommandResult>;
+  /** Looks through the signed-in account's posts and replies for deleted ones that came back. */
+  checkDeletedPostsAgain?: () => Promise<AccountCleanupCommandResult>;
+  clearDeletedPostsRecord?: () => Promise<AccountCleanupCommandResult>;
   getCleanupArchiveIds?: (handle: string) => string[];
   openProfileMediaGallery?: (handle?: string) => { count: number; duplicates: number };
   pauseMediaBatch?: () => { ok: boolean; error?: string };

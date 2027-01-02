@@ -1,5 +1,13 @@
 import type { FeatureContext, FeatureModule, FeatureStatus } from "../registry.ts";
 import { AccountCleanupRunner, archiveCleanupTarget, type AccountCleanupRunnerEvent } from "./runner.ts";
+import { waitForAccountCleanupValue } from "./dom.ts";
+import {
+  checkDeletedPostsAgain,
+  clearConfirmedDeletions,
+  deletedPostsCheckPath,
+  onDeletedPostsCheckPage,
+  readConfirmedDeletions
+} from "./recheck.ts";
 import { ft } from "../core/feature-i18n.ts";
 import { BookmarkStore } from "../library/bookmarks.ts";
 import { getBookmarkStore } from "../library/bookmarks-feature.ts";
@@ -14,15 +22,21 @@ import {
   type AccountCleanupCopy,
   type AccountCleanupRun,
   type AccountCleanupStartOptions,
-  type AccountCleanupStatus
+  type AccountCleanupStatus,
+  type DeletedPostsCheck
 } from "./state.ts";
+
+/** Set before the page moves to the posts-and-replies tab, so the check carries on once it loads. */
+const DELETED_CHECK_PENDING_KEY = "aviary.accountCleanup.checkAgain";
 
 const EMPTY_STATUS: AccountCleanupStatus = {
   activeHandle: null,
   run: null,
   runningInThisTab: false,
   message: "Ready.",
-  copy: cleanupCopy("Ready.")
+  copy: cleanupCopy("Ready."),
+  deletedOnRecord: 0,
+  deletedCheck: null
 };
 
 class AccountCleanupController {
@@ -30,6 +44,13 @@ class AccountCleanupController {
   readonly #runner: AccountCleanupRunner;
   #run: AccountCleanupRun | null = null;
   #copy: AccountCleanupCopy = EMPTY_STATUS.copy;
+  /** Whose deletions `#deletedOnRecord` counts, so another account's count is never shown. */
+  #recordAccount: string | null = null;
+  #deletedOnRecord = 0;
+  #recordRead: Promise<void> | null = null;
+  #deletedCheck: DeletedPostsCheck | null = null;
+  #checking = false;
+  #checkAbort: AbortController | null = null;
 
   constructor(ctx: FeatureContext) {
     this.#ctx = ctx;
@@ -54,22 +75,69 @@ class AccountCleanupController {
       const result = await this.#runner.resume({ automatic: true });
       if (!result.ok) this.#copy = commandFailureMessage(result.reason);
     }
+    const pending = takePendingCheck();
+    if (pending && onDeletedPostsCheckPage(pending, location.pathname)) void this.#runCheck(pending);
   }
 
   status(): AccountCleanupStatus {
     const activeHandle = readActiveAccountHandle();
+    const sameAccount = sameAccountCleanupHandle(activeHandle, this.#recordAccount);
+    if (activeHandle && !sameAccount) void this.#readRecord(activeHandle);
     return {
       activeHandle,
       run: this.#run,
-      runningInThisTab: this.#runner.isRunning,
+      runningInThisTab: this.#runner.isRunning || this.#checking,
       message: formatAccountCleanupCopy(this.#copy),
-      copy: this.#copy
+      copy: this.#copy,
+      deletedOnRecord: sameAccount ? this.#deletedOnRecord : 0,
+      deletedCheck:
+        this.#deletedCheck && sameAccountCleanupHandle(activeHandle, this.#deletedCheck.account) ? this.#deletedCheck : null
     };
+  }
+
+  /**
+   * Looks through the signed-in account's posts and replies for ones a cleanup deleted that are
+   * back. Opens that tab first when the page is elsewhere, and carries on once it has loaded.
+   */
+  async checkAgain(): Promise<AccountCleanupCommandResult> {
+    const account = readActiveAccountHandle();
+    if (!account) return this.#fail("login_required");
+    if (this.#runner.isRunning || this.#checking) return this.#fail("already_running");
+    if ((await readConfirmedDeletions(this.#ctx.storage, account)).length === 0) {
+      this.#deletedCheck = null;
+      this.#copy = cleanupCopy("Nothing deleted on this account is on record yet.");
+      this.#ctx.refreshControlCenter?.();
+      return { ok: false, reason: "nothing_recorded" };
+    }
+    if (!onDeletedPostsCheckPage(account, location.pathname)) {
+      globalThis.sessionStorage?.setItem(DELETED_CHECK_PENDING_KEY, account);
+      this.#copy = cleanupCopy("Opening your posts and replies to check them…");
+      this.#ctx.refreshControlCenter?.();
+      location.assign(new URL(deletedPostsCheckPath(account), location.origin).href);
+      return { ok: true };
+    }
+    return this.#runCheck(account);
+  }
+
+  async clearDeletedRecord(): Promise<AccountCleanupCommandResult> {
+    const account = readActiveAccountHandle();
+    if (!account) return this.#fail("login_required");
+    if (this.#checking) return this.#fail("already_running");
+    await clearConfirmedDeletions(this.#ctx.storage, account);
+    this.#recordAccount = account;
+    this.#deletedOnRecord = 0;
+    this.#deletedCheck = null;
+    this.#copy = cleanupCopy("Cleared the record of deleted posts for {handle}.", { handle: `@${account}` });
+    void this.#ctx.auditLog.record("account.cleanup.record.clear", { account });
+    this.#ctx.refreshControlCenter?.();
+    return { ok: true };
   }
 
   async cleanup(options: AccountCleanupStartOptions): Promise<AccountCleanupCommandResult> {
     const account = readActiveAccountHandle();
     if (!account) return this.#fail("login_required");
+    // A deletion scrolling the same page would move it under the check.
+    if (this.#checking) return this.#fail("already_running");
     const result = await this.#runner.start("cleanup", account, options);
     await this.#afterCommand(result);
     if (result.ok) {
@@ -104,7 +172,66 @@ class AccountCleanupController {
   }
 
   destroy(): void {
+    this.#checkAbort?.abort();
     this.#runner.teardown();
+  }
+
+  async #runCheck(account: string): Promise<AccountCleanupCommandResult> {
+    this.#checking = true;
+    this.#checkAbort = new AbortController();
+    const { signal } = this.#checkAbort;
+    this.#copy = cleanupCopy("Checking your posts and replies for deleted ones that came back…");
+    this.#ctx.refreshControlCenter?.();
+    try {
+      // X draws the account switcher and the first posts a moment after the page loads.
+      await waitForAccountCleanupValue(
+        () => readActiveAccountHandle() && document.querySelector('article[data-testid="tweet"]'),
+        { timeoutMs: 15_000, intervalMs: 250, signal }
+      );
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      const result = await checkDeletedPostsAgain({ storage: this.#ctx.storage, account, signal });
+      this.#deletedCheck = result;
+      this.#copy = describeCheck(result);
+      void this.#ctx.auditLog.record("account.cleanup.recheck", {
+        account,
+        status: result.status,
+        cameBack: result.cameBack.length
+      });
+      return result.status === "complete" ? { ok: true } : { ok: false, reason: result.status };
+    } catch (error) {
+      if (signal.aborted) return { ok: false, reason: "stopped" };
+      this.#ctx.diagnostics.warn("Checking deleted posts failed", {
+        error: error instanceof Error ? error.message : String(error)
+      });
+      this.#copy = cleanupCopy("The check couldn't read your whole profile, so it can't say nothing came back. Try again in a few minutes.");
+      return { ok: false, reason: "unexpected_error" };
+    } finally {
+      this.#checking = false;
+      this.#checkAbort = null;
+      await this.#readRecord(account);
+      this.#ctx.refreshControlCenter?.();
+    }
+  }
+
+  /** Counts this account's recorded deletions for the panel. One read at a time. */
+  #readRecord(account: string): Promise<void> {
+    this.#recordRead ??= readConfirmedDeletions(this.#ctx.storage, account).then(
+      (ids) => {
+        const changed = this.#deletedOnRecord !== ids.length || !sameAccountCleanupHandle(this.#recordAccount, account);
+        this.#recordAccount = account;
+        this.#deletedOnRecord = ids.length;
+        if (changed) this.#ctx.refreshControlCenter?.();
+      },
+      (error: unknown) => {
+        // The count stays as it was. The next panel render asks again.
+        this.#ctx.diagnostics.warn("Couldn't read the record of deleted posts", {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+    ).finally(() => {
+      this.#recordRead = null;
+    });
+    return this.#recordRead;
   }
 
   #fail(reason: string): AccountCleanupCommandResult {
@@ -115,6 +242,8 @@ class AccountCleanupController {
 
   async #afterCommand(result: AccountCleanupCommandResult): Promise<void> {
     this.#run = await this.#runner.load();
+    const account = readActiveAccountHandle();
+    if (account) await this.#readRecord(account);
     if (!result.ok) this.#copy = commandFailureMessage(result.reason);
     else if (this.#run) this.#copy = describeRun(this.#run);
     this.#ctx.refreshControlCenter?.();
@@ -128,6 +257,7 @@ class AccountCleanupController {
         reason: event.run?.reason ?? "runner_error"
       });
     }
+    if (event.type !== "action" && event.run) void this.#readRecord(event.run.account);
     if (event.type === "complete" && event.run) {
       const totals = Object.fromEntries(
         ACCOUNT_CLEANUP_CATEGORIES.map((category) => {
@@ -204,6 +334,41 @@ export function resumeAccountCleanup(): Promise<AccountCleanupCommandResult> {
 
 export function stopAccountCleanup(): Promise<AccountCleanupCommandResult> {
   return controller?.stop() ?? Promise.resolve({ ok: false, reason: "not_ready" });
+}
+
+export function checkDeletedPostsAgainNow(): Promise<AccountCleanupCommandResult> {
+  return controller?.checkAgain() ?? Promise.resolve({ ok: false, reason: "not_ready" });
+}
+
+export function clearDeletedPostsRecord(): Promise<AccountCleanupCommandResult> {
+  return controller?.clearDeletedRecord() ?? Promise.resolve({ ok: false, reason: "not_ready" });
+}
+
+function takePendingCheck(): string | null {
+  try {
+    const account = globalThis.sessionStorage?.getItem(DELETED_CHECK_PENDING_KEY) ?? null;
+    globalThis.sessionStorage?.removeItem(DELETED_CHECK_PENDING_KEY);
+    return account;
+  } catch {
+    // A page that blocks sessionStorage can't carry the check across the load; Check again still works there.
+    return null;
+  }
+}
+
+/** Every literal goes through `cleanupCopy` so the i18n extractor can find and require it. */
+function describeCheck(check: DeletedPostsCheck): AccountCleanupCopy {
+  if (check.status === "wrong_account") return cleanupCopy("The signed-in account changed, so the check stopped.");
+  if (check.status === "nothing_recorded") return cleanupCopy("Nothing deleted on this account is on record yet.");
+  if (check.status === "incomplete") {
+    return cleanupCopy(
+      "The check couldn't read your whole profile, so it can't say nothing came back. {count} came back among what it read.",
+      { count: check.cameBack.length }
+    );
+  }
+  if (check.cameBack.length > 0) {
+    return cleanupCopy("{count} deleted posts came back. They're listed under Check again.", { count: check.cameBack.length });
+  }
+  return cleanupCopy("None of the {count} deleted posts on record came back.", { count: check.recorded });
 }
 
 function selectedCategories(options: AccountCleanupStartOptions): string[] {

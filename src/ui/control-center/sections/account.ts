@@ -11,7 +11,8 @@ import {
   type AccountCleanupArchiveOutcome,
   type AccountCleanupCommandResult,
   type AccountCleanupRun,
-  type AccountCleanupStartOptions
+  type AccountCleanupStartOptions,
+  type AccountCleanupStatus
 } from "../../../features/account-cleanup/state.ts";
 import type { PanelContext } from "../panel-context.ts";
 
@@ -36,8 +37,69 @@ export function buildAccountCleanupRows(ctx: PanelContext): HTMLElement[] {
         ? formatAccountCleanupCopy(status.copy, ctx.t)
         : ctx.t(status?.message ?? "Delete X activity is still loading.")
     }),
+    ...(activeJob ? [] : deletedPostsCheck(ctx, status)),
     advancedOptions(ctx, activeJob)
   ];
+}
+
+/**
+ * "Check again": how many deletions are on record for the signed-in account, the posts a check
+ * found back on the profile, and the buttons that check again or clear the record.
+ */
+function deletedPostsCheck(ctx: PanelContext, status: AccountCleanupStatus | undefined): HTMLElement[] {
+  const handle = status?.activeHandle ?? null;
+  const recorded = status?.deletedOnRecord ?? 0;
+  const check = status?.deletedCheck ?? null;
+  if (!handle || (recorded === 0 && !check)) return [];
+  const group = ctx.el("div", "av-row av-row-stack av-cleanup-recheck");
+  group.dataset.avLabel = "Check again";
+  group.append(
+    ctx.el("span", "av-row-label", ctx.t("Check again")),
+    ctx.el(
+      "span",
+      "av-row-description",
+      ctx.localizedCopy(
+        "{count} posts and replies deleted on @{handle} are on record here. Check again reads your posts and replies and lists any that came back.",
+        { count: recorded, handle }
+      )
+    )
+  );
+  if (check && check.cameBack.length > 0) {
+    const list = ctx.el("ul", "av-cleanup-archive-list");
+    for (const id of check.cameBack.slice(0, 200)) {
+      const item = ctx.el("li", "av-row-description");
+      const link = ctx.el("a", "", id);
+      link.href = `https://x.com/${encodeURIComponent(handle)}/status/${id}`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      item.append(link);
+      list.append(item);
+    }
+    group.append(list);
+  }
+  const busy = status?.runningInThisTab === true;
+  const buttons = ctx.el("div", "av-cleanup-buttons");
+  const again = ctx.button("Check again", "av-button av-button-secondary");
+  again.type = "button";
+  again.disabled = busy || recorded === 0 || !ctx.options.checkDeletedPostsAgain;
+  const clear = ctx.button("Clear record", "av-button av-button-secondary");
+  clear.type = "button";
+  clear.disabled = busy || recorded === 0 || !ctx.options.clearDeletedPostsRecord;
+  again.addEventListener("click", () => {
+    clear.disabled = true;
+    setPendingButton(again, ctx.t("Checking…"));
+    void runCommand(ctx, "Checking your posts and replies for deleted ones that came back…", () =>
+      invoke(ctx.options.checkDeletedPostsAgain)
+    );
+  });
+  clear.addEventListener("click", () => {
+    again.disabled = true;
+    setPendingButton(clear, ctx.t("Clearing…"));
+    void runCommand(ctx, "Clearing…", () => invoke(ctx.options.clearDeletedPostsRecord));
+  });
+  buttons.append(again, clear);
+  group.append(buttons);
+  return [group];
 }
 
 function categoryPicker(ctx: PanelContext, disabled: boolean): HTMLElement {
