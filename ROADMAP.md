@@ -132,13 +132,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
   Acceptance: A dialog fixture at `/<handle>/status/<id>/video/1` with observed video metadata renders one Download button using the viewer action-bar placement verified with `F520` (or non-overlapping corner fallback), resolves the best direct variant under the quality cap, and cleans up on dialog close or `destroy()`. Live check owed on both X clients (run alongside `F520`).
   Complexity: M
 
-- [ ] P2 — F546: Handle 5+ image and mixed photo/video carousels cleanly in Grid layout
-  Why: `syncCarousels` (`src/features/media/media-presentation.ts:81-94, 185`) requires a `tweetPhoto`, caps `data-av-carousel` at `4`, and forces `padding-bottom: 56.25%`, squishing 5–20 image carousels into thin strips inside a 16:9 box.
-  Evidence: `src/features/media/media-presentation.ts:81-94, 184-205`; Greasy Fork `#607842` (`2027-01-02`, 5–20 image grid with `+N` expand) and `#607722` (`2027-01-01`, mixed video/image grid with `+N`).
-  Touches: `src/features/media/media-presentation.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/media-presentation.test.mjs`.
-  Acceptance: A 5+ slide carousel fixture renders the first 4 tiles cleanly in a 2×2 grid with a `<button type="button">` `+N` reveal control carrying a localized `aria-label` and `aria-expanded` (removing the 16:9 height clamp and moving focus to the first newly revealed tile or expanded container when pressed), mixed photo+video carousels render without collapsing video players, and `destroy()` strips all added attributes and controls. Live check owed on both X clients.
-  Complexity: M
-
 ### P3
 
 - [ ] P3 — F547: Add on-device "Explain" via Chrome's stable Prompt API (`LanguageModel`), gated on `F521`'s live `Permissions-Policy` check

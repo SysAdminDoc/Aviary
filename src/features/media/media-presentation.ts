@@ -64,9 +64,52 @@ const CAROUSEL_ATTR = "data-av-carousel";
 const CAROUSEL_BOX_ATTR = "data-av-carousel-box";
 const CAROUSEL_LAYER_ATTR = "data-av-carousel-layer";
 const CAROUSEL_BLEED_ATTR = "data-av-carousel-bleed";
-const CAROUSEL_ATTRS = [CAROUSEL_ATTR, CAROUSEL_BOX_ATTR, CAROUSEL_LAYER_ATTR, CAROUSEL_BLEED_ATTR];
+const CAROUSEL_OVERFLOW_ATTR = "data-av-carousel-overflow";
+const CAROUSEL_EXPANDED_ATTR = "data-av-carousel-expanded";
+const CAROUSEL_MORE_ATTR = "data-av-carousel-more";
+const CAROUSEL_FOCUS_ATTR = "data-av-carousel-focus";
+const CAROUSEL_ATTRS = [
+  CAROUSEL_ATTR,
+  CAROUSEL_BOX_ATTR,
+  CAROUSEL_LAYER_ATTR,
+  CAROUSEL_BLEED_ATTR,
+  CAROUSEL_OVERFLOW_ATTR,
+  CAROUSEL_EXPANDED_ATTR
+];
+const CAROUSEL_MEDIA_SELECTOR =
+  '[data-testid="tweetPhoto"], [data-testid="videoComponent"], [data-testid="videoPlayer"], video';
 const BORROWED_HOST =
   '[data-testid="quoteTweet"], [aria-labelledby="quoted"], div[role="link"][tabindex="0"], [data-av-conversation-role="reply"]';
+
+function moreButtonAriaLabel(ctx: FeatureContext, hiddenCount: number, expanded: boolean): string {
+  if (expanded) return ft(ctx, "Show fewer media items");
+  if (hiddenCount === 1) return ft(ctx, "Show 1 more media item");
+  return ft(ctx, "Show {count} more media items").replace("{count}", () => String(hiddenCount));
+}
+
+function focusRevealedSlide(scroller: HTMLElement): void {
+  const revealed = scroller.children[4];
+  if (!(revealed instanceof HTMLElement)) {
+    if (!scroller.hasAttribute("tabindex")) {
+      scroller.setAttribute("tabindex", "-1");
+      scroller.setAttribute(CAROUSEL_FOCUS_ATTR, "1");
+    }
+    scroller.focus({ preventScroll: true });
+    return;
+  }
+  const focusable = revealed.querySelector<HTMLElement>(
+    'a[href], button:not([disabled]), video[controls], [tabindex]:not([tabindex="-1"])'
+  );
+  if (focusable) {
+    focusable.focus({ preventScroll: true });
+    return;
+  }
+  if (!revealed.hasAttribute("tabindex")) {
+    revealed.setAttribute("tabindex", "-1");
+    revealed.setAttribute(CAROUSEL_FOCUS_ATTR, "1");
+  }
+  revealed.focus({ preventScroll: true });
+}
 
 function syncCarousels(ctx: FeatureContext, root: ParentNode): void {
   if (ctx.settings.media.layout === "default") {
@@ -78,7 +121,7 @@ function syncCarousels(ctx: FeatureContext, root: ParentNode): void {
   )) {
     if (scroller.hasAttribute(CAROUSEL_ATTR) || scroller.closest(BORROWED_HOST)) continue;
     const slides = scroller.children.length;
-    if (slides < 2 || !scroller.querySelector('[data-testid="tweetPhoto"]')) continue;
+    if (slides < 2 || !scroller.querySelector(CAROUSEL_MEDIA_SELECTOR)) continue;
     const post = scroller.closest('article[data-testid="tweet"]');
     let layer: HTMLElement = scroller;
     let box: HTMLElement | null = null;
@@ -95,10 +138,53 @@ function syncCarousels(ctx: FeatureContext, root: ParentNode): void {
     if (layer !== scroller) layer.setAttribute(CAROUSEL_LAYER_ATTR, "");
     const bleed = scroller.parentElement;
     if (bleed && bleed !== box && bleed !== layer) bleed.setAttribute(CAROUSEL_BLEED_ATTR, "");
+
+    if (slides > 4) {
+      const hiddenCount = slides - 4;
+      scroller.setAttribute(CAROUSEL_OVERFLOW_ATTR, String(hiddenCount));
+      box.setAttribute(CAROUSEL_OVERFLOW_ATTR, String(hiddenCount));
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "av-carousel-more";
+      button.setAttribute(CAROUSEL_MORE_ATTR, "1");
+      button.setAttribute("data-av-ui", "1");
+      button.setAttribute("aria-expanded", "false");
+      button.textContent = `+${hiddenCount}`;
+      button.setAttribute("aria-label", moreButtonAriaLabel(ctx, hiddenCount, false));
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const expanded = !scroller.hasAttribute(CAROUSEL_EXPANDED_ATTR);
+        if (expanded) {
+          scroller.setAttribute(CAROUSEL_EXPANDED_ATTR, "1");
+          box.setAttribute(CAROUSEL_EXPANDED_ATTR, "1");
+          if (layer !== scroller) layer.setAttribute(CAROUSEL_EXPANDED_ATTR, "1");
+          button.setAttribute("aria-expanded", "true");
+          button.textContent = ft(ctx, "Show fewer");
+          button.setAttribute("aria-label", moreButtonAriaLabel(ctx, hiddenCount, true));
+          focusRevealedSlide(scroller);
+        } else {
+          scroller.removeAttribute(CAROUSEL_EXPANDED_ATTR);
+          box.removeAttribute(CAROUSEL_EXPANDED_ATTR);
+          layer.removeAttribute(CAROUSEL_EXPANDED_ATTR);
+          button.setAttribute("aria-expanded", "false");
+          button.textContent = `+${hiddenCount}`;
+          button.setAttribute("aria-label", moreButtonAriaLabel(ctx, hiddenCount, false));
+        }
+      });
+      box.append(button);
+    }
   }
 }
 
 function unmarkCarousels(): void {
+  for (const button of Array.from(document.querySelectorAll(`[${CAROUSEL_MORE_ATTR}]`))) {
+    button.remove();
+  }
+  for (const focused of Array.from(document.querySelectorAll(`[${CAROUSEL_FOCUS_ATTR}]`))) {
+    focused.removeAttribute("tabindex");
+    focused.removeAttribute(CAROUSEL_FOCUS_ATTR);
+  }
   const selector = CAROUSEL_ATTRS.map((name) => `[${name}]`).join(", ");
   for (const node of Array.from(document.querySelectorAll(selector))) {
     for (const name of CAROUSEL_ATTRS) node.removeAttribute(name);
@@ -187,12 +273,31 @@ html.av-media-layout-grid [${CAROUSEL_BOX_ATTR}] {
   padding-bottom: 56.25% !important;
 }
 
+html.av-media-layout-grid [${CAROUSEL_BOX_ATTR}][${CAROUSEL_EXPANDED_ATTR}] {
+  padding-bottom: 0 !important;
+  height: auto !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_LAYER_ATTR}][${CAROUSEL_EXPANDED_ATTR}] {
+  position: relative !important;
+  inset: auto !important;
+}
+
 html.av-media-layout-grid [${CAROUSEL_ATTR}] {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   grid-auto-rows: minmax(0, 1fr) !important;
   gap: 2px !important;
   height: 100% !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_ATTR}][${CAROUSEL_EXPANDED_ATTR}] {
+  height: auto !important;
+  grid-auto-rows: minmax(160px, auto) !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_ATTR}][${CAROUSEL_OVERFLOW_ATTR}]:not([${CAROUSEL_EXPANDED_ATTR}]) > :nth-child(n + 5) {
+  display: none !important;
 }
 
 html.av-media-layout-grid [${CAROUSEL_ATTR}] > * {
@@ -203,8 +308,60 @@ html.av-media-layout-grid [${CAROUSEL_ATTR}] > * {
   aspect-ratio: auto !important;
 }
 
+html.av-media-layout-grid [${CAROUSEL_ATTR}][${CAROUSEL_EXPANDED_ATTR}] > * {
+  aspect-ratio: 16 / 9 !important;
+}
+
+html.av-media-layout-grid [${CAROUSEL_ATTR}] :is([data-testid="videoComponent"], [data-testid="videoPlayer"], video) {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 120px !important;
+  object-fit: contain;
+}
+
 html.av-media-layout-grid [${CAROUSEL_ATTR}="3"] > :first-child {
   grid-row: span 2;
+}
+
+.av-carousel-more {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 20, 25, 0.88);
+  color: rgb(255, 255, 255);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.av-carousel-more:focus-visible {
+  outline: 2px solid var(--av-accent, rgb(77, 211, 208));
+  outline-offset: 2px;
+}
+
+html.av-media-layout-grid [${CAROUSEL_BOX_ATTR}][${CAROUSEL_EXPANDED_ATTR}] .av-carousel-more {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+}
+
+html.av-media-layout-stacked [${CAROUSEL_MORE_ATTR}] {
+  display: none !important;
+}
+
+@media (forced-colors: active) {
+  .av-carousel-more {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonText;
+  }
 }
 
 html.av-media-layout-stacked [${CAROUSEL_BOX_ATTR}] {
