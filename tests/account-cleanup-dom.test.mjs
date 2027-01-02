@@ -197,7 +197,11 @@ test("a row X reused for another post is never acted on, before or during the de
           confirm.addEventListener("click", () => clicks.push("confirm"));
           const cancel = document.createElement("button");
           cancel.dataset.testid = "confirmationSheetCancel";
-          cancel.addEventListener("click", () => clicks.push("cancel"));
+          cancel.addEventListener("click", () => {
+            clicks.push("cancel");
+            confirm.remove();
+            cancel.remove();
+          });
           document.body.append(confirm, cancel);
           if (reuseAt === "confirmation") reuse();
         });
@@ -219,6 +223,96 @@ test("a row X reused for another post is never acted on, before or during the de
   assert.deepEqual(outcome.beforeClicks, [], "nothing was clicked for the post that left the row");
   assert.deepEqual(outcome.during, { status: "stale", reason: "target_changed" });
   assert.deepEqual(outcome.duringClicks, ["menu", "delete", "cancel"], "the delete was backed out, never confirmed");
+});
+
+test("a plain confirmation dialog backed out of closes, and one left open is never confirmed by the next delete", async () => {
+  const outcome = await page.evaluate(async () => {
+    const clicks = [];
+    const post = (id, onDelete) => {
+      const article = document.createElement("article");
+      article.dataset.testid = "tweet";
+      const status = document.createElement("a");
+      status.href = `/DuderBroder/status/${id}`;
+      status.append(document.createElement("time"));
+      const more = document.createElement("button");
+      more.dataset.testid = "caret";
+      more.addEventListener("click", () => {
+        clicks.push(`menu-${id}`);
+        const menu = document.createElement("div");
+        menu.setAttribute("role", "menu");
+        const item = document.createElement("button");
+        item.setAttribute("role", "menuitem");
+        item.textContent = "Delete";
+        item.addEventListener("click", () => {
+          menu.remove();
+          onDelete(status);
+        });
+        menu.append(item);
+        document.body.append(menu);
+      });
+      article.append(status, more);
+      document.body.append(article);
+      return { category: "posts", kind: "delete", article, control: more, author: "DuderBroder", id };
+    };
+    // A dialog with no test ids, the shape the confirmation finder also accepts.
+    const dialog = (id, closes) => {
+      const sheet = document.createElement("div");
+      sheet.setAttribute("role", "dialog");
+      const confirm = document.createElement("button");
+      confirm.textContent = "Delete";
+      confirm.addEventListener("click", () => clicks.push(`confirm-${id}`));
+      const cancel = document.createElement("button");
+      cancel.textContent = "Cancel";
+      cancel.addEventListener("click", () => {
+        clicks.push(`cancel-${id}`);
+        if (closes) sheet.remove();
+      });
+      sheet.append(confirm, cancel);
+      document.body.append(sheet);
+    };
+
+    document.body.replaceChildren();
+    const changed = await AviaryAccountCleanupDom.performAccountCleanupTarget(post("300", (status) => {
+      dialog("300", true);
+      status.href = "/DuderBroder/status/400";
+    }));
+    const changedClicks = clicks.splice(0);
+    const closed = document.querySelector('[role="dialog"]') === null;
+
+    document.body.replaceChildren();
+    dialog("old", false);
+    const next = await AviaryAccountCleanupDom.performAccountCleanupTarget(post("500", () => dialog("500", true)));
+    return { changed, changedClicks, closed, next, nextClicks: clicks.splice(0) };
+  });
+
+  assert.deepEqual(outcome.changed, { status: "stale", reason: "target_changed" });
+  assert.deepEqual(outcome.changedClicks, ["menu-300", "cancel-300"]);
+  assert.equal(outcome.closed, true, "the dialog was closed, not left for the next action");
+  assert.deepEqual(outcome.next, { status: "failed", reason: "confirmation_open" });
+  assert.deepEqual(outcome.nextClicks, [], "nothing was clicked while another post's confirmation was open");
+});
+
+test("a quote of the old post never vouches for a row that lost its own permalink", async () => {
+  const result = await page.evaluate(() => {
+    document.body.replaceChildren();
+    const article = document.createElement("article");
+    article.dataset.testid = "tweet";
+    const quote = document.createElement("div");
+    quote.dataset.testid = "quoteTweet";
+    quote.innerHTML = '<a href="/DuderBroder/status/300"><time datetime="2026-09-01T00:00:00.000Z">1h</time></a>';
+    const more = document.createElement("button");
+    more.dataset.testid = "caret";
+    article.append(quote, more);
+    document.body.append(article);
+    const target = { category: "posts", kind: "delete", article, control: more, author: "DuderBroder", id: "300" };
+    const quoteOnly = AviaryAccountCleanupDom.isAccountCleanupTargetCurrent(target);
+    const own = document.createElement("a");
+    own.href = "/DuderBroder/status/300";
+    own.append(document.createElement("time"));
+    article.prepend(own);
+    return { quoteOnly, withOwn: AviaryAccountCleanupDom.isAccountCleanupTargetCurrent(target) };
+  });
+  assert.deepEqual(result, { quoteOnly: false, withOwn: true });
 });
 
 test("engagement routes expose only their active removal controls", async () => {

@@ -61,6 +61,8 @@ interface StatusIdentity {
   id: string;
 }
 
+const UNDO_REPOST_CONFIRM = '[data-testid="unretweetConfirm"]';
+
 const DELETE_WORDS = new Set([
   "delete",
   "delete post",
@@ -103,14 +105,23 @@ export function parseAccountCleanupStatusHref(href: string | null): StatusIdenti
   return author ? { author, id: match[2] } : null;
 }
 
+const QUOTED_POST = '[data-testid="quoteTweet"], div[role="link"], [data-slot="embedded-tweet-frame"]';
+
 export function getPrimaryAccountCleanupStatus(article: Element): StatusIdentity | null {
   const own = parseAccountCleanupStatusHref(postStatusPath(article));
   if (own) return own;
-  for (const time of article.querySelectorAll('a[href*="/status/"] time')) {
-    const parsed = parseAccountCleanupStatusHref(time.closest("a")?.getAttribute("href") ?? null);
+  // A quoted post's links carry its id, never this post's.
+  const links = Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'))
+    .filter((link) => {
+      const quote = link.closest(QUOTED_POST);
+      return !(quote && article.contains(quote));
+    });
+  for (const link of links) {
+    if (!link.querySelector("time")) continue;
+    const parsed = parseAccountCleanupStatusHref(link.getAttribute("href"));
     if (parsed) return parsed;
   }
-  for (const link of article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')) {
+  for (const link of links) {
     const parsed = parseAccountCleanupStatusHref(link.getAttribute("href"));
     if (parsed) return parsed;
   }
@@ -120,12 +131,13 @@ export function getPrimaryAccountCleanupStatus(article: Element): StatusIdentity
 /**
  * Whether the target's article still shows the post it was picked for. X reuses timeline rows, so
  * after the pacing wait the same article and button can belong to another post, and acting then
- * would delete, unlike or unbookmark that one instead.
+ * would delete, unlike or unbookmark that one instead. Only the post's own permalink counts: a row
+ * that lost it for a moment can still hold a quote of the old post, id and author included.
  */
 export function isAccountCleanupTargetCurrent(target: AccountCleanupTarget): boolean {
   const { article, control } = target;
   if (!article.isConnected || !control.isConnected || !article.contains(control)) return false;
-  const status = getPrimaryAccountCleanupStatus(article);
+  const status = parseAccountCleanupStatusHref(postStatusPath(article));
   return status !== null && status.id === target.id && sameAccountCleanupHandle(status.author, target.author);
 }
 
@@ -217,6 +229,14 @@ export async function performAccountCleanupTarget(
   if (options.signal?.aborted) throw abortError();
   if (!target.control.isConnected) return { status: "stale", reason: "control_missing" };
   if (!isAccountCleanupTargetCurrent(target)) return { status: "stale", reason: "target_changed" };
+  // A confirmation still open from an earlier action belongs to another post, and its button
+  // would be the first one this action found.
+  if (
+    findAccountCleanupConfirmationButton(documentObject, windowObject) ||
+    documentObject.querySelector(UNDO_REPOST_CONFIRM)
+  ) {
+    return { status: "failed", reason: "confirmation_open" };
+  }
 
   if (target.kind === "delete") {
     return deleteAccountCleanupPost(target, documentObject, windowObject, options.signal);
@@ -226,7 +246,8 @@ export async function performAccountCleanupTarget(
       target,
       documentObject,
       options.signal,
-      '[data-testid="unretweetConfirm"]',
+      windowObject,
+      UNDO_REPOST_CONFIRM,
       '[data-testid="unretweet"]'
     );
   }
@@ -608,7 +629,7 @@ async function deleteAccountCleanupPost(
   }
   // The last look before a delete that can't be undone.
   if (!isAccountCleanupTargetCurrent(target)) {
-    cancelConfirmation(documentObject);
+    await cancelConfirmation(confirmButton, target, documentObject, windowObject);
     return { status: "stale", reason: "target_changed" };
   }
   confirmButton.click();
@@ -625,6 +646,7 @@ async function clickAndConfirmAccountCleanupTarget(
   target: AccountCleanupTarget,
   documentObject: Document,
   signal: AbortSignal | undefined,
+  windowObject: Window,
   confirmSelector: string,
   activeSelector: string
 ): Promise<AccountCleanupActionOutcome> {
@@ -636,7 +658,7 @@ async function clickAndConfirmAccountCleanupTarget(
   if (!confirmButton) return { status: "failed", reason: "confirmation_missing" };
   if (signal?.aborted) throw abortError();
   if (!isAccountCleanupTargetCurrent(target)) {
-    cancelConfirmation(documentObject);
+    await cancelConfirmation(confirmButton, target, documentObject, windowObject);
     return { status: "stale", reason: "target_changed" };
   }
   confirmButton.click();
@@ -668,9 +690,33 @@ function visibleElement<T extends Element>(element: T | null, windowObject: Wind
   return style.display === "none" || style.visibility === "hidden" ? null : element;
 }
 
-/** Backs out of X's confirmation sheet without confirming. */
-function cancelConfirmation(documentObject: Document): void {
-  documentObject.querySelector<HTMLElement>('[data-testid="confirmationSheetCancel"]')?.click();
+/**
+ * Backs out of a confirmation without confirming it, then waits for it to close. X's sheet has a
+ * Cancel test id, a plain dialog only its other button, and the repost confirmation is a menu the
+ * repost button closes again. One still open is caught before the next action.
+ */
+async function cancelConfirmation(
+  confirmButton: HTMLElement,
+  target: AccountCleanupTarget,
+  documentObject: Document,
+  windowObject: Window
+): Promise<void> {
+  const sheet = confirmButton.closest<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+  const cancel =
+    (sheet ?? documentObject).querySelector<HTMLElement>('[data-testid="confirmationSheetCancel"]') ??
+    (sheet
+      ? Array.from(sheet.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+        !button.contains(confirmButton) &&
+        !DELETE_WORDS.has(normalizeText(button.getAttribute("aria-label") ?? button.textContent)) &&
+        !hasAccountCleanupDangerColor(button, windowObject)
+      ) ?? null
+      : null);
+  if (cancel) cancel.click();
+  else toggleMenuClosed(target.control, documentObject);
+  await waitForAccountCleanupValue(
+    () => !confirmButton.isConnected || visibleElement(confirmButton, windowObject) === null,
+    { timeoutMs: ACCOUNT_CLEANUP_TIMING.menuTimeoutMs, intervalMs: 50 }
+  );
 }
 
 function toggleMenuClosed(control: HTMLButtonElement, documentObject: Document): void {
