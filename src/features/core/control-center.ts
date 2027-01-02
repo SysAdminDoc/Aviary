@@ -205,6 +205,8 @@ let backupStateLoading = false;
 /** Counting reads every saved post, so a page redrawn on each switch reuses the last answer. */
 const BACKUP_STATE_FRESH_MS = 60_000;
 const searchIndex = new LocalSearchIndex();
+/** What the saved posts looked like when the search index was last built. */
+let searchIndexRevision = "";
 let cleanupQueue: CleanupQueue | undefined;
 let semanticIndex: SemanticIndex | undefined;
 let retentionPolicy: RetentionPolicy | undefined;
@@ -1129,9 +1131,9 @@ export const controlCenterFeature: FeatureModule = {
       searchArchive(query) {
         if (query.length === 0) return [];
         // A miss used to rebuild the whole index, so every keystroke that matched nothing
-        // re-tokenized every captured record. Rebuild only when the index is actually stale.
-        const storedRecordCount = countStoredRecords(getCheckpointStore());
-        if (searchIndex.size() !== storedRecordCount) {
+        // re-tokenized every captured record. Rebuild only when the saved posts changed: a count
+        // alone stays the same once a full library drops its oldest post for each new one.
+        if (checkpointRevision(getCheckpointStore()) !== searchIndexRevision) {
           rebuildSearchIndex();
         }
         return searchIndex.search(query, { limit: 20 }).map(formatHit);
@@ -1953,15 +1955,6 @@ function inferProfileHandle(path: string): string | null {
   return match?.[1]?.toLowerCase() ?? null;
 }
 
-function countStoredRecords(store: ReturnType<typeof getCheckpointStore>): number {
-  if (!store) return 0;
-  let total = 0;
-  for (const job of store.list()) {
-    total += store.records(job.jobId).length;
-  }
-  return total;
-}
-
 function countRecordsForSurface(
   store: ReturnType<typeof getCheckpointStore>,
   surface: string
@@ -1989,6 +1982,7 @@ function hasArchiveCollections(collections: import("../library/archive-types.ts"
 function rebuildSearchIndex(): void {
   const store = getCheckpointStore();
   searchIndex.rebuild(collectAllRecords(store));
+  searchIndexRevision = checkpointRevision(store);
 }
 
 const offlineQueryIndex = new OfflineQueryIndex();
