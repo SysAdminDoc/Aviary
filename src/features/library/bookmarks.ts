@@ -238,6 +238,90 @@ export class BookmarkStore {
   }
 
   /**
+   * Conditionally merges tags onto bookmarks under the storage lock. Any bookmark whose stored
+   * `updatedAt` changed since the caller read it (for example from a concurrent manual edit in
+   * another tab) is skipped so manual edits are never overwritten. Returns the exact newly added
+   * tags per bookmark so the caller can perform a surgical undo later.
+   */
+  async mergeTagsConditionally(
+    updates: readonly { id: string; expectedUpdatedAt: string; addTags: readonly string[] }[]
+  ): Promise<{
+    applied: Array<{ id: string; addedTags: string[] }>;
+    skippedConcurrent: string[];
+    skippedMissing: string[];
+  }> {
+    await this.load();
+    const outcome = {
+      applied: [] as Array<{ id: string; addedTags: string[] }>,
+      skippedConcurrent: [] as string[],
+      skippedMissing: [] as string[]
+    };
+    if (updates.length === 0) return outcome;
+    const touchedIds = new Set(updates.map((u) => u.id));
+    await this.#mutate((entries) => {
+      outcome.applied = [];
+      outcome.skippedConcurrent = [];
+      outcome.skippedMissing = [];
+      const now = new Date().toISOString();
+      for (const update of updates) {
+        const stored = entries.find((candidate) => candidate.id === update.id);
+        if (!stored) {
+          outcome.skippedMissing.push(update.id);
+          continue;
+        }
+        if (stored.updatedAt !== update.expectedUpdatedAt) {
+          outcome.skippedConcurrent.push(update.id);
+          continue;
+        }
+        const existingSet = new Set(stored.tags);
+        const candidates = dedupeTags(update.addTags);
+        const addedTags = candidates.filter((tag) => !existingSet.has(tag));
+        if (addedTags.length === 0) continue;
+        stored.tags = dedupeTags([...stored.tags, ...addedTags]);
+        stored.updatedAt = now;
+        outcome.applied.push({ id: stored.id, addedTags });
+      }
+      return entries;
+    }, () => touchedIds);
+    return outcome;
+  }
+
+  /**
+   * Surgically removes only the tags that a prior auto-tag batch added, leaving pre-existing tags
+   * and any manual tags added afterwards intact.
+   */
+  async undoAddedTags(
+    batch: readonly { id: string; addedTags: readonly string[] }[]
+  ): Promise<{ reverted: number; tagsRemoved: number }> {
+    await this.load();
+    const outcome = { reverted: 0, tagsRemoved: 0 };
+    if (batch.length === 0) return outcome;
+    const touchedIds = new Set(batch.map((item) => item.id));
+    await this.#mutate((entries) => {
+      outcome.reverted = 0;
+      outcome.tagsRemoved = 0;
+      const now = new Date().toISOString();
+      for (const item of batch) {
+        const stored = entries.find((candidate) => candidate.id === item.id);
+        if (!stored) continue;
+        const removeSet = new Set(dedupeTags(item.addedTags));
+        if (removeSet.size === 0) continue;
+        const before = stored.tags.length;
+        const kept = stored.tags.filter((tag) => !removeSet.has(tag));
+        const removed = before - kept.length;
+        if (removed > 0) {
+          stored.tags = kept;
+          stored.updatedAt = now;
+          outcome.reverted += 1;
+          outcome.tagsRemoved += removed;
+        }
+      }
+      return entries;
+    }, () => touchedIds);
+    return outcome;
+  }
+
+  /**
    * Mirrors bookmark timeline records in one locked write. User-authored metadata stays attached
    * to the tweet when a later GraphQL response refreshes its text or capture timestamp.
    *

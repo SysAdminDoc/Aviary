@@ -1,6 +1,7 @@
 import { labelled } from "../../../platform/i18n-locales.ts";
 import { DEFAULT_SETTINGS, FILTER_LIST_LIMITS, isCopyLinkHost } from "../../../platform/settings.ts";
 import { LibraryMediaZipBlockedError } from "../../../features/media/zip-batch.ts";
+import { AutotagGateError } from "../../../features/library/bookmark-autotag.ts";
 import { explainServiceError } from "../../../features/integrations/service-error.ts";
 import {
   bookmarkFolderLabel,
@@ -654,6 +655,138 @@ export function buildLibraryRows(ctx: PanelContext): HTMLElement[] {
         })
       )
     );
+
+    if (ctx.options.autoTagBookmarks && ctx.options.undoAutoTagBookmarks && status.total > 0) {
+      const autotagRow = ctx.el("div", "av-row av-row-stack");
+      autotagRow.dataset.avLabel = "Auto-tag bookmarks";
+      const copy = ctx.el("span", "av-row-copy");
+      copy.append(
+        ctx.el("span", "av-row-label", ctx.t("Auto-tag bookmarks")),
+        ctx.el(
+          "span",
+          "av-row-description",
+          ctx.t("Assigns only tags from your list, one bookmark at a time, up to 25 per batch.")
+        )
+      );
+      const tagsInput = document.createElement("input");
+      tagsInput.type = "text";
+      tagsInput.className = "av-text-input";
+      tagsInput.placeholder = ctx.t("research, design, tools");
+      tagsInput.setAttribute("aria-label", ctx.t("Allowed tags for auto-tagging"));
+      const controls = ctx.el("div", "av-inline-controls");
+      const modeSelect = document.createElement("select");
+      modeSelect.className = "av-select";
+      modeSelect.setAttribute("aria-label", ctx.t("Auto-tag mode"));
+      const localOpt = document.createElement("option");
+      localOpt.value = "on-device";
+      localOpt.textContent = ctx.t("On this device");
+      const byokOpt = document.createElement("option");
+      byokOpt.value = "byok";
+      byokOpt.textContent = ctx.t("Configured AI provider");
+      modeSelect.append(localOpt, byokOpt);
+
+      const runBtn = ctx.el("button", "av-button av-button-secondary", ctx.t("Auto-tag")) as HTMLButtonElement;
+      runBtn.type = "button";
+      const undoBtn = ctx.el("button", "av-button av-button-secondary", ctx.t("Undo auto-tag")) as HTMLButtonElement;
+      undoBtn.type = "button";
+      undoBtn.hidden = true;
+
+      let lastUndoBatch: Array<{ id: string; addedTags: string[] }> = [];
+      let activeAbort: AbortController | null = null;
+      ctx.registerCleanup(() => {
+        activeAbort?.abort();
+        activeAbort = null;
+      });
+
+      runBtn.addEventListener("click", () => {
+        if (activeAbort) {
+          activeAbort.abort();
+          activeAbort = null;
+          return;
+        }
+        const raw = tagsInput.value.trim();
+        if (!raw) {
+          ctx.setStatus("Enter at least one tag before running auto-tag.");
+          return;
+        }
+        const mode = modeSelect.value === "byok" ? "byok" : "on-device";
+        const controller = new AbortController();
+        activeAbort = controller;
+        runBtn.textContent = ctx.t("Cancel auto-tag");
+        ctx.setStatus("Auto-tagging bookmarks…");
+        void ctx.options
+          .autoTagBookmarks!(raw, mode, controller.signal)
+          .then((res) => {
+            lastUndoBatch = res.applied;
+            undoBtn.hidden = lastUndoBatch.length === 0;
+            if (res.stoppedReason === "refused") {
+              ctx.setStatusCopy("Auto-tag stopped after a provider refusal. Tagged {count} bookmarks.", {
+                count: res.applied.length
+              });
+              return;
+            }
+            if (res.stoppedReason === "rate-limited") {
+              ctx.setStatusCopy("Auto-tag stopped after a rate limit. Tagged {count} bookmarks.", {
+                count: res.applied.length
+              });
+              return;
+            }
+            if (res.stoppedReason === "budget") {
+              ctx.setStatusCopy("Auto-tag stopped at your AI budget limit. Tagged {count} bookmarks.", {
+                count: res.applied.length
+              });
+              return;
+            }
+            if (res.stoppedReason === "cancelled") {
+              ctx.setStatusCopy("Auto-tag cancelled. Tagged {count} bookmarks.", { count: res.applied.length });
+              return;
+            }
+            ctx.setStatusCopy("Auto-tagged {count} of {processed} bookmarks.", {
+              count: res.applied.length,
+              processed: res.processed
+            });
+          })
+          .catch((error: unknown) => {
+            if (error instanceof AutotagGateError) {
+              ctx.setStatus("Auto-tag could not start. Check your tag list, browser support, or AI provider settings.");
+              return;
+            }
+            ctx.options.onError("Bookmark auto-tag failed", error);
+            ctx.setStatus("Bookmark auto-tag failed.");
+          })
+          .finally(() => {
+            if (activeAbort === controller) activeAbort = null;
+            runBtn.textContent = ctx.t("Auto-tag");
+          });
+      });
+
+      undoBtn.addEventListener("click", () => {
+        if (lastUndoBatch.length === 0) return;
+        const snapshot = lastUndoBatch;
+        undoBtn.disabled = true;
+        void ctx.options
+          .undoAutoTagBookmarks!(snapshot)
+          .then((res) => {
+            lastUndoBatch = [];
+            undoBtn.hidden = true;
+            ctx.setStatusCopy("Removed {tags} auto-added tags from {count} bookmarks.", {
+              tags: res.tagsRemoved,
+              count: res.reverted
+            });
+          })
+          .catch((error: unknown) => {
+            ctx.options.onError("Undo auto-tag failed", error);
+            ctx.setStatus("Couldn't undo the last auto-tag batch.");
+          })
+          .finally(() => {
+            undoBtn.disabled = false;
+          });
+      });
+
+      controls.append(modeSelect, runBtn, undoBtn);
+      autotagRow.append(copy, tagsInput, controls);
+      rows.push(autotagRow);
+    }
     if (status.trimmed && status.limit !== undefined) {
       rows.push(
         ctx.dataRow(

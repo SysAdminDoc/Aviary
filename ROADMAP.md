@@ -120,13 +120,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P3
 
-- [ ] P3 — F550: Add schema-constrained bulk bookmark auto-tagging (on-device `LanguageModel` or BYOK)
-  Why: Keyword-guided bulk auto-tagging is Dewey's headline `$90/yr` feature, and Chrome's `LanguageModel` supports JSON-Schema `responseConstraint`, allowing zero-key local auto-tagging (or budgeted BYOK tagging with explicit disclosure) against user-supplied tags.
-  Evidence: `getdewey.co/pricing`, `karakeep.app`, `developer.chrome.com/docs/ai/prompt-api` (`responseConstraint`); `src/features/library/bookmarks.ts:219-236, 756`, `src/features/integrations/ai-provider.ts`.
-  Touches: new `src/features/library/bookmark-autotag.ts`, `src/features/library/bookmarks.ts` (conditional lock-checked tag addition and surgical undo), `src/ui/control-center/sections/library.ts`, `src/features/core/control-center.ts`, `src/platform/i18n-catalog.ts` (append in place until F439 lands), `tests/bookmark-autotag.test.mjs`.
-  Acceptance: On-device mode gated on `F521`'s `Permissions-Policy` check; evaluates one bookmark per call with untrusted-data framing and `inputQuota` truncation, validates structured JSON output strictly against the user's tag allowlist, applies tags via a lock-checked conditional merge that skips or preserves concurrent manual edits from another tab and undoes only tags added by that batch, enforces hard per-batch caps plus `F540` refusal/`429` circuit-breaking, `F439` consent, and `F352` userscript gating on the BYOK path, and passes concurrency and undo unit tests.
-  Complexity: L
-
 - [ ] P3 — F552: Add an opt-in local "From your library" profile indicator using IndexedDB and archive data
   Why: Contextual profile sidebars (like Twemex's author highlights and past conversations) depend on X's API, whereas Aviary already stores captured posts, bookmarks, and archives locally and can surface a zero-request profile jump-link into Library filtered to the profile's author.
   Evidence: `twemex.app`; `src/features/library/query-model.ts:164-166`, `src/ui/control-center/sections/library.ts:509-516`, `src/features/library/bookmarks.ts`, `src/features/export/collector.ts`.

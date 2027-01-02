@@ -140,11 +140,18 @@ import {
   exportBookmarkArtifacts,
   exportBookmarkManagerArtifacts,
   getBookmarks,
+  getBookmarkStore,
   removeBookmark,
   removeBookmarks,
   searchBookmarks,
   updateBookmark
 } from "../library/bookmarks-feature.ts";
+import {
+  AUTOTAG_MAX_BOOKMARKS_PER_BATCH,
+  isOnDeviceAutotagAvailable,
+  normalizeTagAllowlist,
+  runBookmarkAutotagBatch
+} from "../library/bookmark-autotag.ts";
 import {
   documentFromBookmark,
   documentFromExportRecord,
@@ -1051,6 +1058,62 @@ export const controlCenterFeature: FeatureModule = {
         await clearBookmarks();
         void ctx.auditLog.record("bookmark.clear");
         ctx.requestApply();
+      },
+      async autoTagBookmarks(rawTags, mode, signal) {
+        const store = getBookmarkStore();
+        if (!store) {
+          return {
+            mode,
+            processed: 0,
+            cappedFrom: 0,
+            applied: [],
+            skippedConcurrent: [],
+            skippedMissing: [],
+            failed: 0,
+            stoppedReason: null
+          };
+        }
+        const allowlist = normalizeTagAllowlist(rawTags);
+        const bookmarks = store.list();
+        const isUserscript = typeof globalThis.chrome?.runtime?.id !== "string";
+        const result = await runBookmarkAutotagBatch({
+          store,
+          bookmarks,
+          allowlist,
+          mode,
+          maxPerBatch: AUTOTAG_MAX_BOOKMARKS_PER_BATCH,
+          ...(signal ? { signal } : {}),
+          aiConfig: ctx.settings.integrations.ai,
+          ...(ctx.integrationUsage ? { aiOptions: { usage: ctx.integrationUsage } } : {}),
+          isUserscript
+        });
+        if (result.applied.length > 0) {
+          void ctx.auditLog.record("bookmark.update", {
+            action: "autotag",
+            mode,
+            tagged: result.applied.length,
+            processed: result.processed
+          });
+          ctx.requestApply();
+        }
+        return result;
+      },
+      async undoAutoTagBookmarks(batch) {
+        const store = getBookmarkStore();
+        if (!store) return { reverted: 0, tagsRemoved: 0 };
+        const result = await store.undoAddedTags(batch);
+        if (result.reverted > 0) {
+          void ctx.auditLog.record("bookmark.update", {
+            action: "autotag-undo",
+            reverted: result.reverted,
+            tagsRemoved: result.tagsRemoved
+          });
+          ctx.requestApply();
+        }
+        return result;
+      },
+      isOnDeviceAutotagAvailable() {
+        return isOnDeviceAutotagAvailable();
       },
       async captureSnapshot(kind) {
         const handle = inferProfileHandle(ctx.route.path) ?? "self";

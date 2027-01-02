@@ -383,6 +383,24 @@ export interface ControlCenterOptions {
   removeBookmark?: (id: string) => Promise<boolean>;
   removeBookmarks?: (ids: readonly string[]) => Promise<number>;
   clearBookmarks?: () => Promise<void>;
+  autoTagBookmarks?: (
+    rawTags: string,
+    mode: "on-device" | "byok",
+    signal?: AbortSignal
+  ) => Promise<{
+    mode: "on-device" | "byok";
+    processed: number;
+    cappedFrom: number;
+    applied: Array<{ id: string; addedTags: string[] }>;
+    skippedConcurrent: string[];
+    skippedMissing: string[];
+    failed: number;
+    stoppedReason: "refused" | "rate-limited" | "budget" | "cancelled" | null;
+  }>;
+  undoAutoTagBookmarks?: (
+    batch: readonly { id: string; addedTags: readonly string[] }[]
+  ) => Promise<{ reverted: number; tagsRemoved: number }>;
+  isOnDeviceAutotagAvailable?: () => Promise<boolean>;
   listPresets?: () => Array<{
     id: string;
     label: string;
