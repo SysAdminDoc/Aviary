@@ -193,7 +193,7 @@ true for each feature, so the answer is looked up rather than re-derived:
 | Feature | Chrome | Firefox | At both floors |
 | --- | --- | --- | --- |
 | `:has()` | 105 | 121 | yes |
-| Popover API | 116 | 125 | no, needs a branch |
+| Popover API | 114 | 125 | no, needs a branch |
 | Web Locks | 69 | 96 | yes |
 | `content-visibility` | 85 | 130 | yes |
 | `RegExp.escape` | 136 | 134 | no, needs a branch |

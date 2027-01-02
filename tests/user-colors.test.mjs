@@ -186,3 +186,136 @@ test("clearing every account note keeps the account colors", async () => {
   assert.deepEqual(kept.stored.notes, {});
   assert.deepEqual(kept.stored.colors, { tagged: "rose" });
 });
+
+test("F537: account note cards work without native Popover API (Chrome 111-113 fallback)", async () => {
+  const fallbackPage = await browser.newPage();
+  try {
+    await fallbackPage.setContent("<!doctype html><meta charset=utf-8><body></body>");
+    const entry = path.join(temp, "bundle.js");
+    await fallbackPage.addScriptTag({ path: entry });
+
+    const outcome = await fallbackPage.evaluate(async () => {
+      // Simulate Chrome 111-113: no showPopover/hidePopover, and :popover-open throws SyntaxError.
+      const origShow = HTMLElement.prototype.showPopover;
+      const origHide = HTMLElement.prototype.hidePopover;
+      const origMatches = Element.prototype.matches;
+      Object.defineProperty(HTMLElement.prototype, "showPopover", { value: undefined, configurable: true, writable: true });
+      Object.defineProperty(HTMLElement.prototype, "hidePopover", { value: undefined, configurable: true, writable: true });
+      Element.prototype.matches = function patchedMatches(selector) {
+        if (typeof selector === "string" && selector.includes(":popover-open")) {
+          throw new DOMException("':popover-open' is not a valid selector.", "SyntaxError");
+        }
+        return origMatches.call(this, selector);
+      };
+
+      try {
+        document.body.innerHTML = `
+          <div id="outside" style="padding: 12px;">Outside</div>
+          <article data-testid="tweet" id="b">
+            <div data-testid="User-Name"><a href="https://x.com/noted">Noted</a></div>
+          </article>
+        `;
+        const values = new Map([["aviary.userNotes.v1", {
+          notes: { noted: "chrome 111 fallback note" },
+          colors: { noted: "sky" },
+          updatedAt: null
+        }]]);
+        const storage = {
+          async get(key, fallback) { return values.has(key) ? values.get(key) : fallback; },
+          async set(key, value) { values.set(key, JSON.parse(JSON.stringify(value))); }
+        };
+        const ctx = {
+          storage,
+          settings: { i18n: { locale: "en" } },
+          route: { href: "https://x.com/home", path: "/home", surface: "home" },
+          diagnostics: { info() {}, warn() {}, error() {} }
+        };
+        const feature = AviaryNotes.userNotesFeature;
+        await feature.init(ctx);
+
+        const badge = document.querySelector("#b [data-av-note-badge]");
+        const card = document.querySelector(".av-note-card");
+        const initial = {
+          badgeTag: badge?.tagName,
+          expanded: badge?.getAttribute("aria-expanded"),
+          cardHidden: card?.hidden
+        };
+
+        // 1. Open on click
+        badge.click();
+        const opened = {
+          expanded: badge.getAttribute("aria-expanded"),
+          cardHidden: card.hidden,
+          hasFallbackClass: card.classList.contains("av-popover-unavailable"),
+          text: card.textContent,
+          topSet: card.style.top.length > 0,
+          leftSet: card.style.left.length > 0
+        };
+
+        // 2. Dismiss on outside click
+        document.getElementById("outside").click();
+        const afterOutside = {
+          expanded: badge.getAttribute("aria-expanded"),
+          cardHidden: card.hidden,
+          hasFallbackClass: card.classList.contains("av-popover-unavailable")
+        };
+
+        // 3. Re-open and dismiss on re-click
+        badge.click();
+        const reopened = !card.hidden && badge.getAttribute("aria-expanded") === "true";
+        badge.click();
+        const afterReclick = {
+          expanded: badge.getAttribute("aria-expanded"),
+          cardHidden: card.hidden
+        };
+
+        // 4. Re-open and dismiss on Escape, returning focus to trigger
+        badge.click();
+        document.getElementById("outside").focus?.();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        const afterEscape = {
+          expanded: badge.getAttribute("aria-expanded"),
+          cardHidden: card.hidden,
+          focusReturned: document.activeElement === badge
+        };
+
+        // 5. Open again and verify destroy() cleans up card and badges cleanly
+        badge.click();
+        feature.destroy(ctx);
+        const afterDestroy = {
+          cards: document.querySelectorAll(".av-note-card").length,
+          badges: document.querySelectorAll("[data-av-note-badge]").length
+        };
+
+        return { initial, opened, afterOutside, reopened, afterReclick, afterEscape, afterDestroy };
+      } finally {
+        Object.defineProperty(HTMLElement.prototype, "showPopover", { value: origShow, configurable: true, writable: true });
+        Object.defineProperty(HTMLElement.prototype, "hidePopover", { value: origHide, configurable: true, writable: true });
+        Element.prototype.matches = origMatches;
+      }
+    });
+
+    assert.equal(outcome.initial.badgeTag, "BUTTON");
+    assert.equal(outcome.initial.expanded, "false");
+    assert.equal(outcome.initial.cardHidden, true);
+    assert.equal(outcome.opened.expanded, "true");
+    assert.equal(outcome.opened.cardHidden, false);
+    assert.equal(outcome.opened.hasFallbackClass, true);
+    assert.match(outcome.opened.text, /chrome 111 fallback note/);
+    assert.equal(outcome.opened.topSet, true);
+    assert.equal(outcome.opened.leftSet, true);
+    assert.equal(outcome.afterOutside.expanded, "false");
+    assert.equal(outcome.afterOutside.cardHidden, true);
+    assert.equal(outcome.afterOutside.hasFallbackClass, false);
+    assert.equal(outcome.reopened, true);
+    assert.equal(outcome.afterReclick.expanded, "false");
+    assert.equal(outcome.afterReclick.cardHidden, true);
+    assert.equal(outcome.afterEscape.expanded, "false");
+    assert.equal(outcome.afterEscape.cardHidden, true);
+    assert.equal(outcome.afterEscape.focusReturned, true);
+    assert.equal(outcome.afterDestroy.cards, 0);
+    assert.equal(outcome.afterDestroy.badges, 0);
+  } finally {
+    await fallbackPage.close();
+  }
+});

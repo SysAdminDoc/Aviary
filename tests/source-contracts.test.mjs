@@ -87,7 +87,8 @@ function isScopedKeyboardInteraction(relative, text) {
   const allowed = new Set([
     path.join("src", "ui", "control-center.ts"),
     path.join("src", "features", "ai", "command-menu.ts"),
-    path.join("src", "features", "composer", "composer-snippets.ts")
+    path.join("src", "features", "composer", "composer-snippets.ts"),
+    path.join("src", "features", "library", "user-notes.ts")
   ]);
   if (!allowed.has(relative)) return false;
   return /\.key\s*(?:===|!==)\s*["'](?:Escape|Tab|Arrow(?:Up|Down|Left|Right)|Home|End|Enter|\s)["']/.test(text);

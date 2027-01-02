@@ -132,8 +132,8 @@ function render(message: string, options: Omit<ToastOptions, "owner">, handle: T
       (card as NativePopover).showPopover?.();
     }
   } catch {
-    // The manifest floors include Popover API support. The class state remains a safe fallback
-    // for embedded test hosts that expose the attribute but not the methods.
+    // Chrome 111-113 sits below Popover API (114); the class state remains a safe fallback
+    // for older browsers and embedded test hosts that lack the methods or :popover-open.
   }
   remainingMs = options.timeoutMs ?? (action ? ACTION_TIMEOUT_MS : DEFAULT_TIMEOUT_MS);
   startTimer();

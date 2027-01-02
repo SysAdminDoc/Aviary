@@ -43,7 +43,7 @@ export interface PlatformFeatureFloor {
 
 export const PLATFORM_FEATURE_FLOORS: readonly PlatformFeatureFloor[] = [
   { feature: ":has()", chrome: 105, firefox: 121, underFloor: true },
-  { feature: "Popover API", chrome: 116, firefox: 125, underFloor: false },
+  { feature: "Popover API", chrome: 114, firefox: 125, underFloor: false },
   { feature: "Web Locks", chrome: 69, firefox: 96, underFloor: true },
   { feature: "content-visibility", chrome: 85, firefox: 130, underFloor: true },
   { feature: "RegExp.escape", chrome: 136, firefox: 134, underFloor: false },

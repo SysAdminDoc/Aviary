@@ -116,13 +116,6 @@ What the new evidence changes for items already in [Roadmap_Blocked.md](Roadmap_
 
 ### P1
 
-- [ ] P1 — F537: Guard Popover API calls in account notes on Chrome 111–113 and fix the recorded floor
-  Why: `src/features/library/user-notes.ts:245-283` calls `matches(":popover-open")`, `hidePopover()`, and `showPopover()` with no feature detection, throwing `SyntaxError`/`TypeError` on Chrome `111–113` under Aviary's declared `CHROME_FLOOR = "111"`, while `browser-floors.ts:46` misstates Popover API as Chrome `116` instead of `114`.
-  Evidence: `src/features/library/user-notes.ts:245-283`, `src/extension/browser-floors.ts:36,46`, `src/features/core/feature-toast.ts:135`; Chrome Popover API announcement (`developer.chrome.com/blog/introducing-popover-api/`, `2023-05-23`, Chromium `114`).
-  Touches: `src/features/library/user-notes.ts`, `src/extension/browser-floors.ts`, `src/features/core/feature-toast.ts`, `docs/INSTALL.md`, `tests/user-notes.test.mjs`.
-  Acceptance: Clicking a note badge in a DOM without `showPopover`/`hidePopover` or `:popover-open` opens, positions, syncs `aria-expanded`, dismisses on outside click, re-click, or `Escape` (returning focus to the trigger button), and cleans up on `destroy()` without throwing; `PLATFORM_FEATURE_FLOORS` records Chrome `114` for Popover API.
-  Complexity: S
-
 - [ ] P1 — F538: Treat Tampermonkey `GM_download` permission refusal as terminal in single and batch downloads
   Why: `tryGmDownload` discards `onerror`'s reason code (including Tampermonkey 5.5's `not_permitted` when the user declines the optional download permission prompt), retrying fallback URLs and falling through to `triggerAnchor`, while `batch-downloader.ts` stops subsequent jobs only for the extension-specific `DownloadPermissionError`.
   Evidence: `src/features/media/downloader.ts:564-586, 686-729`, `src/features/media/batch-downloader.ts:686-693, 1026-1029`; Tampermonkey `5.5.0` changelog (`2026-05-08`) and `GM_download` docs (`not_permitted`).

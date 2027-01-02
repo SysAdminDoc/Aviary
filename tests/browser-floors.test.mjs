@@ -57,6 +57,11 @@ test("isUnderFloor answers for a listed feature and refuses an unlisted one", as
   // platform feature defaults to needing a branch rather than to being assumed available.
   assert.equal(isUnderFloor(":has()"), true);
   assert.equal(isUnderFloor("Popover API"), false);
+  const { PLATFORM_FEATURE_FLOORS } = await floors();
+  assert.equal(
+    PLATFORM_FEATURE_FLOORS.find((entry) => entry.feature === "Popover API")?.chrome,
+    114
+  );
   assert.equal(isUnderFloor("content-visibility"), true);
   assert.equal(isUnderFloor("URLPattern"), true);
   assert.equal(isUnderFloor("Navigation API"), true);

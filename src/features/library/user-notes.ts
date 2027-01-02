@@ -35,7 +35,8 @@ let cache: UserNotesStore | undefined;
 let activeStorage: StorageGateway | undefined;
 /** One card for every badge on the page, filled in by whichever one is pressed. */
 let noteCard: HTMLElement | undefined;
-let noteCardTrigger: HTMLElement | undefined;
+let noteCardTrigger: HTMLButtonElement | undefined;
+let fallbackListeners: (() => void) | undefined;
 const badgeNotes = new WeakMap<HTMLElement, { handle: string; note: string }>();
 
 export const userNotesFeature: FeatureModule = {
@@ -70,6 +71,7 @@ export const userNotesFeature: FeatureModule = {
   destroy(ctx) {
     document.getElementById(STYLE_ID)?.remove();
     releasePostControlStyle(FEATURE_ID);
+    closeNoteCard(false);
     noteCard?.remove();
     noteCard = undefined;
     noteCardTrigger = undefined;
@@ -235,6 +237,113 @@ function reconcileArticle(article: Element, ctx: FeatureContext): void {
   article.setAttribute(ARTICLE_ATTR, "1");
 }
 
+interface NativePopoverElement {
+  showPopover?: () => void;
+  hidePopover?: () => void;
+}
+
+function supportsNativePopover(card: HTMLElement): boolean {
+  const native = card as NativePopoverElement;
+  if (typeof native.showPopover !== "function" || typeof native.hidePopover !== "function") {
+    return false;
+  }
+  try {
+    card.matches(":popover-open");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isNoteCardOpen(card: HTMLElement): boolean {
+  if (supportsNativePopover(card)) {
+    try {
+      return card.matches(":popover-open");
+    } catch {
+      return false;
+    }
+  }
+  return card.classList.contains("av-popover-unavailable") && !card.hidden;
+}
+
+function detachFallbackListeners(): void {
+  fallbackListeners?.();
+  fallbackListeners = undefined;
+}
+
+function closeNoteCard(restoreFocus: boolean): void {
+  detachFallbackListeners();
+  const trigger = noteCardTrigger;
+  const card = noteCard;
+  noteCardTrigger = undefined;
+  if (trigger) {
+    trigger.setAttribute("aria-expanded", "false");
+  }
+  if (card) {
+    if (supportsNativePopover(card)) {
+      try {
+        if (card.matches(":popover-open")) {
+          (card as NativePopoverElement).hidePopover?.();
+        }
+      } catch {
+        // Best-effort close if a host drops popover support mid-session.
+      }
+    }
+    card.classList.remove("av-popover-unavailable");
+    card.hidden = !supportsNativePopover(card);
+  }
+  if (restoreFocus && trigger?.isConnected) {
+    trigger.focus({ preventScroll: true });
+  }
+}
+
+function openNoteCard(card: HTMLElement, button: HTMLButtonElement): void {
+  noteCardTrigger = button;
+  button.setAttribute("aria-expanded", "true");
+  if (supportsNativePopover(card)) {
+    if ("popoverTargetElement" in button && button.popoverTargetElement !== card) {
+      button.popoverTargetElement = card;
+    }
+    card.hidden = false;
+    card.classList.remove("av-popover-unavailable");
+    try {
+      (card as NativePopoverElement).showPopover?.();
+    } catch {
+      openNoteCardFallback(card, button);
+    }
+    placeMenu(card, button);
+    return;
+  }
+  openNoteCardFallback(card, button);
+  placeMenu(card, button);
+}
+
+function openNoteCardFallback(card: HTMLElement, button: HTMLButtonElement): void {
+  detachFallbackListeners();
+  card.hidden = false;
+  card.classList.add("av-popover-unavailable");
+  const onPointerDown = (event: Event) => {
+    const target = event.target;
+    if (target instanceof Node && (card.contains(target) || button.contains(target))) {
+      return;
+    }
+    closeNoteCard(false);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeNoteCard(true);
+    }
+  };
+  document.addEventListener("click", onPointerDown, true);
+  document.addEventListener("keydown", onKeyDown, true);
+  fallbackListeners = () => {
+    document.removeEventListener("click", onPointerDown, true);
+    document.removeEventListener("keydown", onKeyDown, true);
+  };
+}
+
 /**
  * The note itself is the reason the badge exists, and until it could be pressed only a screen
  * reader or the Control Center could get at it.
@@ -242,7 +351,11 @@ function reconcileArticle(article: Element, ctx: FeatureContext): void {
 function createNoteButton(): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
-  button.popoverTargetElement = ensureNoteCard();
+  button.setAttribute("aria-expanded", "false");
+  const initialCard = ensureNoteCard();
+  if (supportsNativePopover(initialCard) && "popoverTargetElement" in button) {
+    button.popoverTargetElement = initialCard;
+  }
   button.addEventListener("click", (event) => {
     // X opens the post on any click that reaches it. Naming the card as this button's target is what
     // tells the browser to announce it as open or closed, and to leave it alone when the press that
@@ -251,11 +364,10 @@ function createNoteButton(): HTMLButtonElement {
     event.preventDefault();
     const entry = badgeNotes.get(button);
     const card = ensureNoteCard();
-    if (button.popoverTargetElement !== card) button.popoverTargetElement = card;
-    const wasOpen = card.matches(":popover-open");
-    if (wasOpen) card.hidePopover();
-    if (!entry || (wasOpen && noteCardTrigger === button)) return;
-    noteCardTrigger = button;
+    const wasOpen = isNoteCardOpen(card);
+    const sameTrigger = noteCardTrigger === button;
+    if (wasOpen) closeNoteCard(false);
+    if (!entry || (wasOpen && sameTrigger)) return;
     const heading = document.createElement("p");
     heading.className = "av-note-card-handle";
     heading.dir = "ltr";
@@ -265,8 +377,7 @@ function createNoteButton(): HTMLButtonElement {
     text.dir = "auto";
     text.textContent = entry.note;
     card.replaceChildren(heading, text);
-    card.showPopover();
-    placeMenu(card, button);
+    openNoteCard(card, button);
   });
   return button;
 }
@@ -278,6 +389,14 @@ function ensureNoteCard(): HTMLElement {
   card.setAttribute("data-av-ui", "1");
   card.setAttribute("popover", "auto");
   card.setAttribute("role", "note");
+  card.hidden = !supportsNativePopover(card);
+  card.addEventListener("toggle", (event) => {
+    const toggle = event as Event & { newState?: string };
+    if (toggle.newState === "closed" && noteCardTrigger) {
+      noteCardTrigger.setAttribute("aria-expanded", "false");
+      noteCardTrigger = undefined;
+    }
+  });
   card.addEventListener("click", (event) => event.stopPropagation());
   (document.body ?? document.documentElement).append(card);
   noteCard = card;
