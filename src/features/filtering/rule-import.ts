@@ -29,6 +29,11 @@ export interface RuleImportContext {
 
 export type RuleSetChange = { enabled: boolean } | { remove: true };
 
+export interface RuleSetChangeOutcome {
+  sets: AviarySettings["filter"]["ruleSets"];
+  found: boolean;
+}
+
 /**
  * Switches one kept rule set on or off, or removes it, against the latest stored settings. The
  * sets are saved as one list, so a toggle written from this tab's copy would drop a set another
@@ -38,7 +43,7 @@ export async function changeRuleSetAtomic(
   ctx: RuleImportContext,
   id: string,
   change: RuleSetChange
-): Promise<{ sets: AviarySettings["filter"]["ruleSets"]; found: boolean }> {
+): Promise<RuleSetChangeOutcome> {
   const copySets = (sets: AviarySettings["filter"]["ruleSets"]): AviarySettings["filter"]["ruleSets"] =>
     sets.map((set) => ({ ...set, lines: [...set.lines] }));
   const syncSets = (target: AviarySettings, committed: AviarySettings): void => {
@@ -55,7 +60,7 @@ export async function changeRuleSetAtomic(
   };
 
   if (ctx.mutateSettings) {
-    return ctx.mutateSettings((latest) => {
+    return ctx.mutateSettings<RuleSetChangeOutcome>((latest) => {
       const next = changed(latest);
       if (!next) return { result: { sets: copySets(latest.filter.ruleSets), found: false } };
       const sets = copySets(normalizeSettings(cloneSettings(next)).filter.ruleSets);
