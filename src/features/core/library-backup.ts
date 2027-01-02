@@ -640,7 +640,15 @@ async function restoreLibraryBackupLocked(
     for (const entry of entries) {
       assertNotAborted(options.signal);
       const gateway = collectionGateway(storage, entry, fallbackProfileId);
-      const current = await gateway.get<unknown>(entry.key, undefined);
+      // A read that failed would pass for "nothing saved", and a rollback would then delete what
+      // is really there. Stop before anything is written instead.
+      const { value: current, ok } = await tryRead<unknown>(gateway, entry.key, undefined, true);
+      if (!ok) {
+        throw new LibraryBackupError(
+          "Your saved data couldn't be read just now, so nothing was restored. Try again in a moment.",
+          "unreadable"
+        );
+      }
       snapshot.push({ key: entry.key, value: current, scopeId: collectionScope(entry, fallbackProfileId), gateway });
       if (entry.key === SETTINGS_KEY && entry.present) {
         const report = parseSettingsImport(JSON.stringify(entry.value), normalizeSettings(current));
@@ -681,10 +689,14 @@ async function restoreLibraryBackupLocked(
   const restoredKeys: LibraryBackupKey[] = [];
   const staleVanishedGateways = new Set<StorageGateway>();
   const restoredVanishedGateways = new Set<StorageGateway>();
+  // How many collections a write was started for, in `entries` (and `snapshot`) order. Rollback
+  // puts back only those, so a collection the restore never reached isn't touched.
+  let attempted = 0;
   try {
     for (const entry of entries) {
       assertNotAborted(options.signal);
       const gateway = collectionGateway(storage, entry, fallbackProfileId);
+      attempted += 1;
       if (!entry.present) {
         await gateway.remove(entry.key);
       } else if (entry.key === SETTINGS_KEY) {
@@ -727,7 +739,7 @@ async function restoreLibraryBackupLocked(
     };
   } catch (error) {
     const rollbackErrors: string[] = [];
-    for (const item of [...snapshot].reverse()) {
+    for (const item of snapshot.slice(0, attempted).reverse()) {
       try {
         if (item.value === undefined) await item.gateway.remove(item.key);
         else await item.gateway.set(item.key, item.value);

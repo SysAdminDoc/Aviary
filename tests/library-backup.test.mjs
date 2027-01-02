@@ -106,6 +106,49 @@ test("library backup rejects tampering and rolls back a failed collection write"
   assert.equal(target.store.get(BOOKMARKS_KEY).entries[0].id, "current");
 });
 
+test("a collection that can't be read stops the restore before anything is written or removed", async () => {
+  const { createLibraryBackup, restoreLibraryBackup } = await importSourceModule("src/features/core/library-backup.ts");
+  const SETTINGS_KEY = "aviary.settings.v1";
+  const BOOKMARKS_KEY = "aviary.library.bookmarks.v1";
+  const { normalizeSettings } = await importSourceModule("src/platform/settings.ts");
+  const source = storageFrom(new Map([
+    [SETTINGS_KEY, normalizeSettings({ appearance: { theme: "dim" } })],
+    [BOOKMARKS_KEY, { entries: [{ id: "backup", text: "backup" }] }]
+  ]));
+  const { artifact } = await createLibraryBackup(source, {
+    selectedKeys: [SETTINGS_KEY, BOOKMARKS_KEY],
+    createdAt: "2026-08-12T13:00:00.000Z"
+  });
+  const writes = [];
+  const target = storageFrom(
+    new Map([
+      [SETTINGS_KEY, normalizeSettings({ appearance: { theme: "plum" } })],
+      [BOOKMARKS_KEY, { entries: [{ id: "current", text: "keep" }] }]
+    ]),
+    {
+      // The bookmarks read fails the way a busy store does: no value, and ok false.
+      async read(key, fallback) {
+        if (key === BOOKMARKS_KEY) return { value: fallback, ok: false };
+        return { value: this.store.has(key) ? this.store.get(key) : fallback, ok: true };
+      },
+      async set(key, value) {
+        writes.push(`set ${key}`);
+        this.store.set(key, value);
+      },
+      async remove(key) {
+        writes.push(`remove ${key}`);
+        this.store.delete(key);
+      }
+    }
+  );
+  const result = await restoreLibraryBackup(target, new TextDecoder().decode(artifact.data));
+  assert.equal(result.applied, false);
+  assert.match(result.errors[0], /couldn't be read/);
+  assert.deepEqual(writes, [], "nothing was written or removed");
+  assert.equal(target.store.get(BOOKMARKS_KEY).entries[0].id, "current");
+  assert.equal(target.store.get(SETTINGS_KEY).appearance.theme, "plum");
+});
+
 test("library backup cancellation performs no writes", async () => {
   const { createLibraryBackup, restoreLibraryBackup } = await importSourceModule("src/features/core/library-backup.ts");
   const BOOKMARKS_KEY = "aviary.library.bookmarks.v1";
